@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o pedido `/apk` falhava antes de começar a construir
+
+- **O que era:** comentar `/apk` num pull request abria o run e este morria no
+  primeiro passo com «An error occurred trying to start process
+  '/usr/bin/bash' with working directory
+  '/home/runner/work/Inventariador/Inventariador/Inventariador-main'». Sem APK,
+  a conferência do GPS no telemóvel ficava sem como ser validada.
+- **Causa:** o job declara `defaults.run.working-directory: Inventariador-main`,
+  mas os dois passos do pedido por comentário (validar quem pediu, resolver o
+  commit do PR) correm **antes** do checkout — a pasta do app ainda não existe
+  no runner e o bash não chega a arrancar. O `working-directory` do job vale
+  para todos os `run:`; os `workflow_dispatch` e os pushes de tag passavam
+  porque o primeiro passo deles já vem depois do checkout.
+- **Agora:** esses dois passos declaram `working-directory: ${{ github.workspace }}`
+  (a raiz do workspace existe sempre), e a partir do checkout tudo continua a
+  correr dentro de `Inventariador-main/`.
+
 ### Corrigido — a coordenada lida era apagada do registo depois de gravada
 
 - **O que era:** mesmo com o sensor a entregar leituras, a conferência

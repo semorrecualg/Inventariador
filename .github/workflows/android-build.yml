@@ -59,8 +59,13 @@ jobs:
     steps:
       # Pedido por comentário: valida QUEM pediu antes de qualquer build.
       # Fail-closed: sem permissão de escrita (admin/maintain/write) o job para.
+      # Antes do checkout a pasta do app ainda NÃO existe: o working-directory
+      # do job (Inventariador-main) aponta para uma pasta inexistente e o runner
+      # falha ao arrancar o bash ("No such file or directory"). Os dois passos que
+      # correm antes do checkout usam a raiz do workspace.
       - name: Validar pedido /apk
         if: github.event_name == 'issue_comment'
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -103,6 +108,7 @@ jobs:
       - name: Resolver commit do PR
         id: request
         if: github.event_name == 'issue_comment'
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
