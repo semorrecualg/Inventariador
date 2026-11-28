@@ -218,11 +218,14 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   }
 
   const faltaSessao = !!syncError && pareceFaltaDeSessao(syncError);
-  const titulo = `${formatarNumero(ativosPendentes)} ${
-    ativosPendentes === 1 ? 'ativo' : 'ativos'
-  } ${baseOficial ? 'para a Base Oficial' : 'só neste aparelho'}`;
+  const destino = baseOficial ? 'para a Base Oficial' : 'só neste aparelho';
+  // Sem ativos mas com fotos na fila (os dados subiram, as imagens não) o
+  // título tem de falar das fotos — «0 ativos» não diria nada de útil.
+  const titulo = ativosPendentes === 0
+    ? `${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'} ${destino}`
+    : `${formatarNumero(ativosPendentes)} ${ativosPendentes === 1 ? 'ativo' : 'ativos'} ${destino}`;
 
-  const detalheFotos = fotosPendentes > 0
+  const detalheFotos = ativosPendentes > 0 && fotosPendentes > 0
     ? ` + ${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'}`
     : '';
 

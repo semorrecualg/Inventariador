@@ -92,6 +92,15 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     expect(props.onSync).not.toHaveBeenCalled();
   });
 
+  it('sem ativos pendentes fala das fotos que ficaram na fila', async () => {
+    contarPendentes.mockResolvedValue(0);
+    contarFotos.mockResolvedValue(4);
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('4 fotos para a Base Oficial');
+  });
+
   it('não aparece quando não há nada por enviar', async () => {
     contarPendentes.mockResolvedValue(0);
     contarFotos.mockResolvedValue(0);

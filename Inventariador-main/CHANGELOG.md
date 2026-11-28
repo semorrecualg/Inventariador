@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   do app.
 - Sem sessão da nuvem o botão passa a «Entrar» (reentrada já existente), e o
   cartão minimiza-se para uma pastilha para não tapar o trabalho de campo.
-- **Testes:** `nuvemPendentesCard` (5) fixa a contagem, o envio num toque, as
-  fotos na fila, o modo Base Local e a reentrada por falta de sessão.
+- **Testes:** `nuvemPendentesCard` (6) fixa a contagem, o envio num toque, as
+  fotos na fila (inclusive quando só restam fotos), o modo Base Local e a
+  reentrada por falta de sessão.
 
 ### Corrigido — o pedido `/apk` falhava antes de começar a construir
 
