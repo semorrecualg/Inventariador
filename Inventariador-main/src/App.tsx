@@ -124,6 +124,7 @@ import ThemePalette from './components/ThemePalette';
 import AssetPrintView from './components/AssetPrintView';
 import SyncManager from './components/SyncManager';
 import SyncBadge from './components/SyncBadge';
+import NuvemPendentesCard from './components/NuvemPendentesCard';
 import UnitConfigurator from './components/UnitConfigurator';
 import StressTestManager from './components/StressTestManager';
 
@@ -7908,6 +7909,22 @@ useEffect(() => {
               Base Local — nada sai deste aparelho. Desinstalar ou limpar os dados apaga a base, a trilha de auditoria e as fotos pendentes.
             </p>
           </div>
+        )}
+
+        {/* CARTÃO GLOBAL DE PENDENTES: em todos os ecrãs e para todos os níveis
+            de acesso, diz quantos ativos ainda não estão na Base Oficial e envia
+            num toque (em Base Local, explica e oferece o modo oficial). */}
+        {user && screen !== AppScreen.LOGIN && (
+          <NuvemPendentesCard
+            databaseMode={databaseMode}
+            hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
+            isSyncing={isSyncing}
+            syncError={syncError}
+            onSync={() => { void syncFromCloud(); }}
+            onReautenticar={reautenticarNaNuvem}
+            onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}
+            onAbrirGestor={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
+          />
         )}
         
         <div className="flex-1 w-full flex flex-col relative overflow-y-auto z-[500] no-scrollbar min-h-0">

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — cartão de pendentes da Base Oficial em todas as telas
+
+- **O que era:** o operador não tinha como saber, no ecrã onde estava, quantos
+  ativos feitos no aparelho ainda não tinham chegado ao Supabase, nem um botão
+  direto para os enviar. A única pista era o selo do cabeçalho (só no hub) e a
+  rota do Gestor de Sincronização, e a dúvida «onde e como atualizo a Base
+  Oficial?» ficava sem resposta no meio do inventário.
+- **Agora:** um cartão global, montado no `App` e por isso presente em todas as
+  telas depois do login, mostra a quantidade de ativos pendentes (e as fotos na
+  fila) e envia tudo num toque com o mesmo fluxo de sincronização do resto do
+  app — envia as alterações locais e traz o que mudou na nuvem.
+- **Os dois modos ficam explícitos:** em **Base Oficial** o cartão diz que os
+  ativos estão «feito neste aparelho e ainda fora do Supabase» e o botão
+  «Enviar» grava-os na base oficial; em **Base Local** explica que nada sai do
+  aparelho e oferece «Ativar Base Oficial» (a troca de modo já existente), em
+  vez de um botão que não faria nada.
+- **Todos os níveis de acesso:** o cartão não consulta perfil nem permissões. A
+  autorização de escrita continua a ser a da nuvem (RLS), não uma barreira nova
+  do app.
+- Sem sessão da nuvem o botão passa a «Entrar» (reentrada já existente), e o
+  cartão minimiza-se para uma pastilha para não tapar o trabalho de campo.
+- **Testes:** `nuvemPendentesCard` (5) fixa a contagem, o envio num toque, as
+  fotos na fila, o modo Base Local e a reentrada por falta de sessão.
+
 ### Corrigido — o pedido `/apk` falhava antes de começar a construir
 
 - **O que era:** comentar `/apk` num pull request abria o run e este morria no
