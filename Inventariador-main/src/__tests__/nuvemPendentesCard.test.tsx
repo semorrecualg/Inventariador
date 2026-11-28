@@ -70,12 +70,12 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     expect(screen.getByText(/\+ 2 fotos/)).toBeTruthy();
   });
 
-  it('em Base Local explica que nada sobe e oferece o modo oficial (sem enviar)', async () => {
+  it('em Base Local explica que guarda offline e oferece o modo oficial (sem enviar)', async () => {
     const baseLocal = { ...props, databaseMode: DatabaseMode.INTERNAL };
     render(<NuvemPendentesCard {...baseLocal} />);
 
-    await screen.findByText('12 ativos só neste aparelho');
-    expect(screen.getByText(/nada vai para o Supabase/i)).toBeTruthy();
+    await screen.findByText('12 ativos guardados aqui');
+    expect(screen.getByText(/tudo fica guardado neste aparelho/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /ativar base oficial/i }));
     expect(props.onAtivarBaseOficial).toHaveBeenCalledTimes(1);

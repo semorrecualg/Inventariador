@@ -27,8 +27,11 @@ import { logger } from '../utils/logger';
  *     «Enviar»: o mesmo `syncFromCloud` do resto do app (envia as alterações
  *     locais e traz o que mudou na nuvem), por isso não há um segundo caminho
  *     de envio para divergir do primeiro.
- *   - BASE LOCAL — a nuvem está desligada por desenho: o cartão diz isso e
- *     oferece «Ativar Base Oficial», em vez de um botão que não faria nada.
+ *   - BASE LOCAL — modo offline para trabalhar sem dados/internet: tudo o que
+ *     é feito fica guardado no aparelho e sobe para o Supabase quando houver
+ *     rede e o operador ativar a Base Oficial. O cartão diz isso e oferece
+ *     «Ativar Base Oficial», em vez de um botão que não faria nada enquanto a
+ *     nuvem estiver desligada.
  *
  * NÃO consulta o perfil nem as permissões: qualquer nível de acesso vê o mesmo
  * aviso e pode carregar no mesmo botão. A autorização de escrita continua a ser
@@ -218,7 +221,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   }
 
   const faltaSessao = !!syncError && pareceFaltaDeSessao(syncError);
-  const destino = baseOficial ? 'para a Base Oficial' : 'só neste aparelho';
+  const destino = baseOficial ? 'para a Base Oficial' : 'guardados aqui';
   // Sem ativos mas com fotos na fila (os dados subiram, as imagens não) o
   // título tem de falar das fotos — «0 ativos» não diria nada de útil.
   const titulo = ativosPendentes === 0
@@ -232,7 +235,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   // O subtítulo é a resposta à dúvida «onde isto vai parar?»: muda com o modo e
   // com o estado da rede/sessão, em vez de repetir sempre a mesma frase.
   const subtitulo = !baseOficial
-    ? 'Base Local: nada vai para o Supabase. Para gravar na base oficial, ligue o modo oficial.'
+    ? 'Base Local (offline): tudo fica guardado neste aparelho e sobe para a Base Oficial quando tiver internet e ativar o modo oficial.'
     : faltaSessao
       ? 'Sem sessão da nuvem neste aparelho — entre de novo para enviar.'
       : syncError
