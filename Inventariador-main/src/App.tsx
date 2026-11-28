@@ -5573,7 +5573,7 @@ useEffect(() => {
     setModalConfig({
       isOpen: true,
       title: `Trocar para ${destino}?`,
-      message: `As bases são independentes: o progresso da ${atual} fica salvo e não é enviado automaticamente para a ${destino}. ` +
+      message: `O trabalho da ${atual} fica guardado neste aparelho e sobe para a ${destino} ao sincronizar (cartão «Enviar» / sincronização automática). ` +
         (precisaAutenticar
           ? 'Na Base Oficial os dados vêm da nuvem e exigem sessão autenticada no Supabase — se ainda não autenticou, você verá a base vazia até fazer login. '
           : 'A Base Local mostra apenas os ativos gravados neste dispositivo. ') +

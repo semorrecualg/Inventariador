@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // ============================================================================
-// baseLocalPushGate.test.ts — BASE LOCAL não envia nada para a nuvem.
+// baseLocalPushGate.test.ts — BASE LOCAL suspende o envio (não perde nada).
 //
 // O ciclo de fundo (`runSyncLoopCycle` → `processDataSyncQueue`,
 // `photoSyncManager`, `processCampaignSyncQueue`) exigia apenas
 // `Capacitor.isNativePlatform()`. Com sessão e filial activas, ativos conferidos
-// em modo BASE LOCAL podiam subir para o Supabase. Decisão F1: BASE LOCAL é
-// hermética — `canPushToCloud` passa a exigir também
-// `isOnlineDatabaseMode(getDatabaseMode())`.
+// em modo BASE LOCAL podiam subir para o Supabase. Decisão F1: BASE LOCAL
+// suspende o envio — `canPushToCloud` passa a exigir também
+// `isOnlineDatabaseMode(getDatabaseMode())`. O pendente fica guardado e sobe
+// ao ativar a Base Oficial (ver `baseLocalSobeParaNuvem.test.ts`).
 // ============================================================================
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -59,7 +60,7 @@ import {
 } from '../services/syncService';
 import { SYSTEM_LOCK_KEY } from '../utils/systemLock';
 
-describe('canPushToCloud — a BASE LOCAL é hermética', () => {
+describe('canPushToCloud — a BASE LOCAL suspende o envio', () => {
   beforeEach(() => {
     fromMock.mockClear();
   });
