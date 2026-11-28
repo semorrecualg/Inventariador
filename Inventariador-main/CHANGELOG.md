@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a coordenada lida era apagada do registo depois de gravada
+
+- **O que era:** mesmo com o sensor a entregar leituras, a conferência
+  continuava a abrir a ficha com `LATITUDE`/`LONGITUDE` a `---`.
+- **Causa:** o GPS é o único campo gravado **depois** do commit. A conferência
+  entra por um buffer (`localDb.assets.put`, que só escreve quando junta 10
+  registos; `sqliteService.bufferFieldChange`, com 600 ms) e a posição entra
+  por um patch directo (`sqliteService.patchAsset`) quando o sensor responde.
+  O flush desses buffers escrevia o snapshot tirado **antes** da leitura e o
+  `put`/`bulkPut` substitui a linha inteira: `latitude`, `longitude`,
+  `gps_lat`/`gps_lng` e a proveniência desapareciam do aparelho segundos depois
+  de terem sido gravados. O ecrã mostrava o ponto (o estado do React foi
+  actualizado) e só ao reabrir o ativo é que ele vinha vazio.
+- **Agora:** os dois escritores de buffer consultam a linha actual antes de
+  gravar e o ponto mais recente fica (`reporPontoMaisRecente`, a mesma regra de
+  tempo do pull em `utils/assetGps`): snapshot sem leitura nunca apaga um ponto
+  existente, e com ponto dos dois lados vence o mais recente. A proveniência
+  (`_gps_accuracy`, `_gps_source`, `_gps_at`, altitude, andar) viaja junto com
+  o par.
+- **Testes:** `gpsSobreviveAoBuffer` (3) fixa o flush do buffer de ativos, o do
+  buffer de campos e o snapshot sem leitura.
+
 ### Corrigido — conferência gravava o item sem GPS e sem o local onde foi encontrado
 
 - **O que era:** no campo, todo o inventariado saía com `LATITUDE`/`LONGITUDE`
