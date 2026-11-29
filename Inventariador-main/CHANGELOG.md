@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — relatório dos pendentes em CSV e «Enviar» a drenar a fila real
+
+- **O cartão «N ativos para a Base Oficial» agora envia a fila de verdade.** O
+  `syncFromCloud` só empurrava os ativos editados nesta sessão
+  (`dirtyAssetsRef`), por isso os pendentes vindos da carga da planilha, de
+  outro arranque ou de uma conferência antiga ficavam de fora do botão
+  «Enviar» — o botão recomeçava o pull e o selo nunca descia. Passa a chamar
+  `processDataSyncQueue` (com tecto de 120 s), que percorre o Dexie com os
+  mesmos portões do ciclo de fundo: Base Oficial, blindagem «Pronto para
+  Campo», sessão da nuvem, selo de geração da base e recuo da outbox.
+- **Gestor de Base → Fila de Envio → «RELATÓRIO DOS PENDENTES (CSV)».** Lista
+  nominal, só leitura, de cada `_is_synced = 0` da sessão: `primarykey`,
+  `filial`, `etiqueta`, `descricao`, `motivo` da recusa, `tentativas`,
+  `recuo_ate`, `ultima_falha` e `na_nuvem` (`SIM`/`NAO`/`?`, comparado por
+  `tenantid + primarykey` em lotes de 150). O CSV (`;`, BOM, CRLF) permite
+  separar «falta enviar» de «falta o selo local» antes de destravar ou
+  reimportar o que quer que seja.
+- A regra de sessão do relatório é a MESMA da fila (`matchUnitKeys`), e não a
+  igualdade estrita do contador do cartão: o CSV descreve exatamente o conjunto
+  que o envio vai tentar.
+
 ### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
 
 - **O cartão mudou de sítio.** O **Mapa de Calor** deixou o overlay PAINEL
