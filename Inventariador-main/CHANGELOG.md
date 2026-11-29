@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — telemetria mínima de uso das portas (`open:{destino}:{perfil}`)
+
+- Novo `src/utils/usoPortas.ts`: `registarAbertura` nos handlers existentes
+  do `MainMenu` (16 portas do hub e do overlay), ANTES de navegar e sem
+  mudar destinos, guardas ou ordem. Evento anónimo — só a categoria do
+  perfil (`admin`/`auditor`/`operador`), nunca email ou id.
+- Decisão de onde fica: LOG LOCAL (`localStorage['gbr_uso_portas_v1']`,
+  anel dos últimos 1000 + linha `[SRE_USO]` no logger). Sem rede e sem PII:
+  funciona em Base Local hermética e não toca na nuvem. Leitura via
+  `contarUsoPortas()` — daqui a 2-4 semanas diz "quem abre o quê" por
+  perfil; só depois se cortam botões.
+- Provas: `usoPortas` (5: formato, perfil, sem PII, teto do anel, escrita
+  que nunca rebenta) + `usoPortasPortas` (3: cada porta aberta 1x regista
+  1 evento, navegação intacta, log sem identidade).
+
 ### Adicionado — teste de contrato da hierarquia da GESTÃO DA BASE
 
 - Novo `src/__tests__/gestaoBaseHierarchy.test.tsx` (7 testes): afirma
