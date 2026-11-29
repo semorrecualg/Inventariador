@@ -453,4 +453,10 @@ jobs:
               echo "O build terminou em \`${RESULTADO}\`. Veja o log: [abrir run]($RUN_URL)."
             } > /tmp/msg.md
           fi
-          gh pr comment "$PR" --repo "$REPO" --body-file /tmp/msg.md
+          # `gh pr comment` publica pela mutação GraphQL `addComment`, que exige
+          # `pull-requests: write` — o token deste job só tem `issues: write` e
+          # a resposta morria com «Resource not accessible by integration»
+          # depois do APK já estar publicado (run 46272846262). O endpoint REST
+          # de comentário de issue aceita PRs e é coberto por `issues: write`.
+          gh api --method POST "repos/$REPO/issues/$PR/comments" \
+            -f body="$(cat /tmp/msg.md)" > /dev/null
