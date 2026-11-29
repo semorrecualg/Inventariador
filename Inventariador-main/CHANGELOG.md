@@ -20,8 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   de conferência e a classificação «regra fiscal» do diagnóstico saíram. Uma
   nova carga da base já grava estes ativos como pendentes, como todos os
   outros.
+- **Registos já carimbados:** a migração local `version(12)` (uma vez por
+  aparelho, `migrationFilaContaFiscal`) repõe na fila os ativos vivos da conta
+  que estavam `_is_synced = 1` sem ter subido, preservando a data da última
+  alteração, nos dois espelhos (`local_assets` e `ativos`). Sobem no ciclo
+  seguinte, sem nova carga da base; outra conta, pendentes e apagados ficam
+  intactos.
 - **Testes:** `baseLocalSobeParaNuvem` passa a fixar o envio da conta
-  131105001; `filaEnvioDiagnostico` deixa de ter o grupo fiscal.
+  131105001; `filaEnvioDiagnostico` deixa de ter o grupo fiscal;
+  `migracaoFilaContaFiscal` (5) fixa a reparação única e a contagem exata.
 
 ### Adicionado — diagnóstico da fila de envio («N por enviar»)
 

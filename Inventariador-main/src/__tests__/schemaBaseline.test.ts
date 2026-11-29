@@ -19,6 +19,9 @@
 // Gestor de Base). Tabela NOVA — nenhuma tabela existente muda de assinatura.
 // v9 = tabela `sync_outbox` (fila de subida durável da Fase 1: tentativas,
 // recuo e ordem por ativo). Tabela NOVA — as 10 anteriores ficam intactas.
+// v12 = reparação ÚNICA da fila da conta 131105001 (etapa de dados, sem
+// mudança estrutural): os ativos carimbados como sincronizados sem envio
+// voltam a pendentes para subirem normalmente.
 // Referência congelada: docs/SCHEMA_BASELINE.md.
 // Qualquer evolução do schema exige nova version(n) no InventoryDexieDatabase,
 // atualização do doc E deste contrato.
@@ -53,7 +56,7 @@ function normalize(sig: string): string {
     .join(', ');
 }
 
-// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v11: chave primária
+// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v12: chave primária
 // composta `[tenantid+primarykey]` nas 2 tabelas de ativos; `primarykey` virou
 // índice. `assets` saiu na v11 (A.3a.4; a v10 resgatou o que só lá existia).
 const BASELINE: Record<string, string> = {
@@ -79,9 +82,9 @@ const LOADER_CONTRACT_21 = [
 ];
 
 describe('schemaBaseline — congelamento do InventoryLocalStore (Fase 0)', () => {
-  it('banco canônico `InventoryLocalStore` na versão de schema v11', () => {
+  it('banco canônico `InventoryLocalStore` na versão de schema v12', () => {
     expect(db.name).toBe('InventoryLocalStore');
-    expect(db.verno).toBe(11);
+    expect(db.verno).toBe(12);
   });
 
   it('conjunto exato de 10 tabelas (sem tabelas órfãs nem faltantes)', () => {
