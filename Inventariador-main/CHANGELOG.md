@@ -23,9 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Registos já carimbados:** a migração local `version(12)` (uma vez por
   aparelho, `migrationFilaContaFiscal`) repõe na fila os ativos vivos da conta
   que estavam `_is_synced = 1` sem ter subido, preservando a data da última
-  alteração, nos dois espelhos (`local_assets` e `ativos`). Sobem no ciclo
-  seguinte, sem nova carga da base; outra conta, pendentes e apagados ficam
-  intactos.
+  alteração, nos dois espelhos (`local_assets` e `ativos`). Limpa também o
+  carimbo de recusa (`_syncFailAt`/`_syncFailReason`) e remove o envelope de
+  recuo da outbox desses ativos, para subirem já e o diagnóstico não os
+  mostrar como recusados. Outra conta, pendentes, apagados e recuos alheios
+  ficam intactos; a primeira tentativa recria o envelope se voltar a falhar.
 - **Testes:** `baseLocalSobeParaNuvem` passa a fixar o envio da conta
   131105001; `filaEnvioDiagnostico` deixa de ter o grupo fiscal;
   `migracaoFilaContaFiscal` (5) fixa a reparação única e a contagem exata.

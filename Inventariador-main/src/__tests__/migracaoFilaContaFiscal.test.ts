@@ -36,8 +36,24 @@ const linha = (primarykey: string, over: Record<string, unknown> = {}) =>
 
 const STORES_V11 = {
   local_assets: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial]',
-  ativos: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial]'
+  ativos: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial]',
+  sync_outbox: 'key, primarykey, tenantid, status, next_attempt_at'
 };
+
+/** Envelope de recusa tal como `marcarFalhasOutbox` o grava. */
+const recuo = (primarykey: string, over: Record<string, unknown> = {}) => ({
+  key: `CICOPAL|${primarykey}`,
+  primarykey,
+  tenantid: 'CICOPAL',
+  op: 'UPSERT',
+  status: 'FALHA',
+  attempts: 3,
+  next_attempt_at: Date.now() + 30 * 60_000,
+  created_at: '2026-11-20T09:00:00.000Z',
+  updated_at: '2026-11-20T09:00:00.000Z',
+  last_error: 'new row violates row-level security policy',
+  ...over
+});
 
 /** Base na versão anterior, como um aparelho que acabou de receber a app nova. */
 const abrirV11 = () => {
@@ -63,11 +79,17 @@ describe('v12 — ativos da conta 131105001 voltam à fila de envio', () => {
     await Dexie.delete(NOME);
   });
 
-  it('carimbo «sincronizado sem envio» passa a pendente nos dois espelhos', async () => {
+  it('carimbo «sincronizado sem envio» passa a pendente nos dois espelhos, sem recusa nem recuo', async () => {
     const v11 = abrirV11();
     await v11.open();
-    await v11.table('local_assets').put(linha('PK-FISCAL', { _lastUpdated: '2026-11-20T09:00:00.000Z' }));
-    await v11.table('ativos').put(linha('PK-FISCAL', { _lastUpdated: '2026-11-20T09:00:00.000Z' }));
+    const recusado = {
+      _lastUpdated: '2026-11-20T09:00:00.000Z',
+      _syncFailAt: '2026-11-21T10:00:00.000Z',
+      _syncFailReason: 'new row violates row-level security policy'
+    };
+    await v11.table('local_assets').put(linha('PK-FISCAL', recusado));
+    await v11.table('ativos').put(linha('PK-FISCAL', recusado));
+    await v11.table('sync_outbox').put(recuo('PK-FISCAL'));
     v11.close();
 
     const db = criarV12();
@@ -75,12 +97,18 @@ describe('v12 — ativos da conta 131105001 voltam à fila de envio', () => {
 
     expect(db.verno).toBe(12);
     for (const tabela of ['local_assets', 'ativos']) {
-      expect(await db.table(tabela).get(['CICOPAL', 'PK-FISCAL'])).toMatchObject({
+      const local = await db.table(tabela).get(['CICOPAL', 'PK-FISCAL']);
+      expect(local).toMatchObject({
         _is_synced: 0,
         // A data da última alteração que o registo já tinha não se reinicia.
         _lastUpdated: '2026-11-20T09:00:00.000Z'
       });
+      expect(local?._syncFailAt).toBeUndefined();
+      expect(local?._syncFailReason).toBeUndefined();
     }
+    // O envelope em FALHA saiu: nada empurra a tentativa para daqui a 30 min
+    // nem o diagnóstico lê `last_error` como recusa.
+    expect(await db.table('sync_outbox').get('CICOPAL|PK-FISCAL')).toBeUndefined();
     db.close();
   });
 
@@ -101,13 +129,18 @@ describe('v12 — ativos da conta 131105001 voltam à fila de envio', () => {
     db.close();
   });
 
-  it('outra conta, ativo já pendente e ativo apagado ficam como estão', async () => {
+  it('outra conta, ativo já pendente, ativo apagado e recuos alheios ficam como estão', async () => {
     const v11 = abrirV11();
     await v11.open();
     await v11.table('local_assets').bulkPut([
       linha('PK-OUTRA-CONTA', { contacontabil: '1.2.3.4' }),
       linha('PK-PENDENTE', { _is_synced: 0, _lastUpdated: '2026-11-10T08:00:00.000Z' }),
       linha('PK-APAGADO', { _is_deleted: 1 })
+    ]);
+    await v11.table('sync_outbox').bulkPut([
+      recuo('PK-OUTRA-CONTA'),
+      recuo('PK-PENDENTE'),
+      recuo('PK-APAGADO')
     ]);
     v11.close();
 
@@ -120,6 +153,8 @@ describe('v12 — ativos da conta 131105001 voltam à fila de envio', () => {
       _lastUpdated: '2026-11-10T08:00:00.000Z'
     });
     expect(await db.table('local_assets').get(['CICOPAL', 'PK-APAGADO'])).toMatchObject({ _is_synced: 1 });
+    // Nenhum destes voltou à fila, por isso o recuo deles não é mexido.
+    expect(await db.table('sync_outbox').count()).toBe(3);
     db.close();
   });
 
@@ -138,7 +173,8 @@ describe('v12 — ativos da conta 131105001 voltam à fila de envio', () => {
             for (const row of rows) fn(row);
             return rows.length;
           }
-        })
+        }),
+        where: () => ({ anyOf: () => ({ delete: async () => 0 }) })
       })
     };
 

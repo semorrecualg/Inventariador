@@ -18,6 +18,7 @@ import type Dexie from 'dexie';
 import { logger } from '../utils/logger';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { normalizeFlag } from '../utils/normalize';
+import { sanitizeAssetKey } from '../utils/assetKey';
 
 /** Conta cujos ativos a regra fiscal antiga carimbava sem envio. */
 export const CONTA_DA_REPARACAO = '131105001';
@@ -36,6 +37,9 @@ export interface TxDaReparacao {
     toCollection(): {
       modify(fn: (linha: Linha) => boolean | void): Promise<number>;
     };
+    where(campo: string): {
+      anyOf(chaves: readonly string[]): { delete(): Promise<number> };
+    };
   };
 }
 
@@ -53,12 +57,33 @@ const precisaVoltarAFila = (linha: Linha): boolean =>
   contaDa(linha) === CONTA_DA_REPARACAO;
 
 /**
+ * Chave da outbox — a MESMA regra de `chaveOutbox` (`services/syncOutbox`):
+ * contrato em caixa alta + chave do ativo. Repetida aqui para a migração não
+ * importar o serviço de envio (que importa a base — ciclo de imports).
+ */
+const chaveDaOutbox = (linha: Linha): string =>
+  `${String(linha.tenantid ?? '').trim().toUpperCase()}|${sanitizeAssetKey(
+    String(linha.primarykey ?? linha.id ?? '')
+  )}`;
+
+/**
+ * Carimbo de recusa do registo anterior (`_syncFailAt`/`_syncFailReason`).
+ * Sem isto o diagnóstico continuaria a mostrá-lo como «recusado» mesmo depois
+ * de voltar à fila.
+ */
+const limparCarimboDeRecusa = (linha: Linha): void => {
+  delete linha._syncFailAt;
+  delete linha._syncFailReason;
+};
+
+/**
  * Repõe os ativos da conta na fila de envio. Idempotente: um registo já
  * pendente não é tocado, e a data da pendência que o registo já tinha é
  * preservada (`marcarAlteracaoLocal`). Devolve quantas linhas foram escritas.
  */
 export const repararFilaDaContaFiscal = async (tx: TxDaReparacao): Promise<number> => {
   let repostas = 0;
+  const chavesRepostas = new Set<string>();
 
   for (const tabela of TABELAS_REPARADAS) {
     await tx.table(tabela).toCollection().modify((linha) => {
@@ -67,6 +92,9 @@ export const repararFilaDaContaFiscal = async (tx: TxDaReparacao): Promise<numbe
         linha,
         marcarAlteracaoLocal(linha._lastUpdated as string | undefined)
       );
+      limparCarimboDeRecusa(linha);
+      const chave = chaveDaOutbox(linha);
+      if (chave !== '|') chavesRepostas.add(chave);
       // O `modify` do Dexie devolve as chaves VISITADAS, não as alteradas:
       // contar aqui é o único número que o log pode afirmar.
       repostas += 1;
@@ -74,9 +102,22 @@ export const repararFilaDaContaFiscal = async (tx: TxDaReparacao): Promise<numbe
     });
   }
 
+  // SEM RECUO NA OUTBOX: uma entrada em `FALHA` empurrava a próxima tentativa
+  // (até 30 min) e o diagnóstico lia o `last_error` como recusa. O envelope é
+  // removido; a primeira tentativa recria-o se voltar a falhar.
+  let recuosRemovidos = 0;
+  if (chavesRepostas.size > 0) {
+    // `Table.delete` do Dexie 4 não devolve contagem; a colecção devolve.
+    recuosRemovidos = Number(
+      await tx.table('sync_outbox').where('key').anyOf(Array.from(chavesRepostas)).delete()
+    ) || 0;
+  }
+
   if (repostas > 0) {
     logger.warn(
-      `[MigrationV12] ${repostas} linha(s) da conta ${CONTA_DA_REPARACAO} repostas na fila de envio (estavam marcadas como sincronizadas sem ter subido).`
+      `[MigrationV12] ${repostas} linha(s) da conta ${CONTA_DA_REPARACAO} repostas na fila de envio`
+      + ` (estavam marcadas como sincronizadas sem ter subido; carimbo de recusa limpo;`
+      + ` ${recuosRemovidos} entrada(s) de recuo da outbox removida(s)).`
     );
   }
 
