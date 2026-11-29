@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Sincronizar Agora» deixou de fingir sucesso
+
+- **O que era:** o botão chamava a fila e recarregava os contadores sem ler o
+  resultado. Com o portão fechado, a fila em recuo ou os pendentes de outra
+  filial, a fila devolvia `processedCount: 0` e a tela voltava igual: o operador
+  lia «feito» e nada subia.
+- **Agora:** a fila devolve o motivo nos casos silenciosos (Base Local ativa,
+  sistema blindado, pendentes de outro contrato/filial, registos em recuo) e o
+  botão abre um aviso com o resultado real — quantos ativos subiram e, quando
+  nenhum sobe, por quê e quantos continuam guardados no aparelho.
+- **Testes:** `resultadoEnvioManual` (5) fixa os casos: enviado, parcial,
+  portão fechado, recuo e fila vazia.
+
+### Corrigido — Gestor de Base dizia «Erro de esquema.» sem dizer o erro
+
+- **O que era:** a contagem da nuvem usa `HEAD`, e uma recusa sem corpo (projeto
+  pausado, gateway, tabela ausente, chave/RLS) chegava ao ecrã como «Falha ao
+  contar a base da Nuvem: Erro de esquema.». O mesmo em «trilha na nuvem não
+  contada».
+- **Agora:** a mensagem leva o código do PostgREST (ex.: `42P01`, `PGRST301`) e o
+  detalhe; quando o `HEAD` vem sem mensagem, uma leitura `GET` de uma linha
+  devolve o texto do erro. `contarAuditoriaNuvem` também mostra o código.
+- **Testes:** `erroNuvemDizACausa` (3) prova a sonda `GET`, o código na
+  mensagem e a contagem normal.
+
 ### Adicionado — cartão de pendentes da Base Oficial em todas as telas
 
 - **O que era:** o operador não tinha como saber, no ecrã onde estava, quantos

@@ -2030,6 +2030,24 @@ export const syncAssetsToCloudAndMark = async (
 };
 
 /**
+ * Texto de um erro do PostgREST. O `HEAD` usado nas contagens pode ser recusado
+ * sem corpo (projeto pausado, gateway, RLS), e aí `error.message` vem vazio —
+ * o log mostrava só «Erro de esquema.» e não dizia o que corrigir. O código e o
+ * detalhe entram sempre que existam.
+ */
+export const descreverErroNuvem = (
+  error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined
+): string => {
+  if (!error) return '';
+  return [
+    String(error.message || '').trim(),
+    error.code ? `código ${error.code}` : '',
+    error.details ? `detalhe: ${error.details}` : '',
+    error.hint ? `dica: ${error.hint}` : ''
+  ].filter(Boolean).join(' · ');
+};
+
+/**
  * Placar do SRE: quantos registos existem HOJE na Nuvem (Supabase) para o
  * contrato ativo. É só leitura (`head: true`, `count: exact`) — não envia, não
  * altera e não apaga nada. Sem contrato, conta a tabela inteira (dono global).
@@ -2046,7 +2064,18 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
   if (tenant) query = query.eq('tenantid', tenant);
   const { count, error } = await query;
   if (error) {
-    throw new SupabaseNetworkException(`Falha ao contar a base da Nuvem: ${error.message || 'Erro de esquema.'}`);
+    let detalhe = descreverErroNuvem(error);
+    if (!detalhe) {
+      // Sem mensagem no HEAD, a mesma leitura por GET devolve o texto do erro
+      // (é a diferença entre «Erro de esquema.» e a causa real no log).
+      const sonda = tenant
+        ? await supabase.from('assets').select('id').eq('tenantid', tenant).limit(1)
+        : await supabase.from('assets').select('id').limit(1);
+      detalhe = descreverErroNuvem(sonda.error as typeof error);
+    }
+    throw new SupabaseNetworkException(
+      `Falha ao contar a base da Nuvem: ${detalhe || 'a nuvem recusou a leitura sem mensagem (verifique sessão, RLS da tabela assets e se o projeto Supabase está ativo).'}`
+    );
   }
   return count || 0;
 };

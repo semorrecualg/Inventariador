@@ -146,13 +146,19 @@ export const contarAuditoriaNuvem = async (
       ),
     ]);
 
-    const erro = (resposta as { error?: { message?: string } | null }).error;
+    const erro = (resposta as {
+      error?: { message?: string; code?: string; details?: string; hint?: string } | null;
+    }).error;
     if (erro) {
       return {
         estado: 'erro',
         tenantid: tenant,
         total: null,
-        message: erro.message || 'Falha ao contar a trilha na nuvem.'
+        // Sem o código, um HEAD recusado sem corpo virava «Falha ao contar a
+        // trilha na nuvem.» e não se sabia o que corrigir.
+        message: [erro.message, erro.code ? `código ${erro.code}` : '', erro.details]
+          .filter(Boolean)
+          .join(' · ') || 'Falha ao contar a trilha na nuvem.'
       };
     }
     const total = (resposta as { count?: number | null }).count ?? 0;

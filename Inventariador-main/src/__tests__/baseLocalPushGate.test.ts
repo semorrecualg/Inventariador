@@ -69,8 +69,14 @@ describe('canPushToCloud — a BASE LOCAL suspende o envio', () => {
     modo.value = 'INTERNAL';
     expect(canPushToCloud()).toBe(false);
 
+    // O motivo viaja no resultado: sem ele o botão «Sincronizar Agora»
+    // anunciava sucesso com a fila intacta.
     await expect(syncService.processDataSyncQueue())
-      .resolves.toEqual({ success: true, processedCount: 0 });
+      .resolves.toEqual({
+        success: true,
+        processedCount: 0,
+        error: 'Base Local ativa: o envio para a Base Oficial está suspenso até o modo ser trocado.'
+      });
     await expect(photoSyncManager.processPhotoSyncQueue())
       .resolves.toEqual({ success: true, uploadCount: 0, failedCount: 0 });
     await expect(processCampaignSyncQueue())
@@ -83,7 +89,11 @@ describe('canPushToCloud — a BASE LOCAL suspende o envio', () => {
     modo.value = 'INTERNAL_PLUS';
     expect(canPushToCloud()).toBe(false);
     await expect(syncService.processDataSyncQueue())
-      .resolves.toEqual({ success: true, processedCount: 0 });
+      .resolves.toEqual({
+        success: true,
+        processedCount: 0,
+        error: 'Base Local ativa: o envio para a Base Oficial está suspenso até o modo ser trocado.'
+      });
     expect(fromMock).not.toHaveBeenCalled();
   });
 
@@ -108,7 +118,11 @@ describe('canPushToCloud — a blindagem física fecha a subida', () => {
 
     expect(canPushToCloud()).toBe(false);
     await expect(syncService.processDataSyncQueue())
-      .resolves.toEqual({ success: true, processedCount: 0 });
+      .resolves.toEqual({
+        success: true,
+        processedCount: 0,
+        error: 'Sistema blindado (Pronto para Campo): o envio está suspenso neste aparelho.'
+      });
     await expect(photoSyncManager.processPhotoSyncQueue())
       .resolves.toEqual({ success: true, uploadCount: 0, failedCount: 0 });
     await expect(processCampaignSyncQueue())

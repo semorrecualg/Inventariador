@@ -16,6 +16,7 @@ import {
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
 import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue } from '../services/syncService';
+import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -37,6 +38,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -71,15 +73,24 @@ const SyncManager: React.FC<SyncManagerProps> = ({
     if (!isOnline || isSyncing) return;
     setIsSyncing(true);
     try {
-      // Sincroniza fotos e dados
-      await Promise.all([
-        processSyncQueue(),
-        processDataSyncQueue()
-      ]);
+      // Ativos primeiro (é deles que sai o resultado mostrado); depois a fila
+      // de fotos e a trilha de auditoria.
+      const resultado = await processDataSyncQueue();
+      await processSyncQueue();
       await loadItems();
+      // A contagem lida depois é a que sobra de verdade: o botão passa a dizer
+      // quantos subiram e, quando nenhum sobe, por quê.
+      const restantes = await getUnsyncedAssetsCount();
+      setUnsyncedAssets(restantes);
+      setFeedback(feedbackDoEnvioManual(resultado, restantes));
       if (onSyncSuccess) onSyncSuccess();
     } catch (error) {
       console.error('Erro ao processar sincronização:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha na sincronização',
+        message: error instanceof Error ? error.message : String(error)
+      });
     } finally {
       setIsSyncing(false);
     }
@@ -112,6 +123,13 @@ const SyncManager: React.FC<SyncManagerProps> = ({
         type="confirm"
         confirmText="Limpar Tudo"
         cancelText="Cancelar"
+      />
+      <Modal
+        isOpen={!!feedback}
+        onClose={() => setFeedback(null)}
+        title={feedback?.title || ''}
+        message={feedback?.message || ''}
+        type={feedback?.type || 'info'}
       />
       {/* Header */}
       <div className="pt-12 pb-4 px-4 bg-white border-b border-border flex items-center justify-between shadow-sm z-20">

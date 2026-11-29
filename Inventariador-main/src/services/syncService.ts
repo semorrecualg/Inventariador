@@ -702,10 +702,13 @@ const _syncService = {
       // A blindagem tem ciclo próprio de saída: quando o Administrador liga o
       // «Pronto para Campo» com o app aberto, o portão fecha no ciclo seguinte
       // (antes só fechava num arranque novo, que forçava o modo a INTERNAL).
+      // O motivo vai no resultado: sem ele o botão «Sincronizar Agora» dizia
+      // «feito» e a fila ficava igual — o operador não tinha como saber porquê.
       if (isSystemLocked()) {
         logger.info('>>> [Sync] Envio suspenso: sistema blindado (Pronto para Campo).');
+        return { success: true, processedCount: 0, error: 'Sistema blindado (Pronto para Campo): o envio está suspenso neste aparelho.' };
       }
-      return { success: true, processedCount: 0 };
+      return { success: true, processedCount: 0, error: 'Base Local ativa: o envio para a Base Oficial está suspenso até o modo ser trocado.' };
     }
     const user = getUserFromLocalStorage();
     const rawTenant = user ? resolveTenantId(user) : null;
@@ -781,7 +784,14 @@ const _syncService = {
           pendingRecords as unknown as ReadonlyArray<Record<string, unknown>>,
           { tenantid: tenantidClean, filial: filialClean }
         );
-        return { success: true, processedCount: 0, failedCount: 0 };
+        return {
+          success: true,
+          processedCount: 0,
+          failedCount: 0,
+          error: pendingRecords.length > 0
+            ? `Nada subiu: os ${pendingRecords.length} pendente(s) do aparelho são de outro contrato ou filial (a sessão está em ${tenantidClean} / ${filialClean}).`
+            : 'Nada subiu: não há ativos pendentes nesta filial.'
+        };
       }
 
       // RECUO (v9): a outbox diz quando cada ativo pode voltar a ser tentado.
@@ -798,7 +808,12 @@ const _syncService = {
         logger.info(
           `>>> [Sync] ${records.length} pendente(s) em recuo — nova tentativa quando o prazo passar.`
         );
-        return { success: true, processedCount: 0, failedCount: 0 };
+        return {
+          success: true,
+          processedCount: 0,
+          failedCount: 0,
+          error: `${records.length} pendente(s) em recuo: a nuvem recusou o último envio e o ciclo volta a tentar no prazo.`
+        };
       }
 
       // EXCLUSÃO VENCE A SUBIDA: o upsert não lê o estado remoto, por isso um
