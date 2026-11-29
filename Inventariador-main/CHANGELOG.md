@@ -18,9 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`DATABASE_MANAGER`) e o guarda `canAccessDatabaseManager`. Nenhum handler
   foi alterado — só a porta saiu do nível aninhado.
 - O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
-  INTELIGENTE**, com a filial do contrato (`selectedUnit`) e `mapMode:
-  'ADDRESS'` via `handleModuleNavigation` — o calor e o perímetro são os da
-  filial escolhida no contrato de trabalho.
+  INTELIGENTE** (detalhe na entrada «cartão Mapa de Calor» abaixo).
 
 ### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
 

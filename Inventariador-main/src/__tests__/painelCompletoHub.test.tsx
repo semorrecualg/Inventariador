@@ -122,6 +122,7 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     expect(hub.textContent).toMatch(/010101 CICOPAL GO/);
     fireEvent.click(hub);
     expect(onNavigate).toHaveBeenCalledWith(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' });
+    cleanup();
 
     // Dentro da GESTÃO DA BASE não há Mapa de Calor.
     renderPainelCompleto(ADMIN);
