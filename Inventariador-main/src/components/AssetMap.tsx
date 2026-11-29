@@ -4,12 +4,13 @@ import maplibregl from 'maplibre-gl';
 import * as turf from '@turf/turf';
 import { Asset, TransactionOrigin, DatabaseMode } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Layers, Info, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2 } from 'lucide-react';
+import { Layers, Info, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon } from 'lucide-react';
 import { db } from '../services/sqliteService';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
+import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
 
 interface AssetMapProps {
   assets: Asset[];
@@ -26,6 +27,21 @@ const asFiniteCoord = (v: unknown): number => {
   return Number.isFinite(n) ? n : NaN;
 };
 
+/** Valor do ativo na mesma leitura do resto do mapa (texto da planilha incluído). */
+const valorDoAtivo = (asset: Asset): number => {
+  const raw = (asset as unknown as Record<string, unknown>).vlraquisic;
+  if (typeof raw === 'string') {
+    return parseFloat(raw.replace(/[^\d,.-]/g, '').replace(',', '.')) || 0;
+  }
+  return Number(raw) || 0;
+};
+
+/** Área legível: metros quadrados até 1 ha, hectares acima disso. */
+const formatarArea = (m2: number): string =>
+  m2 >= 10000
+    ? `${(m2 / 10000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha`
+    : `${Math.round(m2).toLocaleString('pt-BR')} m²`;
+
 
 const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial }) => {
   const mapRef = useRef<HTMLDivElement>(null);
@@ -36,7 +52,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const [selectedOrigin, setSelectedOrigin] = useState<TransactionOrigin | 'ALL'>('ALL');
   const [selectedLocation, setSelectedLocation] = useState<string | 'ALL'>('ALL');
   const [selectedFloor, setSelectedFloor] = useState<number>(0);
-  const [heatmapMode, setHeatmapMode] = useState<'DENSITY' | 'VALUE' | 'AREA' | 'GRID'>('AREA');
+  const [heatmapMode, setHeatmapMode] = useState<'DENSITY' | 'VALUE' | 'AREA' | 'GRID' | 'ADDRESS'>('ADDRESS');
   const [mapReady, setMapReady] = useState(false);
   
   // Dexie fallback: carrega ativos do IndexedDB se a prop estiver vazia
@@ -264,6 +280,90 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return { type: 'FeatureCollection', features: features as unknown as maplibregl.GeoJSONFeature[] };
   }, [filteredAssets, selectedFloor]);
 
+  // ── PERÍMETRO POR ENDEREÇO ────────────────────────────────────────────────
+  // O inventário é feito por ENDEREÇO: os ativos de um mesmo local partilham a
+  // posição GPS lida no campo. Esta vista desenha o PERÍMETRO do endereço
+  // (nuvem convexa dos pontos lidos, com folga métrica; círculo quando há menos
+  // de 3 leituras) e o mapa de calor da densidade dentro dele. É por endereço,
+  // não por piso: o perímetro é a pegada do local, não de um andar.
+  const resumoPorEndereco = useMemo(() => {
+    const resumo = new Map<string, { inventariados: number; comGps: number; valor: number }>();
+    sourceAssets.forEach(a => {
+      if (!isConferido(a)) return;
+      const local = a._localMaster || a.endereco || 'SEM LOCAL';
+      const atual = resumo.get(local) ?? { inventariados: 0, comGps: 0, valor: 0 };
+      atual.inventariados += 1;
+      if (hasMapCoords(a)) atual.comGps += 1;
+      atual.valor += valorDoAtivo(a);
+      resumo.set(local, atual);
+    });
+    return resumo;
+  }, [sourceAssets]);
+
+  const enderecos = useMemo(
+    () =>
+      Array.from(resumoPorEndereco.entries())
+        .map(([local, dados]) => ({ local, ...dados }))
+        .sort((a, b) => b.comGps - a.comGps || a.local.localeCompare(b.local)),
+    [resumoPorEndereco]
+  );
+
+  const assetsDoEndereco = useMemo(() => {
+    let base = sourceAssets.filter(isConferido);
+    if (selectedOrigin !== 'ALL') base = base.filter(a => a._origemTransacao === selectedOrigin);
+    if (selectedLocation !== 'ALL') {
+      base = base.filter(a => (a._localMaster || a.endereco) === selectedLocation);
+    }
+    return base;
+  }, [sourceAssets, selectedOrigin, selectedLocation]);
+
+  const geojsonPerimetro = useMemo(() => {
+    const grupos = new Map<string, { pontos: Array<{ lat: number; lng: number }>; valor: number }>();
+    assetsDoEndereco.forEach(a => {
+      const gps = mapPointOf(a);
+      if (!gps) return;
+      const local = a._localMaster || a.endereco || 'SEM LOCAL';
+      const grupo = grupos.get(local) ?? { pontos: [], valor: 0 };
+      grupo.pontos.push({ lat: gps.lat, lng: gps.lng });
+      grupo.valor += valorDoAtivo(a);
+      grupos.set(local, grupo);
+    });
+
+    const features: maplibregl.GeoJSONFeature[] = [];
+    grupos.forEach((dados, local) => {
+      const poligono = perimetroDoEndereco(dados.pontos);
+      if (!poligono) return;
+      features.push({
+        type: 'Feature',
+        geometry: poligono.geometry,
+        properties: {
+          location: local,
+          area: areaDoPerimetroM2(poligono),
+          count: dados.pontos.length,
+          value: dados.valor
+        }
+      } as unknown as maplibregl.GeoJSONFeature);
+    });
+
+    return { type: 'FeatureCollection', features };
+  }, [assetsDoEndereco]);
+
+  const resumoDoPerimetro = useMemo(() => {
+    let area = 0;
+    let ativosNoPerimetro = 0;
+    let inventariados = 0;
+    let valor = 0;
+    geojsonPerimetro.features.forEach(f => {
+      const atributos = (f.properties ?? {}) as Record<string, unknown>;
+      area += Number(atributos.area) || 0;
+      ativosNoPerimetro += Number(atributos.count) || 0;
+      valor += Number(atributos.value) || 0;
+      const dados = resumoPorEndereco.get(String(atributos.location ?? ''));
+      if (dados) inventariados += dados.inventariados;
+    });
+    return { area, ativosNoPerimetro, inventariados, valor, enderecos: geojsonPerimetro.features.length };
+  }, [geojsonPerimetro, resumoPorEndereco]);
+
   const geojsonGrid = useMemo(() => {
     if (heatmapMode !== 'GRID') return { type: 'FeatureCollection', features: [] };
     const features = gridData.map(cell => ({
@@ -292,7 +392,45 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     if (mapReady) {
       renderMapDataRef.current();
     }
-  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid]);
+  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid, geojsonPerimetro]);
+
+  // Enquadrar o perímetro do endereço escolhido (ou todos, em «TODOS»).
+  const enquadramentoRef = useRef('');
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!mapReady || !map || heatmapMode !== 'ADDRESS') return;
+    const features = geojsonPerimetro.features;
+    if (features.length === 0) return;
+
+    const chave = `${selectedLocation}|${features.length}|${sourceAssets.length}`;
+    if (enquadramentoRef.current === chave) return;
+
+    let minLng = Infinity;
+    let minLat = Infinity;
+    let maxLng = -Infinity;
+    let maxLat = -Infinity;
+    features.forEach(f => {
+      const anel = (f.geometry as unknown as { coordinates?: number[][][] }).coordinates?.[0] ?? [];
+      anel.forEach(([lng, lat]) => {
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+        minLng = Math.min(minLng, lng);
+        minLat = Math.min(minLat, lat);
+        maxLng = Math.max(maxLng, lng);
+        maxLat = Math.max(maxLat, lat);
+      });
+    });
+    if (![minLng, minLat, maxLng, maxLat].every(Number.isFinite)) return;
+
+    try {
+      map.fitBounds(
+        [[minLng, minLat], [maxLng, maxLat]],
+        { padding: { top: 160, bottom: 160, left: 60, right: 60 }, maxZoom: 19, duration: 700 }
+      );
+      enquadramentoRef.current = chave;
+    } catch (err) {
+      logger.warn('>>> [MAP] Falha ao enquadrar o perímetro do endereço:', err);
+    }
+  }, [mapReady, heatmapMode, selectedLocation, geojsonPerimetro, sourceAssets]);
 
   const renderMapData = () => {
     if (!mapInstance.current || !mapReady) return;
@@ -318,6 +456,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         map.addSource('grid-source', { type: 'geojson', data: geojsonGrid as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
       }
 
+      // Perímetro do endereço: polígono por local (nuvem convexa + folga).
+      if (map.getSource('perimeter-source')) {
+        (map.getSource('perimeter-source') as maplibregl.GeoJSONSource).setData(geojsonPerimetro as unknown as maplibregl.GeoJSONSourceSpecification['data']);
+      } else {
+        map.addSource('perimeter-source', { type: 'geojson', data: geojsonPerimetro as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
+      }
+
       // 2. Gerenciar Camada de Perímetros (Retalhos de Auditoria - BASE)
       // Visível se houver dados de área, independente do modo, para coexistência conforme solicitado
       if (!map.getLayer('area-layer')) {
@@ -332,7 +477,40 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           }
         });
       }
-      map.setLayoutProperty('area-layer', 'visibility', geojsonArea.features.length > 0 ? 'visible' : 'none');
+      map.setLayoutProperty(
+        'area-layer',
+        'visibility',
+        heatmapMode !== 'ADDRESS' && geojsonArea.features.length > 0 ? 'visible' : 'none'
+      );
+
+      // 2-B. Contorno e preenchimento do perímetro do endereço.
+      if (!map.getLayer('perimeter-fill')) {
+        map.addLayer({
+          id: 'perimeter-fill',
+          type: 'fill',
+          source: 'perimeter-source',
+          paint: {
+            'fill-color': '#22d3ee',
+            'fill-opacity': 0.1
+          }
+        });
+      }
+      if (!map.getLayer('perimeter-line')) {
+        map.addLayer({
+          id: 'perimeter-line',
+          type: 'line',
+          source: 'perimeter-source',
+          paint: {
+            'line-color': '#22d3ee',
+            'line-width': 2,
+            'line-dasharray': [2, 1.5]
+          }
+        });
+      }
+      const perimetroVisivel =
+        heatmapMode === 'ADDRESS' && geojsonPerimetro.features.length > 0 ? 'visible' : 'none';
+      map.setLayoutProperty('perimeter-fill', 'visibility', perimetroVisivel);
+      map.setLayoutProperty('perimeter-line', 'visibility', perimetroVisivel);
 
       // 3. Gerenciar Camadas de Calor / Grade (SOBREPOSIÇÃO)
       const overlayLayers = ['heatmap-layer', 'grid-layer'];
@@ -340,13 +518,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         if (map.getLayer(lyr)) map.setLayoutProperty(lyr, 'visibility', 'none');
       });
 
-      if (heatmapMode === 'DENSITY' || heatmapMode === 'VALUE') {
-        const gpuFilter: maplibregl.FilterSpecification = [
+      if (heatmapMode === 'DENSITY' || heatmapMode === 'VALUE' || heatmapMode === 'ADDRESS') {
+        // O perímetro do endereço é a pegada do local: não se recorta por piso.
+        const gpuFilter = [
           'all',
-          ['==', ['get', 'id_andar'], selectedFloor],
+          ...(heatmapMode === 'ADDRESS' ? [] : [['==', ['get', 'id_andar'], selectedFloor]]),
           selectedOrigin !== 'ALL' ? ['==', ['get', 'origin'], selectedOrigin] : true,
           selectedLocation !== 'ALL' ? ['==', ['get', 'location'], selectedLocation] : true
-        ] as maplibregl.FilterSpecification;
+        ] as unknown as maplibregl.FilterSpecification;
 
         if (!map.getLayer('heatmap-layer')) {
           map.addLayer({
@@ -593,6 +772,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           {/* Segmented Control (CALOR, GRADE, ÁREA, VALOR) */}
           <div className="bg-[#1E293B]/90 backdrop-blur-md p-1 rounded-xl shadow-2xl border border-white/5 flex items-center ml-2">
             {[
+              { id: 'ADDRESS', label: 'Endereço', icon: Hexagon },
               { id: 'DENSITY', label: 'Calor', icon: Flame },
               { id: 'GRID', label: 'Grade', icon: Box },
               { id: 'AREA', label: 'Área', icon: MapIcon },
@@ -600,7 +780,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             ].map((mode) => (
               <button
                 key={mode.id}
-                onClick={() => setHeatmapMode(mode.id as 'DENSITY' | 'VALUE' | 'AREA' | 'GRID')}
+                onClick={() => setHeatmapMode(mode.id as 'DENSITY' | 'VALUE' | 'AREA' | 'GRID' | 'ADDRESS')}
                 className={`px-3 sm:px-4 py-2 rounded-lg text-[9px] font-bold uppercase tracking-widest transition-all flex items-center space-x-2 ${
                   heatmapMode === mode.id 
                     ? 'bg-white text-[#0F172A] shadow-md scale-[1.02]' 
@@ -633,6 +813,44 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           <ChevronDown size={12} className="text-white/40" />
         </button>
       </div>
+
+      {/* Endereços do inventário em andamento: a vista de calor é recortada
+          pelo perímetro do endereço escolhido. */}
+      {heatmapMode === 'ADDRESS' && enderecos.length > 0 && (
+        <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
+          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 pointer-events-auto">
+            <button
+              onClick={() => setSelectedLocation('ALL')}
+              className={`shrink-0 px-4 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all active:scale-95 ${
+                selectedLocation === 'ALL'
+                  ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE]'
+                  : 'bg-[#1E293B]/90 text-white/50 border-white/10'
+              }`}
+            >
+              Todos os endereços
+            </button>
+            {enderecos.map(endereco => (
+              <button
+                key={endereco.local}
+                onClick={() => setSelectedLocation(endereco.local)}
+                title={`${endereco.comGps} de ${endereco.inventariados} conferidos com GPS`}
+                className={`shrink-0 flex items-center space-x-2 pl-4 pr-3 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all active:scale-95 ${
+                  selectedLocation === endereco.local
+                    ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE]'
+                    : 'bg-[#1E293B]/90 text-white/50 border-white/10'
+                }`}
+              >
+                <span className="max-w-[150px] truncate">{endereco.local}</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[8px] ${
+                  selectedLocation === endereco.local ? 'bg-[#0F172A]/15' : 'bg-white/10'
+                }`}>
+                  {endereco.comGps}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Botão de Informações (Canto Inferior Direito) */}
       <div className="absolute bottom-10 right-6 z-[1001] flex flex-col space-y-3">
@@ -758,6 +976,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               <div className="absolute -top-12 -left-12 w-32 h-32 bg-[#3B82F6]/5 blur-[60px] rounded-full" />
               
               <div className={`absolute top-0 left-0 w-full h-1 ${
+                heatmapMode === 'ADDRESS' ? 'bg-cyan-400' :
                 heatmapMode === 'VALUE' ? 'bg-[#3B82F6]' : 
                 heatmapMode === 'AREA' ? 'bg-emerald-500' : 
                 heatmapMode === 'DENSITY' ? 'bg-orange-500' :
@@ -773,19 +992,22 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
               <div className="flex items-center space-x-3 mb-4">
                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                  heatmapMode === 'ADDRESS' ? 'bg-cyan-400/20 text-cyan-300' :
                   heatmapMode === 'VALUE' ? 'bg-[#3B82F6]/20 text-[#3B82F6]' : 
                   heatmapMode === 'AREA' ? 'bg-emerald-500/20 text-emerald-400' :
                   heatmapMode === 'DENSITY' ? 'bg-orange-500/20 text-orange-400' :
                   'bg-blue-500/20 text-blue-400'
                 }`}>
-                  {heatmapMode === 'VALUE' ? <Activity size={20} strokeWidth={2} /> : 
+                  {heatmapMode === 'ADDRESS' ? <Hexagon size={20} strokeWidth={2} /> :
+                   heatmapMode === 'VALUE' ? <Activity size={20} strokeWidth={2} /> : 
                    heatmapMode === 'AREA' ? <MapIcon size={20} strokeWidth={2} /> :
                    heatmapMode === 'DENSITY' ? <Flame size={20} strokeWidth={2} /> :
                    <Layers size={20} strokeWidth={2} />}
                 </div>
                 <div className="flex flex-col">
                   <h3 className="text-lg font-semibold text-white tracking-tight leading-none">
-                    {heatmapMode === 'VALUE' ? 'Concentração Financeira' : 
+                    {heatmapMode === 'ADDRESS' ? 'Perímetro do Endereço' :
+                     heatmapMode === 'VALUE' ? 'Concentração Financeira' : 
                      heatmapMode === 'AREA' ? 'Área Ocupada por Localidade' :
                      heatmapMode === 'DENSITY' ? 'Mapa de Calor (Densidade)' :
                      'Densidade de Ativos'}
@@ -798,26 +1020,44 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-1 flex flex-col">
                   <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">Ativos</span>
                   <span className="text-xl font-bold text-white">
-                    {filteredAssets.filter(hasMapCoords).length}
+                    {heatmapMode === 'ADDRESS'
+                      ? resumoDoPerimetro.ativosNoPerimetro
+                      : filteredAssets.filter(hasMapCoords).length}
                   </span>
                 </div>
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-[1.5] flex flex-col">
                   <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">Valor Total</span>
                   <span className="text-xl font-bold text-[#3B82F6]">
-                    {totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })}
+                    {(heatmapMode === 'ADDRESS' ? resumoDoPerimetro.valor : totalValue)
+                      .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })}
                   </span>
                 </div>
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-1 flex flex-col">
                   <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">Locais</span>
                   <span className="text-xl font-bold text-emerald-400">
-                    {geojsonArea.features.length}
+                    {heatmapMode === 'ADDRESS' ? resumoDoPerimetro.enderecos : geojsonArea.features.length}
                   </span>
                 </div>
               </div>
 
+              {heatmapMode === 'ADDRESS' && (
+                <div className="flex items-center justify-between mb-6 px-1 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                  <span>
+                    Inventariados no endereço{' '}
+                    <span className="text-white">{resumoDoPerimetro.inventariados}</span>
+                  </span>
+                  <span>
+                    Área do perímetro{' '}
+                    <span className="text-cyan-300">{formatarArea(resumoDoPerimetro.area)}</span>
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between pt-4 border-t border-slate-800">
                 <p className="text-xs text-slate-500 leading-tight opacity-70 max-w-[70%]">
-                  {heatmapMode === 'VALUE' 
+                  {heatmapMode === 'ADDRESS'
+                    ? 'Perímetro do endereço: nuvem convexa dos pontos lidos no campo, com folga de 10 m (círculo quando há menos de 3 leituras). O calor mostra a densidade dos ativos inventariados dentro dele.'
+                    : heatmapMode === 'VALUE' 
                     ? 'Calor representa o valor acumulado. Áreas vermelhas indicam concentração de capital.'
                     : heatmapMode === 'AREA'
                     ? 'Polígonos de ocupação baseados na dispersão física dos ativos.'

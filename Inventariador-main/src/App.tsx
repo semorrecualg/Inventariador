@@ -8461,6 +8461,8 @@ useEffect(() => {
               assets={selectedUnit ? filteredAssetsByUnit : inventory.assets} 
               onBack={popScreen} 
               databaseMode={databaseMode} 
+              tenantid={currentTenantid || user?.tenantid}
+              filial={selectedUnit || undefined}
               onSelectLocation={(loc) => {
                 setInventoryLocation(loc);
                 pushScreen(AppScreen.INVENTORY);
