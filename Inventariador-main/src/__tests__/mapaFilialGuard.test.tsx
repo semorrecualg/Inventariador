@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import AssetMap from '../components/AssetMap';
 import { AppScreen, DatabaseMode, type Asset } from '../types';
-import { pathToScreen } from '../router/routes';
+import { telaDoEstado } from '../router/routes';
 
 const estado = vi.hoisted(() => ({ mapas: 0 }));
 
@@ -91,10 +91,12 @@ describe('MAPA DE CALOR — guarda de filial no destino', () => {
     expect(estado.mapas).toBe(1);
   });
 
-  it('deep-link `#/map` resolve para a tela guardada', () => {
-    // A rota cai no ASSET_MAP — que tem a guarda acima. Se alguém duplicar a
-    // rota para outra tela, este teste obriga a levar a guarda junto.
-    expect(pathToScreen['/map']).toBe(AppScreen.ASSET_MAP);
+  it('deep-link `#/map` move o estado para a tela guardada', () => {
+    // É este o caminho real do hash até o `screen` (`telaDoEstado`, sem passar
+    // pela `validateAndPushRoute` do pushScreen): cai no ASSET_MAP — que tem a
+    // guarda acima. Se alguém desviar a rota, este teste obriga a levar a
+    // guarda junto.
+    expect(telaDoEstado('#/map')).toBe(AppScreen.ASSET_MAP);
   });
 
   it('o App alimenta a filial da unidade ativa (nunca fixa)', () => {
