@@ -147,4 +147,34 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     expect(screen.queryByText('Configurar Campos')).toBeNull();
     expect(screen.queryByText('Acessos')).toBeNull();
   });
+
+  it('a GESTÃO DA BASE mostra as 5 secções só visuais, sem mexer nas portas', () => {
+    renderPainelCompleto(ADMIN);
+
+    // Cabeçalhos novos: um por secção, sem handler nem navegação.
+    expect(screen.getByText('Base')).toBeTruthy();
+    expect(screen.getByText('Auditoria e rastreio')).toBeTruthy();
+    expect(screen.getByText('Configuração')).toBeTruthy();
+    expect(screen.getByText('Sincronização e integridade')).toBeTruthy();
+    // «Acessos» existe duas vezes: cabeçalho da secção + botão Gerir Usuários.
+    expect(screen.getAllByText('Acessos')).toHaveLength(2);
+
+    // As portas continuam todas presentes e únicas. O Mapa de Calor não
+    // está no overlay — vive só no hub; o Gestor é porta direta da secção Base.
+    expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
+    expect(screen.getByText('ABRIR O GESTOR DE BASE')).toBeTruthy();
+    expect(screen.queryByText('Mapa de Calor')).toBeNull();
+    expect(screen.getByText('Integridade')).toBeTruthy();
+    expect(screen.getByText('Filiais')).toBeTruthy();
+  });
+
+  it('o auditor só vê a secção de auditoria e rastreio', () => {
+    renderPainelCompleto(AUDITOR);
+
+    expect(screen.getByText('Auditoria e rastreio')).toBeTruthy();
+    expect(screen.queryByText('Base')).toBeNull();
+    expect(screen.queryByText('Configuração')).toBeNull();
+    expect(screen.queryByText('Sincronização e integridade')).toBeNull();
+    expect(screen.queryByText('Acessos')).toBeNull();
+  });
 });
