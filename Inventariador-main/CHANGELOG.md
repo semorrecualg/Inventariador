@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — regra única de guardas da GESTÃO DA BASE
+
+- Nova matriz única em `src/utils/gestaoBaseGuards.ts` (documentada em
+  `docs/GESTAO_DA_BASE_GUARDS.md` e travada por
+  `src/__tests__/gestaoBaseGuards.test.ts`): cada porta do overlay, do hub
+  e do contrato tem um guarda nomeado — `MainMenu.tsx` e
+  `WorkContextSelector.tsx` passam a usá-los. Nenhum comportamento muda:
+  as divergências intencionais (DEMO sem Gestor, super-admin sem Gestão e
+  Manutenção) ficam escritas e testadas.
+
 ### Corrigido — contrato volta a dizer PAINEL DE CONTROLE e Gestor sem aninhar
 
 - O último cartão do **CONTRATO DE TRABALHO** (Liberações · admin / master)
