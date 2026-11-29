@@ -34,8 +34,8 @@ vi.mock('../services/sqliteService', () => ({
 
 afterEach(cleanup);
 
-const ADMIN = { id: '1', name: 'Admin', email: 'admin@gbr.com.br', role: 'MASTER' } as User;
-const AUDITOR = { id: '2', name: 'Auditor', email: 'auditor@gbr.com.br', role: 'AUDITOR' } as User;
+const ADMIN = { id: '1', name: 'Admin', email: 'admin@gbr.com.br', role: 'MASTER', tenantid: 'TENANT1' } as User;
+const AUDITOR = { id: '2', name: 'Auditor', email: 'auditor@gbr.com.br', role: 'AUDITOR', tenantid: 'TENANT1' } as User;
 
 const renderPainelCompleto = (user: User, onNavigate = vi.fn()) => {
   render(
@@ -97,15 +97,36 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
   });
 
-  it('«ABRIR O GESTOR DE BASE» é a porta única para o Gestor de Base', async () => {
+  it('«ABRIR O GESTOR DE BASE» é porta direta da GESTÃO DA BASE (sem aninhar)', async () => {
     const onNavigate = renderPainelCompleto(ADMIN);
 
-    fireEvent.click(screen.getByText('Gestão e Manutenção'));
+    // Porta direta no overlay — já não vive dentro da Gestão e Manutenção.
     fireEvent.click(await screen.findByText('ABRIR O GESTOR DE BASE'));
-
-    // Uma só porta: sem o cartão duplicado «Banco de Dados», o atalho do
-    // painel pede o ecrã que é a fonte única dos contadores da base.
     expect(onNavigate).toHaveBeenCalledWith(AppScreen.DATABASE_MANAGER);
+    cleanup();
+
+    // Dentro da Gestão e Manutenção não há mais o botão aninhado: ao abrir
+    // a camada de dados continua a existir UMA só ocorrência (a porta direta
+    // do overlay de trás) — antes havia duas (direta + aninhada).
+    renderPainelCompleto(ADMIN);
+    fireEvent.click(screen.getByText('Gestão e Manutenção'));
+    expect(await screen.findByText('Configuração e Ações do Utilizador')).toBeTruthy();
+    expect(screen.getAllByText('ABRIR O GESTOR DE BASE')).toHaveLength(1);
+  });
+
+  it('MAPA DE CALOR vive só no hub, com a filial e o modo Endereço', async () => {
+    const onNavigate = renderPainelCompleto(ADMIN);
+
+    // No hub, com a filial do contrato no subtítulo.
+    const hub = screen.getByRole('button', { name: /MAPA DE CALOR/i });
+    expect(hub.textContent).toMatch(/010101 CICOPAL GO/);
+    fireEvent.click(hub);
+    expect(onNavigate).toHaveBeenCalledWith(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' });
+    cleanup();
+
+    // Dentro da GESTÃO DA BASE não há Mapa de Calor.
+    renderPainelCompleto(ADMIN);
+    expect(screen.queryByText('Perímetro do endereço')).toBeNull();
   });
 
   it('abre Auditoria e Concordância a partir do hub', async () => {
@@ -139,9 +160,11 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     // «Acessos» existe duas vezes: cabeçalho da secção + botão Gerir Usuários.
     expect(screen.getAllByText('Acessos')).toHaveLength(2);
 
-    // As portas continuam todas presentes e únicas.
+    // As portas continuam todas presentes e únicas. O Mapa de Calor não
+    // está no overlay — vive só no hub; o Gestor é porta direta da secção Base.
     expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
-    expect(screen.getByText('Mapa de Calor')).toBeTruthy();
+    expect(screen.getByText('ABRIR O GESTOR DE BASE')).toBeTruthy();
+    expect(screen.queryByText('Mapa de Calor')).toBeNull();
     expect(screen.getByText('Integridade')).toBeTruthy();
     expect(screen.getByText('Filiais')).toBeTruthy();
   });

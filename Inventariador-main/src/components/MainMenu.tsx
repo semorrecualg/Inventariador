@@ -519,7 +519,8 @@ const MainMenu: React.FC<MainMenuProps> = ({
         {/* Mapa de calor do inventário em andamento: o hub já entra com a
             FILIAL escolhida no contrato de trabalho, por isso o perímetro, o
             calor e as contagens são os daquela filial — os ativos
-            inventariados e a posição GPS lida no campo. */}
+            inventariados e a posição GPS lida no campo. Só no hub, nunca na
+            GESTÃO DA BASE. */}
         {(isAuditor || isAdmin) && (
         <button
           onClick={() => handleModuleNavigation(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' })}
@@ -576,13 +577,9 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </div>
             
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">
-              {/* GESTÃO DA BASE (card único), em 5 secções só visuais: BASE ·
-                  SINCRONIZAÇÃO E INTEGRIDADE · AUDITORIA E RASTREIO ·
-                  CONFIGURAÇÃO · ACESSOS. Os botões e guardas abaixo estão
-                  intocados — só a ordem e os cabeçalhos mudaram. A única porta
-                  para a Gestão e Manutenção e para a Auditoria continua aqui;
-                  o Gestor de Base chega-se por BASE → ABRIR O GESTOR DE BASE
-                  (porta única, sem cartão duplicado). */}
+              {/* GESTÃO DA BASE em 5 secções só visuais (só ordem e cabeçalhos;
+                  botões e guardas intocados). O Gestor de Base é porta direta
+                  da secção Base; o Mapa de Calor vive só no hub, nunca aqui. */}
               {(isAdmin || canAccessDatabaseManager(user)) && (<>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Base</p>
               {isAdmin && (
@@ -591,6 +588,16 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Gestão e Manutenção</h4>
                   <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Modo de base, sincronização, backup e limpeza</p>
+                </div>
+              </button>
+              )}
+              {/* Porta direta e única para o Gestor de Base. */}
+              {canAccessDatabaseManager(user) && (
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); }} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Database size={16} /></div>
+                <div className="flex-1">
+                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">ABRIR O GESTOR DE BASE</h4>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Contadores, carga, purga e logs SRE</p>
                 </div>
               </button>
               )}
@@ -633,17 +640,6 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
-
-              {/* Mapa de calor do inventário em andamento: perímetro do endereço
-                  (GPS dos ativos) e densidade dentro dele. Só leitura, por isso
-                  abre também para o auditor. */}
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' }); }} className="w-full flex items-center p-4 bg-white border border-cyan-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-cyan-50 text-cyan-600 rounded-lg flex items-center justify-center mr-4 border border-cyan-100"><Flame size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Mapa de Calor</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Perímetro do endereço · inventário em andamento</p>
-                </div>
-              </button>
 
               {isAdmin && (<>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Configuração</p>
@@ -1031,25 +1027,6 @@ const MainMenu: React.FC<MainMenuProps> = ({
                   )}
                 </div>
               </div>
-
-              <button 
-                onClick={() => { 
-                  setIsDataMenuOpen(false); 
-                  setIsAdminMenuOpen(false);
-                  onNavigate(AppScreen.DATABASE_MANAGER); 
-                }} 
-                className="w-full flex items-center p-5 bg-accent text-white rounded-2xl active:scale-[0.98] transition-all text-left shadow-xl shadow-accent/20 border-2 border-white/20"
-              >
-                <div className="w-12 h-12 bg-white/20 text-white rounded-xl flex items-center justify-center mr-5 shadow-inner"><Database size={24} /></div>
-                <div className="flex-1">
-                  <h4 className="text-sm font-black uppercase tracking-tight">ABRIR O GESTOR DE BASE</h4>
-                  <p className="text-[9px] font-bold text-white/70 uppercase tracking-widest mt-0.5 whitespace-pre-wrap">
-                    Porta única: contadores, carga, purga e logs SRE
-                  </p>
-                </div>
-                <ChevronRight size={20} className="text-white/40" />
-              </button>
-
 
               <button 
                 onClick={async () => { 
