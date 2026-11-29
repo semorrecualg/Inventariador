@@ -160,7 +160,6 @@ encadeados.
 ## 4. O que **não** mudou
 
 - Contratos de isolamento por `tenantid` (chave composta e `onConflict`).
-- Regra fiscal da conta `131105001`.
 - Formato dos ficheiros de backup e chaves de `localStorage`.
 - Fluxo de confirmação, unitização, adoção e exclusão.
 - Nenhuma dependência nova, nenhum `eslint-disable`, nenhum `@ts-ignore`.

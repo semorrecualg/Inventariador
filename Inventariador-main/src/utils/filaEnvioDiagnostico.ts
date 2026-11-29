@@ -13,8 +13,8 @@
  * base e a nuvem; o ecrã do Gestor só mostra as linhas.
  *
  * Os grupos são exclusivos para somarem o total (semChave, fora da sessão,
- * regra fiscal, em recuo, nunca tentado, pronto). As recusas são contadas à
- * parte, porque uma recusa também está em recuo — é a causa, não um grupo.
+ * em recuo, nunca tentado, pronto). As recusas são contadas à parte, porque uma
+ * recusa também está em recuo — é a causa, não um grupo.
  */
 import { sanitizeAssetKey } from './assetKey';
 import { matchUnitKeys } from './schema';
@@ -29,8 +29,6 @@ export interface PendenteDaFila {
   tenantid?: unknown;
   filial?: unknown;
   _unitid?: unknown;
-  contacontabil?: unknown;
-  conta_contabil?: unknown;
   _syncFailAt?: unknown;
   _syncFailReason?: unknown;
 }
@@ -69,7 +67,6 @@ export interface DiagnosticoFila {
   foraDaSessao: number;
   origensForaDaSessao: OrigemForaDaSessao[];
   semChave: number;
-  regraFiscal: number;
   emRecuo: number;
   proximaTentativaEm: number | null;
   nuncaTentados: number;
@@ -110,10 +107,9 @@ const numero = (valor: number): string => valor.toLocaleString('pt-BR');
  * Ordem dos grupos (cada um retira do seguinte):
  *  1. sem chave — nunca pode subir (não há `primarykey` para o upsert);
  *  2. outro contrato/filial — o ciclo filtra por sessão e nunca os vê;
- *  3. regra fiscal 131105001 — marco fiscal sobe como sincronizado sem envio;
- *  4. em recuo — a nuvem recusou e a outbox empurrou a nova tentativa;
- *  5. nunca tentado — sem envelope na outbox nem recusa carimbada;
- *  6. pronto — o próximo ciclo tenta.
+ *  3. em recuo — a nuvem recusou e a outbox empurrou a nova tentativa;
+ *  4. nunca tentado — sem envelope na outbox nem recusa carimbada;
+ *  5. pronto — o próximo ciclo tenta.
  */
 export const diagnosticarPendentes = (input: {
   pendentes: readonly PendenteDaFila[];
@@ -137,7 +133,6 @@ export const diagnosticarPendentes = (input: {
   let naSessao = 0;
   let foraDaSessao = 0;
   let semChave = 0;
-  let regraFiscal = 0;
   let emRecuo = 0;
   let nuncaTentados = 0;
   let recusados = 0;
@@ -165,9 +160,6 @@ export const diagnosticarPendentes = (input: {
     naSessao += 1;
     chavesDaSessao.push(chave);
 
-    const conta = String(registo.contacontabil ?? registo.conta_contabil ?? '').trim();
-    if (conta === '131105001') regraFiscal += 1;
-
     const entrada = outboxPorChave.get(chaveDaOutbox(tenant, chave));
     const motivo = String(registo._syncFailReason ?? '').trim()
       || String(entrada?.last_error ?? '').trim();
@@ -190,7 +182,7 @@ export const diagnosticarPendentes = (input: {
     }
   }
 
-  const prontos = Math.max(0, naSessao - regraFiscal - emRecuo - nuncaTentados);
+  const prontos = Math.max(0, naSessao - emRecuo - nuncaTentados);
 
   return {
     sessao: { tenantid: tenantDaSessao, filial: filialDaSessao },
@@ -200,7 +192,6 @@ export const diagnosticarPendentes = (input: {
     origensForaDaSessao: Array.from(origens, ([origem, total]) => ({ origem, total }))
       .sort((a, b) => b.total - a.total || a.origem.localeCompare(b.origem)),
     semChave,
-    regraFiscal,
     emRecuo,
     proximaTentativaEm,
     nuncaTentados,
@@ -278,11 +269,6 @@ export const formatarDiagnosticoFila = (diag: DiagnosticoFila): DiagnosticoFilaF
       + `${numero(diag.nuncaTentados)} nunca tentado(s)`
     );
 
-    if (diag.regraFiscal > 0) {
-      linhas.push(
-        `[SRE_FILA] ${numero(diag.regraFiscal)} com conta fiscal 131105001 — marco fiscal sobe como sincronizado, sem envio à nuvem.`
-      );
-    }
     if (diag.semChave > 0) {
       linhas.push(
         `[SRE_FILA] ${numero(diag.semChave)} sem chave (primarykey) — não podem ser enviados; corrigir a origem.`

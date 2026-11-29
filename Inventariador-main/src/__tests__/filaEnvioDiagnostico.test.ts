@@ -1,7 +1,7 @@
 // filaEnvioDiagnostico.test.ts — «N por enviar» sem dizer o que prende cada um.
 // O diagnóstico tem de separar os grupos que o operador pode resolver (outro
-// contrato/filial, recusa, recuo, regra fiscal, sem chave) e dizer quando o que
-// falta não são dados na nuvem, mas o selo local.
+// contrato/filial, recusa, recuo, sem chave) e dizer quando o que falta não
+// são dados na nuvem, mas o selo local.
 import { describe, expect, it } from 'vitest';
 import {
   diagnosticarPendentes,
@@ -40,7 +40,6 @@ describe('diagnosticarPendentes — os grupos que explicam a fila', () => {
       _syncFailAt: '2026-11-29T22:00:00.000Z'
     }),
     pendente({ primarykey: 'PK-PRONTO' }),
-    pendente({ primarykey: 'PK-FISCAL', contacontabil: '131105001' }),
     pendente({ primarykey: '', id: '' }),                                     // sem chave
     pendente({ primarykey: 'PK-OUTRO-CONTRATO', tenantid: 'OUTRA' }),
     pendente({ primarykey: 'PK-OUTRA-FILIAL', filial: '020202' }),
@@ -51,15 +50,14 @@ describe('diagnosticarPendentes — os grupos que explicam a fila', () => {
     entrada({ primarykey: 'PK-RECUO', status: 'FALHA', attempts: 3, next_attempt_at: AGORA + 60_000, last_error: 'tempo esgotado' }),
     entrada({ primarykey: 'PK-RECUSA', status: 'FALHA', attempts: 1, next_attempt_at: 0 }),
     entrada({ primarykey: 'PK-PRONTO' }),
-    entrada({ primarykey: 'PK-FISCAL' }),
     entrada({ primarykey: 'PK-FILIAL-EXTENSO' })
   ];
 
   const diag = diagnosticarPendentes({ pendentes, outbox, sessao: SESSAO, agora: AGORA });
 
   it('conta a fila inteira e separa a sessão do resto', () => {
-    expect(diag.total).toBe(9);
-    expect(diag.naSessao).toBe(6);
+    expect(diag.total).toBe(8);
+    expect(diag.naSessao).toBe(5);
     expect(diag.foraDaSessao).toBe(2);
     expect(diag.semChave).toBe(1);
     expect(diag.origensForaDaSessao).toEqual([
@@ -72,10 +70,9 @@ describe('diagnosticarPendentes — os grupos que explicam a fila', () => {
     expect(diag.chavesDaSessao).toContain('PK-FILIAL-EXTENSO');
   });
 
-  it('classifica recuo, recusa, regra fiscal, nunca tentado e pronto', () => {
+  it('classifica recuo, recusa, nunca tentado e pronto', () => {
     expect(diag.emRecuo).toBe(1);
     expect(diag.proximaTentativaEm).toBe(AGORA + 60_000);
-    expect(diag.regraFiscal).toBe(1);
     expect(diag.nuncaTentados).toBe(1);
     expect(diag.recusados).toBe(2); // carimbo no registo + last_error da outbox
     expect(diag.prontos).toBe(3);   // PRONTO, FILIAL-EXTENSO e RECUSA (recuo já passou)
@@ -95,7 +92,7 @@ describe('diagnosticarPendentes — os grupos que explicam a fila', () => {
   });
 
   it('resume a outbox', () => {
-    expect(diag.outbox).toEqual({ total: 5, pendentes: 3, falhas: 2 });
+    expect(diag.outbox).toEqual({ total: 4, pendentes: 2, falhas: 2 });
   });
 
   it('não inventa comparação com a nuvem quando ela não foi feita', () => {

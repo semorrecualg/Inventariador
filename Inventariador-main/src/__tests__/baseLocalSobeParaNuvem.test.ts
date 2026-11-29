@@ -88,4 +88,20 @@ describe('Base Local → Base Oficial', () => {
     expect(ctx.upsert.mock.calls[0][0]).toMatchObject({ primarykey: 'PK-1', status: 'CONFERIDO' });
     await expect(db.local_assets.where('primarykey').equals('PK-1').first()).resolves.toMatchObject({ _is_synced: 1 });
   });
+
+  // A conta 131105001 deixou de ser exceção: não há «sobe como sincronizado sem
+  // enviar». Sobe pela fila normal, com o mesmo payload e o mesmo selo.
+  it('a conta contábil 131105001 sobe como qualquer outro ativo', async () => {
+    ctx.modo = 'SUPABASE';
+    await db.local_assets.put({ ...PENDENTE, contacontabil: '131105001' } as never);
+
+    await expect(processDataSyncQueue()).resolves.toMatchObject({ processedCount: 1 });
+
+    expect(ctx.upsert).toHaveBeenCalledTimes(1);
+    expect(ctx.upsert.mock.calls[0][0]).toMatchObject({
+      primarykey: 'PK-1',
+      contacontabil: '131105001'
+    });
+    await expect(db.local_assets.where('primarykey').equals('PK-1').first()).resolves.toMatchObject({ _is_synced: 1 });
+  });
 });

@@ -911,14 +911,6 @@ const _syncService = {
           remoto
         );
 
-        const contaValue = String(record.contacontabil || (record as unknown as Record<string, unknown>).conta_contabil || '').trim();
-        if (contaValue === '131105001') {
-          // Marcar como sincronizado para pular a repetição na fila sem enviar ao Supabase (Regra Fiscal)
-          syncedPrimaryKeys.push(String(pKey));
-          await markRecordSynced(String(pKey));
-          continue;
-        }
-
         // 3. ISOLAMENTO EM CASO DE FALHA DE REDE OU RLS (401/403) COM TRATAMENTO RESILIENTE
         try {
           if (!supabase) throw new Error("Instância do Supabase indisponível.");

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removido — exceção fiscal da conta 131105001
+
+- **O que era:** um ativo com `contacontabil = '131105001'` nunca subia à
+  nuvem: a fila marcava-o `_is_synced = 1` e seguia, e o ecrã de conferência
+  travava-o localmente e mostrava um aviso de «sincronização em nuvem
+  bloqueada». O registo ficava inventariado aqui e ausente na nuvem, sem erro
+  nenhum a explicar porquê.
+- **Agora:** a exceção não existe em lado nenhum. A conta 131105001 sobe pela
+  mesma fila, com o mesmo payload, as mesmas regras de conflito e o mesmo selo
+  de sincronização de qualquer outro ativo; o filtro/aviso dedicado do cartão
+  de conferência e a classificação «regra fiscal» do diagnóstico saíram. Uma
+  nova carga da base já grava estes ativos como pendentes, como todos os
+  outros.
+- **Testes:** `baseLocalSobeParaNuvem` passa a fixar o envio da conta
+  131105001; `filaEnvioDiagnostico` deixa de ter o grupo fiscal.
+
 ### Adicionado — diagnóstico da fila de envio («N por enviar»)
 
 - **O que era:** o selo e o Gestor de Sincronização mostravam quantos ativos
@@ -16,8 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   esperar, entrar de novo ou corrigir a nuvem.
 - **Agora:** o Gestor de Base tem **DIAGNOSTICAR FILA** (só leitura), que separa
   os pendentes em outro contrato/filial, em recuo (com a hora da próxima
-  tentativa), recusa carimbada (agrupada por motivo), regra fiscal 131105001,
-  sem chave e prontos para o ciclo seguinte. Compara ainda as chaves da sessão
+  tentativa), recusa carimbada (agrupada por motivo), sem chave e prontos para
+  o ciclo seguinte. Compara ainda as chaves da sessão
   com a nuvem: quando todas já lá estão, diz que não há dados em falta — falta o
   selo local, e reenviar só reescreve o mesmo.
 - **Testes:** `filaEnvioDiagnostico` (11) fixa a classificação, a ordem dos
