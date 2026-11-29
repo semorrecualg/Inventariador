@@ -24,7 +24,7 @@ import { isAdminEmail } from '../utils/authUtils';
 import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
 import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
-import { classificarSessao, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
+import { classificarSessao, flagsDeAuthDoCliente, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { matchUnitKeys, normalizeKey } from '../utils/schema';
 import { advanceSyncCheckpoint, computeMaxUpdatedAt } from '../utils/syncCheckpoint';
 import { assetUuid } from './uuidV5';
@@ -480,15 +480,18 @@ function createSupabaseInterceptor(originalClient: any) {
 }
 
 // Blindagem de Instância (Failsafe Guard): Nunca exportamos nulo para evitar Cannot read properties of null (reading 'auth')
+//
+// As flags de autenticação NÃO dependem do modo de base: um cliente criado com
+// `persistSession: false` (o que acontecia ao arrancar em BASE LOCAL) guardava o
+// token da nuvem só em memória e o arranque/atualização seguinte ficava sem
+// sessão — os pedidos chegavam como `anon` (42501). Ver utils/sessaoNuvem.
+const authFlagsDoCliente = flagsDeAuthDoCliente({ temCredenciaisDoBuild: !isInternalMode });
+
 const rawSupabase = createClient(supabaseUrl, supabaseAnonKey, {
   db: {
     schema: supabaseSchema
   },
-  auth: {
-    autoRefreshToken: getDatabaseMode() !== 'INTERNAL',
-    persistSession: getDatabaseMode() !== 'INTERNAL',
-    detectSessionInUrl: getDatabaseMode() !== 'INTERNAL'
-  }
+  auth: authFlagsDoCliente
 });
 
 export const supabase = createSupabaseInterceptor(rawSupabase);
@@ -562,6 +565,9 @@ export const estadoDaSessaoNuvem = async (): Promise<EstadoSessaoNuvem> => {
       'sessão da nuvem'
     );
     return classificarSessao(resultado?.data?.session);
+    // Nota: com as flags de `utils/sessaoNuvem.flagsDeAuthDoCliente` a sessão é
+    // persistida mesmo em BASE LOCAL, por isso este resultado sobrevive ao
+    // reinício da app e ao `getSession()` do arranque.
   } catch {
     return 'indeterminado';
   }

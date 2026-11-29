@@ -32,7 +32,7 @@ import { comTecto, TempoEsgotadoError } from './utils/comTecto';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
 import { isUnitInScope } from './utils/unitScope';
-import { MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
+import { limparLocalStoragePreservandoSessaoNuvem, MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
 import { useSyncStore } from './stores/syncStore';
 import { normalizeSearchFilters } from './utils/consultationFilters';
 import { isAdminUser, userHasPermission } from './services/rbacService';
@@ -7773,8 +7773,14 @@ useEffect(() => {
               logger.info(">>> [SRE Failsafe] Forçando expurgo físico emergencial por travamento de boot...");
               try {
                 // 1. Limpa todas as instâncias de fallback e chaves do localforage/localStorage/sessionStorage
+                //    A sessão da nuvem (`sb-*-auth-token`) fica: a purga é de
+                //    cache, não de conta. Sem isso, reiniciar depois de uma
+                //    atualização obrigava a entrar outra vez na nuvem.
                 await localforage.clear().catch(() => {});
-                localStorage.clear();
+                const sessaoPreservada = limparLocalStoragePreservandoSessaoNuvem();
+                if (sessaoPreservada.length) {
+                  logger.info(`>>> [SRE Failsafe] Sessão da nuvem preservada na purga: ${sessaoPreservada.join(', ')}`);
+                }
                 sessionStorage.clear();
                 
                 // 2. Executa a purga física do banco de dados Dexie de forma limpa

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — sessão da nuvem ficava sem token depois de instalar ou atualizar
+
+- **O que era:** as flags do cliente Supabase (`persistSession`,
+  `autoRefreshToken`, `detectSessionInUrl`) eram calculadas com
+  `getDatabaseMode()` no momento em que o módulo era avaliado. Quem arrancava a
+  app em **Base Local** criava o cliente com as três desligadas: a entrada com a
+  senha da nuvem (ao mudar para **Base Oficial**) ficava só em memória, o token
+  expirava ao fim de ~1 h sem renovação e o arranque seguinte — fechar a app,
+  instalar ou atualizar o APK — já não tinha sessão. O pedido chegava como
+  `anon` e `assets` respondia `42501`.
+- **Agora:** as flags passam por `flagsDeAuthDoCliente` e dependem apenas de o
+  build ter credenciais; o modo de base continua a decidir só para onde vão os
+  dados (`canPushToCloud`). As purgas automáticas de cache (failsafe de arranque
+  e decifra) deixaram de apagar o `sb-<ref>-auth-token`: limpam o estado local e
+  preservam a sessão, que só `signOut()` remove.
+- **Testes:** `sessaoNuvemSobreviveAoModo` (5) fixa a independência do modo e a
+  preservação do token na purga.
+
 ### Corrigido — 42501 do Gestor mandava abrir `assets` a `anon`
 
 - **O que era:** o log do telemóvel mostrava `permission denied for table assets`
