@@ -4,13 +4,23 @@ import maplibregl from 'maplibre-gl';
 import * as turf from '@turf/turf';
 import { Asset, TransactionOrigin, DatabaseMode, type MapHeatmapMode } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Layers, Info, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon } from 'lucide-react';
+import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon } from 'lucide-react';
 import { db } from '../services/sqliteService';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
+import {
+  LAUDO,
+  comprimentoDaEscala,
+  enderecosSemGps,
+  enquadramentoDosPontos,
+  formatarArea,
+  formatarMoeda,
+  nomeDoFicheiroDoLaudo,
+  type PontoDoMapa
+} from '../utils/laudoEndereco';
 
 interface AssetMapProps {
   assets: Asset[];
@@ -38,11 +48,42 @@ const valorDoAtivo = (asset: Asset): number => {
   return Number(raw) || 0;
 };
 
-/** Área legível: metros quadrados até 1 ha, hectares acima disso. */
-const formatarArea = (m2: number): string =>
-  m2 >= 10000
-    ? `${(m2 / 10000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha`
-    : `${Math.round(m2).toLocaleString('pt-BR')} m²`;
+/** Texto que cabe na largura dada, com reticências (texto do laudo em canvas). */
+const truncarNoCanvas = (
+  ctx: CanvasRenderingContext2D,
+  texto: string,
+  larguraMax: number
+): string => {
+  if (ctx.measureText(texto).width <= larguraMax) return texto;
+  let cortado = texto;
+  while (cortado.length > 1 && ctx.measureText(`${cortado}…`).width > larguraMax) {
+    cortado = cortado.slice(0, -1);
+  }
+  return `${cortado}…`;
+};
+
+/** Rectângulo arredondado desenhado à mão (não depende de `ctx.roundRect`). */
+const retanguloArredondado = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  largura: number,
+  altura: number,
+  raio: number
+) => {
+  const r = Math.min(raio, largura / 2, altura / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + largura - r, y);
+  ctx.quadraticCurveTo(x + largura, y, x + largura, y + r);
+  ctx.lineTo(x + largura, y + altura - r);
+  ctx.quadraticCurveTo(x + largura, y + altura, x + largura - r, y + altura);
+  ctx.lineTo(x + r, y + altura);
+  ctx.quadraticCurveTo(x, y + altura, x, y + altura - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+};
 
 
 const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode }) => {
@@ -50,6 +91,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
   const [showInfo, setShowInfo] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [selectedOrigin, setSelectedOrigin] = useState<TransactionOrigin | 'ALL'>('ALL');
   const [selectedLocation, setSelectedLocation] = useState<string | 'ALL'>('ALL');
@@ -75,6 +117,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   }, [assets, tenantid, filial, dexieAssets.length]);
   
   const sourceAssets = dexieAssets.length > 0 ? dexieAssets : assets;
+
+  // Endereço escolhido sem uma única leitura GPS: a vista NÃO se recorta por
+  // ele. Recortar deixava o mapa sem perímetro e sem calor — uma vista vazia
+  // que parecia falha. Os chips desses endereços ficam desactivados.
+  const enderecoSelecionadoSemGps = useMemo(() => {
+    if (selectedLocation === 'ALL') return false;
+    return !sourceAssets.some(
+      asset =>
+        isConferido(asset) &&
+        (asset._localMaster || asset.endereco || 'SEM LOCAL') === selectedLocation &&
+        hasMapCoords(asset)
+    );
+  }, [sourceAssets, selectedLocation]);
 
   const initMapRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -157,12 +212,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     if (selectedOrigin !== 'ALL') {
       filtered = filtered.filter(a => a._origemTransacao === selectedOrigin);
     }
-    if (selectedLocation !== 'ALL') {
+    if (selectedLocation !== 'ALL' && !enderecoSelecionadoSemGps) {
       filtered = filtered.filter(a => (a._localMaster || a.endereco) === selectedLocation);
     }
 
     return filtered;
-  }, [sourceAssets, selectedOrigin, selectedLocation, selectedFloor]);
+  }, [sourceAssets, selectedOrigin, selectedLocation, selectedFloor, enderecoSelecionadoSemGps]);
 
   const gridData = useMemo(() => {
     if (heatmapMode !== 'GRID' || filteredAssets.length === 0) return [];
@@ -310,14 +365,18 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     [resumoPorEndereco]
   );
 
+  // Inventário todo sem uma única leitura: mostrar o aviso em vez de chips
+  // todos desactivados.
+  const semGpsEmTodos = enderecos.length > 0 && enderecosSemGps(enderecos).length === enderecos.length;
+
   const assetsDoEndereco = useMemo(() => {
     let base = sourceAssets.filter(isConferido);
     if (selectedOrigin !== 'ALL') base = base.filter(a => a._origemTransacao === selectedOrigin);
-    if (selectedLocation !== 'ALL') {
+    if (selectedLocation !== 'ALL' && !enderecoSelecionadoSemGps) {
       base = base.filter(a => (a._localMaster || a.endereco) === selectedLocation);
     }
     return base;
-  }, [sourceAssets, selectedOrigin, selectedLocation]);
+  }, [sourceAssets, selectedOrigin, selectedLocation, enderecoSelecionadoSemGps]);
 
   const geojsonPerimetro = useMemo(() => {
     const grupos = new Map<string, { pontos: Array<{ lat: number; lng: number }>; valor: number }>();
@@ -676,6 +735,261 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return [sumLat / validPoints.length, sumLng / validPoints.length] as [number, number];
   }, [filteredAssets]);
 
+  /**
+   * Laudo do endereço em PNG: perímetro + calor + resumo, para anexar ao
+   * relatório. Desenhado a partir do GeoJSON do mapa, não das tiles do OSM —
+   * sai igual com o aparelho offline e sem risco de canvas contaminado.
+   */
+  const descarregarLaudo = () => {
+    if (isExporting) return;
+    const features = geojsonPerimetro.features;
+    if (features.length === 0) return;
+
+    setIsExporting(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = LAUDO.largura;
+      canvas.height = LAUDO.altura;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D indisponível');
+
+      const agora = new Date();
+      const localDoLaudo = selectedLocation === 'ALL' ? 'Todos os endereços' : selectedLocation;
+      const resumo = resumoDoPerimetro;
+      const doEndereco =
+        selectedLocation === 'ALL' ? null : resumoPorEndereco.get(selectedLocation) ?? null;
+
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(0, 0, LAUDO.largura, LAUDO.altura);
+      ctx.fillStyle = '#22D3EE';
+      ctx.fillRect(0, 0, LAUDO.largura, 8);
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+      ctx.fillText('LAUDO DE INVENTÁRIO · PERÍMETRO DO ENDEREÇO', LAUDO.margem, 78);
+
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '800 46px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        truncarNoCanvas(ctx, localDoLaudo, LAUDO.largura - LAUDO.margem * 2 - 240),
+        LAUDO.margem,
+        140
+      );
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '500 20px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        `${agora.toLocaleDateString('pt-BR')} · ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${APP_VERSION_LABEL}`,
+        LAUDO.margem,
+        178
+      );
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        `${resumo.enderecos} ${resumo.enderecos === 1 ? 'endereço' : 'endereços'} com perímetro`,
+        LAUDO.largura - LAUDO.margem,
+        178
+      );
+      ctx.textAlign = 'left';
+
+      const areaMapa = {
+        x: LAUDO.margem,
+        y: 214,
+        largura: LAUDO.largura - LAUDO.margem * 2,
+        altura: 630
+      };
+      ctx.fillStyle = '#101B2D';
+      retanguloArredondado(ctx, areaMapa.x, areaMapa.y, areaMapa.largura, areaMapa.altura, 24);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const anelDoFeature = (feature: maplibregl.GeoJSONFeature): number[][] =>
+        (feature.geometry as unknown as { coordinates?: number[][][] }).coordinates?.[0] ?? [];
+
+      const pontosDoPerimetro: PontoDoMapa[] = [];
+      features.forEach(feature => {
+        anelDoFeature(feature).forEach(([lng, lat]) => {
+          if (Number.isFinite(lat) && Number.isFinite(lng)) pontosDoPerimetro.push({ lat, lng });
+        });
+      });
+
+      const pontosDosAtivos: PontoDoMapa[] = [];
+      assetsDoEndereco.forEach(asset => {
+        const gps = mapPointOf(asset);
+        if (gps) pontosDosAtivos.push({ lat: gps.lat, lng: gps.lng });
+      });
+
+      const enquadramento = enquadramentoDosPontos(
+        [...pontosDoPerimetro, ...pontosDosAtivos],
+        areaMapa,
+        { margemPx: 56, vaoMinimoM: 80 }
+      );
+
+      if (enquadramento) {
+        ctx.save();
+        retanguloArredondado(ctx, areaMapa.x, areaMapa.y, areaMapa.largura, areaMapa.altura, 24);
+        ctx.clip();
+
+        // Calor: um gradiente aditivo por ativo conferido com GPS; a
+        // sobreposição é a densidade, a mesma leitura do heatmap da vista.
+        const raioCalor = Math.max(26, Math.min(64, 1200 / Math.max(1, pontosDosAtivos.length)));
+        ctx.globalCompositeOperation = 'lighter';
+        pontosDosAtivos.forEach(ponto => {
+          const p = enquadramento.projetar(ponto);
+          const gradiente = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, raioCalor);
+          gradiente.addColorStop(0, 'rgba(255, 148, 74, 0.50)');
+          gradiente.addColorStop(0.5, 'rgba(239, 68, 68, 0.20)');
+          gradiente.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = gradiente;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, raioCalor, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalCompositeOperation = 'source-over';
+
+        features.forEach(feature => {
+          const anel = anelDoFeature(feature);
+          if (anel.length < 3) return;
+
+          ctx.beginPath();
+          anel.forEach(([lng, lat], indice) => {
+            const p = enquadramento.projetar({ lat, lng });
+            if (indice === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.10)';
+          ctx.fill();
+          ctx.strokeStyle = '#22D3EE';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          const rotulo = String((feature.properties as Record<string, unknown> | null)?.location ?? '');
+          if (rotulo) {
+            const centro = enquadramento.projetar({
+              lat: anel.reduce((soma, [, lat]) => soma + lat, 0) / anel.length,
+              lng: anel.reduce((soma, [lng]) => soma + lng, 0) / anel.length
+            });
+            ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = '#A5F3FC';
+            ctx.textAlign = 'center';
+            ctx.fillText(truncarNoCanvas(ctx, rotulo, 260), centro.x, centro.y);
+            ctx.textAlign = 'left';
+          }
+        });
+
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+        pontosDosAtivos.forEach(ponto => {
+          const p = enquadramento.projetar(ponto);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        const barra = comprimentoDaEscala(enquadramento.metrosPorPixel, 180);
+        const baseX = areaMapa.x + 32;
+        const baseY = areaMapa.y + areaMapa.altura - 30;
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.75)';
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.lineTo(baseX + barra.pixels, baseY);
+        ctx.moveTo(baseX, baseY - 6);
+        ctx.lineTo(baseX, baseY + 6);
+        ctx.moveTo(baseX + barra.pixels, baseY - 6);
+        ctx.lineTo(baseX + barra.pixels, baseY + 6);
+        ctx.stroke();
+        ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`${barra.metros} m`, baseX, baseY - 14);
+
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '600 20px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          'Sem posições GPS para desenhar o perímetro',
+          areaMapa.x + areaMapa.largura / 2,
+          areaMapa.y + areaMapa.altura / 2
+        );
+        ctx.textAlign = 'left';
+      }
+
+      const cartoes = [
+        { rotulo: 'ATIVOS NO PERÍMETRO', valor: String(resumo.ativosNoPerimetro) },
+        {
+          rotulo: 'INVENTARIADOS NO ENDEREÇO',
+          valor: String(doEndereco ? doEndereco.inventariados : resumo.inventariados)
+        },
+        { rotulo: 'ÁREA DO PERÍMETRO', valor: formatarArea(resumo.area) },
+        { rotulo: 'VALOR INVENTARIADO', valor: formatarMoeda(resumo.valor) }
+      ];
+      const espaco = 20;
+      const larguraCartao =
+        (LAUDO.largura - LAUDO.margem * 2 - espaco * (cartoes.length - 1)) / cartoes.length;
+      const yCartoes = areaMapa.y + areaMapa.altura + 40;
+      const alturaCartao = 132;
+      cartoes.forEach((cartao, indice) => {
+        const x = LAUDO.margem + indice * (larguraCartao + espaco);
+        ctx.fillStyle = '#16233A';
+        retanguloArredondado(ctx, x, yCartoes, larguraCartao, alturaCartao, 20);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+        ctx.fillText(truncarNoCanvas(ctx, cartao.rotulo, larguraCartao - 40), x + 20, yCartoes + 44);
+
+        ctx.fillStyle = indice === 3 ? '#60A5FA' : '#F8FAFC';
+        ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+        ctx.fillText(truncarNoCanvas(ctx, cartao.valor, larguraCartao - 40), x + 20, yCartoes + 94);
+      });
+
+      const semLeitura = doEndereco ? doEndereco.inventariados - doEndereco.comGps : 0;
+      ctx.fillStyle = '#64748B';
+      ctx.font = '500 15px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        truncarNoCanvas(
+          ctx,
+          'Perímetro: nuvem convexa das posições lidas no campo com folga de 10 m; círculo de 12 m quando há menos de 3 leituras. Calor = densidade dos ativos conferidos.',
+          LAUDO.largura - LAUDO.margem * 2
+        ),
+        LAUDO.margem,
+        LAUDO.altura - 76
+      );
+      ctx.fillText(
+        semLeitura > 0
+          ? `${semLeitura} conferido(s) deste endereço ainda sem GPS não entram no perímetro.`
+          : 'Todos os conferidos deste endereço têm posição GPS.',
+        LAUDO.margem,
+        LAUDO.altura - 46
+      );
+
+      canvas.toBlob(blob => {
+        setIsExporting(false);
+        if (!blob) {
+          logger.warn('>>> [MAP] Laudo do endereço: PNG vazio, nada foi descarregado.');
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = nomeDoFicheiroDoLaudo(localDoLaudo, agora);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }, 'image/png');
+    } catch (err) {
+      setIsExporting(false);
+      logger.error('>>> [MAP] Falha ao gerar o laudo do endereço:', err);
+    }
+  };
+
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F172A] overflow-hidden relative font-sans text-white">
       {/* Mapa Fullscreen Container */}
@@ -818,7 +1132,21 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
       {/* Endereços do inventário em andamento: a vista de calor é recortada
           pelo perímetro do endereço escolhido. */}
-      {heatmapMode === 'ADDRESS' && enderecos.length > 0 && (
+      {heatmapMode === 'ADDRESS' && semGpsEmTodos && (
+        <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
+          <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
+              Sem leituras GPS neste inventário
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
+              {enderecos.length} endereço(s) conferido(s), nenhum com posição gravada. O perímetro
+              aparece assim que uma conferência gravar GPS — a vista não abre vazia.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {heatmapMode === 'ADDRESS' && enderecos.length > 0 && !semGpsEmTodos && (
         <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 pointer-events-auto">
             <button
@@ -831,31 +1159,52 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             >
               Todos os endereços
             </button>
-            {enderecos.map(endereco => (
-              <button
-                key={endereco.local}
-                onClick={() => setSelectedLocation(endereco.local)}
-                title={`${endereco.comGps} de ${endereco.inventariados} conferidos com GPS`}
-                className={`shrink-0 flex items-center space-x-2 pl-4 pr-3 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all active:scale-95 ${
-                  selectedLocation === endereco.local
-                    ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE]'
-                    : 'bg-[#1E293B]/90 text-white/50 border-white/10'
-                }`}
-              >
-                <span className="max-w-[150px] truncate">{endereco.local}</span>
-                <span className={`px-1.5 py-0.5 rounded-md text-[8px] ${
-                  selectedLocation === endereco.local ? 'bg-[#0F172A]/15' : 'bg-white/10'
-                }`}>
-                  {endereco.comGps}
-                </span>
-              </button>
-            ))}
+            {enderecos.map(endereco => {
+              const semLeitura = endereco.comGps === 0;
+              return (
+                <button
+                  key={endereco.local}
+                  onClick={() => { if (!semLeitura) setSelectedLocation(endereco.local); }}
+                  disabled={semLeitura}
+                  title={semLeitura
+                    ? `${endereco.inventariados} conferido(s) sem nenhuma leitura GPS — ainda sem perímetro`
+                    : `${endereco.comGps} de ${endereco.inventariados} conferidos com GPS`}
+                  className={`shrink-0 flex items-center space-x-2 pl-4 pr-3 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all ${
+                    semLeitura
+                      ? 'bg-[#1E293B]/60 text-white/25 border-white/5 cursor-not-allowed'
+                      : selectedLocation === endereco.local
+                        ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE] active:scale-95'
+                        : 'bg-[#1E293B]/90 text-white/50 border-white/10 active:scale-95'
+                  }`}
+                >
+                  <span className="max-w-[150px] truncate">{endereco.local}</span>
+                  <span className={`px-1.5 py-0.5 rounded-md text-[8px] ${
+                    selectedLocation === endereco.local && !semLeitura ? 'bg-[#0F172A]/15' : 'bg-white/10'
+                  }`}>
+                    {semLeitura ? 'sem GPS' : endereco.comGps}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
 
       {/* Botão de Informações (Canto Inferior Direito) */}
-      <div className="absolute bottom-10 right-6 z-[1001] flex flex-col space-y-3">
+      <div className="absolute bottom-10 right-6 z-[1001] flex flex-col items-end space-y-3">
+        {heatmapMode === 'ADDRESS' && resumoDoPerimetro.ativosNoPerimetro > 0 && (
+          <button
+            onClick={descarregarLaudo}
+            disabled={isExporting}
+            title="Descarregar o perímetro, o calor e o resumo em PNG para o laudo"
+            className="h-12 pl-4 pr-5 bg-[#22D3EE] text-[#0F172A] rounded-2xl shadow-2xl flex items-center space-x-2 active:scale-90 transition-all hover:bg-[#67E8F9] disabled:opacity-60"
+          >
+            {isExporting
+              ? <Loader2 size={18} strokeWidth={2.2} className="animate-spin" />
+              : <Download size={18} strokeWidth={2.2} />}
+            <span className="text-[10px] font-black uppercase tracking-widest">Laudo PNG</span>
+          </button>
+        )}
         {!showInfo && (
           <button 
             onClick={() => setShowInfo(true)}

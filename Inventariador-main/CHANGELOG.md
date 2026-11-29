@@ -26,9 +26,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nuvem convexa com 10 m de folga; com 1–2 pontos, ou pontos colineares,
   círculo em volta do centro com raio mínimo de 12 m. Sem leitura GPS não há
   perímetro — nada é inventado. A vista é por endereço, não por piso.
+- **Laudo em imagem:** no modo **Endereço**, o botão **Laudo PNG** gera
+  `laudo-perimetro-<endereço>-<aaaa-mm-dd>.png` com o perímetro desenhado, o
+  calor dos ativos e o resumo (ativos no perímetro, inventariados no endereço,
+  área, valor), pronto a anexar ao relatório. A imagem sai do GeoJSON do mapa,
+  não das tiles do OpenStreetMap — fica igual com o aparelho offline e sem
+  canvas contaminado. A projecção, a escala e o nome do ficheiro estão em
+  `utils/laudoEndereco.ts`.
+- **Endereços sem GPS:** os chips desses endereços ficam desactivados («sem
+  GPS») e, quando o inventário inteiro não tem uma única leitura, aparece um
+  aviso no lugar dos chips. Um endereço sem pontos nunca recorta a vista —
+  antes o mapa ficava sem perímetro e sem calor, como se estivesse avariado.
 - **Testes:** `perimetroEndereco` (6) fixa a geometria e a contingência;
-  `mapaSemPontoFalso` continua a passar (o perímetro lê os pontos só por
-  `mapPointOf`).
+  `laudoEndereco` (10) fixa o enquadramento/escala do PNG, a formatação, o nome
+  do ficheiro e a separação dos endereços sem GPS; `mapaSemPontoFalso`
+  continua a passar (o perímetro lê os pontos só por `mapPointOf`).
 
 ### Removido — exceção fiscal da conta 131105001
 

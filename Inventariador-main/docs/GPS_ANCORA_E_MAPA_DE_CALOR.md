@@ -51,8 +51,9 @@ flags (`hasGps`, `requireNf`, …), `updated_at`, `updated_by`.
 
 | Arquivo | Papel |
 |---|---|
-| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade, padrão), `DENSITY`, `VALUE`, `AREA`, `GRID`. |
+| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade; pedido pelo cartão do PAINEL COMPLETO), `DENSITY`, `VALUE`, `AREA` (padrão das outras entradas), `GRID`. Exporta o **Laudo PNG** no modo `ADDRESS`. |
 | `src/utils/perimetroEndereco.ts` | Perímetro geográfico de um endereço a partir dos pontos GPS (nuvem convexa + folga; círculo de contingência com menos de 3 leituras). Puro, testável. |
+| `src/utils/laudoEndereco.ts` | Projecção/enquadramento do PNG do laudo, barra de escala, formatação e nome do ficheiro. Puro, testável. |
 | — | `filteredAssets` = somente `_conferido` (ou `AUDITOR_STATUS_CONFERENCIA === 'SIM'`), filtrado por piso/origem/local. |
 | — | `geojsonAssets` (pontos, GPU deve filtrar por piso/origem), `geojsonArea` (convex hull por local via Turf, ≥3 pontos), `gridData`/`geojsonGrid` (binning de ~20 m; O(N) em vez de interseção de polígonos). |
 | `src/services/demoSeed.ts` | Gera coordenadas **aleatórias** para a base de demonstração (aceitável apenas em modo demo). |
@@ -228,6 +229,13 @@ Regras:
 - O cartão **Mapa de Calor** do PAINEL COMPLETO abre esta vista para ADMIN e
   AUDITOR (só leitura), pedindo `mapMode: 'ADDRESS'` nas `NavigationParams`.
   As outras entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
+- O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) descarrega
+  `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
+  É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
+  e não depende de `preserveDrawingBuffer`.
+- Endereço **sem nenhuma leitura GPS**: o chip fica desactivado («sem GPS») e o
+  endereço nunca recorta a vista (com todos assim, um aviso substitui os
+  chips). Sem pontos não há perímetro — e não se mostra um mapa vazio.
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
 
