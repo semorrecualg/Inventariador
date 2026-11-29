@@ -15,7 +15,8 @@ Fonte única de decisão: `src/utils/gestaoBaseGuards.ts`, travada por
 | Histórico de Cargas | `canOpenHistoricoCargas` | ADMIN/MASTER e super-admin |
 | Licenças | `canOpenLicencas` | ADMIN/MASTER e super-admin |
 | Secção «Auditoria e rastreio» + Auditoria | `canSeeAuditoria` | AUDITOR e ADMIN/MASTER |
-| Hub: CONCILIAÇÃO / MAPA / ASSINATURA | `canSee*Hub` | AUDITOR e ADMIN/MASTER |
+| Hub: CONCILIAÇÃO / ASSINATURA | `isAuditor` (via `canSeeAuditoria`) | AUDITOR e ADMIN/MASTER |
+| Hub: MAPA DE CALOR (só no hub, nunca na Base) | `canSeeMapaCalorHub` (≡ auditoria) | AUDITOR e ADMIN/MASTER |
 | Contrato: ver liberação da unidade | `canSeeLiberacaoUnidade` | auditor só-campo e ADMIN/MASTER |
 | Contrato: administrar / saída p/ o Gestor | `canAdministrarBase` | igual ao Gestor |
 

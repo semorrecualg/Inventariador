@@ -7,9 +7,7 @@ import {
   canOpenGestorBase,
   canOpenHistoricoCargas,
   canOpenLicencas,
-  canSeeAssinaturaHub,
   canSeeAuditoria,
-  canSeeConciliacaoHub,
   canSeeGestaoDaBaseOverlay,
   canSeeLiberacaoUnidade,
   canSeeMapaCalorHub,
@@ -53,8 +51,6 @@ describe('GESTÃO DA BASE — regra única de guardas', () => {
       expect(canOpenLicencas(user)).toBe(true);
       expect(canSeeAuditoria(user)).toBe(true);
       expect(canSeeMapaCalorHub(user)).toBe(true);
-      expect(canSeeConciliacaoHub(user)).toBe(true);
-      expect(canSeeAssinaturaHub(user)).toBe(true);
       expect(canAdministrarBase(user)).toBe(true);
       expect(isAuditorSomenteCampo(user)).toBe(false);
       expect(canSeeLiberacaoUnidade(user)).toBe(true);
@@ -71,8 +67,6 @@ describe('GESTÃO DA BASE — regra única de guardas', () => {
     expect(canOpenLicencas(AUDITOR)).toBe(false);
     expect(canSeeAuditoria(AUDITOR)).toBe(true);
     expect(canSeeMapaCalorHub(AUDITOR)).toBe(true);
-    expect(canSeeConciliacaoHub(AUDITOR)).toBe(true);
-    expect(canSeeAssinaturaHub(AUDITOR)).toBe(true);
     expect(canAdministrarBase(AUDITOR)).toBe(false);
     expect(isAuditorSomenteCampo(AUDITOR)).toBe(true);
     expect(canSeeLiberacaoUnidade(AUDITOR)).toBe(true);
@@ -88,8 +82,6 @@ describe('GESTÃO DA BASE — regra única de guardas', () => {
     expect(canOpenLicencas(OPERADOR)).toBe(false);
     expect(canSeeAuditoria(OPERADOR)).toBe(false);
     expect(canSeeMapaCalorHub(OPERADOR)).toBe(false);
-    expect(canSeeConciliacaoHub(OPERADOR)).toBe(false);
-    expect(canSeeAssinaturaHub(OPERADOR)).toBe(false);
     expect(canAdministrarBase(OPERADOR)).toBe(false);
     expect(isAuditorSomenteCampo(OPERADOR)).toBe(false);
     expect(canSeeLiberacaoUnidade(OPERADOR)).toBe(false);
@@ -123,8 +115,6 @@ describe('GESTÃO DA BASE — regra única de guardas', () => {
       expect(canOpenLicencas(user)).toBe(false);
       expect(canSeeAuditoria(user)).toBe(false);
       expect(canSeeMapaCalorHub(user)).toBe(false);
-      expect(canSeeConciliacaoHub(user)).toBe(false);
-      expect(canSeeAssinaturaHub(user)).toBe(false);
       expect(canAdministrarBase(user)).toBe(false);
       expect(isAuditorSomenteCampo(user)).toBe(false);
       expect(canSeeLiberacaoUnidade(user)).toBe(false);
@@ -134,8 +124,6 @@ describe('GESTÃO DA BASE — regra única de guardas', () => {
   it('o MAPA vive onde a auditoria vive (hub): mesma visibilidade', () => {
     for (const user of [ADMIN, MASTER, AUDITOR, OPERADOR, DEMO, SUPER_SEM_ADMIN, null, undefined]) {
       expect(canSeeMapaCalorHub(user)).toBe(canSeeAuditoria(user));
-      expect(canSeeConciliacaoHub(user)).toBe(canSeeAuditoria(user));
-      expect(canSeeAssinaturaHub(user)).toBe(canSeeAuditoria(user));
     }
   });
 

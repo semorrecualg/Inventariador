@@ -10,6 +10,7 @@ import {
   canOpenHistoricoCargas,
   canOpenLicencas,
   canSeeAuditoria,
+  canSeeGestaoDaBaseOverlay,
   canSeeMapaCalorHub,
   canSeeSeccaoBase
 } from '../utils/gestaoBaseGuards';
@@ -263,7 +264,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
   // `initialDataMenuOpen` (admin com base vazia) tem o seu próprio caminho.
   useEffect(() => {
     if (!initialOpenPanel) return;
-    if (initialOpenPanel === 'ADMIN' && (isAdmin || isAuditor)) setIsAdminMenuOpen(true);
+    if (initialOpenPanel === 'ADMIN' && canSeeGestaoDaBaseOverlay(user)) setIsAdminMenuOpen(true);
     if (initialOpenPanel === 'PREFERENCES') setIsPreferencesMenuOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

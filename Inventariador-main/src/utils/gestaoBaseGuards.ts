@@ -17,8 +17,9 @@ import type { UserRole } from '../types';
  * | Filiais                                 | `isAdmin`                      |
  * | Histórico de Cargas                     | `canAccessGestor`              |
  * | Licenças                                | `canAccessGestor`              |
- * | Secção «Auditoria e rastreio» + Auditoria| `isAuditor`                   |
- * | Hub: CONCILIAÇÃO / MAPA / ASSINATURA    | `isAuditor`                    |
+ * | Secção «Auditoria e rastreio» + Auditoria| `isAuditor`                    |
+ * | Hub: CONCILIAÇÃO / ASSINATURA           | `isAuditor`                    |
+ * | Hub: MAPA DE CALOR (só no hub)          | `canSeeMapaCalorHub` (≡ auditor) |
  * | Contrato: ver liberação da unidade      | `isAuditorSóCampo` OU `isAdmin`  |
  * | Contrato: administrar (filiais da base) | `canAccessGestor`              |
  *
@@ -79,16 +80,8 @@ export const canOpenLicencas = (user: GestaoBaseUser | null | undefined): boolea
 export const canSeeAuditoria = (user: GestaoBaseUser | null | undefined): boolean =>
   isAuditorUser(user);
 
-/** Hub AUDITORIA INTELIGENTE: CONCILIAÇÃO POR CONTAS. */
-export const canSeeConciliacaoHub = (user: GestaoBaseUser | null | undefined): boolean =>
-  isAuditorUser(user);
-
 /** Hub AUDITORIA INTELIGENTE: MAPA DE CALOR (só no hub, nunca na Base). */
 export const canSeeMapaCalorHub = (user: GestaoBaseUser | null | undefined): boolean =>
-  isAuditorUser(user);
-
-/** Hub AUDITORIA INTELIGENTE: ASSINATURA DIGITAL. */
-export const canSeeAssinaturaHub = (user: GestaoBaseUser | null | undefined): boolean =>
   isAuditorUser(user);
 
 /** Contrato: auditor de campo sem Gestor (vê a liberação como trava). */
