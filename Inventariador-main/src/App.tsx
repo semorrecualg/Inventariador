@@ -8465,6 +8465,7 @@ useEffect(() => {
               readOnly={screenParams?.mapReadOnly === true}
               tenantid={currentTenantid || user?.tenantid}
               filial={selectedUnit || undefined}
+              filiaisConhecidas={inventory.companies}
               // Em modo só leitura (hub) a saída para o inventário nem é oferecida.
               onSelectLocation={screenParams?.mapReadOnly ? undefined : (loc) => {
                 setInventoryLocation(loc);

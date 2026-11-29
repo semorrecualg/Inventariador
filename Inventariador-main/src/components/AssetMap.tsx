@@ -11,6 +11,7 @@ import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
+import { normalizeKey } from '../utils/schema';
 import {
   LAUDO,
   comprimentoDaEscala,
@@ -40,6 +41,13 @@ interface AssetMapProps {
    * para edição neste modo.
    */
   readOnly?: boolean;
+  /**
+   * Nomes das filiais conhecidas (`inventory.companies`, passados pelo App).
+   * Com lista não-vazia, filial fora dela é desconhecida e cai na mesma
+   * guarda de baixo. Lista vazia ou omissa = base ainda a carregar: não
+   * bloqueia (só a filial ausente bloqueia). Comparação por `normalizeKey`.
+   */
+  filiaisConhecidas?: string[];
 }
 
 /**
@@ -126,7 +134,7 @@ const retanguloArredondado = (
 };
 
 
-const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, readOnly = false }) => {
+const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, readOnly = false, filiaisConhecidas }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
@@ -1110,21 +1118,29 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     }
   };
 
-  // GUARDA DE FILIAL (item 6): o mapa nunca abre com filial errada ou vazia
-  // em silêncio. Sem filial (deep-link `#/map`, Dashboard sem contexto, sessão
-  // sem unidade) mostra o aviso e devolve ao contrato pelo Voltar — que sem
+  // GUARDA DE FILIAL (item 6): o mapa nunca abre com filial errada, vazia ou
+  // desconhecida em silêncio. Sem filial — ou com filial fora da lista de
+  // conhecidas (deep-link `#/map`, Dashboard sem contexto, sessão com unidade
+  // obsoleta) — mostra o aviso e devolve ao contrato pelo Voltar, que sem
   // histórico ancora no CONTRATO DE TRABALHO (`historicoAposVoltar`). Os
   // efeitos acima ficam inertes: sem `mapRef` o mapa nem inicializa.
-  if (!filial) {
+  const filialDesconhecida =
+    !!filial &&
+    (filiaisConhecidas ?? []).length > 0 &&
+    !(filiaisConhecidas ?? []).some((c) => normalizeKey(c) === normalizeKey(filial));
+  if (!filial || filialDesconhecida) {
     return (
       <div className="flex flex-col items-center justify-center h-[100dvh] bg-[#0F172A] px-8 text-center font-sans text-white">
         <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center mb-5">
           <MapIcon size={26} className="text-cyan-300" />
         </div>
-        <p className="text-[11px] font-black uppercase tracking-widest">Mapa sem filial</p>
+        <p className="text-[11px] font-black uppercase tracking-widest">
+          {filialDesconhecida ? 'Filial desconhecida' : 'Mapa sem filial'}
+        </p>
         <p className="mt-2 text-[11px] font-medium text-white/60 leading-relaxed max-w-[280px]">
-          O mapa de calor abre sempre com a filial do contrato de trabalho. Volte e escolha a
-          filial para ver o perímetro, o calor e o laudo.
+          {filialDesconhecida
+            ? `A filial "${filial}" não existe nesta base. Volte e escolha outra no contrato para ver o perímetro, o calor e o laudo.`
+            : 'O mapa de calor abre sempre com a filial do contrato de trabalho. Volte e escolha a filial para ver o perímetro, o calor e o laudo.'}
         </p>
         <button
           onClick={onBack}

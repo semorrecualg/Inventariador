@@ -253,13 +253,19 @@ selo; fonte sem escrita nem navegação).
 
 ### 3.7 Guarda de filial no destino (item 6)
 
-O mapa nunca abre com filial errada ou vazia em silêncio: sem `filial`
-(deep-link `#/map`, Dashboard sem contexto, sessão sem unidade) o `AssetMap`
-mostra o aviso **Mapa sem filial** e o botão **Voltar ao contrato** — sem
-inicializar o MapLibre. O `App` alimenta sempre `filial={selectedUnit ||
-undefined}`, nunca fixa. Provas em `src/__tests__/mapaFilialGuard.test.tsx`
-(4 testes: sem filial há aviso e o mapa nem constrói; com filial abre normal;
-`#/map` resolve para a tela guardada; App passa a unidade ativa).
+O mapa nunca abre com filial errada, vazia ou desconhecida em silêncio: sem
+`filial` — ou com filial fora de `filiaisConhecidas` (`inventory.companies`)
+— o `AssetMap` mostra o aviso (**Mapa sem filial** ou **Filial desconhecida**,
+conforme o caso) e o botão **Voltar ao contrato**, sem inicializar o
+MapLibre. Casos cobertos: deep-link `#/map`, Dashboard sem contexto, sessão
+sem unidade ou com unidade obsoleta. Lista vazia ou omissa = base ainda a
+carregar: não bloqueia (só a filial ausente bloqueia). Comparação por
+`normalizeKey`. O `App` alimenta sempre `filial={selectedUnit || undefined}`
+mais `filiaisConhecidas={inventory.companies}`, nunca fixa. Provas em
+`src/__tests__/mapaFilialGuard.test.tsx` (6 testes: sem filial há aviso e o
+mapa nem constrói; com filial abre normal; desconhecida tem aviso próprio;
+lista vazia não bloqueia; `#/map` move o estado para a tela guardada; App
+passa unidade ativa e conhecidas).
   É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
   e não depende de `preserveDrawingBuffer`. Entrega por
   `services/laudoEnderecoExportService`: no APK grava em

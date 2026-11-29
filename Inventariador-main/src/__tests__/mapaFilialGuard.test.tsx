@@ -83,10 +83,55 @@ describe('MAPA DE CALOR — guarda de filial no destino', () => {
         initialMode="ADDRESS"
         tenantid="TENANT1"
         filial="010101 CICOPAL GO"
+        filiaisConhecidas={['010101 CICOPAL GO']}
       />
     );
 
     expect(screen.queryByText('Mapa sem filial')).toBeNull();
+    expect(screen.queryByText('Filial desconhecida')).toBeNull();
+    expect(container.querySelector('#gbr-asset-map')).not.toBeNull();
+    expect(estado.mapas).toBe(1);
+  });
+
+  it('filial desconhecida: aviso próprio e o mapa nem constrói', () => {
+    const onBack = vi.fn();
+    const { container } = render(
+      <AssetMap
+        assets={ATIVOS}
+        onBack={onBack}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        tenantid="TENANT1"
+        filial="999999 UNIDADE FANTASMA"
+        filiaisConhecidas={['010101 CICOPAL GO']}
+      />
+    );
+
+    expect(screen.getByText('Filial desconhecida')).toBeTruthy();
+    expect(screen.getByText(/não existe nesta base/)).toBeTruthy();
+    expect(container.querySelector('#gbr-asset-map')).toBeNull();
+    expect(estado.mapas).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /voltar ao contrato/i }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('lista vazia não bloqueia (base ainda a carregar)', () => {
+    // `companies` vazio não é prova de nada: a comparação só vale com lista
+    // não-vazia, senão o mapa legítimo caía no aviso durante a carga.
+    const { container } = render(
+      <AssetMap
+        assets={ATIVOS}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        tenantid="TENANT1"
+        filial="010101 CICOPAL GO"
+        filiaisConhecidas={[]}
+      />
+    );
+
+    expect(screen.queryByText('Filial desconhecida')).toBeNull();
     expect(container.querySelector('#gbr-asset-map')).not.toBeNull();
     expect(estado.mapas).toBe(1);
   });
@@ -99,8 +144,9 @@ describe('MAPA DE CALOR — guarda de filial no destino', () => {
     expect(telaDoEstado('#/map')).toBe(AppScreen.ASSET_MAP);
   });
 
-  it('o App alimenta a filial da unidade ativa (nunca fixa)', () => {
+  it('o App alimenta a filial da unidade ativa e a lista de conhecidas', () => {
     const fonte = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
     expect(fonte).toContain('filial={selectedUnit || undefined}');
+    expect(fonte).toContain('filiaisConhecidas={inventory.companies}');
   });
 });
