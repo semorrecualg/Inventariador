@@ -19,8 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Limpeza do nome ainda mais antigo **PAINEL COMPLETO**, que sobrevivia em
   comentários e docs desde a fusão no contrato: `code_search` já não o
   encontra em `src/` nem em `docs/` (o histórico do CHANGELOG mantém-se).
-- Provas: `painelControleNomeUnico` (2: overlay com o mesmo nome do cartão
-  e sem o título antigo; cartão abre o overlay ADMIN).
+- Provas: `painelControleNomeUnico` (2: nomes reais comparados — cartão via
+  fonte, overlay via DOM e via fonte, sem literais partilhados — sem o
+  título antigo; cartão abre o overlay ADMIN).
 
 ### Adicionado — telemetria mínima de uso das portas (`open:{destino}:{perfil}`)
 
