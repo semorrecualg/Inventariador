@@ -361,7 +361,7 @@ export type MapHeatmapMode = 'ADDRESS' | 'DENSITY' | 'VALUE' | 'AREA' | 'GRID';
 export interface NavigationParams {
   assets?: Asset[];
   unitName?: string;
-  /** Modo inicial do mapa de calor; o cartão do PAINEL COMPLETO pede `ADDRESS`. */
+  /** Modo inicial do mapa de calor; o cartão MAPA DE CALOR do hub pede `ADDRESS`. */
   mapMode?: MapHeatmapMode;
   /** Botão CAMPANHA do cartão da filial: abrir a campanha ativa ou o cadastro. */
   campaignAction?: CampaignOpenIntent;
@@ -370,7 +370,7 @@ export interface NavigationParams {
   responsibleName?: string;
   /** Painel do MainMenu a abrir automaticamente ao chegar (usado pela tool grid da Unidade Operacional). */
   openPanel?: 'PREFERENCES' | 'ADMIN';
-  /** Abre o cadastro de NOVO USUÁRIO direto no formulário (Painel Completo → Acessos). */
+  /** Abre o cadastro de NOVO USUÁRIO direto no formulário (Painel de Controle → Acessos). */
   openAddUser?: boolean;
 }
 

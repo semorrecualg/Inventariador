@@ -98,7 +98,7 @@ describe('GESTÃO DA BASE — contrato overlay → secção → destino', () => 
     // não contam. «Acessos» existe duas vezes no overlay (cabeçalho da
     // secção + botão para Gerir Usuários); duplicar o botão faz o
     // getAllByText falhar com length 3.
-    const overlay = screen.getByText('Gestão da Base').closest('div.fixed');
+    const overlay = screen.getByText('Painel de Controle').closest('div.fixed');
     expect(overlay).toBeTruthy();
     const ambito = within(overlay as HTMLElement);
     expect(ambito.getByText('Base')).toBeTruthy();
@@ -224,7 +224,7 @@ describe('GESTÃO DA BASE — contrato overlay → secção → destino', () => 
     expect(screen.queryByText('ABRIR O GESTOR DE BASE')).toBeNull();
 
     // Hub: auditoria e mapa presentes, sem portas de admin.
-    const overlay = screen.getByText('Gestão da Base').closest('div[class*="fixed"]');
+    const overlay = screen.getByText('Painel de Controle').closest('div[class*="fixed"]');
     expect(overlay).toBeTruthy();
     const hub = within(document.body as HTMLElement);
     expect(hub.getByRole('button', { name: /^Auditoria/ })).toBeTruthy();

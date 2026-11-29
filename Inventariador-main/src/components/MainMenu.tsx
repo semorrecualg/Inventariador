@@ -261,7 +261,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
 
   // Abre automaticamente o painel solicitado pela tool grid da Unidade Operacional
   // (AJUSTES/PAINEL) ao chegar no MainMenu. DADOS e AUDITORIA não têm porta na
-  // grelha: vivem dentro da Gestão da Base. A Gestão e Manutenção aberta por
+  // grelha: vivem dentro do Painel de Controle. A Gestão e Manutenção aberta por
   // `initialDataMenuOpen` (admin com base vazia) tem o seu próprio caminho.
   useEffect(() => {
     if (!initialOpenPanel) return;
@@ -591,8 +591,8 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="w-16 h-16 bg-white rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 border border-accent/10 shadow-lg overflow-hidden p-1">
                   <ShieldCheck className="text-accent" size={32} />
                 </div>
-                <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Gestão da Base</h2>
-                <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] mt-1.5">Base · Sincronização · Integridade</p>
+                <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Painel de Controle</h2>
+                <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] mt-1.5">Gestão da base · sincronização · integridade</p>
               </div>
             
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">

@@ -243,7 +243,7 @@ registo é **aditivo**: as localidades que o ecrã já mostra são fixadas no
 
 | Regra | Onde |
 |---|---|
-| Foto obrigatória em divergência / novo item | `AssetDetail.tsx` (toggles do Painel Completo → Evidência Fotográfica) |
+| Foto obrigatória em divergência / novo item | `AssetDetail.tsx` (toggles do Painel de Controle → Evidência Fotográfica) |
 | Campos editáveis da ficha e campos do QR | `AssetDetail.tsx` / `FieldConfigurator.tsx` (`editableFields`, `qrCodeFields`) |
 | Edição de endereço, conta, centro de custo, valor, fornecedor, NF | FICHA DO ATIVO (`AssetDetail`) |
 | Termo de aceite e assinatura | `Signature.tsx` |

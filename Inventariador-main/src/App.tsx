@@ -2697,7 +2697,7 @@ useEffect(() => {
       // filial acontece ANTES de existir unidade selecionada. Sem esta exceção
       // o guard devolvia o dono para a Unidade Operacional e a tela nunca abria.
       AppScreen.USER_MANAGEMENT,
-      // Telas de GOVERNAÇA abertas pelo PAINEL COMPLETO do hub: não leem
+      // Telas de GOVERNAÇA abertas pelo PAINEL DE CONTROLE do hub: não leem
       // `selectedUnit` e já são protegidas por RBAC na renderização. Sem a
       // exceção o guard rebatia o clique em "Configurar QR Code" (e nos
       // demais) para a Unidade Operacional — a tela nunca abria.
@@ -4785,7 +4785,7 @@ useEffect(() => {
   // pelo admin/master). Reavalia aqui porque o mapa de liberação pode ficar
   // completo só depois da carga da filial.
   const handleHubNavigate = useCallback((target: AppScreen, params?: NavigationParams) => {
-    // Atalho "Novo usuário" do PAINEL COMPLETO: abre o cadastro já no formulário.
+    // Atalho "Novo usuário" do PAINEL DE CONTROLE: abre o cadastro já no formulário.
     // Qualquer outra entrada em Acessos chega com o formulário fechado.
     if (target === AppScreen.USER_MANAGEMENT) setOpenAddUserOnEntry(!!params?.openAddUser);
     if (target === AppScreen.ADDRESS_SELECTION && selectedUnit) {
@@ -7465,7 +7465,7 @@ useEffect(() => {
     return finalResult;
   }, [inventory.companies, inventory.assets, inventory.databaseMode, user, currentTenantid, campaigns, activeCampaignUnits, recordedCampaignUnits, unitConfigs, isImportingBatchState, databaseMode, sqliteOperationalUnits, cloudUnitNames, cloudUnitNamesScope]);
 
-  // DIAGNÓSTICO DE ACESSO (PAINEL COMPLETO): tudo o que o ecrã mostra é decidido
+  // DIAGNÓSTICO DE ACESSO (PAINEL DE CONTROLE): tudo o que o ecrã mostra é decidido
   // em `utils/accessDiagnostics.ts`; aqui só se recolhem os sinais que o App já
   // tem em memória — e a chave de sessão do aparelho, que revela se recarregar
   // volta ao login.
@@ -8100,7 +8100,7 @@ useEffect(() => {
             accessDiagnostic={accessDiagnostic}
           />} />
           {/* «Voltar» do GESTOR DE BASE: recua no histórico e devolve o hub
-              (`MAIN_MENU`), que reabre o PAINEL COMPLETO de onde se veio; sem
+              (`MAIN_MENU`), que reabre o PAINEL DE CONTROLE de onde se veio; sem
               histórico ancora no CONTRATO DE TRABALHO. Nunca em `/modules`. */}
           <Route path="/db-manager" element={<DatabaseManagerScreen
             onBack={popScreen}
