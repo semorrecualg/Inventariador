@@ -23,6 +23,8 @@ import { redactDiagnosticText } from '../utils/diagnosticRedaction';
 import { SRE_PROTOCOL_LINE, CLOUD_STATE_LABEL, formatBasesLine, type CloudBaseCount } from '../utils/sreProtocol';
 import { Database, Trash2, ArrowLeft, Terminal, AlertTriangle, FileSpreadsheet, UploadCloud, FolderOpen, Download, Copy, Check, Maximize2, Minimize2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { VOLTAR_SEM_HISTORICO } from '../utils/routingUtils';
+import { diagnosticarFilaEnvio } from '../services/syncService';
+import type { DiagnosticoFilaFormatado } from '../utils/filaEnvioDiagnostico';
 
 export async function processAndInjectSpreadsheetData(file: File, onProgress: (p: number) => void): Promise<any[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const data = await DatabaseLoaderService.extrairDadosDaPlanilha(file);
@@ -790,6 +792,13 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   const [recnoLines, setRecnoLines] = useState<string[]>([]);
   const [recnoReport, setRecnoReport] = useState<RecnoReport | null>(null);
 
+  // ── Diagnóstico da fila de envio (`_is_synced = 0`) ──
+  // O selo diz quantos estão por enviar; este diagnóstico diz o que prende
+  // cada um (outro contrato/filial, recuo, recusa, regra fiscal, nunca tentado).
+  const [filaRunning, setFilaRunning] = useState<boolean>(false);
+  const [filaDiag, setFilaDiag] = useState<DiagnosticoFilaFormatado | null>(null);
+  const [filaLines, setFilaLines] = useState<string[]>([]);
+
   const recnoCounts = (() => {
     if (!recnoReport) return null;
     const linha = recnoReport.collisions.filter((c) => c.kind === 'LINHA_SEGUINTE');
@@ -821,6 +830,27 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       showRecoveryToast('Falha na verificação por recno — nada foi alterado.', 'red');
     } finally {
       setRecnoRunning(false);
+    }
+  };
+
+  const handleFilaDiagnostico = async () => {
+    if (filaRunning) return;
+    setFilaRunning(true);
+    setFilaDiag(null);
+    addLog('[SRE_FILA] Lendo a fila de envio (somente leitura)...');
+    try {
+      const diag = await diagnosticarFilaEnvio();
+      diag.linhas.forEach(addLog);
+      setFilaLines(diag.linhas);
+      setFilaDiag(diag);
+      showRecoveryToast(diag.resumo, diag.recusados > 0 ? 'red' : 'blue');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_FILA ERROR] ${errMsg}`);
+      setFilaLines([]);
+      showRecoveryToast('Falha no diagnóstico da fila — nada foi alterado.', 'red');
+    } finally {
+      setFilaRunning(false);
     }
   };
 
@@ -1352,6 +1382,53 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             <UploadCloud size={14} />
             <span>{isUploading ? `CARREGANDO: ${progress}%` : "SELECIONAR E CARREGAR PLANILHA"}</span>
           </button>
+        </div>
+
+        {/* Fila de envio: por que um ativo continua «Pendente Nuvem». */}
+        <div className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col space-y-3">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-sky-950/40 text-sky-400 rounded-full border border-sky-900/30">
+              <UploadCloud className="w-6 h-6" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Fila de Envio</h3>
+              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+                Separa o que está por enviar: outro contrato/filial, recuo, recusa da nuvem, regra fiscal e nunca tentados. Só lê.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={filaRunning}
+            onClick={() => { void handleFilaDiagnostico(); }}
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-600/20"
+          >
+            <UploadCloud size={14} />
+            <span>{filaRunning ? '...' : 'DIAGNOSTICAR FILA'}</span>
+          </button>
+          {filaDiag && (
+            <div className="grid grid-cols-3 gap-2">
+              <div className="px-2 py-2 bg-slate-950/40 border border-slate-800/60 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-slate-400">Por enviar</p>
+                <p className="text-[11px] font-mono text-slate-100 mt-0.5">{filaDiag.total}</p>
+              </div>
+              <div className="px-2 py-2 bg-amber-950/30 border border-amber-900/30 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-amber-400">Em recuo</p>
+                <p className="text-[11px] font-mono text-amber-100 mt-0.5">{filaDiag.emRecuo}</p>
+              </div>
+              <div className="px-2 py-2 bg-rose-950/30 border border-rose-900/30 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-rose-400">Recusados</p>
+                <p className="text-[11px] font-mono text-rose-100 mt-0.5">{filaDiag.recusados}</p>
+              </div>
+            </div>
+          )}
+          {filaLines.length > 0 && (
+            <div className="space-y-1 max-h-48 overflow-y-auto no-scrollbar">
+              {filaLines.map((line, index) => (
+                <p key={`fila-${index}`} className="text-[9px] font-mono text-slate-300 break-words">{line}</p>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Guardião suave de duplicidade por recno (Protheus sn1_recno) */}

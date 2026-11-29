@@ -25,6 +25,13 @@ import {
   chavesEmRecuo,
   type RegistoParaOutbox
 } from './syncOutbox';
+import {
+  diagnosticarPendentes,
+  formatarDiagnosticoFila,
+  type DiagnosticoFilaFormatado,
+  type EntradaDaOutbox,
+  type PendenteDaFila
+} from '../utils/filaEnvioDiagnostico';
 
 /**
  * Marca UM registo como sincronizado nos três stores locais, logo depois de o
@@ -1261,6 +1268,87 @@ const _syncService = {
  */
 export const processDataSyncQueue = async (): Promise<SyncResult> => {
   return await syncService.processDataSyncQueue();
+};
+
+/**
+ * DIAGNÓSTICO DA FILA DE ENVIO — o que está a prender cada pendente
+ * ============================================================================
+ * O selo mostra «N por enviar», mas um registo de outro contrato/filial, um em
+ * recuo, um recusado pela nuvem e um nunca tentado contam todos igual. Este
+ * diagnóstico lê a fila inteira (sem filtro), a outbox e a sessão, e classifica
+ * os pendentes — a regra pura vive em `utils/filaEnvioDiagnostico`.
+ *
+ * Além da classificação local, compara as chaves da sessão com a nuvem: é a
+ * resposta ao caso em que o placar mostra LOCAL e SUPABASE com o mesmo total e
+ * o selo continua a dizer «N por enviar». Se todas as chaves já lá estiverem,
+ * não há dados em falta — falta o selo local, e reenviar só reescreve o mesmo.
+ *
+ * Só corre sob pedido (botão do Gestor de Base). Falha de rede/sessão devolve
+ * `naNuvem: null` e a classificação local continua a ser mostrada.
+ */
+const CHAVES_POR_LOTE_DIAGNOSTICO = 150;
+
+const contarChavesNaNuvem = async (
+  tenantid: string,
+  chaves: readonly string[]
+): Promise<number | null> => {
+  if (!supabase) return null;
+  if (chaves.length === 0) return 0;
+  try {
+    const encontradas = new Set<string>();
+    for (let inicio = 0; inicio < chaves.length; inicio += CHAVES_POR_LOTE_DIAGNOSTICO) {
+      const lote = chaves.slice(inicio, inicio + CHAVES_POR_LOTE_DIAGNOSTICO);
+      const { data, error } = await supabase
+        .from('assets')
+        .select('primarykey')
+        .eq('tenantid', tenantid)
+        .in('primarykey', lote);
+      if (error || !Array.isArray(data)) return null;
+      for (const linha of data as Array<{ primarykey?: unknown }>) {
+        encontradas.add(sanitizeAssetKey(linha.primarykey));
+      }
+    }
+    return encontradas.size;
+  } catch (err) {
+    logger.warn('>>> [SRE_FILA] Comparação com a nuvem indisponível (classificação local mantida):', err);
+    return null;
+  }
+};
+
+export const diagnosticarFilaEnvio = async (): Promise<DiagnosticoFilaFormatado> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  const sessao = {
+    tenantid: String(rawTenant ?? '').trim().toUpperCase(),
+    filial: String(rawFilial ?? '').trim()
+  };
+
+  const pendentes = (await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .toArray()) as unknown as PendenteDaFila[];
+  const outbox = (await db.sync_outbox.toArray()) as unknown as EntradaDaOutbox[];
+
+  const diagnostico = diagnosticarPendentes({ pendentes, outbox, sessao });
+
+  let naNuvem: number | null = null;
+  if (sessao.tenantid && diagnostico.chavesDaSessao.length > 0) {
+    // Sem sessão a consulta chegaria como `anon` e voltaria vazia (42501) — o
+    // diagnóstico diria «ausentes» sem ser verdade. Nesse caso não compara.
+    const estado = await estadoDaSessaoNuvem().catch(() => 'indeterminado' as const);
+    if (estado !== 'ausente') {
+      naNuvem = await contarChavesNaNuvem(sessao.tenantid, diagnostico.chavesDaSessao);
+    }
+  }
+
+  return formatarDiagnosticoFila({
+    ...diagnostico,
+    naNuvem,
+    ausentesNaNuvem: naNuvem === null
+      ? null
+      : Math.max(0, diagnostico.chavesDaSessao.length - naNuvem)
+  });
 };
 
 /**

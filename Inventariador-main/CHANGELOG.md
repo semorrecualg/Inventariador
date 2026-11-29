@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — diagnóstico da fila de envio («N por enviar»)
+
+- **O que era:** o selo e o Gestor de Sincronização mostravam quantos ativos
+  estavam `_is_synced = 0`, mas não o que prendia cada um. Um registo de outro
+  contrato/filial, um em recuo na outbox, um recusado pela nuvem e um nunca
+  tentado contavam todos para o mesmo número — e o operador não sabia se devia
+  esperar, entrar de novo ou corrigir a nuvem.
+- **Agora:** o Gestor de Base tem **DIAGNOSTICAR FILA** (só leitura), que separa
+  os pendentes em outro contrato/filial, em recuo (com a hora da próxima
+  tentativa), recusa carimbada (agrupada por motivo), regra fiscal 131105001,
+  sem chave e prontos para o ciclo seguinte. Compara ainda as chaves da sessão
+  com a nuvem: quando todas já lá estão, diz que não há dados em falta — falta o
+  selo local, e reenviar só reescreve o mesmo.
+- **Testes:** `filaEnvioDiagnostico` (11) fixa a classificação, a ordem dos
+  motivos e as linhas `[SRE_FILA]`.
+
 ### Corrigido — sessão da nuvem ficava sem token depois de instalar ou atualizar
 
 - **O que era:** as flags do cliente Supabase (`persistSession`,
