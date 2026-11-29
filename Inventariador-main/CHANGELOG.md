@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — 42501 do Gestor mandava abrir `assets` a `anon`
+
+- **O que era:** o log do telemóvel mostrava `permission denied for table assets`
+  com a dica do PostgREST `GRANT SELECT ON public.assets TO anon`. Essa dica é
+  exatamente o que o endurecimento de RLS proíbe (ver
+  `docs/SESSAO-ANON-42501.md`): sem token, o pedido chega como `anon` e a falta é
+  da sessão da nuvem, não de um privilégio da tabela.
+- **Agora:** a contagem da base e da trilha, ao receber `42501`, pergunta o papel
+  do pedido. Sem sessão dizem «sem sessão da nuvem neste aparelho — entre com
+  e-mail e senha» e o placar do SRE mostra `SEM SESSÃO` em vez de `ERRO`; com
+  sessão a mensagem continua a ser a recusa de privilégio. `descreverErroNuvem`
+  descarta qualquer dica que conceda privilégios a `anon` (as restantes passam).
+- **Testes:** `erroNuvemDizACausa` (5) fixa os dois casos e garante que a dica
+  para `anon` nunca chega ao operador.
+
 ### Corrigido — «Sincronizar Agora» deixou de fingir sucesso
 
 - **O que era:** o botão chamava a fila e recarregava os contadores sem ler o

@@ -21,8 +21,14 @@ type Resultado = { data: unknown; count?: number | null; error: ErroNuvem };
 // teste vem destas duas respostas mutáveis (HEAD da contagem e sonda GET).
 let respostaHead: Resultado = { data: null, count: 0, error: null };
 let respostaGet: Resultado = { data: null, count: null, error: null };
+// Sessão da nuvem lida por `estadoDaSessaoNuvem` (auth.getSession): sem token, o
+// pedido chega ao PostgREST como `anon`.
+let sessaoAtual: { access_token?: string } | null = null;
 
 createClientMock.mockReturnValue({
+  auth: {
+    getSession: async () => ({ data: { session: sessaoAtual } })
+  },
   from: () => {
     const q: Record<string, unknown> = {};
     let usaHead = false;
@@ -38,7 +44,7 @@ createClientMock.mockReturnValue({
   }
 });
 
-const { countCloudAssets } = await import('../services/supabaseService');
+const { countCloudAssets, SessaoNuvemAusenteError } = await import('../services/supabaseService');
 
 beforeEach(() => {
   localStorage.clear();
@@ -46,6 +52,7 @@ beforeEach(() => {
   localStorage.setItem('app_database_mode', 'SUPABASE');
   respostaHead = { data: null, count: 0, error: null };
   respostaGet = { data: null, count: null, error: null };
+  sessaoAtual = null;
 });
 
 describe('contagem da nuvem — a causa chega ao operador', () => {
@@ -71,5 +78,41 @@ describe('contagem da nuvem — a causa chega ao operador', () => {
   it('sem erro, devolve a contagem do contrato', async () => {
     respostaHead = { data: null, count: 2488, error: null };
     await expect(countCloudAssets('CICOPAL')).resolves.toBe(2488);
+  });
+
+  // O log do telemóvel mostrou «42501 permission denied for table assets · dica:
+  // GRANT SELECT ON public.assets TO anon». Sem token, a dica está errada: a
+  // tabela não abre a `anon` (docs/SESSAO-ANON-42501); o que falta é a sessão.
+  const RECUSA_ANON = {
+    message: 'permission denied for table assets',
+    code: '42501',
+    hint: 'Grant the required privileges to the current role with: GRANT SELECT ON public.assets TO anon;'
+  };
+
+  it('42501 sem sessão: pede entrada na nuvem e nunca manda abrir a tabela a anon', async () => {
+    respostaHead = { data: null, count: null, error: RECUSA_ANON };
+
+    const erro = await countCloudAssets('CICOPAL').then(
+      () => null,
+      (e: unknown) => e as Error
+    );
+
+    expect(erro).toBeInstanceOf(SessaoNuvemAusenteError);
+    expect(String(erro?.message)).toMatch(/sem sessão/i);
+    expect(String(erro?.message)).not.toMatch(/TO anon/i);
+  });
+
+  it('42501 com sessão: a recusa é de privilégio e a dica para anon continua fora', async () => {
+    sessaoAtual = { access_token: 'token-valido' };
+    respostaHead = { data: null, count: null, error: RECUSA_ANON };
+
+    const erro = await countCloudAssets('CICOPAL').then(
+      () => null,
+      (e: unknown) => e as Error
+    );
+
+    expect(erro).toBeInstanceOf(Error);
+    expect(String(erro?.message)).toMatch(/falta o GRANT em assets/i);
+    expect(String(erro?.message)).not.toMatch(/TO anon/i);
   });
 });

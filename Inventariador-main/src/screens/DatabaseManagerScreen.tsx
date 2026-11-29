@@ -384,7 +384,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       addLog(`[SRE_BASES] Nuvem (Supabase) do contrato ${activeTenantid || 'GLOBAL'}: ${count} registo(s) na tabela assets (leitura online).`);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      setCloudBase({ state: 'error', count: null, message: errMsg });
+      // Sem token o pedido chega como `anon` e o PostgREST responde 42501: não é
+      // erro da tabela, é este aparelho que não tem sessão. O placar diz isso e
+      // não manda o operador abrir `assets` a `anon` (ver docs/SESSAO-ANON-42501).
+      const semSessao = err instanceof SessaoNuvemAusenteError;
+      setCloudBase({ state: semSessao ? 'sem-sessao' : 'error', count: null, message: errMsg });
       addLog(`[SRE_BASES] Falha ao ler a base da Nuvem (nada foi alterado): ${errMsg}`);
     }
   }, [activeTenantid, addLog]);

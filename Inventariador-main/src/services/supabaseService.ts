@@ -24,7 +24,7 @@ import { isAdminEmail } from '../utils/authUtils';
 import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
 import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
-import { classificarSessao, MENSAGEM_SESSAO_AUSENTE, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
+import { classificarSessao, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { matchUnitKeys, normalizeKey } from '../utils/schema';
 import { advanceSyncCheckpoint, computeMaxUpdatedAt } from '../utils/syncCheckpoint';
 import { assetUuid } from './uuidV5';
@@ -2035,6 +2035,19 @@ export const syncAssetsToCloudAndMark = async (
  * o log mostrava só «Erro de esquema.» e não dizia o que corrigir. O código e o
  * detalhe entram sempre que existam.
  */
+/**
+ * A dica do PostgREST para um 42501 é «GRANT SELECT ON public.assets TO anon» —
+ * exatamente o que o endurecimento de RLS proíbe (`docs/SESSAO-ANON-42501.md`).
+ * Mostrá-la ao operador mandava-o reabrir a tabela a quem não tem sessão, em vez
+ * de o mandar entrar. As restantes dicas (coluna em falta, etc.) continuam a
+ * passar; só a que concede privilégios a `anon` é descartada.
+ */
+const dicaSegura = (hint?: string | null): string => {
+  const texto = String(hint || '').trim();
+  if (!texto || /\banon\b/i.test(texto)) return '';
+  return `dica: ${texto}`;
+};
+
 export const descreverErroNuvem = (
   error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined
 ): string => {
@@ -2043,7 +2056,7 @@ export const descreverErroNuvem = (
     String(error.message || '').trim(),
     error.code ? `código ${error.code}` : '',
     error.details ? `detalhe: ${error.details}` : '',
-    error.hint ? `dica: ${error.hint}` : ''
+    dicaSegura(error.hint)
   ].filter(Boolean).join(' · ');
 };
 
@@ -2072,6 +2085,24 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
         ? await supabase.from('assets').select('id').eq('tenantid', tenant).limit(1)
         : await supabase.from('assets').select('id').limit(1);
       detalhe = descreverErroNuvem(sonda.error as typeof error);
+    }
+    // 42501 com o pedido a chegar como `anon` NÃO é falta de GRANT na nuvem: é
+    // este aparelho que não tem token (login local, biometria, Base Local). A
+    // leitura não acontece — mas a acção é entrar, nunca reabrir `assets` a
+    // `anon` (foi o erro do #236). Com sessão, o 42501 volta a ser uma recusa
+    // de privilégio da nuvem, e aí a dica do GRANT é a correcta.
+    const recusaDePrivilegio =
+      error.code === '42501' || /permission denied|row-level security/i.test(detalhe);
+    if (recusaDePrivilegio) {
+      const estado = await estadoDaSessaoNuvem();
+      if (estado === 'ausente') {
+        throw new SessaoNuvemAusenteError(
+          'Sem sessão da nuvem neste aparelho — o pedido chegou como anon. Entre com e-mail e senha para ler a Nuvem.'
+        );
+      }
+      throw new SupabaseNetworkException(
+        `Falha ao contar a base da Nuvem: ${mensagemDeRecusa42501(estado, detalhe)}`
+      );
     }
     throw new SupabaseNetworkException(
       `Falha ao contar a base da Nuvem: ${detalhe || 'a nuvem recusou a leitura sem mensagem (verifique sessão, RLS da tabela assets e se o projeto Supabase está ativo).'}`
