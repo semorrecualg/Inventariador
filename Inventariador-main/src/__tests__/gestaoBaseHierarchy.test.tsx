@@ -93,14 +93,19 @@ describe('GESTÃO DA BASE — contrato overlay → secção → destino', () => 
   it('as 5 secções existem e nesta ordem (Base … Sincronização e integridade)', () => {
     renderGestaoBase(ADMIN);
 
-    // Cabeçalhos de secção: texto exato. «Acessos» existe duas vezes
-    // (cabeçalho da secção + botão «Acessos» → Gerir Usuários); duplicar
-    // o botão faz o segundo getAllByText falhar com length 3.
-    expect(screen.getByText('Base')).toBeTruthy();
-    expect(screen.getByText('Auditoria e rastreio')).toBeTruthy();
-    expect(screen.getByText('Configuração')).toBeTruthy();
-    expect(screen.getAllByText('Acessos')).toHaveLength(2);
-    expect(screen.getByText('Sincronização e integridade')).toBeTruthy();
+    // Tudo aqui dentro do overlay GESTÃO DA BASE (o fixed com o título),
+    // nunca no body inteiro: secções no sítio errado (hub, camada de dados)
+    // não contam. «Acessos» existe duas vezes no overlay (cabeçalho da
+    // secção + botão para Gerir Usuários); duplicar o botão faz o
+    // getAllByText falhar com length 3.
+    const overlay = screen.getByText('Gestão da Base').closest('div.fixed');
+    expect(overlay).toBeTruthy();
+    const ambito = within(overlay as HTMLElement);
+    expect(ambito.getByText('Base')).toBeTruthy();
+    expect(ambito.getByText('Auditoria e rastreio')).toBeTruthy();
+    expect(ambito.getByText('Configuração')).toBeTruthy();
+    expect(ambito.getAllByText('Acessos')).toHaveLength(2);
+    expect(ambito.getByText('Sincronização e integridade')).toBeTruthy();
 
     const ordem = [
       'Base',
@@ -109,13 +114,12 @@ describe('GESTÃO DA BASE — contrato overlay → secção → destino', () => 
       'Acessos',
       'Sincronização e integridade'
     ];
-    const texto = document.body.textContent ?? '';
-    let anterior = -1;
-    for (const seccao of ordem) {
-      const indice = texto.indexOf(seccao, anterior + 1);
-      expect(indice).toBeGreaterThan(anterior);
-      anterior = indice;
-    }
+    // Só contam os cabeçalhos <p> dentro do overlay, pela ordem do DOM:
+    // fora de ordem, em falta, a mais ou fora do overlay fazem falhar.
+    const cabecalhos = Array.from((overlay as HTMLElement).querySelectorAll('p'))
+      .map((el) => el.textContent)
+      .filter((texto) => texto !== null && ordem.includes(texto));
+    expect(cabecalhos).toEqual(ordem);
   });
 
   it('secção Base: cada porta direta navega para o destino único', () => {
