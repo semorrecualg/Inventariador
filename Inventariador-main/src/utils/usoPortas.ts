@@ -101,7 +101,7 @@ export const limparUsoPortas = (): void => {
 
 /**
  * Regista UMA abertura no log local. Chamar nos handlers existentes antes
- * de navegar; não altera o destino nem devolve nada útil.
+ * de navegar; não altera o destino e devolve void.
  */
 export const registarAbertura = (destino: DestinoUso, user: UtilizadorUso): void => {
   const evento = eventoDeAbertura(destino, user);
