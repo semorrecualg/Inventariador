@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
+
+- **O cartão mudou de sítio.** O **Mapa de Calor** deixou o overlay PAINEL
+  COMPLETO e passou ao hub **AUDITORIA INTELIGENTE – SAAS ENTERPRISE**
+  (`MainMenu`), ao lado de INVENTÁRIO, FICHA, ETIQUETAR, CONCILIAÇÃO e
+  ASSINATURA, visível para ADMIN e AUDITOR (é só leitura). Assim o mapa abre
+  com a **filial já escolhida** — recebe `filteredAssetsByUnit` e mostra o chip
+  «Filial X» no cabeçalho — e o calor é o de cada filial, com os ativos
+  inventariados e marcados com a posição GPS lida no campo.
+- **A população do mapa é a do inventário.** Nova regra única
+  `participaDoInventario(asset) = isConferido(asset) || hasMapCoords(asset)`,
+  usada por chips, contagens, perímetro, calor, resumo e laudo. Antes só o
+  ativo com carimbo de conferência entrava: um inventário com as posições GPS
+  gravadas mas sem `AUDITOR_STATUS_CONFERENCIA` abria o mapa vazio. Os textos
+  passam de «conferido(s)» para «inventariado(s)».
+- **Sem cartão duplicado:** a entrada do PAINEL COMPLETO foi removida, e o
+  `handleModuleNavigation` do hub passou a repassar `NavigationParams` para
+  pedir `mapMode: 'ADDRESS'`.
+
+### Corrigido — mapa de calor: só inventariados, localidade por filial, origem legível
+
+- **O calor não era só dos inventariados.** `geojsonAssets` enviava ao MapLibre
+  todos os ativos com GPS válido, sem passar por `isConferido`: a mancha
+  desenhava ativos carregados da planilha e nunca auditados, enquanto os chips,
+  o perímetro, o resumo e o laudo contavam apenas conferidos. Passa a cortar
+  primeiro por `participaDoInventario` (conferido **ou** com posição lida no
+  campo), para a imagem e os números descreverem a mesma população.
+- **A localidade não se deixava escolher.** A lista saía de
+  `_localMaster || endereco` sem filial; num inventário com o endereço em branco
+  ficava vazia e o select só mostrava «TODAS AS LOCALIDADES». Passa a derivar de
+  `resumoPorEndereco` (chave `localDoAtivo`), **agrupada por filial**, com
+  `com GPS/conferidos` em cada opção e um aviso quando não há endereços.
+- **A escolha era desfeita sozinha.** Se a origem activa esvaziasse o endereço
+  escolhido, um efeito devolvia a selecção a «TODOS» sem explicação — lia-se como
+  o select a recusar a localidade. A selecção passa a manter-se, com aviso de
+  «sem leitura GPS com os filtros activos»; o recorte por localidade deixa de
+  ser ignorado em `filteredAssets` quando o endereço não tem pontos.
+- **Os zeros não diziam nada.** O filtro passou a mostrar `N conferidos de X
+  ativos · Y com GPS`, e no modo Endereço um aviso explica quando não há
+  nenhuma conferência no inventário — antes um mapa vazio e contagens a zero
+  não distinguiam «sem dados carregados» de «sem conferências».
+- **«Origem da Transação» lia-se como contagem.** «INVENTÁRIO (200)» era o
+  código de movimento do ERP, não 200 ativos. O filtro passa a chamar-se
+  «Origem da última transação» e mostra o número real de conferidos por código,
+  incluindo o **800** (impairment) e «sem origem» — antes esses ativos só
+  apareciam em «Todas as origens» e nenhuma opção os podia isolar.
+
+### Adicionado — mapa de calor por endereço no hub AUDITORIA INTELIGENTE
+
 ### Alterado — GESTÃO DA BASE em 5 secções internas (fase 2, sem mexer nas funções)
 
 - O overlay **GESTÃO DA BASE** organiza as portas em 5 secções só visuais —
@@ -28,20 +77,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler, modo de base, sincronização, backup, purga ou relatório foi
   alterado — só rótulos e portas.
 
-### Adicionado — mapa de calor por endereço no PAINEL COMPLETO
-
 - **O que era:** o mapa de calor (`AssetMap`) só se abria pelo painel do
   Dashboard (via `window.onOpenMap`) e desenhava a área de cada local como
-  nuvem convexa, sem perímetro quando havia menos de três leituras GPS. No
-  PAINEL COMPLETO não havia porta para ele.
-- **Agora:** o PAINEL COMPLETO tem o cartão **Mapa de Calor** («Perímetro do
-  endereço · inventário em andamento»), disponível para ADMIN e AUDITOR (é só
-  leitura), que abre o mapa no modo **Endereço**: o perímetro do local é
-  desenhado a partir da posição GPS dos ativos **conferidos** e o calor mostra
-  a densidade dentro dele. Uma barra de endereços (com a contagem de ativos
-  com GPS) permite recortar a vista num local; «Todos os endereços» volta à
-  vista completa. As restantes entradas do mapa (Dashboard) mantêm o modo
-  **Área** de sempre — o **Endereço** é pedido pelo cartão do PAINEL COMPLETO
+  nuvem convexa, sem perímetro quando havia menos de três leituras GPS. Não
+  havia porta para ele no hub de auditoria.
+- **Agora:** o hub **AUDITORIA INTELIGENTE – SAAS ENTERPRISE** tem o cartão
+  **Mapa de Calor** («Perímetro do endereço · inventário em andamento»),
+  disponível para ADMIN e AUDITOR (é só leitura), que abre o mapa no modo
+  **Endereço** com a filial já seleccionada: o perímetro do local é desenhado
+  a partir da posição GPS dos ativos **inventariados** e o calor mostra a
+  densidade dentro dele. Uma barra de endereços (com a contagem de ativos com
+  GPS) permite recortar a vista num local; «Todos os endereços» volta à vista
+  completa. As restantes entradas do mapa (Dashboard) mantêm o modo **Área**
+  de sempre — o **Endereço** é pedido pelo cartão do hub
   (`NavigationParams.mapMode`).
 - **Regra do perímetro:** `utils/perimetroEndereco.ts` — com 3 ou mais pontos,
   nuvem convexa com 10 m de folga; com 1–2 pontos, ou pontos colineares,
