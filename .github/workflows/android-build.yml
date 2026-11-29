@@ -19,8 +19,10 @@ on:
 
 permissions:
   contents: read        # checkout do commit pedido
-  pull-requests: read   # ler o HEAD do PR
-  issues: write         # responder no PR (comentário de PR é issue)
+  # Responder num PR pede escrita no PR: `read` deixava o comentário cair com
+  # «Resource not accessible by integration» depois do APK já publicado.
+  pull-requests: write  # ler o HEAD do PR e publicar a resposta
+  issues: write         # endpoint REST de comentário de issue (aceita PRs)
 
 concurrency:
   # Um pedido novo no mesmo PR cancela o anterior: sem builds duplicados.
@@ -453,10 +455,15 @@ jobs:
               echo "O build terminou em \`${RESULTADO}\`. Veja o log: [abrir run]($RUN_URL)."
             } > /tmp/msg.md
           fi
-          # `gh pr comment` publica pela mutação GraphQL `addComment`, que exige
-          # `pull-requests: write` — o token deste job só tem `issues: write` e
-          # a resposta morria com «Resource not accessible by integration»
-          # depois do APK já estar publicado (run 46272846262). O endpoint REST
-          # de comentário de issue aceita PRs e é coberto por `issues: write`.
-          gh api --method POST "repos/$REPO/issues/$PR/comments" \
-            -f body="$(cat /tmp/msg.md)" > /dev/null
+          # Diagnóstico: o log do job não é legível por quem não é admin do
+          # repositório, e sem isto a falha ficava em «exit code 1» — foi o que
+          # aconteceu nos runs 46272846262 (gh pr comment) e 46273772422 (REST).
+          # Qualquer recusa da API passa a sair numa anotação do check run.
+          echo "GH_TOKEN: $([ -n "${GH_TOKEN:-}" ] && echo presente || echo AUSENTE)"
+          echo "resposta: $(wc -c < /tmp/msg.md) bytes · PR $PR · repo $REPO"
+
+          if ! resposta="$(gh api --method POST "repos/$REPO/issues/$PR/comments" \
+            -f body="$(cat /tmp/msg.md)" 2>&1)"; then
+            echo "::error::Comentário não publicado: $(printf '%s' "$resposta" | tr '\n' ' ' | cut -c1-600)"
+            exit 1
+          fi
