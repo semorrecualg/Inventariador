@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — GESTÃO DA BASE em 5 secções internas (fase 2, sem mexer nas funções)
+
+- O overlay **GESTÃO DA BASE** organiza as portas em 5 secções só visuais —
+  **Base** (Gestão e Manutenção, Filiais, Histórico de Cargas, Licenças),
+  **Sincronização e integridade** (Integridade, Diagnóstico de Acesso,
+  Evidência Fotográfica, Módulo Protheus), **Auditoria e rastreio** (Auditoria,
+  Mapa de Calor), **Configuração** (Campos, QR Code) e **Acessos** (Acessos,
+  Novo Usuário). Os cabeçalhos são texto sem handler; cada botão mantém o
+  `onClick`, o destino e o guarda de antes — só a ordem mudou.
+
 ### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
 
 - O overlay «Painel Completo» passa a chamar-se **GESTÃO DA BASE** (título e
