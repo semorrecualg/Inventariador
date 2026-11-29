@@ -139,9 +139,11 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     // «Acessos» existe duas vezes: cabeçalho da secção + botão Gerir Usuários.
     expect(screen.getAllByText('Acessos')).toHaveLength(2);
 
-    // As portas continuam todas presentes e únicas.
+    // As portas continuam todas presentes e únicas. O Mapa de Calor vive
+    // só no hub AUDITORIA INTELIGENTE («MAPA DE CALOR», com a filial), nunca
+    // dentro da GESTÃO DA BASE.
     expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
-    expect(screen.getByText('Mapa de Calor')).toBeTruthy();
+    expect(screen.queryByText('Mapa de Calor')).toBeNull();
     expect(screen.getByText('Integridade')).toBeTruthy();
     expect(screen.getByText('Filiais')).toBeTruthy();
   });

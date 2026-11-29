@@ -61,10 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O overlay **GESTÃO DA BASE** organiza as portas em 5 secções só visuais —
   **Base** (Gestão e Manutenção, Filiais, Histórico de Cargas, Licenças),
   **Sincronização e integridade** (Integridade, Diagnóstico de Acesso,
-  Evidência Fotográfica, Módulo Protheus), **Auditoria e rastreio** (Auditoria,
-  Mapa de Calor), **Configuração** (Campos, QR Code) e **Acessos** (Acessos,
+  Evidência Fotográfica, Módulo Protheus), **Auditoria e rastreio** (Auditoria),
+  **Configuração** (Campos, QR Code) e **Acessos** (Acessos,
   Novo Usuário). Os cabeçalhos são texto sem handler; cada botão mantém o
-  `onClick`, o destino e o guarda de antes — só a ordem mudou.
+  `onClick`, o destino e o guarda de antes — só a ordem mudou. O **Mapa de
+  Calor** vive só no hub **AUDITORIA INTELIGENTE** (com a filial do contrato
+  de trabalho), nunca dentro da GESTÃO DA BASE.
 
 ### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
 
