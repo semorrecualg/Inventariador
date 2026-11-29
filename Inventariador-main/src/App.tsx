@@ -5448,12 +5448,15 @@ useEffect(() => {
         logger.info(`>>> [ModeSwitch] Nenhum dado local para ${mode}. Iniciando base limpa.`);
         const cleanState = getInitialInventoryState(mode);
         setInventory(cleanState);
-        
-        // Se mudou para modo nuvem e está vazio, tenta sincronizar (apenas se houver usuário)
-        if (mode.startsWith('SUPABASE') && user) {
-          logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. Iniciando sincronização automática...`);
-          await syncFromCloud(undefined, mode);
-        }
+      }
+
+      // TROCA PARA A OFICIAL SOBE SOZINHA: o pendente feito em Base Local vive
+      // nas mesmas tabelas do aparelho, por isso a troca dispara o envio sem o
+      // operador ter de adivinhar onde carregar. Se faltar rede, sessão ou
+      // filial, o `syncFromCloud` aborta e o cartão «Enviar» mostra o motivo.
+      if (mode.startsWith('SUPABASE') && user) {
+        logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. A enviar os pendentes da Base Local...`);
+        await syncFromCloud(undefined, mode);
       }
       
       setModalConfig({
