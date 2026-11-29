@@ -1044,7 +1044,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
 
             {/* LIBERAÇÕES · ADMIN/MASTER — uma única entrada. As ferramentas
                 (acessos, filiais, campanhas, campos, QR, base, cargas, licenças,
-                integridade, fotos e Protheus) vivem no PAINEL COMPLETO do hub;
+                integridade, fotos e Protheus) vivem na GESTÃO DA BASE do hub;
                 manter a lista aqui duplicava cada botão sem acrescentar nenhuma
                 regra. A exceção é a liberação da unidade (âncora + campanha),
                 configurada pelos botões de cada cartão, logo acima. */}
@@ -1065,10 +1065,10 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                     </div>
                     <div className="min-w-0 text-left">
                       <p className="text-[13px] font-black uppercase tracking-wide text-ink">
-                        Painel completo
+                        Gestão da Base
                       </p>
                       <p className="text-[8px] font-bold uppercase tracking-widest text-ink-muted">
-                        Integridade, fotos, Protheus e demais liberações
+                        Base, sincronização, backup e liberações
                       </p>
                     </div>
                   </div>

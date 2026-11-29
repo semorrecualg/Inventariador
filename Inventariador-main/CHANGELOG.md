@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
+
+- O overlay «Painel Completo» passa a chamar-se **GESTÃO DA BASE** (título e
+  subtítulo «Base · Sincronização · Integridade»); a entrada nas Liberações do
+  contrato de trabalho acompanha o mesmo nome.
+- Removido o cartão duplicado **«Banco de Dados»** do overlay: a porta única
+  para o Gestor de Base é **Gestão e Manutenção → ABRIR O GESTOR DE BASE**
+  (o guarda `canAccessDatabaseManager` + App continua a valer). Nenhum
+  handler, modo de base, sincronização, backup, purga ou relatório foi
+  alterado — só rótulos e portas.
+
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
 - `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto
