@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — mapa de calor: só inventariados, localidade por filial, origem legível
+
+- **O calor não era só dos inventariados.** `geojsonAssets` enviava ao MapLibre
+  todos os ativos com GPS válido, sem passar por `isConferido`: a mancha
+  desenhava ativos carregados da planilha e nunca auditados, enquanto os chips,
+  o perímetro, o resumo e o laudo contavam apenas conferidos. Passa a cortar
+  primeiro por `isConferido`, para a imagem e os números descreverem a mesma
+  população.
+- **A localidade não se deixava escolher.** A lista saía de
+  `_localMaster || endereco` sem filial; num inventário com o endereço em branco
+  ficava vazia e o select só mostrava «TODAS AS LOCALIDADES». Passa a derivar de
+  `resumoPorEndereco` (chave `localDoAtivo`), **agrupada por filial**, com
+  `com GPS/conferidos` em cada opção e um aviso quando não há endereços.
+- **A escolha era desfeita sozinha.** Se a origem activa esvaziasse o endereço
+  escolhido, um efeito devolvia a selecção a «TODOS» sem explicação — lia-se como
+  o select a recusar a localidade. A selecção passa a manter-se, com aviso de
+  «sem leitura GPS com os filtros activos»; o recorte por localidade deixa de
+  ser ignorado em `filteredAssets` quando o endereço não tem pontos.
+- **«Origem da Transação» lia-se como contagem.** «INVENTÁRIO (200)» era o
+  código de movimento do ERP, não 200 ativos. O filtro passa a chamar-se
+  «Origem da última transação» e mostra o número real de conferidos por código,
+  incluindo o **800** (impairment) e «sem origem» — antes esses ativos só
+  apareciam em «Todas as origens» e nenhuma opção os podia isolar.
+
 ### Adicionado — mapa de calor por endereço no PAINEL COMPLETO
 
 - **O que era:** o mapa de calor (`AssetMap`) só se abria pelo painel do

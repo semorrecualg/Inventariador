@@ -34,6 +34,18 @@ interface AssetMapProps {
   initialMode?: MapHeatmapMode;
 }
 
+/**
+ * Chave do filtro de origem para o ativo conferido que não regista transação.
+ * Sem esta opção ele só aparecia em «Todas as origens»: escolher qualquer
+ * código escondia-o sem que nenhuma opção o pudesse trazer de volta.
+ */
+const ORIGEM_SEM_REGISTO = 'SEM_ORIGEM';
+
+type FiltroDeOrigem = TransactionOrigin | 'ALL' | typeof ORIGEM_SEM_REGISTO;
+
+/** Origem da ÚLTIMA transação que gravou o ativo (código do ERP), ou «sem registo». */
+const origemDoAtivo = (asset: Asset): string => asset._origemTransacao || ORIGEM_SEM_REGISTO;
+
 /** Guarda Defensiva: converte para numero finito ou NaN (para descartar). */
 const asFiniteCoord = (v: unknown): number => {
   const n = Number(v);
@@ -110,7 +122,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     if (avisoDoLaudoTimer.current) window.clearTimeout(avisoDoLaudoTimer.current);
   }, []);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
-  const [selectedOrigin, setSelectedOrigin] = useState<TransactionOrigin | 'ALL'>('ALL');
+  const [selectedOrigin, setSelectedOrigin] = useState<FiltroDeOrigem>('ALL');
   const [selectedLocation, setSelectedLocation] = useState<string | 'ALL'>('ALL');
   const [selectedFloor, setSelectedFloor] = useState<number>(0);
   const [heatmapMode, setHeatmapMode] = useState<MapHeatmapMode>(initialMode ?? 'AREA');
@@ -155,7 +167,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       const local = localDoAtivo(a);
       const atual = resumo.get(local) ?? { inventariados: 0, valorNoPerimetro: 0, pontos: [] };
       atual.inventariados += 1;
-      if (selectedOrigin === 'ALL' || a._origemTransacao === selectedOrigin) {
+      if (selectedOrigin === 'ALL' || origemDoAtivo(a) === selectedOrigin) {
         const gps = mapPointOf(a);
         if (gps) {
           atual.pontos.push({ lat: gps.lat, lng: gps.lng });
@@ -167,23 +179,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return resumo;
   }, [sourceAssets, selectedOrigin]);
 
-  // Endereço escolhido sem uma única leitura que desenhe perímetro: a vista
-  // NÃO se recorta por ele (senão ficava sem perímetro e sem calor).
-  const enderecoSelecionadoSemGps = useMemo(
-    () =>
-      selectedLocation !== 'ALL' &&
-      (resumoPorEndereco.get(selectedLocation)?.pontos.length ?? 0) === 0,
-    [selectedLocation, resumoPorEndereco]
-  );
-
-  // Se o filtro activo (origem) esvaziar o endereço escolhido, a selecção volta
-  // a «Todos os endereços». Ficar num endereço que já não está no mapa assinava
-  // o laudo com um nome que a imagem não mostra.
-  useEffect(() => {
-    if (selectedLocation !== 'ALL' && enderecoSelecionadoSemGps) {
-      setSelectedLocation('ALL');
-    }
-  }, [selectedLocation, enderecoSelecionadoSemGps]);
+  // Endereço escolhido sem uma única leitura que desenhe perímetro. A escolha
+  // NÃO é desfeita: antes a selecção voltava sozinha a «Todos os endereços»
+  // quando a origem activa esvaziava o endereço, e isso lia-se como o select a
+  // recusar a localidade. Agora o recorte mantém-se e o ecrã diz porquê.
+  const enderecoEscolhidoSemLeitura =
+    selectedLocation !== 'ALL' &&
+    (resumoPorEndereco.get(selectedLocation)?.pontos.length ?? 0) === 0;
 
   const initMapRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -264,14 +266,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     filtered = filtered.filter(a => (a._id_andar || 0) === selectedFloor);
     
     if (selectedOrigin !== 'ALL') {
-      filtered = filtered.filter(a => a._origemTransacao === selectedOrigin);
+      filtered = filtered.filter(a => origemDoAtivo(a) === selectedOrigin);
     }
-    if (selectedLocation !== 'ALL' && !enderecoSelecionadoSemGps) {
+    if (selectedLocation !== 'ALL') {
       filtered = filtered.filter(a => localDoAtivo(a) === selectedLocation);
     }
 
     return filtered;
-  }, [sourceAssets, selectedOrigin, selectedLocation, selectedFloor, enderecoSelecionadoSemGps]);
+  }, [sourceAssets, selectedOrigin, selectedLocation, selectedFloor]);
 
   const gridData = useMemo(() => {
     if (heatmapMode !== 'GRID' || filteredAssets.length === 0) return [];
@@ -323,8 +325,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   }, [filteredAssets, heatmapMode]);
 
   const geojsonAssets = useMemo(() => {
-    // GBR v25: Delegação para GPU. Enviamos todos os ativos (leves) e deixamos o shader filtrar.
+    // GBR v25: a GPU filtra piso/origem/local, mas só sobre a população do mapa:
+    // os INVENTARIADOS (`isConferido`), a mesma regra dos chips, do perímetro e
+    // do resumo. Antes iam todos os ativos com GPS — inclusive os carregados da
+    // planilha e nunca auditados — e a mancha de calor não descrevia os números
+    // que estavam ao lado dela.
     const features = sourceAssets
+      .filter(isConferido)
       .filter(hasMapCoords)
       .map(a => {
         const val = Number(a.vlraquisic) || 0;
@@ -343,7 +350,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             value: val,
             intensity: val > 0 ? Math.log10(val) : 1,
             id_andar: a._id_andar || 0,
-            origin: a._origemTransacao || 'ALL',
+            origin: origemDoAtivo(a),
             location: localDoAtivo(a)
           }
         };
@@ -689,24 +696,70 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return count;
   }, [selectedOrigin, selectedLocation]);
 
-  // Lista de localidades únicas para o filtro (Baseado no local onde foi INVENTARIADO)
-  const locations = useMemo(() => {
-    const locs = new Set<string>();      sourceAssets.forEach(a => {
-      // REGRA: Apenas localidades que possuem itens INVENTARIADOS
-      if (isConferido(a)) {
-        const loc = a._localMaster || a.endereco;
-        if (loc) locs.add(loc);
-      }
+  // Localidades do filtro: AGRUPADAS POR FILIAL, na chave do mapa
+  // (`localDoAtivo`) e com a contagem que o perímetro vai usar.
+  //
+  // Antes a lista saía de `_localMaster || endereco` sem filial: num inventário
+  // em que o endereço não veio preenchido a lista ficava vazia e o select só
+  // mostrava «TODAS AS LOCALIDADES» — sem forma de escolher a filial.
+  const locaisPorFilial = useMemo(() => {
+    const filialDoLocal = new Map<string, string>();
+    sourceAssets.forEach(a => {
+      if (!isConferido(a)) return;
+      const local = localDoAtivo(a);
+      if (filialDoLocal.has(local)) return;
+      const nome = String(a.filial || filial || '').trim();
+      if (nome) filialDoLocal.set(local, nome);
     });
-    return Array.from(locs).sort();
+
+    const grupos = new Map<string, { local: string; inventariados: number; comGps: number }[]>();
+    resumoPorEndereco.forEach((dados, local) => {
+      const grupo = filialDoLocal.get(local) || 'SEM FILIAL';
+      const lista = grupos.get(grupo) ?? [];
+      lista.push({ local, inventariados: dados.inventariados, comGps: dados.pontos.length });
+      grupos.set(grupo, lista);
+    });
+
+    return Array.from(grupos.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([grupo, locais]) => ({
+        filial: grupo,
+        locais: locais.sort((x, y) => y.comGps - x.comGps || x.local.localeCompare(y.local))
+      }));
+  }, [sourceAssets, resumoPorEndereco, filial]);
+
+  // Contagem REAL por origem entre os conferidos. Os números nas etiquetas
+  // (200/400/600) eram códigos de movimento do ERP e liam-se como quantidade de
+  // ativos; o 800 (automação de impairment) não tinha opção nenhuma.
+  const origensContadas = useMemo(() => {
+    const contagem = new Map<string, number>();
+    sourceAssets.forEach(a => {
+      if (!isConferido(a)) return;
+      const chave = origemDoAtivo(a);
+      contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+    });
+    return contagem;
   }, [sourceAssets]);
 
-  const originOptions = [
-    { label: 'TODAS AS ORIGENS', value: 'ALL' },
-    { label: 'INVENTÁRIO (200)', value: TransactionOrigin.INVENTORY },
-    { label: 'ETIQUETAR (400)', value: TransactionOrigin.LABELING },
-    { label: 'CONCILIAÇÃO (600)', value: TransactionOrigin.ACCOUNT_RECONCILIATION },
-  ];
+  const originOptions = useMemo(() => {
+    const total = Array.from(origensContadas.values()).reduce((soma, n) => soma + n, 0);
+    const linha = (rotulo: string, codigo: string, valor: FiltroDeOrigem) => ({
+      label: `${rotulo} · ${codigo}`,
+      value: valor,
+      quantidade: origensContadas.get(String(valor)) ?? 0
+    });
+
+    return [
+      { label: 'TODAS AS ORIGENS', value: 'ALL' as FiltroDeOrigem, quantidade: total },
+      linha('INVENTÁRIO', '200', TransactionOrigin.INVENTORY),
+      linha('ETIQUETAR', '400', TransactionOrigin.LABELING),
+      linha('CONCILIAÇÃO', '600', TransactionOrigin.ACCOUNT_RECONCILIATION),
+      linha('IMPAIRMENT', '800', TransactionOrigin.IMPAIRMENT_AUTOMATION),
+      ...(origensContadas.get(ORIGEM_SEM_REGISTO)
+        ? [linha('SEM ORIGEM', '—', ORIGEM_SEM_REGISTO)]
+        : [])
+    ];
+  }, [origensContadas]);
 
   // Lista de andares únicos presentes nos ativos
   const availableFloors = useMemo(() => {
@@ -1174,6 +1227,21 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       )}
 
+      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsEmTodos && (
+        <div className="absolute bottom-40 left-0 right-0 z-[1001] px-5 pointer-events-none">
+          <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
+              Endereço sem leitura GPS com os filtros activos
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
+              {selectedLocation} está escolhido e o recorte mantém-se, mas nenhum conferido deste
+              endereço tem ponto válido para a origem activa — não há perímetro nem calor para
+              desenhar. Muda a origem ou volta a «Todas as localidades».
+            </p>
+          </div>
+        </div>
+      )}
+
       {heatmapMode === 'ADDRESS' && enderecos.length > 0 && !semGpsEmTodos && (
         <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 pointer-events-auto">
@@ -1293,19 +1361,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
               <div className="space-y-6">
                 <div className="space-y-3">
-                  <label className="text-[9px] font-black text-white/40 uppercase tracking-widest ml-1">Origem da Transação</label>
+                  <label className="text-[9px] font-black text-white/40 uppercase tracking-widest ml-1">Origem da última transação</label>
                   <div className="grid grid-cols-1 gap-2">
                     {originOptions.map(opt => (
                       <button
                         key={opt.value}
-                        onClick={() => setSelectedOrigin(opt.value as TransactionOrigin | 'ALL')}
+                        onClick={() => setSelectedOrigin(opt.value)}
                         className={`px-4 py-3 rounded-2xl text-[10px] font-bold uppercase tracking-widest transition-all text-left flex items-center justify-between ${
                           selectedOrigin === opt.value 
                             ? 'bg-[#3B82F6] text-white shadow-lg' 
                             : 'bg-white/5 text-white/60 hover:bg-white/10'
                         }`}
                       >
-                        <span>{opt.label}</span>
+                        <span className="flex items-baseline gap-2">
+                          {opt.label}
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[8px] font-black ${
+                              selectedOrigin === opt.value ? 'bg-white/20 text-white' : 'bg-white/10 text-white/40'
+                            }`}
+                          >
+                            {opt.quantidade}
+                          </span>
+                        </span>
                         {selectedOrigin === opt.value && <CheckCircle2 size={14} />}
                       </button>
                     ))}
@@ -1321,12 +1398,24 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                       className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3.5 text-[10px] font-bold text-white uppercase tracking-widest focus:ring-2 focus:ring-[#3B82F6] focus:border-transparent appearance-none cursor-pointer"
                     >
                       <option value="ALL" className="bg-[#1E293B]">TODAS AS LOCALIDADES</option>
-                      {locations.map(loc => (
-                        <option key={loc} value={loc} className="bg-[#1E293B]">{loc}</option>
+                      {locaisPorFilial.map(grupo => (
+                        <optgroup key={grupo.filial} label={grupo.filial}>
+                          {grupo.locais.map(local => (
+                            <option key={local.local} value={local.local} className="bg-[#1E293B]">
+                              {local.local} · {local.comGps}/{local.inventariados} com GPS
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                     <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
                   </div>
+                  {locaisPorFilial.length === 0 && (
+                    <p className="text-[9px] font-medium text-amber-300/80 leading-snug ml-1">
+                      Nenhum ativo conferido tem endereço registado: o recorte por localidade só
+                      lista endereços que já têm uma conferência gravada.
+                    </p>
+                  )}
                 </div>
               </div>
 
