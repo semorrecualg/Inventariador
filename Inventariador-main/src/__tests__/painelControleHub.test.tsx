@@ -121,7 +121,7 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     const hub = screen.getByRole('button', { name: /MAPA DE CALOR/i });
     expect(hub.textContent).toMatch(/010101 CICOPAL GO/);
     fireEvent.click(hub);
-    expect(onNavigate).toHaveBeenCalledWith(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' });
+    expect(onNavigate).toHaveBeenCalledWith(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS', mapReadOnly: true });
     cleanup();
 
     // Dentro da GESTÃO DA BASE não há Mapa de Calor.

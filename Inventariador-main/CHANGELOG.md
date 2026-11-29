@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — modo só leitura do MAPA DE CALOR
+
+- O mapa aberto pelo hub entra com `mapReadOnly` (além do
+  `mapMode: 'ADDRESS'`): selo **Só leitura** no cabeçalho do mapa e aviso
+  no subtítulo do cartão; neste modo o `App` nem passa `onSelectLocation`,
+  por isso não há saída para o inventário (edição). Sem escrita na base,
+  sem mutação de estado, sem navegação para edição — a exportação do laudo
+  PNG é saída, não mutação. Dashboard intacto (sem o selo).
+- Provas: `mapaCalorSomenteLeitura` (5: auditor e admin abrem em só leitura;
+  nenhum gesto chama escrita ou edição; fonte sem escrita nem navegação).
+
 ### Alterado — nome único PAINEL DE CONTROLE no cartão e no overlay
 
 - O cartão do **CONTRATO DE TRABALHO** já se chamava **PAINEL DE CONTROLE**;

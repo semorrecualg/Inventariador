@@ -192,7 +192,7 @@ describe('GESTÃO DA BASE — contrato overlay → secção → destino', () => 
     const hub = screen.getByRole('button', { name: /MAPA DE CALOR/i });
     expect(hub.textContent).toMatch(/010101 CICOPAL GO/);
     fireEvent.click(hub);
-    expect(onNavigate).toHaveBeenCalledWith(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' });
+    expect(onNavigate).toHaveBeenCalledWith(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS', mapReadOnly: true });
 
     // Overlay GESTÃO DA BASE aberto por cima: se alguém repuser lá o botão,
     // passa a haver 2 ocorrências e este length rebenta — é o travão.

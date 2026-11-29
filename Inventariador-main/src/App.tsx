@@ -8462,9 +8462,11 @@ useEffect(() => {
               onBack={popScreen} 
               databaseMode={databaseMode} 
               initialMode={screenParams?.mapMode}
+              readOnly={screenParams?.mapReadOnly === true}
               tenantid={currentTenantid || user?.tenantid}
               filial={selectedUnit || undefined}
-              onSelectLocation={(loc) => {
+              // Em modo só leitura (hub) a saída para o inventário nem é oferecida.
+              onSelectLocation={screenParams?.mapReadOnly ? undefined : (loc) => {
                 setInventoryLocation(loc);
                 pushScreen(AppScreen.INVENTORY);
               }}
