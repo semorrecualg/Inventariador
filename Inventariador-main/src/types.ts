@@ -363,6 +363,8 @@ export interface NavigationParams {
   unitName?: string;
   /** Modo inicial do mapa de calor; o cartão MAPA DE CALOR do hub pede `ADDRESS`. */
   mapMode?: MapHeatmapMode;
+  /** Mapa de calor aberto pelo hub: só leitura (sem saída para edição). */
+  mapReadOnly?: boolean;
   /** Botão CAMPANHA do cartão da filial: abrir a campanha ativa ou o cadastro. */
   campaignAction?: CampaignOpenIntent;
   campaign?: InventoryCampaign | null;

@@ -238,6 +238,18 @@ Regras:
   entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
 - O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
   `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
+
+### 3.6 Modo só leitura (item 5)
+
+O mapa aberto pelo hub é **só leitura**: entra com `mapReadOnly` (além do
+`mapMode: 'ADDRESS'`), mostra o selo **Só leitura** no cabeçalho e o cartão
+do hub avisa no subtítulo. Neste modo o `App` nem passa `onSelectLocation`
+— a saída para o inventário (edição) não existe — e o mapa não grava na
+base (só lê Dexie) nem navega para telas de edição. A exportação do laudo
+é saída, não mutação. O contrato está travado em
+`src/__tests__/mapaCalorSomenteLeitura.test.tsx` (5 testes: auditor e admin
+abrem em só leitura; nenhum gesto chama escrita ou edição; Dashboard sem o
+selo; fonte sem escrita nem navegação).
   É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
   e não depende de `preserveDrawingBuffer`. Entrega por
   `services/laudoEnderecoExportService`: no APK grava em

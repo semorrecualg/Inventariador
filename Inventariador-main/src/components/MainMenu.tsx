@@ -542,7 +542,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
             GESTÃO DA BASE. */}
         {canSeeMapaCalorHub(user) && (
         <button
-          onClick={() => abrirPorta('ASSET_MAP', () => handleModuleNavigation(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' }))}
+          onClick={() => abrirPorta('ASSET_MAP', () => handleModuleNavigation(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS', mapReadOnly: true }))}
           className="w-full flex items-center p-5 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] group animate-fadeIn [animation-delay:225ms]"
         >
           <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-xl flex items-center justify-center mr-5 group-hover:bg-cyan-600 group-hover:text-white transition-colors">
@@ -551,7 +551,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
           <div className="flex-1 text-left">
             <h3 className="text-base font-bold text-ink tracking-tight">MAPA DE CALOR</h3>
             <p className="text-[10px] text-ink-muted font-bold uppercase tracking-widest mt-0.5">
-              {selectedUnit ? `${selectedUnit} · ` : ''}Inventariados · GPS lido no campo
+              {selectedUnit ? `${selectedUnit} · ` : ''}Inventariados · GPS lido no campo · Só leitura
             </p>
           </div>
           <ChevronRight size={20} className="text-slate-300 group-hover:text-cyan-600 transition-colors" />

@@ -4,7 +4,7 @@ import maplibregl from 'maplibre-gl';
 import * as turf from '@turf/turf';
 import { Asset, TransactionOrigin, DatabaseMode, type MapHeatmapMode } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon } from 'lucide-react';
+import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon, Eye } from 'lucide-react';
 import { db } from '../services/sqliteService';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
@@ -32,6 +32,14 @@ interface AssetMapProps {
   onSelectLocation?: (location: string) => void;
   /** Modo de abertura. Sem pedido explícito (Dashboard), mantém o `AREA`. */
   initialMode?: MapHeatmapMode;
+  /**
+   * SÓ LEITURA (hub): o mapa não grava na base nem abre edição — neste modo
+   * o App nem passa `onSelectLocation`, e o selo abaixo assinala o modo no
+   * ecrã. A exportação do laudo PNG é saída, não mutação. O teste
+   * `mapaCalorSomenteLeitura` trava qualquer chamada de escrita ou saída
+   * para edição neste modo.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -118,7 +126,7 @@ const retanguloArredondado = (
 };
 
 
-const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode }) => {
+const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, readOnly = false }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
@@ -1192,6 +1200,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   <ShieldCheck size={10} className="text-emerald-400" />
                   <span className="text-[8px] font-bold text-emerald-400 uppercase tracking-widest">Safe</span>
                 </div>
+                {readOnly && (
+                  <div className="flex items-center space-x-1 bg-white/10 px-2 py-0.5 rounded-full border border-white/20" title="Modo só leitura: o mapa não grava nem abre edição">
+                    <Eye size={10} className="text-white/70" />
+                    <span className="text-[8px] font-bold text-white/70 uppercase tracking-widest">Só leitura</span>
+                  </div>
+                )}
                 <span className="text-[8px] font-medium text-white/40 uppercase tracking-widest">{APP_VERSION_LABEL}</span>
                 {filial && (
                   <div className="flex items-center space-x-1 bg-cyan-500/20 px-2 py-0.5 rounded-full border border-cyan-400/30" title="Filial activa do contrato de trabalho">

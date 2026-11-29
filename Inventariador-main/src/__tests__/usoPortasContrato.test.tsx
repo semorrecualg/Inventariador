@@ -95,7 +95,7 @@ describe('Telemetria das portas — 1 abertura, 1 evento, navegação intacta', 
       { nome: /^FICHA DO ATIVO/, destino: AppScreen.CONSULTATION },
       { nome: /^ETIQUETAR ATIVOS/, destino: AppScreen.LABELING },
       { nome: /^CONCILIAÇÃO POR CONTAS/, destino: AppScreen.ACCOUNT_RECONCILIATION },
-      { nome: /^MAPA DE CALOR/, destino: AppScreen.ASSET_MAP, params: { mapMode: 'ADDRESS' } },
+      { nome: /^MAPA DE CALOR/, destino: AppScreen.ASSET_MAP, params: { mapMode: 'ADDRESS', mapReadOnly: true } },
       { nome: /^ASSINATURA DIGITAL/, destino: AppScreen.SIGNATURE }
     ];
     for (const { nome, destino, params } of casos) {
