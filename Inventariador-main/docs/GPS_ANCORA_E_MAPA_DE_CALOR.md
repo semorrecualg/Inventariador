@@ -229,13 +229,19 @@ Regras:
 - O cartão **Mapa de Calor** do PAINEL COMPLETO abre esta vista para ADMIN e
   AUDITOR (só leitura), pedindo `mapMode: 'ADDRESS'` nas `NavigationParams`.
   As outras entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
-- O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) descarrega
+- O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
   `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
   É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
-  e não depende de `preserveDrawingBuffer`.
+  e não depende de `preserveDrawingBuffer`. Entrega por
+  `services/laudoEnderecoExportService`: no APK grava em
+  `Documentos/GBR_KARDEK_DATA` (mesma pasta dos backups, via `Filesystem`); no
+  browser descarrega pelo link.
 - Endereço **sem nenhuma leitura GPS**: o chip fica desactivado («sem GPS») e o
   endereço nunca recorta a vista (com todos assim, um aviso substitui os
-  chips). Sem pontos não há perímetro — e não se mostra um mapa vazio.
+  chips). A contagem do chip é a mesma do perímetro — `isConferido` +
+  `mapPointOf` + filtro de origem —, portanto um endereço só com GPS sintético
+  (ou todo excluído pela origem activa) também não abre vazio. Sem pontos não
+  há perímetro — e não se mostra um mapa vazio.
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
 

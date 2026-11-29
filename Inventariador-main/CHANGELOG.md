@@ -32,15 +32,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   área, valor), pronto a anexar ao relatório. A imagem sai do GeoJSON do mapa,
   não das tiles do OpenStreetMap — fica igual com o aparelho offline e sem
   canvas contaminado. A projecção, a escala e o nome do ficheiro estão em
-  `utils/laudoEndereco.ts`.
+  `utils/laudoEndereco.ts`. No **APK** o ficheiro é gravado com o mesmo caminho
+  dos backups (`Filesystem` → `Documentos/GBR_KARDEK_DATA`), de onde pode ser
+  anexado ao relatório; no browser descarrega normalmente.
 - **Endereços sem GPS:** os chips desses endereços ficam desactivados («sem
   GPS») e, quando o inventário inteiro não tem uma única leitura, aparece um
-  aviso no lugar dos chips. Um endereço sem pontos nunca recorta a vista —
-  antes o mapa ficava sem perímetro e sem calor, como se estivesse avariado.
+  aviso no lugar dos chips. A contagem do chip é **o que o perímetro vai
+  desenhar**: mesma regra (`isConferido` + `mapPointOf` + filtro de origem), por
+  isso um endereço só com GPS sintético (ou todo filtrado pela origem) já não
+  abre vazio. Um endereço sem pontos nunca recorta a vista — antes o mapa
+  ficava sem perímetro e sem calor, como se estivesse avariado.
 - **Testes:** `perimetroEndereco` (6) fixa a geometria e a contingência;
   `laudoEndereco` (10) fixa o enquadramento/escala do PNG, a formatação, o nome
-  do ficheiro e a separação dos endereços sem GPS; `mapaSemPontoFalso`
-  continua a passar (o perímetro lê os pontos só por `mapPointOf`).
+  do ficheiro e a separação dos endereços sem GPS; `laudoEnderecoExport` (4)
+  fixa a gravação nativa em `Documentos/GBR_KARDEK_DATA` e a descarga no
+  browser; `mapaSemPontoFalso` continua a passar (o perímetro lê os pontos só
+  por `mapPointOf`).
 
 ### Removido — exceção fiscal da conta 131105001
 

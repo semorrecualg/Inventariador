@@ -21,6 +21,7 @@ import {
   nomeDoFicheiroDoLaudo,
   type PontoDoMapa
 } from '../utils/laudoEndereco';
+import { PASTA_DO_LAUDO, gravarLaudoPng } from '../services/laudoEnderecoExportService';
 
 interface AssetMapProps {
   assets: Asset[];
@@ -92,6 +93,18 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   
   const [showInfo, setShowInfo] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [avisoDoLaudo, setAvisoDoLaudo] = useState<{ texto: string; erro?: boolean } | null>(null);
+  const avisoDoLaudoTimer = useRef<number | null>(null);
+
+  const avisarLaudo = (texto: string, erro = false) => {
+    setAvisoDoLaudo({ texto, erro });
+    if (avisoDoLaudoTimer.current) window.clearTimeout(avisoDoLaudoTimer.current);
+    avisoDoLaudoTimer.current = window.setTimeout(() => setAvisoDoLaudo(null), 7000);
+  };
+
+  useEffect(() => () => {
+    if (avisoDoLaudoTimer.current) window.clearTimeout(avisoDoLaudoTimer.current);
+  }, []);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [selectedOrigin, setSelectedOrigin] = useState<TransactionOrigin | 'ALL'>('ALL');
   const [selectedLocation, setSelectedLocation] = useState<string | 'ALL'>('ALL');
@@ -118,18 +131,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   
   const sourceAssets = dexieAssets.length > 0 ? dexieAssets : assets;
 
-  // Endereço escolhido sem uma única leitura GPS: a vista NÃO se recorta por
-  // ele. Recortar deixava o mapa sem perímetro e sem calor — uma vista vazia
-  // que parecia falha. Os chips desses endereços ficam desactivados.
-  const enderecoSelecionadoSemGps = useMemo(() => {
-    if (selectedLocation === 'ALL') return false;
-    return !sourceAssets.some(
-      asset =>
-        isConferido(asset) &&
-        (asset._localMaster || asset.endereco || 'SEM LOCAL') === selectedLocation &&
-        hasMapCoords(asset)
-    );
-  }, [sourceAssets, selectedLocation]);
+  // Pontos que desenham perímetro: a MESMA regra do `geojsonPerimetro`
+  // (conferido + `mapPointOf` + filtro de origem). Contar por outra regra —
+  // `hasMapCoords`, ou sem o filtro de origem — deixava um endereço só com GPS
+  // sintético com chip activo e a vista vazia ao abri-lo.
+  const pontosPorEndereco = useMemo(() => {
+    const contagem = new Map<string, number>();
+    sourceAssets.forEach(asset => {
+      if (!isConferido(asset)) return;
+      if (selectedOrigin !== 'ALL' && asset._origemTransacao !== selectedOrigin) return;
+      if (!mapPointOf(asset)) return;
+      const local = asset._localMaster || asset.endereco || 'SEM LOCAL';
+      contagem.set(local, (contagem.get(local) ?? 0) + 1);
+    });
+    return contagem;
+  }, [sourceAssets, selectedOrigin]);
+
+  // Endereço escolhido sem uma única leitura que desenhe perímetro: a vista
+  // NÃO se recorta por ele (senão ficava sem perímetro e sem calor).
+  const enderecoSelecionadoSemGps = useMemo(
+    () => selectedLocation !== 'ALL' && (pontosPorEndereco.get(selectedLocation) ?? 0) === 0,
+    [selectedLocation, pontosPorEndereco]
+  );
 
   const initMapRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -344,25 +367,26 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   // de 3 leituras) e o mapa de calor da densidade dentro dele. É por endereço,
   // não por piso: o perímetro é a pegada do local, não de um andar.
   const resumoPorEndereco = useMemo(() => {
-    const resumo = new Map<string, { inventariados: number; comGps: number; valor: number }>();
+    const resumo = new Map<string, { inventariados: number; valor: number }>();
     sourceAssets.forEach(a => {
       if (!isConferido(a)) return;
       const local = a._localMaster || a.endereco || 'SEM LOCAL';
-      const atual = resumo.get(local) ?? { inventariados: 0, comGps: 0, valor: 0 };
+      const atual = resumo.get(local) ?? { inventariados: 0, valor: 0 };
       atual.inventariados += 1;
-      if (hasMapCoords(a)) atual.comGps += 1;
       atual.valor += valorDoAtivo(a);
       resumo.set(local, atual);
     });
     return resumo;
   }, [sourceAssets]);
 
+  // `comGps` dos chips é o que o perímetro vai desenhar, não uma contagem
+  // paralela: chip activo ⇔ existe perímetro para esse endereço.
   const enderecos = useMemo(
     () =>
       Array.from(resumoPorEndereco.entries())
-        .map(([local, dados]) => ({ local, ...dados }))
+        .map(([local, dados]) => ({ local, ...dados, comGps: pontosPorEndereco.get(local) ?? 0 }))
         .sort((a, b) => b.comGps - a.comGps || a.local.localeCompare(b.local)),
-    [resumoPorEndereco]
+    [resumoPorEndereco, pontosPorEndereco]
   );
 
   // Inventário todo sem uma única leitura: mostrar o aviso em vez de chips
@@ -740,7 +764,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
    * relatório. Desenhado a partir do GeoJSON do mapa, não das tiles do OSM —
    * sai igual com o aparelho offline e sem risco de canvas contaminado.
    */
-  const descarregarLaudo = () => {
+  const descarregarLaudo = async () => {
     if (isExporting) return;
     const features = geojsonPerimetro.features;
     if (features.length === 0) return;
@@ -949,7 +973,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         ctx.fillText(truncarNoCanvas(ctx, cartao.valor, larguraCartao - 40), x + 20, yCartoes + 94);
       });
 
-      const semLeitura = doEndereco ? doEndereco.inventariados - doEndereco.comGps : 0;
+      const foraDoPerimetro = doEndereco
+        ? Math.max(0, doEndereco.inventariados - resumo.ativosNoPerimetro)
+        : 0;
       ctx.fillStyle = '#64748B';
       ctx.font = '500 15px system-ui, -apple-system, sans-serif';
       ctx.fillText(
@@ -962,30 +988,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         LAUDO.altura - 76
       );
       ctx.fillText(
-        semLeitura > 0
-          ? `${semLeitura} conferido(s) deste endereço ainda sem GPS não entram no perímetro.`
-          : 'Todos os conferidos deste endereço têm posição GPS.',
+        foraDoPerimetro > 0
+          ? `${foraDoPerimetro} conferido(s) deste endereço ficaram fora do perímetro (sem GPS ou excluídos pelos filtros activos).`
+          : 'Todos os conferidos do endereço entram no perímetro com os filtros activos.',
         LAUDO.margem,
         LAUDO.altura - 46
       );
 
-      canvas.toBlob(blob => {
-        setIsExporting(false);
-        if (!blob) {
-          logger.warn('>>> [MAP] Laudo do endereço: PNG vazio, nada foi descarregado.');
-          return;
-        }
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = nomeDoFicheiroDoLaudo(localDoLaudo, agora);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-      }, 'image/png');
+      const nomeDoFicheiro = nomeDoFicheiroDoLaudo(localDoLaudo, agora);
+      const dataUrl = canvas.toDataURL('image/png');
+      const destino = await gravarLaudoPng(dataUrl, nomeDoFicheiro);
+      setIsExporting(false);
+
+      if (destino === 'nativo') {
+        avisarLaudo(`Laudo gravado em Documentos/${PASTA_DO_LAUDO}`);
+      } else if (destino === 'web') {
+        avisarLaudo('Laudo descarregado');
+      } else {
+        avisarLaudo('Não foi possível gravar o laudo', true);
+      }
     } catch (err) {
       setIsExporting(false);
+      avisarLaudo('Falha ao gerar o laudo', true);
       logger.error('>>> [MAP] Falha ao gerar o laudo do endereço:', err);
     }
   };
@@ -1192,11 +1216,22 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
       {/* Botão de Informações (Canto Inferior Direito) */}
       <div className="absolute bottom-10 right-6 z-[1001] flex flex-col items-end space-y-3">
+        {avisoDoLaudo && (
+          <div
+            className={`max-w-[230px] rounded-xl border px-3 py-2 text-[9px] font-bold uppercase tracking-wide leading-snug shadow-2xl backdrop-blur-md ${
+              avisoDoLaudo.erro
+                ? 'bg-red-500/15 border-red-400/30 text-red-200'
+                : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+            }`}
+          >
+            {avisoDoLaudo.texto}
+          </div>
+        )}
         {heatmapMode === 'ADDRESS' && resumoDoPerimetro.ativosNoPerimetro > 0 && (
           <button
-            onClick={descarregarLaudo}
+            onClick={() => { void descarregarLaudo(); }}
             disabled={isExporting}
-            title="Descarregar o perímetro, o calor e o resumo em PNG para o laudo"
+            title="Gravar o perímetro, o calor e o resumo em PNG (Documentos/GBR_KARDEK_DATA no aparelho)"
             className="h-12 pl-4 pr-5 bg-[#22D3EE] text-[#0F172A] rounded-2xl shadow-2xl flex items-center space-x-2 active:scale-90 transition-all hover:bg-[#67E8F9] disabled:opacity-60"
           >
             {isExporting
