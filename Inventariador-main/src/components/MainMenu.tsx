@@ -3,8 +3,17 @@ import React, { useState, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Device } from '@capacitor/device';
 import { AppScreen, User, ScanFeedbackMode, ScannerMode, DatabaseMode, NavigationParams } from '../types';
-import { isAdminUser, isAuditorUser } from '../services/rbacService';
-import { canAccessDatabaseManager } from '../utils/authUtils';
+import {
+  canOpenFiliais,
+  canOpenGestaoManutencao,
+  canOpenGestorBase,
+  canOpenHistoricoCargas,
+  canOpenLicencas,
+  canSeeAuditoria,
+  canSeeGestaoDaBaseOverlay,
+  canSeeMapaCalorHub,
+  canSeeSeccaoBase
+} from '../utils/gestaoBaseGuards';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
 import SyncSessionNotice from './SyncSessionNotice';
 import Modal from './Modal';
@@ -229,8 +238,10 @@ const MainMenu: React.FC<MainMenuProps> = ({
     }
   };
 
-  const isAdmin = isAdminUser(user);
-  const isAuditor = isAuditorUser(user);
+  // Guardas unificados da GESTÃO DA BASE (matriz em `src/utils/gestaoBaseGuards.ts`):
+  // `isAdmin` ≡ pode abrir a Gestão e Manutenção; `isAuditor` ≡ vê a auditoria.
+  const isAdmin = canOpenGestaoManutencao(user);
+  const isAuditor = canSeeAuditoria(user);
   const hasData = inventoryInfo.totalDatabase > 0;
 
   const [dirStatus, setDirStatus] = useState<{status: string, path: string, fileName?: string} | null>(null);
@@ -253,7 +264,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
   // `initialDataMenuOpen` (admin com base vazia) tem o seu próprio caminho.
   useEffect(() => {
     if (!initialOpenPanel) return;
-    if (initialOpenPanel === 'ADMIN' && (isAdmin || isAuditor)) setIsAdminMenuOpen(true);
+    if (initialOpenPanel === 'ADMIN' && canSeeGestaoDaBaseOverlay(user)) setIsAdminMenuOpen(true);
     if (initialOpenPanel === 'PREFERENCES') setIsPreferencesMenuOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -521,7 +532,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
             calor e as contagens são os daquela filial — os ativos
             inventariados e a posição GPS lida no campo. Só no hub, nunca na
             GESTÃO DA BASE. */}
-        {(isAuditor || isAdmin) && (
+        {canSeeMapaCalorHub(user) && (
         <button
           onClick={() => handleModuleNavigation(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' })}
           className="w-full flex items-center p-5 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] group animate-fadeIn [animation-delay:225ms]"
@@ -578,11 +589,12 @@ const MainMenu: React.FC<MainMenuProps> = ({
             
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">
               {/* GESTÃO DA BASE em 5 secções só visuais (só ordem e cabeçalhos;
-                  botões e guardas intocados). O Gestor de Base é porta direta
-                  da secção Base; o Mapa de Calor vive só no hub, nunca aqui. */}
-              {(isAdmin || canAccessDatabaseManager(user)) && (<>
+                  botões intocados, guardas na regra única
+                  `src/utils/gestaoBaseGuards.ts`). O Gestor de Base é porta
+                  direta da secção Base; o Mapa de Calor vive só no hub. */}
+              {canSeeSeccaoBase(user) && (<>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Base</p>
-              {isAdmin && (
+              {canOpenGestaoManutencao(user) && (
               <button onClick={() => setIsDataMenuOpen(true)} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><DatabaseZap size={16} /></div>
                 <div className="flex-1">
@@ -592,7 +604,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
               )}
               {/* Porta direta e única para o Gestor de Base. */}
-              {canAccessDatabaseManager(user) && (
+              {canOpenGestorBase(user) && (
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); }} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Database size={16} /></div>
                 <div className="flex-1">
@@ -601,7 +613,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
-              {isAdmin && (
+              {canOpenFiliais(user) && (
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.UNIT_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
                 <div className="flex-1">
@@ -610,7 +622,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
-              {canAccessDatabaseManager(user) && (
+              {canOpenHistoricoCargas(user) && (
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LOAD_HISTORY); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><History size={16} /></div>
                 <div className="flex-1">
@@ -619,7 +631,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
-              {canAccessDatabaseManager(user) && (
+              {canOpenLicencas(user) && (
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LICENSE_PROVISIONING); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
                 <div className="flex-1">
