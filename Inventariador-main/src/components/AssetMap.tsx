@@ -61,6 +61,21 @@ const valorDoAtivo = (asset: Asset): number => {
   return Number(raw) || 0;
 };
 
+/**
+ * POPULAÇÃO DO MAPA DO INVENTÁRIO
+ * ============================================================================
+ * Entra no mapa o ativo que o inventário marcou: o conferido (carimbo de
+ * conferência) e também o ativo com posição GPS lida no campo (`mapPointOf`
+ * recusa ponto sintético e ruído acima de 150 m).
+ *
+ * Antes o corte era só `isConferido`: um inventário com a origem gravada mas
+ * sem `AUDITOR_STATUS_CONFERENCIA` abria o mapa vazio, apesar de ter as
+ * posições lidas durante o inventário. A regra é uma só para chips, contagens,
+ * perímetro, calor, resumo e laudo.
+ */
+const participaDoInventario = (asset: Asset): boolean =>
+  isConferido(asset) || hasMapCoords(asset);
+
 /** Chave do ENDEREÇO no mapa — uma só grafia para chips, perímetro e camadas. */
 const localDoAtivo = (asset: Asset): string =>
   asset._localMaster || asset.endereco || 'SEM LOCAL';
@@ -163,7 +178,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       { inventariados: number; valorNoPerimetro: number; pontos: PontoDoMapa[] }
     >();
     sourceAssets.forEach(a => {
-      if (!isConferido(a)) return;
+      if (!participaDoInventario(a)) return;
       const local = localDoAtivo(a);
       const atual = resumo.get(local) ?? { inventariados: 0, valorNoPerimetro: 0, pontos: [] };
       atual.inventariados += 1;
@@ -258,8 +273,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
 
   const filteredAssets = useMemo(() => {
-    // REGRA: O mapa de calor/área deve ler somente os itens INVENTARIADOS (ver `isConferido`)
-    let filtered = sourceAssets.filter(isConferido);
+    // REGRA: o mapa de calor/área lê a população do inventário — conferidos e
+    // ativos com GPS lido no campo (`participaDoInventario`).
+    let filtered = sourceAssets.filter(participaDoInventario);
     
     // Filtragem de andar movida para o motor do mapa via ['get', 'id_andar']
     // Porém para cálculos de BI e grid aqui, ainda filtramos
@@ -325,13 +341,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   }, [filteredAssets, heatmapMode]);
 
   const geojsonAssets = useMemo(() => {
-    // GBR v25: a GPU filtra piso/origem/local, mas só sobre a população do mapa:
-    // os INVENTARIADOS (`isConferido`), a mesma regra dos chips, do perímetro e
-    // do resumo. Antes iam todos os ativos com GPS — inclusive os carregados da
-    // planilha e nunca auditados — e a mancha de calor não descrevia os números
-    // que estavam ao lado dela.
+    // GBR v25: a GPU filtra piso/origem/local, mas só sobre a população do mapa
+    // (`participaDoInventario`), a mesma regra dos chips, do perímetro e do
+    // resumo. Antes exigia `isConferido` e um inventário com GPS de campo mas
+    // sem o carimbo de conferência desenhava uma mancha vazia.
     const features = sourceAssets
-      .filter(isConferido)
+      .filter(participaDoInventario)
       .filter(hasMapCoords)
       .map(a => {
         const val = Number(a.vlraquisic) || 0;
@@ -705,7 +720,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const locaisPorFilial = useMemo(() => {
     const filialDoLocal = new Map<string, string>();
     sourceAssets.forEach(a => {
-      if (!isConferido(a)) return;
+      if (!participaDoInventario(a)) return;
       const local = localDoAtivo(a);
       if (filialDoLocal.has(local)) return;
       const nome = String(a.filial || filial || '').trim();
@@ -734,7 +749,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const origensContadas = useMemo(() => {
     const contagem = new Map<string, number>();
     sourceAssets.forEach(a => {
-      if (!isConferido(a)) return;
+      if (!participaDoInventario(a)) return;
       const chave = origemDoAtivo(a);
       contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
     });
@@ -752,7 +767,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const conferidosComGps = useMemo(() => {
     let total = 0;
     sourceAssets.forEach(a => {
-      if (isConferido(a) && hasMapCoords(a)) total += 1;
+      if (participaDoInventario(a) && hasMapCoords(a)) total += 1;
     });
     return total;
   }, [sourceAssets]);
@@ -1178,6 +1193,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   <span className="text-[8px] font-bold text-emerald-400 uppercase tracking-widest">Safe</span>
                 </div>
                 <span className="text-[8px] font-medium text-white/40 uppercase tracking-widest">{APP_VERSION_LABEL}</span>
+                {filial && (
+                  <div className="flex items-center space-x-1 bg-cyan-500/20 px-2 py-0.5 rounded-full border border-cyan-400/30" title="Filial activa do contrato de trabalho">
+                    <MapIcon size={10} className="text-cyan-300" />
+                    <span className="text-[8px] font-bold text-cyan-300 uppercase tracking-widest">Filial {filial}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1236,8 +1257,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               Sem leituras GPS neste inventário
             </p>
             <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
-              {enderecos.length} endereço(s) conferido(s), nenhum com posição gravada. O perímetro
-              aparece assim que uma conferência gravar GPS — a vista não abre vazia.
+              {enderecos.length} endereço(s) inventariado(s), nenhum com posição gravada. O perímetro
+              aparece assim que uma leitura do inventário gravar GPS — a vista não abre vazia.
             </p>
           </div>
         </div>
@@ -1247,11 +1268,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
-              Nenhum ativo conferido neste inventário
+              Nenhum ativo do inventário com GPS neste filtro
             </p>
             <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
-              {sourceAssets.length} ativo(s) carregado(s), nenhum com conferência. O perímetro e o
-              calor só desenham ativos conferidos — confira um ativo para a vista abrir.
+              {sourceAssets.length} ativo(s) carregado(s), nenhum conferido nem com posição lida no
+              campo. O perímetro e o calor desenham os ativos inventariados — leia o GPS de um ativo
+              para a vista abrir.
             </p>
           </div>
         </div>
@@ -1264,8 +1286,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               Endereço sem leitura GPS com os filtros activos
             </p>
             <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
-              {selectedLocation} está escolhido e o recorte mantém-se, mas nenhum conferido deste
-              endereço tem ponto válido para a origem activa — não há perímetro nem calor para
+              {selectedLocation} está escolhido e o recorte mantém-se, mas nenhum ativo inventariado
+              deste endereço tem ponto válido para a origem activa — não há perímetro nem calor para
               desenhar. Muda a origem ou volta a «Todas as localidades».
             </p>
           </div>
@@ -1293,8 +1315,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   onClick={() => { if (!semLeitura) setSelectedLocation(endereco.local); }}
                   disabled={semLeitura}
                   title={semLeitura
-                    ? `${endereco.inventariados} conferido(s) sem nenhuma leitura GPS — ainda sem perímetro`
-                    : `${endereco.comGps} de ${endereco.inventariados} conferidos com GPS`}
+                    ? `${endereco.inventariados} inventariado(s) sem nenhuma leitura GPS — ainda sem perímetro`
+                    : `${endereco.comGps} de ${endereco.inventariados} inventariados com GPS`}
                   className={`shrink-0 flex items-center space-x-2 pl-4 pr-3 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all ${
                     semLeitura
                       ? 'bg-[#1E293B]/60 text-white/25 border-white/5 cursor-not-allowed'
@@ -1441,14 +1463,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                     <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
                   </div>
                   <p className="text-[9px] font-medium text-white/40 ml-1">
-                    {totalConferidos} conferido(s) de {sourceAssets.length} ativo(s) ·{' '}
+                    {totalConferidos} inventariado(s) de {sourceAssets.length} ativo(s) ·{' '}
                     {conferidosComGps} com GPS
                   </p>
                   {locaisPorFilial.length === 0 && (
                     <p className="text-[9px] font-medium text-amber-300/80 leading-snug ml-1">
                       {totalConferidos === 0
-                        ? 'Nenhum ativo foi conferido neste inventário: o mapa de calor só desenha conferências. Confira um ativo (ou carregue a planilha com AUDITOR_STATUS_CONFERENCIA = SIM) para ver o perímetro e o calor.'
-                        : 'Os ativos conferidos não têm endereço registado: o recorte por localidade só lista endereços já gravados.'}
+                        ? 'Nenhum ativo deste inventário tem conferência ou GPS de campo: o mapa de calor só desenha o que foi marcado no inventário. Confira um ativo para ver o perímetro e o calor.'
+                        : 'Os ativos inventariados não têm endereço registado: o recorte por localidade só lista endereços já gravados.'}
                     </p>
                   )}
                 </div>

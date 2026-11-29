@@ -298,7 +298,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   // 2. MALHA DE NAVEGAÇÃO À PROVA DE FALHAS DE MEMÓRIA E ESTADOS NULOS
-  const handleModuleNavigation = (targetScreen: AppScreen) => {
+  const handleModuleNavigation = (targetScreen: AppScreen, params?: NavigationParams) => {
     try {
       if (selectedUnit) {
         const validatedTenant = extractTenantid();
@@ -308,7 +308,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         localStorage.setItem('tenantid', validatedTenant);
         sessionStorage.setItem('filial', selectedUnit);
         localStorage.setItem('filial', selectedUnit);
-        onNavigate(targetScreen);
+        onNavigate(targetScreen, params);
       } else {
         onNavigate(AppScreen.WORK_CONTEXT_SELECTION);
       }
@@ -516,6 +516,28 @@ const MainMenu: React.FC<MainMenuProps> = ({
         </button>
         )}
 
+        {/* Mapa de calor do inventário em andamento: o hub já entra com a
+            FILIAL escolhida no contrato de trabalho, por isso o perímetro, o
+            calor e as contagens são os daquela filial — os ativos
+            inventariados e a posição GPS lida no campo. */}
+        {(isAuditor || isAdmin) && (
+        <button
+          onClick={() => handleModuleNavigation(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' })}
+          className="w-full flex items-center p-5 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] group animate-fadeIn [animation-delay:225ms]"
+        >
+          <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-xl flex items-center justify-center mr-5 group-hover:bg-cyan-600 group-hover:text-white transition-colors">
+            <Flame size={24} />
+          </div>
+          <div className="flex-1 text-left">
+            <h3 className="text-base font-bold text-ink tracking-tight">MAPA DE CALOR</h3>
+            <p className="text-[10px] text-ink-muted font-bold uppercase tracking-widest mt-0.5">
+              {selectedUnit ? `${selectedUnit} · ` : ''}Inventariados · GPS lido no campo
+            </p>
+          </div>
+          <ChevronRight size={20} className="text-slate-300 group-hover:text-cyan-600 transition-colors" />
+        </button>
+        )}
+
         {/* Module 6: ASSINATURA DIGITAL — TRILHA B (AUDITOR / ADMIN) */}
         {isAuditor && (
         <button
@@ -576,17 +598,6 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
-
-              {/* Mapa de calor do inventário em andamento: perímetro do endereço
-                  (GPS dos ativos) e densidade dentro dele. Só leitura, por isso
-                  abre também para o auditor. */}
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' }); }} className="w-full flex items-center p-4 bg-white border border-cyan-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-cyan-50 text-cyan-600 rounded-lg flex items-center justify-center mr-4 border border-cyan-100"><Flame size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Mapa de Calor</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Perímetro do endereço · inventário em andamento</p>
-                </div>
-              </button>
 
               {isAdmin && (<>
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.FIELD_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">

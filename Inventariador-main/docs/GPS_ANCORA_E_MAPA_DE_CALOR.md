@@ -209,7 +209,7 @@ leituras na **pegada** do local e desenha o calor dentro dela.
 
 ```
 ENDERECO do ativo (_localMaster || endereco)
-      │  ativos CONFERIDOS com ponto válido (hasMapCoords)
+      │  ativos do inventário com ponto válido (participaDoInventario)
       ▼
 perimetroEndereco(pontos)
       ├─ ≥ 3 pontos ──▶ convex hull + folga de 10 m
@@ -224,11 +224,18 @@ Regras:
 - A vista **não recorta por piso**: o perímetro é a pegada do endereço, não de
   um andar; o seletor de piso continua a valer nos modos `DENSITY`/`VALUE`/
   `GRID`.
-- Só entram ativos conferidos (`isConferido`) com ponto de mapa (`mapPointOf`):
-  sintéticos e leituras acima de 150 m ficam fora, como em todos os modos.
-- O cartão **Mapa de Calor** do PAINEL COMPLETO abre esta vista para ADMIN e
-  AUDITOR (só leitura), pedindo `mapMode: 'ADDRESS'` nas `NavigationParams`.
-  As outras entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
+- Entram os ativos que participam do inventário — a regra única
+  `participaDoInventario(asset) = isConferido(asset) || hasMapCoords(asset)` —
+  com ponto de mapa (`mapPointOf`): sintéticos e leituras acima de 150 m ficam
+  fora, como em todos os modos. A mesma regra alimenta chips, contagens,
+  perímetro, calor, resumo e laudo: um inventário com a posição GPS lida mas
+  sem `AUDITOR_STATUS_CONFERENCIA` mostra o mapa, em vez de abrir vazio.
+- O cartão **Mapa de Calor** vive no hub **AUDITORIA INTELIGENTE – SAAS
+  ENTERPRISE** (`MainMenu`), visível para ADMIN e AUDITOR (só leitura), e abre
+  esta vista com a **filial já seleccionada** (`filteredAssetsByUnit`), pedindo
+  `mapMode: 'ADDRESS'` nas `NavigationParams`. O cabeçalho do mapa mostra o
+  chip «Filial X». Já não há cartão equivalente no PAINEL COMPLETO; as outras
+  entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
 - O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
   `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
   É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
