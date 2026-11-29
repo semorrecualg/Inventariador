@@ -51,7 +51,9 @@ flags (`hasGps`, `requireNf`, …), `updated_at`, `updated_by`.
 
 | Arquivo | Papel |
 |---|---|
-| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `DENSITY`, `VALUE`, `AREA`, `GRID`. |
+| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade; pedido pelo cartão do PAINEL COMPLETO), `DENSITY`, `VALUE`, `AREA` (padrão das outras entradas), `GRID`. Exporta o **Laudo PNG** no modo `ADDRESS`. |
+| `src/utils/perimetroEndereco.ts` | Perímetro geográfico de um endereço a partir dos pontos GPS (nuvem convexa + folga; círculo de contingência com menos de 3 leituras). Puro, testável. |
+| `src/utils/laudoEndereco.ts` | Projecção/enquadramento do PNG do laudo, barra de escala, formatação e nome do ficheiro. Puro, testável. |
 | — | `filteredAssets` = somente `_conferido` (ou `AUDITOR_STATUS_CONFERENCIA === 'SIM'`), filtrado por piso/origem/local. |
 | — | `geojsonAssets` (pontos, GPU deve filtrar por piso/origem), `geojsonArea` (convex hull por local via Turf, ≥3 pontos), `gridData`/`geojsonGrid` (binning de ~20 m; O(N) em vez de interseção de polígonos). |
 | `src/services/demoSeed.ts` | Gera coordenadas **aleatórias** para a base de demonstração (aceitável apenas em modo demo). |
@@ -198,6 +200,55 @@ Regras:
   âncora sem as regras deixaria a filial «sem regras» noutro aparelho.
 - Prova: `src/__tests__/ancoraEntreDispositivos.test.ts` (sem rede → reconexão
   → aparelho B com storage vazio lê a âncora pelo `fetchUnitConfigs`).
+
+### 3.8 Perímetro do endereço (mapa de calor do inventário em andamento)
+
+O inventário é feito por **endereço**: os ativos de um mesmo local partilham a
+posição GPS lida no campo. A vista **Endereço** do `AssetMap` transforma essas
+leituras na **pegada** do local e desenha o calor dentro dela.
+
+```
+ENDERECO do ativo (_localMaster || endereco)
+      │  ativos CONFERIDOS com ponto válido (hasMapCoords)
+      ▼
+perimetroEndereco(pontos)
+      ├─ ≥ 3 pontos ──▶ convex hull + folga de 10 m
+      ├─ 1–2 pontos / colineares ──▶ círculo (raio mínimo 12 m)
+      └─ 0 pontos ──▶ sem perímetro (nada é inventado)
+      ▼
+perimeter-fill / perimeter-line  +  heatmap da densidade (mesmo filtro de origem e endereço)
+```
+
+Regras:
+
+- A vista **não recorta por piso**: o perímetro é a pegada do endereço, não de
+  um andar; o seletor de piso continua a valer nos modos `DENSITY`/`VALUE`/
+  `GRID`.
+- Só entram ativos conferidos (`isConferido`) com ponto de mapa (`mapPointOf`):
+  sintéticos e leituras acima de 150 m ficam fora, como em todos os modos.
+- O cartão **Mapa de Calor** do PAINEL COMPLETO abre esta vista para ADMIN e
+  AUDITOR (só leitura), pedindo `mapMode: 'ADDRESS'` nas `NavigationParams`.
+  As outras entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
+- O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
+  `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
+  É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
+  e não depende de `preserveDrawingBuffer`. Entrega por
+  `services/laudoEnderecoExportService`: no APK grava em
+  `Documentos/GBR_KARDEK_DATA` (mesma pasta dos backups, via `Filesystem`); no
+  browser descarrega pelo link.
+- Endereço **sem nenhuma leitura GPS**: o chip fica desactivado («sem GPS») e o
+  endereço nunca recorta a vista (com todos assim, um aviso substitui os
+  chips). Chips, perímetro, calor, resumo e laudo saem de **uma única derivação**
+  (`resumoPorEndereco`, uma passagem por ativo com `isConferido` + `mapPointOf`
+  + filtro de origem) e a chave do endereço tem uma só grafia (`localDoAtivo`):
+  não existe contagem paralela que possa divergir — um endereço só com GPS
+  sintético (ou todo excluído pela origem activa) também não abre vazio. Se o filtro de
+  origem esvaziar o endereço seleccionado, a selecção volta a «Todos os
+  endereços»; o laudo só assina o endereço quando ele está entre os perímetros
+  desenhados (`enderecoDoLaudo`), senão é `todos-os-enderecos`. Sem pontos não
+  há perímetro — e não se mostra um mapa vazio.
+- O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
+  âncora/geocerca da unidade (que continua a ser o portão do inventário).
 
 ---
 

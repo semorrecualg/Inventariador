@@ -31,6 +31,74 @@ export type EstadoSessaoNuvem = 'autenticada' | 'ausente' | 'indeterminado';
 export const MOTIVO_CURTO_MAX = 90;
 
 /**
+ * FLAGS DE AUTENTICAÇÃO DO CLIENTE — INDEPENDENTES DO MODO DE BASE
+ * ============================================================================
+ * O token da nuvem tem de sobreviver a fechar a app e a instalar/atualizar o
+ * APK. Estas flags já derivaram de `getDatabaseMode()` no momento em que o
+ * módulo `supabaseService` era avaliado: quem arrancava a app em BASE LOCAL
+ * criava o cliente com `persistSession: false` e `autoRefreshToken: false`.
+ * Nesse processo, a entrada com a senha da nuvem (feita ao mudar para BASE
+ * OFICIAL) ficava só em memória — o arranque seguinte já não tinha token, o
+ * pedido chegava como `anon` e `assets` respondia 42501. O token também
+ * expirava ao fim de ~1 h sem refresh, dentro da mesma sessão.
+ *
+ * O modo de base decide para onde vão os DADOS (`canPushToCloud`), não se existe
+ * sessão: o cliente de autenticação é o mesmo nos dois modos. Só um build SEM
+ * credenciais (não há nuvem a que pedir token) desliga as três.
+ */
+export const flagsDeAuthDoCliente = (opcoes: {
+  temCredenciaisDoBuild: boolean;
+}): { persistSession: boolean; autoRefreshToken: boolean; detectSessionInUrl: boolean } => ({
+  persistSession: opcoes.temCredenciaisDoBuild,
+  autoRefreshToken: opcoes.temCredenciaisDoBuild,
+  detectSessionInUrl: opcoes.temCredenciaisDoBuild
+});
+
+/**
+ * Chave onde o supabase-js guarda a sessão (`sb-<ref>-auth-token`). É a única
+ * prova, no `localStorage`, de que o token sobreviveu ao arranque.
+ */
+export const ehChaveDeSessaoSupabase = (chave: string): boolean => {
+  const nome = String(chave ?? '');
+  return nome.startsWith('sb-') && nome.includes('auth-token');
+};
+
+/**
+ * Limpeza de caches que NÃO desloga da nuvem.
+ *
+ * Os failsafes de arranque/decifra faziam `localStorage.clear()`: a base e o
+ * resto do estado saíam, mas com eles ia o `sb-<ref>-auth-token` — e o operador
+ * voltava a enviar como `anon` logo a seguir a uma atualização que correu mal.
+ * Uma purga de cache apaga tudo excepto a sessão da nuvem; sair da conta
+ * continua a ser `signOut()` (que a apaga de propósito).
+ *
+ * Devolve as chaves preservadas (útil para o registo).
+ */
+export function limparLocalStoragePreservandoSessaoNuvem(
+  storage: Pick<Storage, 'key' | 'length' | 'removeItem'> | null = null
+): string[] {
+  const alvo =
+    storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!alvo) return [];
+
+  const preservadas: string[] = [];
+  try {
+    const chaves: string[] = [];
+    for (let i = 0; i < alvo.length; i++) {
+      const chave = alvo.key(i);
+      if (chave) chaves.push(chave);
+    }
+    for (const chave of chaves) {
+      if (ehChaveDeSessaoSupabase(chave)) preservadas.push(chave);
+      else alvo.removeItem(chave);
+    }
+  } catch {
+    /* storage indisponível: a purga fica incompleta, mas não rebenta */
+  }
+  return preservadas;
+}
+
+/**
  * A ação que resolve o 42501 de sessão ausente. É a mesma no aviso da barra de
  * sincronização e no `SessaoNuvemAusenteError`: sair e entrar com a credencial
  * da nuvem — nunca abrir a tabela a `anon`.

@@ -128,6 +128,41 @@ export const preservarGpsMaisRecente = (
 };
 
 /**
+ * O PONTO DA LINHA ACTUAL NÃO PODE SER APAGADO POR UM SNAPSHOT ATRASADO
+ * ============================================================================
+ * O GPS é o único campo que chega DEPOIS do commit: a conferência grava o
+ * registo primeiro e `enrichAssetWithGps` só faz o patch da posição quando o
+ * sensor entrega a leitura. Quem grava por buffer (`localDb.assets.flush`,
+ * `sqliteService.flushFieldChanges`) escreve o snapshot tirado antes da
+ * leitura e a linha ficava com o par vazio — a ficha voltava a `LATITUDE ---`.
+ *
+ * A regra é a mesma do pull (`preservarGpsMaisRecente`), agora aplicada dentro
+ * do aparelho: com ponto dos dois lados vence o mais recente; snapshot sem
+ * ponto nunca apaga o da linha. A proveniência (`_gps_*`, altitude, andar)
+ * viaja junto com o par — coordenadas de uma leitura não podem ficar com a
+ * precisão/fonte de outra.
+ *
+ * Devolve só o que há a repor (vazio quando o snapshot já traz o ponto certo).
+ */
+export const reporPontoMaisRecente = (
+  linhaAtual: unknown,
+  snapshot: unknown
+): Record<string, unknown> => {
+  if (!assetGpsPair(linhaAtual)) return {};
+  const ponto = preservarGpsMaisRecente(linhaAtual, snapshot);
+  if (Object.keys(ponto).length === 0) return {};
+  const row = linhaAtual as Record<string, unknown>;
+  return {
+    ...ponto,
+    _gps_accuracy: row._gps_accuracy ?? null,
+    _gps_source: row._gps_source ?? null,
+    _gps_at: row._gps_at ?? null,
+    _altitude_metros: row._altitude_metros ?? null,
+    _id_andar: row._id_andar ?? null,
+  };
+};
+
+/**
  * O PONTO QUE PODE ENTRAR NO MAPA DE CALOR
  * ============================================================================
  * O mapa filtrava só por `isValidCoordinate` — o que já barra o par `(0,0)` e as

@@ -1,8 +1,11 @@
 /**
  * PORTÃO ÚNICO DO ENVIO PARA A NUVEM
  * ============================================================================
- * A BASE LOCAL é hermética (decisão F1 do plano): além de ser preciso estar no
+ * A BASE LOCAL suspende o envio (decisão F1 do plano): além de ser preciso estar no
  * aparelho (`Capacitor.isNativePlatform()`), o modo de base tem de ser online.
+ * Suspender não é descartar — o que é feito em Base Local fica guardado no
+ * aparelho (modo offline para locais sem dados/internet) e sobe para o
+ * Supabase quando o operador volta a ter rede e ativa a Base Oficial.
  *
  * Vive num módulo próprio para a fila da trilha de auditoria (F2) usar a MESMA
  * regra sem importar `syncService` — `syncService` importa a fila, e a fila
