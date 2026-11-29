@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — teste de contrato da hierarquia da GESTÃO DA BASE
+
+- Novo `src/__tests__/gestaoBaseHierarchy.test.tsx` (7 testes): afirma
+  overlay → secção → destino numa só peça — as 5 secções existem e nesta
+  ordem, cada porta da Base/Configuração/Acessos navega para o destino
+  único, o Gestor continua único mesmo com a Gestão e Manutenção aberta e
+  o Mapa vive só no hub. Duplicar um botão de propósito faz o teste falhar
+  (verificado à mão: 2 falhas com o Gestor duplicado); no normal passa.
+  Nenhum comportamento muda — só o CI passa a travar duplicação sozinho.
+
 ### Adicionado — regra única de guardas da GESTÃO DA BASE
 
 - Nova matriz única em `src/utils/gestaoBaseGuards.ts` (documentada em
