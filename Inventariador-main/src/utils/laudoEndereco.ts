@@ -162,6 +162,19 @@ export const formatarMoeda = (valor: number): string =>
     maximumFractionDigits: 0
   });
 
+/**
+ * Que endereço vai no laudo: o escolhido **só** quando ele está de facto
+ * desenhado no mapa. Se o filtro activo o esvaziou, o laudo é dos «Todos os
+ * endereços» — nunca leva no nome um endereço que a imagem não mostra.
+ */
+export const enderecoDoLaudo = (
+  selecionado: string,
+  locaisDesenhados: string[]
+): string =>
+  selecionado !== 'ALL' && locaisDesenhados.includes(selecionado)
+    ? selecionado
+    : 'Todos os endereços';
+
 const semAcento = (texto: string): string =>
   texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 

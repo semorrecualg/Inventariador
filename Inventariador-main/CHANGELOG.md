@@ -41,7 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   desenhar**: mesma regra (`isConferido` + `mapPointOf` + filtro de origem), por
   isso um endereço só com GPS sintético (ou todo filtrado pela origem) já não
   abre vazio. Um endereço sem pontos nunca recorta a vista — antes o mapa
-  ficava sem perímetro e sem calor, como se estivesse avariado.
+  ficava sem perímetro e sem calor, como se estivesse avariado. Se o filtro de
+  origem esvaziar o endereço já escolhido, a selecção volta automaticamente a
+  «Todos os endereços», e o laudo só leva o nome do endereço quando ele está
+  entre os perímetros desenhados (`enderecoDoLaudo`).
 - **Testes:** `perimetroEndereco` (6) fixa a geometria e a contingência;
   `laudoEndereco` (10) fixa o enquadramento/escala do PNG, a formatação, o nome
   do ficheiro e a separação dos endereços sem GPS; `laudoEnderecoExport` (4)

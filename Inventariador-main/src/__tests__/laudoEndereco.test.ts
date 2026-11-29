@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   comprimentoDaEscala,
   enderecoDesenhavel,
+  enderecoDoLaudo,
   enderecosSemGps,
   enquadramentoDosPontos,
   formatarArea,
@@ -94,6 +95,12 @@ describe('laudo do endereço — escala e formatação', () => {
 
   it('formata o valor em reais sem centavos', () => {
     expect(formatarMoeda(1234)).toMatch(/1\.234/);
+  });
+
+  it('assina o laudo com o endereço escolhido só quando ele está no mapa', () => {
+    expect(enderecoDoLaudo('Pátio', ['Galpão Central', 'Pátio'])).toBe('Pátio');
+    expect(enderecoDoLaudo('Pátio', ['Galpão Central'])).toBe('Todos os endereços');
+    expect(enderecoDoLaudo('ALL', ['Pátio'])).toBe('Todos os endereços');
   });
 
   it('nomeia o ficheiro pelo endereço e pela data, sem acentos nem espaços', () => {

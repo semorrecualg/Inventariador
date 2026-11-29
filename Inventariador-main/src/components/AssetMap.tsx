@@ -14,6 +14,7 @@ import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndere
 import {
   LAUDO,
   comprimentoDaEscala,
+  enderecoDoLaudo,
   enderecosSemGps,
   enquadramentoDosPontos,
   formatarArea,
@@ -153,6 +154,15 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     () => selectedLocation !== 'ALL' && (pontosPorEndereco.get(selectedLocation) ?? 0) === 0,
     [selectedLocation, pontosPorEndereco]
   );
+
+  // Se o filtro activo (origem) esvaziar o endereço escolhido, a selecção volta
+  // a «Todos os endereços». Ficar num endereço que já não está no mapa assinava
+  // o laudo com um nome que a imagem não mostra.
+  useEffect(() => {
+    if (selectedLocation !== 'ALL' && enderecoSelecionadoSemGps) {
+      setSelectedLocation('ALL');
+    }
+  }, [selectedLocation, enderecoSelecionadoSemGps]);
 
   const initMapRef = useRef<() => void>(() => {});
   useEffect(() => {
@@ -778,10 +788,15 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       if (!ctx) throw new Error('Canvas 2D indisponível');
 
       const agora = new Date();
-      const localDoLaudo = selectedLocation === 'ALL' ? 'Todos os endereços' : selectedLocation;
+      // O nome do laudo segue o que a imagem mostra: se o filtro esvaziou o
+      // endereço escolhido, é o laudo de «Todos os endereços».
+      const locaisDesenhados = features.map(feature =>
+        String((feature.properties as Record<string, unknown> | null)?.location ?? '')
+      );
+      const localDoLaudo = enderecoDoLaudo(selectedLocation, locaisDesenhados);
+      const recortado = localDoLaudo !== 'Todos os endereços';
       const resumo = resumoDoPerimetro;
-      const doEndereco =
-        selectedLocation === 'ALL' ? null : resumoPorEndereco.get(selectedLocation) ?? null;
+      const doEndereco = recortado ? resumoPorEndereco.get(localDoLaudo) ?? null : null;
 
       ctx.fillStyle = '#0F172A';
       ctx.fillRect(0, 0, LAUDO.largura, LAUDO.altura);

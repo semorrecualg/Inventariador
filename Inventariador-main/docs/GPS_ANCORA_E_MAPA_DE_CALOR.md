@@ -240,7 +240,10 @@ Regras:
   endereço nunca recorta a vista (com todos assim, um aviso substitui os
   chips). A contagem do chip é a mesma do perímetro — `isConferido` +
   `mapPointOf` + filtro de origem —, portanto um endereço só com GPS sintético
-  (ou todo excluído pela origem activa) também não abre vazio. Sem pontos não
+  (ou todo excluído pela origem activa) também não abre vazio. Se o filtro de
+  origem esvaziar o endereço seleccionado, a selecção volta a «Todos os
+  endereços»; o laudo só assina o endereço quando ele está entre os perímetros
+  desenhados (`enderecoDoLaudo`), senão é `todos-os-enderecos`. Sem pontos não
   há perímetro — e não se mostra um mapa vazio.
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
