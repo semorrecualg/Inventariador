@@ -226,7 +226,8 @@ Regras:
 - Só entram ativos conferidos (`isConferido`) com ponto de mapa (`mapPointOf`):
   sintéticos e leituras acima de 150 m ficam fora, como em todos os modos.
 - O cartão **Mapa de Calor** do PAINEL COMPLETO abre esta vista para ADMIN e
-  AUDITOR (só leitura).
+  AUDITOR (só leitura), pedindo `mapMode: 'ADDRESS'` nas `NavigationParams`.
+  As outras entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
 

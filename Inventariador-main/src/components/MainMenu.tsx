@@ -580,7 +580,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               {/* Mapa de calor do inventário em andamento: perímetro do endereço
                   (GPS dos ativos) e densidade dentro dele. Só leitura, por isso
                   abre também para o auditor. */}
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.ASSET_MAP); }} className="w-full flex items-center p-4 bg-white border border-cyan-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' }); }} className="w-full flex items-center p-4 bg-white border border-cyan-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-cyan-50 text-cyan-600 rounded-lg flex items-center justify-center mr-4 border border-cyan-100"><Flame size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Mapa de Calor</h4>

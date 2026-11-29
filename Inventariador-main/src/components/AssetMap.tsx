@@ -2,7 +2,7 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import * as turf from '@turf/turf';
-import { Asset, TransactionOrigin, DatabaseMode } from '../types';
+import { Asset, TransactionOrigin, DatabaseMode, type MapHeatmapMode } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { Layers, Info, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon } from 'lucide-react';
 import { db } from '../services/sqliteService';
@@ -19,6 +19,8 @@ interface AssetMapProps {
   onBack: () => void;
   databaseMode: DatabaseMode;
   onSelectLocation?: (location: string) => void;
+  /** Modo de abertura. Sem pedido explícito (Dashboard), mantém o `AREA`. */
+  initialMode?: MapHeatmapMode;
 }
 
 /** Guarda Defensiva: converte para numero finito ou NaN (para descartar). */
@@ -43,7 +45,7 @@ const formatarArea = (m2: number): string =>
     : `${Math.round(m2).toLocaleString('pt-BR')} m²`;
 
 
-const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial }) => {
+const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
@@ -52,7 +54,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const [selectedOrigin, setSelectedOrigin] = useState<TransactionOrigin | 'ALL'>('ALL');
   const [selectedLocation, setSelectedLocation] = useState<string | 'ALL'>('ALL');
   const [selectedFloor, setSelectedFloor] = useState<number>(0);
-  const [heatmapMode, setHeatmapMode] = useState<'DENSITY' | 'VALUE' | 'AREA' | 'GRID' | 'ADDRESS'>('ADDRESS');
+  const [heatmapMode, setHeatmapMode] = useState<MapHeatmapMode>(initialMode ?? 'AREA');
   const [mapReady, setMapReady] = useState(false);
   
   // Dexie fallback: carrega ativos do IndexedDB se a prop estiver vazia
@@ -780,7 +782,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             ].map((mode) => (
               <button
                 key={mode.id}
-                onClick={() => setHeatmapMode(mode.id as 'DENSITY' | 'VALUE' | 'AREA' | 'GRID' | 'ADDRESS')}
+                onClick={() => setHeatmapMode(mode.id as MapHeatmapMode)}
                 className={`px-3 sm:px-4 py-2 rounded-lg text-[9px] font-bold uppercase tracking-widest transition-all flex items-center space-x-2 ${
                   heatmapMode === mode.id 
                     ? 'bg-white text-[#0F172A] shadow-md scale-[1.02]' 

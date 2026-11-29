@@ -19,7 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   desenhado a partir da posição GPS dos ativos **conferidos** e o calor mostra
   a densidade dentro dele. Uma barra de endereços (com a contagem de ativos
   com GPS) permite recortar a vista num local; «Todos os endereços» volta à
-  vista completa.
+  vista completa. As restantes entradas do mapa (Dashboard) mantêm o modo
+  **Área** de sempre — o **Endereço** é pedido pelo cartão do PAINEL COMPLETO
+  (`NavigationParams.mapMode`).
 - **Regra do perímetro:** `utils/perimetroEndereco.ts` — com 3 ou mais pontos,
   nuvem convexa com 10 m de folga; com 1–2 pontos, ou pontos colineares,
   círculo em volta do centro com raio mínimo de 12 m. Sem leitura GPS não há

@@ -8461,6 +8461,7 @@ useEffect(() => {
               assets={selectedUnit ? filteredAssetsByUnit : inventory.assets} 
               onBack={popScreen} 
               databaseMode={databaseMode} 
+              initialMode={screenParams?.mapMode}
               tenantid={currentTenantid || user?.tenantid}
               filial={selectedUnit || undefined}
               onSelectLocation={(loc) => {
