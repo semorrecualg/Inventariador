@@ -298,7 +298,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   // 2. MALHA DE NAVEGAÇÃO À PROVA DE FALHAS DE MEMÓRIA E ESTADOS NULOS
-  const handleModuleNavigation = (targetScreen: AppScreen) => {
+  const handleModuleNavigation = (targetScreen: AppScreen, params?: NavigationParams) => {
     try {
       if (selectedUnit) {
         const validatedTenant = extractTenantid();
@@ -308,7 +308,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         localStorage.setItem('tenantid', validatedTenant);
         sessionStorage.setItem('filial', selectedUnit);
         localStorage.setItem('filial', selectedUnit);
-        onNavigate(targetScreen);
+        onNavigate(targetScreen, params);
       } else {
         onNavigate(AppScreen.WORK_CONTEXT_SELECTION);
       }
@@ -516,6 +516,26 @@ const MainMenu: React.FC<MainMenuProps> = ({
         </button>
         )}
 
+        {/* MAPA DE CALOR — só no hub AUDITORIA INTELIGENTE, com a filial do
+            contrato de trabalho (selectedUnit). Inventariados + GPS lido no campo. */}
+        {(isAuditor || isAdmin) && (
+        <button
+          onClick={() => handleModuleNavigation(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' })}
+          className="w-full flex items-center p-5 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] group animate-fadeIn [animation-delay:225ms]"
+        >
+          <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-xl flex items-center justify-center mr-5 group-hover:bg-cyan-600 group-hover:text-white transition-colors">
+            <Flame size={24} />
+          </div>
+          <div className="flex-1 text-left">
+            <h3 className="text-base font-bold text-ink tracking-tight">MAPA DE CALOR</h3>
+            <p className="text-[10px] text-ink-muted font-bold uppercase tracking-widest mt-0.5">
+              {selectedUnit ? `${selectedUnit} · ` : ''}Inventariados · GPS lido no campo
+            </p>
+          </div>
+          <ChevronRight size={20} className="text-slate-300 group-hover:text-cyan-600 transition-colors" />
+        </button>
+        )}
+
         {/* Module 6: ASSINATURA DIGITAL — TRILHA B (AUDITOR / ADMIN) */}
         {isAuditor && (
         <button
@@ -555,16 +575,27 @@ const MainMenu: React.FC<MainMenuProps> = ({
             
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">
               {/* GESTÃO DA BASE (card único): é a única porta para a Gestão e
-                  Manutenção e para a Auditoria (a tool grid da Unidade Operacional
-                  ficou só com AJUSTES · PAINEL). «Voltar» em cada um devolve ao hub.
-                  O Gestor de Base chega-se por Gestão e Manutenção → ABRIR O
-                  GESTOR DE BASE (porta única, sem cartão duplicado). */}
+                  Manutenção, para o Gestor de Base e para a Auditoria. O Gestor
+                  de Base é porta direta daqui (ABRIR O GESTOR DE BASE) — sem
+                  ficar aninhado dentro da Gestão e Manutenção. O Mapa de Calor
+                  vive só no hub AUDITORIA INTELIGENTE, nunca aqui. */}
               {isAdmin && (
               <button onClick={() => setIsDataMenuOpen(true)} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><DatabaseZap size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Gestão e Manutenção</h4>
                   <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Modo de base, sincronização, backup e limpeza</p>
+                </div>
+              </button>
+              )}
+              {/* Porta direta e única para o Gestor de Base (contadores, carga,
+                  purga e logs SRE). Não vive dentro da Gestão e Manutenção. */}
+              {canAccessDatabaseManager(user) && (
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); }} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Database size={16} /></div>
+                <div className="flex-1">
+                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">ABRIR O GESTOR DE BASE</h4>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Contadores, carga, purga e logs SRE</p>
                 </div>
               </button>
               )}
@@ -578,17 +609,6 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
-
-              {/* Mapa de calor do inventário em andamento: perímetro do endereço
-                  (GPS dos ativos) e densidade dentro dele. Só leitura, por isso
-                  abre também para o auditor. */}
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' }); }} className="w-full flex items-center p-4 bg-white border border-cyan-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-cyan-50 text-cyan-600 rounded-lg flex items-center justify-center mr-4 border border-cyan-100"><Flame size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Mapa de Calor</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Perímetro do endereço · inventário em andamento</p>
-                </div>
-              </button>
 
               {isAdmin && (<>
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.FIELD_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
@@ -1001,25 +1021,6 @@ const MainMenu: React.FC<MainMenuProps> = ({
                   )}
                 </div>
               </div>
-
-              <button 
-                onClick={() => { 
-                  setIsDataMenuOpen(false); 
-                  setIsAdminMenuOpen(false);
-                  onNavigate(AppScreen.DATABASE_MANAGER); 
-                }} 
-                className="w-full flex items-center p-5 bg-accent text-white rounded-2xl active:scale-[0.98] transition-all text-left shadow-xl shadow-accent/20 border-2 border-white/20"
-              >
-                <div className="w-12 h-12 bg-white/20 text-white rounded-xl flex items-center justify-center mr-5 shadow-inner"><Database size={24} /></div>
-                <div className="flex-1">
-                  <h4 className="text-sm font-black uppercase tracking-tight">ABRIR O GESTOR DE BASE</h4>
-                  <p className="text-[9px] font-bold text-white/70 uppercase tracking-widest mt-0.5 whitespace-pre-wrap">
-                    Porta única: contadores, carga, purga e logs SRE
-                  </p>
-                </div>
-                <ChevronRight size={20} className="text-white/40" />
-              </button>
-
 
               <button 
                 onClick={async () => { 

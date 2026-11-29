@@ -7,14 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — contrato volta a dizer PAINEL DE CONTROLE e Gestor sem aninhar
+
+- O último cartão do **CONTRATO DE TRABALHO** (Liberações · admin / master)
+  volta a chamar-se **PAINEL DE CONTROLE** — o nome GESTÃO DA BASE ali não
+  fazia sentido. O destino mantém-se: abre o overlay de administração do hub.
+- O **ABRIR O GESTOR DE BASE** deixa de viver aninhado dentro da **Gestão e
+  Manutenção** (uma função dentro da outra). Passa a porta direta da
+  **GESTÃO DA BASE**, ao lado da Gestão e Manutenção, com o mesmo destino
+  (`DATABASE_MANAGER`) e o guarda `canAccessDatabaseManager`. Nenhum handler
+  foi alterado — só a porta saiu do nível aninhado.
+- O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
+  INTELIGENTE**, com a filial do contrato (`selectedUnit`) e `mapMode:
+  'ADDRESS'` via `handleModuleNavigation` — o calor e o perímetro são os da
+  filial escolhida no contrato de trabalho.
+
 ### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
 
 - O overlay «Painel Completo» passa a chamar-se **GESTÃO DA BASE** (título e
   subtítulo «Base · Sincronização · Integridade»); a entrada nas Liberações do
   contrato de trabalho acompanha o mesmo nome.
 - Removido o cartão duplicado **«Banco de Dados»** do overlay: a porta única
-  para o Gestor de Base é **Gestão e Manutenção → ABRIR O GESTOR DE BASE**
-  (o guarda `canAccessDatabaseManager` + App continua a valer). Nenhum
+  para o Gestor de Base é **ABRIR O GESTOR DE BASE**, direta na GESTÃO DA
+  BASE (o guarda `canAccessDatabaseManager` + App continua a valer). Nenhum
   handler, modo de base, sincronização, backup, purga ou relatório foi
   alterado — só rótulos e portas.
 
