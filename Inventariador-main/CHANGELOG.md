@@ -56,6 +56,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Adicionado — mapa de calor por endereço no hub AUDITORIA INTELIGENTE
 
+### Alterado — GESTÃO DA BASE em 5 secções internas (fase 2, sem mexer nas funções)
+
+- O overlay **GESTÃO DA BASE** organiza as portas em 5 secções só visuais —
+  **Base** (Gestão e Manutenção, Filiais, Histórico de Cargas, Licenças),
+  **Sincronização e integridade** (Integridade, Diagnóstico de Acesso,
+  Evidência Fotográfica, Módulo Protheus), **Auditoria e rastreio** (Auditoria,
+  Mapa de Calor), **Configuração** (Campos, QR Code) e **Acessos** (Acessos,
+  Novo Usuário). Os cabeçalhos são texto sem handler; cada botão mantém o
+  `onClick`, o destino e o guarda de antes — só a ordem mudou.
+
+### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
+
+- O overlay «Painel Completo» passa a chamar-se **GESTÃO DA BASE** (título e
+  subtítulo «Base · Sincronização · Integridade»); a entrada nas Liberações do
+  contrato de trabalho acompanha o mesmo nome.
+- Removido o cartão duplicado **«Banco de Dados»** do overlay: a porta única
+  para o Gestor de Base é **Gestão e Manutenção → ABRIR O GESTOR DE BASE**
+  (o guarda `canAccessDatabaseManager` + App continua a valer). Nenhum
+  handler, modo de base, sincronização, backup, purga ou relatório foi
+  alterado — só rótulos e portas.
+
 - **O que era:** o mapa de calor (`AssetMap`) só se abria pelo painel do
   Dashboard (via `window.onOpenMap`) e desenhava a área de cada local como
   nuvem convexa, sem perímetro quando havia menos de três leituras GPS. Não

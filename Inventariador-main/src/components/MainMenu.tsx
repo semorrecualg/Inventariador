@@ -249,7 +249,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
 
   // Abre automaticamente o painel solicitado pela tool grid da Unidade Operacional
   // (AJUSTES/PAINEL) ao chegar no MainMenu. DADOS e AUDITORIA não têm porta na
-  // grelha: vivem dentro do Painel Completo. A Gestão e Manutenção aberta por
+  // grelha: vivem dentro da Gestão da Base. A Gestão e Manutenção aberta por
   // `initialDataMenuOpen` (admin com base vazia) tem o seu próprio caminho.
   useEffect(() => {
     if (!initialOpenPanel) return;
@@ -571,14 +571,20 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="w-16 h-16 bg-white rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 border border-accent/10 shadow-lg overflow-hidden p-1">
                   <ShieldCheck className="text-accent" size={32} />
                 </div>
-                <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Painel Completo</h2>
-                <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] mt-1.5">Dados · Auditoria · Integridade</p>
+                <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Gestão da Base</h2>
+                <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] mt-1.5">Base · Sincronização · Integridade</p>
               </div>
             
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">
-              {/* GESTÃO E MANUTENÇÃO e AUDITORIA vivem AQUI: o PAINEL COMPLETO é a
-                  única porta para os dois painéis (a tool grid da Unidade Operacional
-                  ficou só com AJUSTES · PAINEL). «Voltar» em cada um devolve ao hub. */}
+              {/* GESTÃO DA BASE (card único), em 5 secções só visuais: BASE ·
+                  SINCRONIZAÇÃO E INTEGRIDADE · AUDITORIA E RASTREIO ·
+                  CONFIGURAÇÃO · ACESSOS. Os botões e guardas abaixo estão
+                  intocados — só a ordem e os cabeçalhos mudaram. A única porta
+                  para a Gestão e Manutenção e para a Auditoria continua aqui;
+                  o Gestor de Base chega-se por BASE → ABRIR O GESTOR DE BASE
+                  (porta única, sem cartão duplicado). */}
+              {(isAdmin || canAccessDatabaseManager(user)) && (<>
+              <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Base</p>
               {isAdmin && (
               <button onClick={() => setIsDataMenuOpen(true)} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><DatabaseZap size={16} /></div>
@@ -588,7 +594,36 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
+              {isAdmin && (
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.UNIT_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
+                <div className="flex-1">
+                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Filiais</h4>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Configurador e Sincronizador de Unidades</p>
+                </div>
+              </button>
+              )}
+              {canAccessDatabaseManager(user) && (
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LOAD_HISTORY); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><History size={16} /></div>
+                <div className="flex-1">
+                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Histórico de Cargas</h4>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">IMPORT / SYNC por contrato</p>
+                </div>
+              </button>
+              )}
+              {canAccessDatabaseManager(user) && (
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LICENSE_PROVISIONING); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
+                <div className="flex-1">
+                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Licenças</h4>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Provisionar novo cliente (tenant + MASTER)</p>
+                </div>
+              </button>
+              )}
+              </>)}
 
+              <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Auditoria e rastreio</p>
               {isAuditor && (
               <button onClick={() => setIsAuditMenuOpen(true)} className="w-full flex items-center p-4 bg-white border border-emerald-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><ListChecks size={16} /></div>
@@ -600,6 +635,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               )}
 
               {isAdmin && (<>
+              <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Configuração</p>
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.FIELD_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Settings size={16} /></div>
                 <div className="flex-1">
@@ -616,6 +652,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
+              <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Acessos</p>
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.USER_MANAGEMENT); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Users size={16} /></div>
                 <div className="flex-1">
@@ -634,6 +671,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
+              <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Sincronização e integridade</p>
               <button 
                 onClick={handleCheckIntegrity}
                 disabled={isCheckingIntegrity}
@@ -654,44 +692,6 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Diagnóstico de Acesso</h4>
                   <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Origem das filiais, sessão e última falha de rede</p>
-                </div>
-              </button>
-              )}
-
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.UNIT_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Filiais</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Configurador e Sincronizador de Unidades</p>
-                </div>
-              </button>
-
-              {canAccessDatabaseManager(user) && (
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><HardDrive size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Banco de Dados</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Carga, Limpeza, Backup e Restauração</p>
-                </div>
-              </button>
-              )}
-
-              {canAccessDatabaseManager(user) && (
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LOAD_HISTORY); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><History size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Histórico de Cargas</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">IMPORT / SYNC por contrato</p>
-                </div>
-              </button>
-              )}
-
-              {canAccessDatabaseManager(user) && (
-              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LICENSE_PROVISIONING); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
-                <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
-                <div className="flex-1">
-                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Licenças</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Provisionar novo cliente (tenant + MASTER)</p>
                 </div>
               </button>
               )}
@@ -1033,7 +1033,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="flex-1">
                   <h4 className="text-sm font-black uppercase tracking-tight">ABRIR O GESTOR DE BASE</h4>
                   <p className="text-[9px] font-bold text-white/70 uppercase tracking-widest mt-0.5 whitespace-pre-wrap">
-                    Mesmo ecrã do cartão «Banco de Dados»: contadores, carga, purga e logs SRE
+                    Porta única: contadores, carga, purga e logs SRE
                   </p>
                 </div>
                 <ChevronRight size={20} className="text-white/40" />

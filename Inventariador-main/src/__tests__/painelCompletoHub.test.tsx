@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // src/__tests__/painelCompletoHub.test.tsx
-// O PAINEL COMPLETO do hub abre «Gestão e Manutenção» e «Auditoria e
+// A GESTÃO DA BASE do hub abre «Gestão e Manutenção» e «Auditoria e
 // Concordância». Com o fim da tela /unit, o hub é o único ponto de entrada das
 // liberações administrativas.
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -79,11 +79,11 @@ const renderPainelCompleto = (user: User, onNavigate = vi.fn()) => {
   return onNavigate;
 };
 
-describe('PAINEL COMPLETO — o hub abre Gestão e Manutenção e Auditoria', () => {
+describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', () => {
   it('abre Gestão e Manutenção e o «Voltar» devolve ao hub', async () => {
     renderPainelCompleto(ADMIN);
 
-    expect(screen.getByText('Painel Completo')).toBeTruthy();
+    expect(screen.getByText('Gestão da Base')).toBeTruthy();
     fireEvent.click(screen.getByText('Gestão e Manutenção'));
 
     // Cabeçalho próprio do painel de dados: só existe na camada aberta.
@@ -97,14 +97,14 @@ describe('PAINEL COMPLETO — o hub abre Gestão e Manutenção e Auditoria', ()
     expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
   });
 
-  it('o atalho «ABRIR O GESTOR DE BASE» leva ao mesmo ecrã do cartão «Banco de Dados»', async () => {
+  it('«ABRIR O GESTOR DE BASE» é a porta única para o Gestor de Base', async () => {
     const onNavigate = renderPainelCompleto(ADMIN);
 
     fireEvent.click(screen.getByText('Gestão e Manutenção'));
     fireEvent.click(await screen.findByText('ABRIR O GESTOR DE BASE'));
 
-    // Uma só porta: o atalho do painel e o cartão do hub pedem o mesmo ecrã,
-    // que é a fonte única dos contadores da base.
+    // Uma só porta: sem o cartão duplicado «Banco de Dados», o atalho do
+    // painel pede o ecrã que é a fonte única dos contadores da base.
     expect(onNavigate).toHaveBeenCalledWith(AppScreen.DATABASE_MANAGER);
   });
 
@@ -125,6 +125,34 @@ describe('PAINEL COMPLETO — o hub abre Gestão e Manutenção e Auditoria', ()
     expect(screen.getByRole('button', { name: /^Auditoria/ })).toBeTruthy();
     expect(screen.queryByText('Gestão e Manutenção')).toBeNull();
     expect(screen.queryByText('Configurar Campos')).toBeNull();
+    expect(screen.queryByText('Acessos')).toBeNull();
+  });
+
+  it('a GESTÃO DA BASE mostra as 5 secções só visuais, sem mexer nas portas', () => {
+    renderPainelCompleto(ADMIN);
+
+    // Cabeçalhos novos: um por secção, sem handler nem navegação.
+    expect(screen.getByText('Base')).toBeTruthy();
+    expect(screen.getByText('Auditoria e rastreio')).toBeTruthy();
+    expect(screen.getByText('Configuração')).toBeTruthy();
+    expect(screen.getByText('Sincronização e integridade')).toBeTruthy();
+    // «Acessos» existe duas vezes: cabeçalho da secção + botão Gerir Usuários.
+    expect(screen.getAllByText('Acessos')).toHaveLength(2);
+
+    // As portas continuam todas presentes e únicas.
+    expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
+    expect(screen.getByText('Mapa de Calor')).toBeTruthy();
+    expect(screen.getByText('Integridade')).toBeTruthy();
+    expect(screen.getByText('Filiais')).toBeTruthy();
+  });
+
+  it('o auditor só vê a secção de auditoria e rastreio', () => {
+    renderPainelCompleto(AUDITOR);
+
+    expect(screen.getByText('Auditoria e rastreio')).toBeTruthy();
+    expect(screen.queryByText('Base')).toBeNull();
+    expect(screen.queryByText('Configuração')).toBeNull();
+    expect(screen.queryByText('Sincronização e integridade')).toBeNull();
     expect(screen.queryByText('Acessos')).toBeNull();
   });
 });
