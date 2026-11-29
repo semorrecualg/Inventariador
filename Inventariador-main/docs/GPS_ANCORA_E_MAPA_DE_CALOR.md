@@ -51,7 +51,7 @@ flags (`hasGps`, `requireNf`, …), `updated_at`, `updated_by`.
 
 | Arquivo | Papel |
 |---|---|
-| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade; pedido pelo cartão do PAINEL COMPLETO), `DENSITY`, `VALUE`, `AREA` (padrão das outras entradas), `GRID`. Exporta o **Laudo PNG** no modo `ADDRESS`. |
+| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade; pedido pelo cartão MAPA DE CALOR do hub), `DENSITY`, `VALUE`, `AREA` (padrão das outras entradas), `GRID`. Exporta o **Laudo PNG** no modo `ADDRESS`. |
 | `src/utils/perimetroEndereco.ts` | Perímetro geográfico de um endereço a partir dos pontos GPS (nuvem convexa + folga; círculo de contingência com menos de 3 leituras). Puro, testável. |
 | `src/utils/laudoEndereco.ts` | Projecção/enquadramento do PNG do laudo, barra de escala, formatação e nome do ficheiro. Puro, testável. |
 | — | `filteredAssets` = somente `_conferido` (ou `AUDITOR_STATUS_CONFERENCIA === 'SIM'`), filtrado por piso/origem/local. |
@@ -234,7 +234,7 @@ Regras:
   ENTERPRISE** (`MainMenu`), visível para ADMIN e AUDITOR (só leitura), e abre
   esta vista com a **filial já seleccionada** (`filteredAssetsByUnit`), pedindo
   `mapMode: 'ADDRESS'` nas `NavigationParams`. O cabeçalho do mapa mostra o
-  chip «Filial X». Já não há cartão equivalente no PAINEL COMPLETO; as outras
+  chip «Filial X». Já não há cartão equivalente no PAINEL DE CONTROLE; as outras
   entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
 - O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
   `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.

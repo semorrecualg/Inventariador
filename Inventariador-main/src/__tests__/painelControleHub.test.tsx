@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// src/__tests__/painelCompletoHub.test.tsx
+// src/__tests__/painelControleHub.test.tsx
 // A GESTÃO DA BASE do hub abre «Gestão e Manutenção» e «Auditoria e
 // Concordância». Com o fim da tela /unit, o hub é o único ponto de entrada das
 // liberações administrativas.
@@ -83,7 +83,7 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
   it('abre Gestão e Manutenção e o «Voltar» devolve ao hub', async () => {
     renderPainelCompleto(ADMIN);
 
-    expect(screen.getByText('Gestão da Base')).toBeTruthy();
+    expect(screen.getByText('Painel de Controle')).toBeTruthy();
     fireEvent.click(screen.getByText('Gestão e Manutenção'));
 
     // Cabeçalho próprio do painel de dados: só existe na camada aberta.

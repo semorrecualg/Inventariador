@@ -223,13 +223,13 @@ MAIN_MENU · MainMenu.tsx            ← entrada após a seleção de unidade (t
 retirada. A contagem de ativos por filial, a geocerca, a carga de base e a
 sincronização passaram para o `WorkContextSelector.tsx` (`/contexto`), que é a
 única porta de escolha da filial. A tool grid **AJUSTES · PAINEL** que vivia
-naquela tela deixou de existir; o **Painel Completo** continua a ser aberto
+naquela tela deixou de existir; o **Painel de Controle** continua a ser aberto
 pelo hub (`MAIN_MENU`).
 
-**Painel Completo como hub único (2026-11-20):** os antigos botões **DADOS** e
+**Painel de Controle como hub único (2026-11-20):** os antigos botões **DADOS** e
 **AUDITORIA** saíram da tool grid. Os painéis **Gestão e Manutenção**
 (`isDataMenuOpen`, ADMIN) e **Auditoria e Concordância** (`isAuditMenuOpen`, TRILHA B)
-são abertos por dentro do **Painel Completo** (`isAdminMenuOpen`) e o «Voltar» de cada
+são abertos por dentro do **Painel de Controle** (`isAdminMenuOpen`) e o «Voltar» de cada
 um devolve ao hub. O botão PAINEL aparece para ADMIN e AUDITOR; os itens
 administrativos do hub ficam ocultos para quem não é administrador.
 

@@ -1047,11 +1047,12 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
 
             {/* LIBERAÇÕES · ADMIN/MASTER — uma única entrada. As ferramentas
                 (acessos, filiais, campanhas, campos, QR, base, cargas, licenças,
-                integridade, fotos e Protheus) vivem no PAINEL DE CONTROLE
-                (overlay GESTÃO DA BASE) do hub; manter a lista aqui duplicava
-                cada botão sem acrescentar nenhuma regra. A exceção é a
-                liberação da unidade (âncora + campanha), configurada pelos
-                botões de cada cartão, logo acima. */}
+                integridade, fotos e Protheus) vivem no PAINEL DE CONTROLE do
+                hub — o overlay abre com o mesmo nome, para se perceber que é
+                o mesmo sítio; manter a lista aqui duplicava cada botão sem
+                acrescentar nenhuma regra. A exceção é a liberação da unidade
+                (âncora + campanha), configurada pelos botões de cada cartão,
+                logo acima. */}
             {isAdmin && (
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-widest text-ink-muted mb-2">
@@ -1072,7 +1073,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                         PAINEL DE CONTROLE
                       </p>
                       <p className="text-[8px] font-bold uppercase tracking-widest text-ink-muted">
-                        Base, sincronização, backup e liberações
+                        Gestão da base, sincronização, backup e liberações
                       </p>
                     </div>
                   </div>

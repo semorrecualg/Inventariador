@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — nome único PAINEL DE CONTROLE no cartão e no overlay
+
+- O cartão do **CONTRATO DE TRABALHO** já se chamava **PAINEL DE CONTROLE**;
+  o overlay abria como **Gestão da Base** e o utilizador novo não percebia
+  que eram o mesmo sítio. O overlay passa a titular-se **Painel de
+  Controle**, com o subtítulo «Gestão da base · sincronização ·
+  integridade» a manter a ligação ao conceito; o cartão ganha o mesmo
+  subtítulo. GESTÃO DA BASE continua a ser o nome do conceito (matriz de
+  guardas, testes, `docs/GESTAO_DA_BASE_GUARDS.md`).
+- Limpeza do nome ainda mais antigo **PAINEL COMPLETO**, que sobrevivia em
+  comentários e docs desde a fusão no contrato: `code_search` já não o
+  encontra em `src/` nem em `docs/` (o histórico do CHANGELOG mantém-se).
+- Provas: `painelControleNomeUnico` (2: overlay com o mesmo nome do cartão
+  e sem o título antigo; cartão abre o overlay ADMIN).
+
 ### Adicionado — telemetria mínima de uso das portas (`open:{destino}:{perfil}`)
 
 - Novo `src/utils/usoPortas.ts`: `registarAbertura` nos handlers existentes
@@ -1119,7 +1134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Oficial; o nome do ficheiro vem do caminho real do banco, em vez do
   `GBR_INVENTARIO_EXPERT.DB` fixo. No Gestor, «Registros de Auditoria» passa a
   «(local)», com a nota de que é a contagem do `audit_logs` no Dexie do aparelho.
-  Teste: `painelCompletoHub` (o atalho pede o mesmo `AppScreen.DATABASE_MANAGER`).
+  Teste: `painelControleHub` (o atalho pede o mesmo `AppScreen.DATABASE_MANAGER`).
 
 ### Alterado
 
@@ -1890,7 +1905,7 @@ incluindo a reimportação idempotente.
 - **Acesso ao auditor preservado:** o botão PAINEL aparece para ADMIN **e** AUDITOR,
   para que a TRILHA B continue a chegar à trilha de auditoria; os itens
   administrativos do hub ficam ocultos para quem não é administrador.
-- **Contrato fixado por teste:** `src/__tests__/painelCompletoHub.test.tsx` monta a
+- **Contrato fixado por teste:** `src/__tests__/painelControleHub.test.tsx` monta a
   grelha (ADMIN e AUDITOR) e prova que só existem AJUSTES e PAINEL, e que o Painel
   Completo abre Gestão e Manutenção e Auditoria (com o «Voltar» a devolver ao hub).
 - **Resíduos removidos:** `NavigationParams.openPanel` e o estado do App ficam
