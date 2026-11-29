@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — guarda de filial no destino do MAPA DE CALOR
+
+- Sem `filial` (deep-link `#/map`, Dashboard sem contexto, sessão sem
+  unidade) o mapa mostra o aviso **Mapa sem filial** com **Voltar ao
+  contrato** em vez de abrir vazio em silêncio; o MapLibre nem inicializa.
+  O `App` passa sempre a unidade ativa (`filial={selectedUnit ||
+  undefined}`).
+- Provas: `mapaFilialGuard` (4: sem filial há aviso e o mapa nem constrói;
+  com filial abre normal; `#/map` resolve para a tela guardada; App passa
+  a unidade ativa).
+
 ### Adicionado — modo só leitura do MAPA DE CALOR
 
 - O mapa aberto pelo hub entra com `mapReadOnly` (além do

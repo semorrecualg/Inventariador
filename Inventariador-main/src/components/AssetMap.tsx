@@ -1110,6 +1110,32 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     }
   };
 
+  // GUARDA DE FILIAL (item 6): o mapa nunca abre com filial errada ou vazia
+  // em silêncio. Sem filial (deep-link `#/map`, Dashboard sem contexto, sessão
+  // sem unidade) mostra o aviso e devolve ao contrato pelo Voltar — que sem
+  // histórico ancora no CONTRATO DE TRABALHO (`historicoAposVoltar`). Os
+  // efeitos acima ficam inertes: sem `mapRef` o mapa nem inicializa.
+  if (!filial) {
+    return (
+      <div className="flex flex-col items-center justify-center h-[100dvh] bg-[#0F172A] px-8 text-center font-sans text-white">
+        <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center mb-5">
+          <MapIcon size={26} className="text-cyan-300" />
+        </div>
+        <p className="text-[11px] font-black uppercase tracking-widest">Mapa sem filial</p>
+        <p className="mt-2 text-[11px] font-medium text-white/60 leading-relaxed max-w-[280px]">
+          O mapa de calor abre sempre com a filial do contrato de trabalho. Volte e escolha a
+          filial para ver o perímetro, o calor e o laudo.
+        </p>
+        <button
+          onClick={onBack}
+          className="mt-6 px-6 py-3 rounded-2xl bg-[#22D3EE] text-[#0F172A] text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all"
+        >
+          Voltar ao contrato
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F172A] overflow-hidden relative font-sans text-white">
       {/* Mapa Fullscreen Container */}

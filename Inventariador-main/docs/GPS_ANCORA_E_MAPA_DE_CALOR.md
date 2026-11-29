@@ -250,6 +250,16 @@ base (só lê Dexie) nem navega para telas de edição. A exportação do laudo
 `src/__tests__/mapaCalorSomenteLeitura.test.tsx` (5 testes: auditor e admin
 abrem em só leitura; nenhum gesto chama escrita ou edição; Dashboard sem o
 selo; fonte sem escrita nem navegação).
+
+### 3.7 Guarda de filial no destino (item 6)
+
+O mapa nunca abre com filial errada ou vazia em silêncio: sem `filial`
+(deep-link `#/map`, Dashboard sem contexto, sessão sem unidade) o `AssetMap`
+mostra o aviso **Mapa sem filial** e o botão **Voltar ao contrato** — sem
+inicializar o MapLibre. O `App` alimenta sempre `filial={selectedUnit ||
+undefined}`, nunca fixa. Provas em `src/__tests__/mapaFilialGuard.test.tsx`
+(4 testes: sem filial há aviso e o mapa nem constrói; com filial abre normal;
+`#/map` resolve para a tela guardada; App passa a unidade ativa).
   É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
   e não depende de `preserveDrawingBuffer`. Entrega por
   `services/laudoEnderecoExportService`: no APK grava em
