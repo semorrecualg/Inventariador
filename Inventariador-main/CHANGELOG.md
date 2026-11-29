@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   o select a recusar a localidade. A selecção passa a manter-se, com aviso de
   «sem leitura GPS com os filtros activos»; o recorte por localidade deixa de
   ser ignorado em `filteredAssets` quando o endereço não tem pontos.
+- **Os zeros não diziam nada.** O filtro passou a mostrar `N conferidos de X
+  ativos · Y com GPS`, e no modo Endereço um aviso explica quando não há
+  nenhuma conferência no inventário — antes um mapa vazio e contagens a zero
+  não distinguiam «sem dados carregados» de «sem conferências».
 - **«Origem da Transação» lia-se como contagem.** «INVENTÁRIO (200)» era o
   código de movimento do ERP, não 200 ativos. O filtro passa a chamar-se
   «Origem da última transação» e mostra o número real de conferidos por código,

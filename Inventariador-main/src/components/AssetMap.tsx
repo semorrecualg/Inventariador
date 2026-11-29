@@ -741,8 +741,24 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return contagem;
   }, [sourceAssets]);
 
+  // Quantos ativos o mapa recebeu, quantos estão conferidos e quantos desses têm
+  // ponto — o «0» do filtro sem esta linha não dizia se era falta de dados ou
+  // falta de conferências.
+  const totalConferidos = useMemo(
+    () => Array.from(origensContadas.values()).reduce((soma, n) => soma + n, 0),
+    [origensContadas]
+  );
+
+  const conferidosComGps = useMemo(() => {
+    let total = 0;
+    sourceAssets.forEach(a => {
+      if (isConferido(a) && hasMapCoords(a)) total += 1;
+    });
+    return total;
+  }, [sourceAssets]);
+
   const originOptions = useMemo(() => {
-    const total = Array.from(origensContadas.values()).reduce((soma, n) => soma + n, 0);
+    const total = totalConferidos;
     const linha = (rotulo: string, codigo: string, valor: FiltroDeOrigem) => ({
       label: `${rotulo} · ${codigo}`,
       value: valor,
@@ -759,7 +775,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         ? [linha('SEM ORIGEM', '—', ORIGEM_SEM_REGISTO)]
         : [])
     ];
-  }, [origensContadas]);
+  }, [origensContadas, totalConferidos]);
 
   // Lista de andares únicos presentes nos ativos
   const availableFloors = useMemo(() => {
@@ -1227,6 +1243,20 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       )}
 
+      {heatmapMode === 'ADDRESS' && totalConferidos === 0 && (
+        <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
+          <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
+              Nenhum ativo conferido neste inventário
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
+              {sourceAssets.length} ativo(s) carregado(s), nenhum com conferência. O perímetro e o
+              calor só desenham ativos conferidos — confira um ativo para a vista abrir.
+            </p>
+          </div>
+        </div>
+      )}
+
       {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsEmTodos && (
         <div className="absolute bottom-40 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
@@ -1410,10 +1440,15 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                     </select>
                     <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
                   </div>
+                  <p className="text-[9px] font-medium text-white/40 ml-1">
+                    {totalConferidos} conferido(s) de {sourceAssets.length} ativo(s) ·{' '}
+                    {conferidosComGps} com GPS
+                  </p>
                   {locaisPorFilial.length === 0 && (
                     <p className="text-[9px] font-medium text-amber-300/80 leading-snug ml-1">
-                      Nenhum ativo conferido tem endereço registado: o recorte por localidade só
-                      lista endereços que já têm uma conferência gravada.
+                      {totalConferidos === 0
+                        ? 'Nenhum ativo foi conferido neste inventário: o mapa de calor só desenha conferências. Confira um ativo (ou carregue a planilha com AUDITOR_STATUS_CONFERENCIA = SIM) para ver o perímetro e o calor.'
+                        : 'Os ativos conferidos não têm endereço registado: o recorte por localidade só lista endereços já gravados.'}
                     </p>
                   )}
                 </div>
