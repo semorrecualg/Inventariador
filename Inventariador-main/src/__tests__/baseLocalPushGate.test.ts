@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // ============================================================================
-// baseLocalPushGate.test.ts — BASE LOCAL não envia nada para a nuvem.
+// baseLocalPushGate.test.ts — BASE LOCAL suspende o envio (não perde nada).
 //
 // O ciclo de fundo (`runSyncLoopCycle` → `processDataSyncQueue`,
 // `photoSyncManager`, `processCampaignSyncQueue`) exigia apenas
 // `Capacitor.isNativePlatform()`. Com sessão e filial activas, ativos conferidos
-// em modo BASE LOCAL podiam subir para o Supabase. Decisão F1: BASE LOCAL é
-// hermética — `canPushToCloud` passa a exigir também
-// `isOnlineDatabaseMode(getDatabaseMode())`.
+// em modo BASE LOCAL podiam subir para o Supabase. Decisão F1: BASE LOCAL
+// suspende o envio — `canPushToCloud` passa a exigir também
+// `isOnlineDatabaseMode(getDatabaseMode())`. O pendente fica guardado e sobe
+// ao ativar a Base Oficial (ver `baseLocalSobeParaNuvem.test.ts`).
 // ============================================================================
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -30,7 +31,10 @@ vi.mock('../services/supabaseService', () => ({
   fetchCloudDeletedKeys: vi.fn(async () => new Set<string>()),
   fetchCloudConflictRows: vi.fn(async () => new Map<string, Record<string, unknown>>()),
   chaveDaNuvem: (t: unknown, p: unknown) => `${String(t || '').trim().toUpperCase()}|${String(p || '').trim()}`,
-  isQuotaExceededError: () => false
+  isQuotaExceededError: () => false,
+  // Portão de sessão da nuvem: aqui o alvo é o modo de base, não a sessão.
+  garantirSessaoNuvemParaEnvio: vi.fn(async () => {}),
+  SessaoNuvemAusenteError: class SessaoNuvemAusenteError extends Error {}
 }));
 
 vi.mock('../services/sqliteService', () => ({
@@ -56,7 +60,7 @@ import {
 } from '../services/syncService';
 import { SYSTEM_LOCK_KEY } from '../utils/systemLock';
 
-describe('canPushToCloud — a BASE LOCAL é hermética', () => {
+describe('canPushToCloud — a BASE LOCAL suspende o envio', () => {
   beforeEach(() => {
     fromMock.mockClear();
   });
@@ -65,8 +69,14 @@ describe('canPushToCloud — a BASE LOCAL é hermética', () => {
     modo.value = 'INTERNAL';
     expect(canPushToCloud()).toBe(false);
 
+    // O motivo viaja no resultado: sem ele o botão «Sincronizar Agora»
+    // anunciava sucesso com a fila intacta.
     await expect(syncService.processDataSyncQueue())
-      .resolves.toEqual({ success: true, processedCount: 0 });
+      .resolves.toEqual({
+        success: true,
+        processedCount: 0,
+        error: 'Base Local ativa: o envio para a Base Oficial está suspenso até o modo ser trocado.'
+      });
     await expect(photoSyncManager.processPhotoSyncQueue())
       .resolves.toEqual({ success: true, uploadCount: 0, failedCount: 0 });
     await expect(processCampaignSyncQueue())
@@ -79,7 +89,11 @@ describe('canPushToCloud — a BASE LOCAL é hermética', () => {
     modo.value = 'INTERNAL_PLUS';
     expect(canPushToCloud()).toBe(false);
     await expect(syncService.processDataSyncQueue())
-      .resolves.toEqual({ success: true, processedCount: 0 });
+      .resolves.toEqual({
+        success: true,
+        processedCount: 0,
+        error: 'Base Local ativa: o envio para a Base Oficial está suspenso até o modo ser trocado.'
+      });
     expect(fromMock).not.toHaveBeenCalled();
   });
 
@@ -104,7 +118,11 @@ describe('canPushToCloud — a blindagem física fecha a subida', () => {
 
     expect(canPushToCloud()).toBe(false);
     await expect(syncService.processDataSyncQueue())
-      .resolves.toEqual({ success: true, processedCount: 0 });
+      .resolves.toEqual({
+        success: true,
+        processedCount: 0,
+        error: 'Sistema blindado (Pronto para Campo): o envio está suspenso neste aparelho.'
+      });
     await expect(photoSyncManager.processPhotoSyncQueue())
       .resolves.toEqual({ success: true, uploadCount: 0, failedCount: 0 });
     await expect(processCampaignSyncQueue())

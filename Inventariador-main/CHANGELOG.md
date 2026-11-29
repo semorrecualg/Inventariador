@@ -18,6 +18,337 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler, modo de base, sincronização, backup, purga ou relatório foi
   alterado — só rótulos e portas.
 
+### Adicionado — mapa de calor por endereço no PAINEL COMPLETO
+
+- **O que era:** o mapa de calor (`AssetMap`) só se abria pelo painel do
+  Dashboard (via `window.onOpenMap`) e desenhava a área de cada local como
+  nuvem convexa, sem perímetro quando havia menos de três leituras GPS. No
+  PAINEL COMPLETO não havia porta para ele.
+- **Agora:** o PAINEL COMPLETO tem o cartão **Mapa de Calor** («Perímetro do
+  endereço · inventário em andamento»), disponível para ADMIN e AUDITOR (é só
+  leitura), que abre o mapa no modo **Endereço**: o perímetro do local é
+  desenhado a partir da posição GPS dos ativos **conferidos** e o calor mostra
+  a densidade dentro dele. Uma barra de endereços (com a contagem de ativos
+  com GPS) permite recortar a vista num local; «Todos os endereços» volta à
+  vista completa. As restantes entradas do mapa (Dashboard) mantêm o modo
+  **Área** de sempre — o **Endereço** é pedido pelo cartão do PAINEL COMPLETO
+  (`NavigationParams.mapMode`).
+- **Regra do perímetro:** `utils/perimetroEndereco.ts` — com 3 ou mais pontos,
+  nuvem convexa com 10 m de folga; com 1–2 pontos, ou pontos colineares,
+  círculo em volta do centro com raio mínimo de 12 m. Sem leitura GPS não há
+  perímetro — nada é inventado. A vista é por endereço, não por piso.
+- **Laudo em imagem:** no modo **Endereço**, o botão **Laudo PNG** gera
+  `laudo-perimetro-<endereço>-<aaaa-mm-dd>.png` com o perímetro desenhado, o
+  calor dos ativos e o resumo (ativos no perímetro, inventariados no endereço,
+  área, valor), pronto a anexar ao relatório. A imagem sai do GeoJSON do mapa,
+  não das tiles do OpenStreetMap — fica igual com o aparelho offline e sem
+  canvas contaminado. A projecção, a escala e o nome do ficheiro estão em
+  `utils/laudoEndereco.ts`. No **APK** o ficheiro é gravado com o mesmo caminho
+  dos backups (`Filesystem` → `Documentos/GBR_KARDEK_DATA`), de onde pode ser
+  anexado ao relatório; no browser descarrega normalmente.
+- **Endereços sem GPS:** os chips desses endereços ficam desactivados («sem
+  GPS») e, quando o inventário inteiro não tem uma única leitura, aparece um
+  aviso no lugar dos chips. A contagem do chip é **o que o perímetro vai
+  desenhar** porque ambos saem da mesma derivação (`resumoPorEndereco`: uma
+  passagem por ativo com `isConferido` + `mapPointOf` + filtro de origem), com a
+  chave do endereço numa só grafia (`localDoAtivo`) — por isso um endereço só
+  com GPS sintético (ou todo filtrado pela origem) já não abre vazio, e uma
+  futura mudança de regra não pode ficar só num dos sítios. Um endereço sem
+  pontos nunca recorta a vista — antes o mapa ficava sem perímetro e sem calor,
+  como se estivesse avariado. Se o filtro de origem esvaziar o endereço já
+  escolhido, a selecção volta automaticamente a «Todos os endereços», e o laudo
+  só leva o nome do endereço quando ele está entre os perímetros desenhados
+  (`enderecoDoLaudo`).
+- **Testes:** `perimetroEndereco` (6) fixa a geometria e a contingência;
+  `laudoEndereco` (9) fixa o enquadramento/escala do PNG, a formatação, o nome
+  do ficheiro e a assinatura do endereço no laudo; `laudoEnderecoExport` (4)
+  fixa a gravação nativa em `Documentos/GBR_KARDEK_DATA` e a descarga no
+  browser; `mapaSemPontoFalso` continua a passar (o perímetro lê os pontos só
+  por `mapPointOf`).
+
+### Removido — exceção fiscal da conta 131105001
+
+- **O que era:** um ativo com `contacontabil = '131105001'` nunca subia à
+  nuvem: a fila marcava-o `_is_synced = 1` e seguia, e o ecrã de conferência
+  travava-o localmente e mostrava um aviso de «sincronização em nuvem
+  bloqueada». O registo ficava inventariado aqui e ausente na nuvem, sem erro
+  nenhum a explicar porquê.
+- **Agora:** a exceção não existe em lado nenhum. A conta 131105001 sobe pela
+  mesma fila, com o mesmo payload, as mesmas regras de conflito e o mesmo selo
+  de sincronização de qualquer outro ativo; o filtro/aviso dedicado do cartão
+  de conferência e a classificação «regra fiscal» do diagnóstico saíram. Uma
+  nova carga da base já grava estes ativos como pendentes, como todos os
+  outros.
+- **Registos já carimbados:** a migração local `version(12)` (uma vez por
+  aparelho, `migrationFilaContaFiscal`) repõe na fila os ativos vivos da conta
+  que estavam `_is_synced = 1` sem ter subido, preservando a data da última
+  alteração, nos dois espelhos (`local_assets` e `ativos`). Limpa também o
+  carimbo de recusa (`_syncFailAt`/`_syncFailReason`) e remove o envelope de
+  recuo da outbox desses ativos, para subirem já e o diagnóstico não os
+  mostrar como recusados. Outra conta, pendentes, apagados e recuos alheios
+  ficam intactos; a primeira tentativa recria o envelope se voltar a falhar.
+- **Testes:** `baseLocalSobeParaNuvem` passa a fixar o envio da conta
+  131105001; `filaEnvioDiagnostico` deixa de ter o grupo fiscal;
+  `migracaoFilaContaFiscal` (5) fixa a reparação única e a contagem exata.
+
+### Adicionado — diagnóstico da fila de envio («N por enviar»)
+
+- **O que era:** o selo e o Gestor de Sincronização mostravam quantos ativos
+  estavam `_is_synced = 0`, mas não o que prendia cada um. Um registo de outro
+  contrato/filial, um em recuo na outbox, um recusado pela nuvem e um nunca
+  tentado contavam todos para o mesmo número — e o operador não sabia se devia
+  esperar, entrar de novo ou corrigir a nuvem.
+- **Agora:** o Gestor de Base tem **DIAGNOSTICAR FILA** (só leitura), que separa
+  os pendentes em outro contrato/filial, em recuo (com a hora da próxima
+  tentativa), recusa carimbada (agrupada por motivo), sem chave e prontos para
+  o ciclo seguinte. Compara ainda as chaves da sessão
+  com a nuvem: quando todas já lá estão, diz que não há dados em falta — falta o
+  selo local, e reenviar só reescreve o mesmo.
+- **Testes:** `filaEnvioDiagnostico` (11) fixa a classificação, a ordem dos
+  motivos e as linhas `[SRE_FILA]`.
+
+### Corrigido — sessão da nuvem ficava sem token depois de instalar ou atualizar
+
+- **O que era:** as flags do cliente Supabase (`persistSession`,
+  `autoRefreshToken`, `detectSessionInUrl`) eram calculadas com
+  `getDatabaseMode()` no momento em que o módulo era avaliado. Quem arrancava a
+  app em **Base Local** criava o cliente com as três desligadas: a entrada com a
+  senha da nuvem (ao mudar para **Base Oficial**) ficava só em memória, o token
+  expirava ao fim de ~1 h sem renovação e o arranque seguinte — fechar a app,
+  instalar ou atualizar o APK — já não tinha sessão. O pedido chegava como
+  `anon` e `assets` respondia `42501`.
+- **Agora:** as flags passam por `flagsDeAuthDoCliente` e dependem apenas de o
+  build ter credenciais; o modo de base continua a decidir só para onde vão os
+  dados (`canPushToCloud`). As purgas automáticas de cache (failsafe de arranque
+  e decifra) deixaram de apagar o `sb-<ref>-auth-token`: limpam o estado local e
+  preservam a sessão, que só `signOut()` remove.
+- **Testes:** `sessaoNuvemSobreviveAoModo` (5) fixa a independência do modo e a
+  preservação do token na purga.
+
+### Corrigido — 42501 do Gestor mandava abrir `assets` a `anon`
+
+- **O que era:** o log do telemóvel mostrava `permission denied for table assets`
+  com a dica do PostgREST `GRANT SELECT ON public.assets TO anon`. Essa dica é
+  exatamente o que o endurecimento de RLS proíbe (ver
+  `docs/SESSAO-ANON-42501.md`): sem token, o pedido chega como `anon` e a falta é
+  da sessão da nuvem, não de um privilégio da tabela.
+- **Agora:** a contagem da base e da trilha, ao receber `42501`, pergunta o papel
+  do pedido. Sem sessão dizem «sem sessão da nuvem neste aparelho — entre com
+  e-mail e senha» e o placar do SRE mostra `SEM SESSÃO` em vez de `ERRO`; com
+  sessão a mensagem continua a ser a recusa de privilégio. `descreverErroNuvem`
+  descarta qualquer dica que conceda privilégios a `anon` (as restantes passam).
+- **Testes:** `erroNuvemDizACausa` (5) fixa os dois casos e garante que a dica
+  para `anon` nunca chega ao operador.
+
+### Corrigido — «Sincronizar Agora» deixou de fingir sucesso
+
+- **O que era:** o botão chamava a fila e recarregava os contadores sem ler o
+  resultado. Com o portão fechado, a fila em recuo ou os pendentes de outra
+  filial, a fila devolvia `processedCount: 0` e a tela voltava igual: o operador
+  lia «feito» e nada subia.
+- **Agora:** a fila devolve o motivo nos casos silenciosos (Base Local ativa,
+  sistema blindado, pendentes de outro contrato/filial, registos em recuo) e o
+  botão abre um aviso com o resultado real — quantos ativos subiram e, quando
+  nenhum sobe, por quê e quantos continuam guardados no aparelho.
+- **Testes:** `resultadoEnvioManual` (5) fixa os casos: enviado, parcial,
+  portão fechado, recuo e fila vazia.
+
+### Corrigido — Gestor de Base dizia «Erro de esquema.» sem dizer o erro
+
+- **O que era:** a contagem da nuvem usa `HEAD`, e uma recusa sem corpo (projeto
+  pausado, gateway, tabela ausente, chave/RLS) chegava ao ecrã como «Falha ao
+  contar a base da Nuvem: Erro de esquema.». O mesmo em «trilha na nuvem não
+  contada».
+- **Agora:** a mensagem leva o código do PostgREST (ex.: `42P01`, `PGRST301`) e o
+  detalhe; quando o `HEAD` vem sem mensagem, uma leitura `GET` de uma linha
+  devolve o texto do erro. `contarAuditoriaNuvem` também mostra o código.
+- **Testes:** `erroNuvemDizACausa` (3) prova a sonda `GET`, o código na
+  mensagem e a contagem normal.
+
+### Adicionado — cartão de pendentes da Base Oficial em todas as telas
+
+- **O que era:** o operador não tinha como saber, no ecrã onde estava, quantos
+  ativos feitos no aparelho ainda não tinham chegado ao Supabase, nem um botão
+  direto para os enviar. A única pista era o selo do cabeçalho (só no hub) e a
+  rota do Gestor de Sincronização, e a dúvida «onde e como atualizo a Base
+  Oficial?» ficava sem resposta no meio do inventário.
+- **Agora:** um cartão global, montado no `App` e por isso presente em todas as
+  telas depois do login, mostra a quantidade de ativos pendentes (e as fotos na
+  fila) e envia tudo num toque com o mesmo fluxo de sincronização do resto do
+  app — envia as alterações locais e traz o que mudou na nuvem.
+- **Os dois modos ficam explícitos:** em **Base Oficial** o cartão diz que os
+  ativos estão «feito neste aparelho e ainda fora do Supabase» e o botão
+  «Enviar» grava-os na base oficial; em **Base Local** explica que nada sai do
+  aparelho e oferece «Ativar Base Oficial» (a troca de modo já existente), em
+  vez de um botão que não faria nada.
+- **Todos os níveis de acesso:** o cartão não consulta perfil nem permissões. A
+  autorização de escrita continua a ser a da nuvem (RLS), não uma barreira nova
+  do app.
+- Sem sessão da nuvem o botão passa a «Entrar» (reentrada já existente), e o
+  cartão minimiza-se para uma pastilha para não tapar o trabalho de campo.
+- **Testes:** `nuvemPendentesCard` (6) fixa a contagem, o envio num toque, as
+  fotos na fila (inclusive quando só restam fotos), o modo Base Local e a
+  reentrada por falta de sessão.
+
+### Corrigido — o pedido `/apk` falhava antes de começar a construir
+
+- **O que era:** comentar `/apk` num pull request abria o run e este morria no
+  primeiro passo com «An error occurred trying to start process
+  '/usr/bin/bash' with working directory
+  '/home/runner/work/Inventariador/Inventariador/Inventariador-main'». Sem APK,
+  a conferência do GPS no telemóvel ficava sem como ser validada.
+- **Causa:** o job declara `defaults.run.working-directory: Inventariador-main`,
+  mas os dois passos do pedido por comentário (validar quem pediu, resolver o
+  commit do PR) correm **antes** do checkout — a pasta do app ainda não existe
+  no runner e o bash não chega a arrancar. O `working-directory` do job vale
+  para todos os `run:`; os `workflow_dispatch` e os pushes de tag passavam
+  porque o primeiro passo deles já vem depois do checkout.
+- **Agora:** esses dois passos declaram `working-directory: ${{ github.workspace }}`
+  (a raiz do workspace existe sempre), e a partir do checkout tudo continua a
+  correr dentro de `Inventariador-main/`.
+
+### Corrigido — a coordenada lida era apagada do registo depois de gravada
+
+- **O que era:** mesmo com o sensor a entregar leituras, a conferência
+  continuava a abrir a ficha com `LATITUDE`/`LONGITUDE` a `---`.
+- **Causa:** o GPS é o único campo gravado **depois** do commit. A conferência
+  entra por um buffer (`localDb.assets.put`, que só escreve quando junta 10
+  registos; `sqliteService.bufferFieldChange`, com 600 ms) e a posição entra
+  por um patch directo (`sqliteService.patchAsset`) quando o sensor responde.
+  O flush desses buffers escrevia o snapshot tirado **antes** da leitura e o
+  `put`/`bulkPut` substitui a linha inteira: `latitude`, `longitude`,
+  `gps_lat`/`gps_lng` e a proveniência desapareciam do aparelho segundos depois
+  de terem sido gravados. O ecrã mostrava o ponto (o estado do React foi
+  actualizado) e só ao reabrir o ativo é que ele vinha vazio.
+- **Agora:** os dois escritores de buffer consultam a linha actual antes de
+  gravar e o ponto mais recente fica (`reporPontoMaisRecente`, a mesma regra de
+  tempo do pull em `utils/assetGps`): snapshot sem leitura nunca apaga um ponto
+  existente, e com ponto dos dois lados vence o mais recente. A proveniência
+  (`_gps_accuracy`, `_gps_source`, `_gps_at`, altitude, andar) viaja junto com
+  o par.
+- **Testes:** `gpsSobreviveAoBuffer` (3) fixa o flush do buffer de ativos, o do
+  buffer de campos e o snapshot sem leitura.
+
+### Corrigido — conferência gravava o item sem GPS e sem o local onde foi encontrado
+
+- **O que era:** no campo, todo o inventariado saía com `LATITUDE`/`LONGITUDE`
+  a `---` e alguns registos conferidos ficavam também sem «LOCAL ONDE FOI
+  ENCONTRADO».
+- **Sem GPS — o rastreio contínuo morria no Modo de Campo:** o efeito do
+  `startAutonomousTracking` estava invertido (`if (!isFieldMode) start()`), por
+  isso o `watchPosition` parava exactamente quando o auditor entra em Modo de
+  Campo para inventariar. Sem posição em cache, cada conferência dependia de
+  uma leitura fria do sensor — que em recinto fechado não fecha dentro dos 10 s
+  nativo / 5 s web — e o registo seguia para a nuvem sem coordenada. O rastreio
+  passa a estar ligado **só enquanto o ecrã aberto é de conferência**
+  (`INVENTORY`, `ASSET_DETAIL`, `LABELING`, `ACCOUNT_RECONCILIATION`), decidido
+  por `deveRastrearGpsContinuo`; fora desses ecrãs o watch pára, para não ficar
+  a consumir bateria o dia inteiro sem nada a carimbar.
+- **Sem GPS — o filtro recusava as leituras do próprio watch:** o filtro
+  anti-jitter usava o limite de COLETA (50 m), mas o watch é registado em
+  precisão de rede e num armazém as leituras ficam entre 60 e 150 m — todas
+  descartadas, e a última posição nunca chegava a ser guardada. Passa a usar o
+  limite de DESCARTE (150 m), o mesmo do resto do contrato de GPS; acima disso
+  continua a ser ruído.
+- **Sem local registado:** o `commitAssetUpdate` calculava o local da auditoria
+  (`targetLoc`) e usava-o só na linha de histórico; a conferência feita pela
+  ficha do ativo gravava data, auditor e TAG, mas deixava `_localMaster` vazio
+  (o inventário e o lote escrevem-no no próprio patch). A regra passa a estar
+  em `localDaConferencia` (`utils/assetAddress`): local já registado não se
+  reescreve, senão vale o endereço do inventário aberto, senão o do próprio
+  ativo — e sem nada a afirmar não se inventa local.
+- **Testes:** `gpsRastreioContinuo` (3) fixa a leitura de rede de 120 m a
+  entrar como última posição e os ecrãs em que o rastreio pode correr;
+  `localDaConferencia` (4) fixa a precedência do local.
+
+### Corrigido — envio em massa da base local pede a credencial da nuvem sem trocar de modo
+- **O que era:** ao premir «ENVIAR BASE PARA A NUVEM» no Gestor de Base de
+  Dados em BASE LOCAL, o envio falhava com `SessaoNuvemAusenteError` e a
+  instrução «saia e entre com e-mail e senha» era impossível de cumprir sem
+  trocar de modo — beco sem saída.
+- **Agora:** o botão pede o e-mail e a senha do Supabase num modal do próprio
+  Gestor só quando é premido (acção explícita do operador), abre a sessão com
+  `estabelecerSessaoNuvem` e só então envia. A BASE LOCAL permanece hermética:
+  a nuvem só é contactada nesse instante, o modo não muda e nada é lido em
+  segundo plano. Um portão puro (`motivoDoBloqueioDoEnvioEmMassa`) decide
+  sem-credenciais / offline / sem-sessão, com precedência nessa ordem.
+- **Sem efeitos colaterais no App:** a sessão aberta pelo Gestor é marcada
+  (`marcarSessaoDeEnvioEmMassa`) e o `onAuthStateChange` do App ignora os
+  eventos enquanto a marca estiver ativa; no fim do envio a sessão é encerrada
+  (`supabase.auth.signOut`), para a BASE LOCAL voltar a ficar hermética.
+- **Testes:** `entradaNuvemEnvio` (6) fixa a decisão do portão.
+
+### Corrigido — pendentes «à espera de sessão» e reentrada a partir da barra
+
+- **Falta de sessão não é recusa:** o ciclo da fila deixa de gravar
+  `_syncFailAt`/`_syncFailReason` quando o 42501 vem de um pedido `anon` (sem
+  token) ou quando o portão `SessaoNuvemAusenteError` dispara a meio do envio. O
+  registo fica pendente e o ciclo para, em vez de gastar uma tentativa e uma
+  linha de auditoria por ativo.
+- **Cartão:** `pareceFaltaDeSessao` (`utils/sessaoNuvem`) reconhece o motivo e o
+  `AssetListItem` mostra «À espera de sessão · entre com e-mail e senha» em vez
+  de «Falha de envio» — inclusive nos carimbos de ciclos anteriores. Sem sessão
+  no aparelho (`syncStore.sessaoNuvemAusente`, alimentado pelo aviso da barra),
+  todos os pendentes aparecem assim; uma recusa de dados com sessão continua
+  vermelha.
+- **Reentrada na barra:** o aviso de sessão da barra de sincronização passa a
+  ser um botão («Sem sessão · Entrar») que fecha a sessão local e abre o
+  formulário de entrada; os outros bloqueios (cópias, selo de geração) mantêm o
+  selo «Erro» e a sua própria instrução.
+- **Testes:** `esperaDeSessao` (3) fixa que sem sessão nada é carimbado e que o
+  mesmo 42501 com sessão continua a ser recusa; `syncSessionNotice` (4) cobre o
+  botão; o selo do cartão ganha 3 casos; `pareceFaltaDeSessao` tem casos puros.
+
+### Corrigido — em Base Oficial o login local abre a sessão da nuvem
+
+- **O que era:** o login por credencial local (Dexie, «Barreira Local») entrava
+  sem token do Supabase. O pull e o envio chegavam ao PostgREST como `anon` e,
+  com `assets` fechada a `anon` desde o #204, respondiam
+  `42501 permission denied for table assets` — o sintoma que o #236 tentou
+  «resolver» abrindo a tabela.
+- **Agora:** `estabelecerSessaoNuvem(email, senha)` (em
+  `src/services/supabaseService.ts`) reaproveita a sessão já aberta do mesmo
+  utilizador ou autentica no GoTrue com a credencial que o login local acabou de
+  validar. O `Login` chama-o nos dois caminhos locais, mas só em Base Oficial
+  com rede (`deveAbrirSessaoNuvemNoLogin`). Em Base Local, sem rede ou com a
+  credencial recusada na nuvem, o login local continua a entrar e a sessão fica
+  marcada como gerida pelo app, como antes.
+- **O envio deixou de tentar como `anon`:** `garantirSessaoNuvemParaEnvio()`
+  recusa o ciclo (`SessaoNuvemAusenteError`) quando não há token e pede nova
+  entrada na barra de sincronização — em vez de um 42501 por ativo. Vale para o
+  envio em massa (`syncAssetsToCloud`) e para a fila (`processDataSyncQueue`).
+- **Testes:** `sessaoNuvemEnvio` (8) fixa o reaproveitamento da sessão, a
+  entrada com a credencial local, a recusa de credencial errada, o portão e o
+  envio em massa que não toca em `assets` sem sessão; `sessaoNuvem` ganha a
+  regra de quando abrir a sessão no login.
+
+### Corrigido — o 42501 do envio era o pedido a chegar como `anon`, não falta de GRANT
+
+- **Revertido o #236:** o script de privilégios que esse PR acrescentou (removido
+  neste revert) devolvia `SELECT/INSERT/UPDATE/DELETE` sobre `assets` a `anon`
+  (e repunha a política `p_all`),
+  anulando o endurecimento do #204 — a tabela voltava a ser legível e
+  escrevível sem sessão. Saem o script, o bloco de GRANTs do
+  `docs/supabase_bootstrap.sql` e o teste `permissoesAssets`.
+- **A causa real:** o app aceita sessões sem token do Supabase (login pelo
+  Dexie, «Barreira Local» e biometria regressam ANTES do `signInWithPassword` e
+  marcam a sessão como `APP`) e o portão do envio (`canPushToCloud`) só olha
+  para o aparelho, o modo de base e a blindagem — nunca para a sessão. Nesse
+  estado o supabase-js envia apenas a `apikey` e o PostgREST resolve cada
+  pedido com o papel `anon`; com `assets` fechada a `anon`, o pull e o upsert
+  recebem `42501 permission denied for table assets`. O mesmo código serve a
+  política de RLS a recusar a linha, por isso a mensagem escondia a diferença.
+  Ver `docs/SESSAO-ANON-42501.md`.
+- **Agora:** `src/utils/sessaoNuvem.ts` separa as duas leituras e
+  `services/supabaseService` expõe `estadoDaSessaoNuvem()` (leitura local, com
+  tecto de 2 s). A fila pergunta o papel uma vez por ciclo, no primeiro `42501`,
+  e o carimbo passa a dizer «pedido chegou como anon (sem sessão) — entre de
+  novo», «sessão válida — falta o GRANT em assets» ou «política de RLS recusou a
+  linha», em vez de «permission denied» para as três situações.
+- **Testes:** `sessaoNuvem` (7) fixa a classificação da sessão pelo access
+  token, as três leituras do 42501 e o limite de 90 caracteres do motivo do
+  cartão.
+
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
 - `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto

@@ -5,6 +5,8 @@ import { Device } from '@capacitor/device';
 import { AppScreen, User, ScanFeedbackMode, ScannerMode, DatabaseMode, NavigationParams } from '../types';
 import { isAdminUser, isAuditorUser } from '../services/rbacService';
 import { canAccessDatabaseManager } from '../utils/authUtils';
+import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
+import SyncSessionNotice from './SyncSessionNotice';
 import Modal from './Modal';
 import BackButton from './BackButton';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
@@ -34,7 +36,8 @@ import {
   HardDrive,
   HelpCircle,
   PenTool,
-  History
+  History,
+  Flame
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import SecurityPinModal from './SecurityPinModal';
@@ -82,6 +85,8 @@ interface MainMenuProps {
   isSyncing?: boolean;
   lastSyncTime?: string | null;
   syncError?: string | null;
+  /** Reentrada na nuvem a partir do aviso da barra (sem sessão). */
+  onReautenticar?: () => void;
   hasSupabase?: boolean;
   protheusIntegrationEnabled: boolean;
   onUpdateProtheusIntegration: (val: boolean) => void;
@@ -140,6 +145,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
   onSyncAllCloud,
   isSyncing = false,
   syncError,
+  onReautenticar,
   hasSupabase = false,
   protheusIntegrationEnabled,
   onUpdateProtheusIntegration,
@@ -400,7 +406,11 @@ const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
         <div className="flex items-center space-x-3">
-          {hasSupabase && databaseMode !== DatabaseMode.INTERNAL && (
+          {/* Sem sessão da nuvem o aviso da barra traz a ação de reentrada;
+              os outros bloqueios continuam no selo «Erro» de sempre. */}
+          {syncError && pareceFaltaDeSessao(syncError) ? (
+            <SyncSessionNotice syncError={syncError} onReautenticar={onReautenticar} />
+          ) : hasSupabase && databaseMode !== DatabaseMode.INTERNAL && (
             <div className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-full border ${
               isSyncing 
                 ? 'bg-blue-50 border-blue-100 text-blue-500' 
@@ -568,6 +578,17 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
               )}
+
+              {/* Mapa de calor do inventário em andamento: perímetro do endereço
+                  (GPS dos ativos) e densidade dentro dele. Só leitura, por isso
+                  abre também para o auditor. */}
+              <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.ASSET_MAP, { mapMode: 'ADDRESS' }); }} className="w-full flex items-center p-4 bg-white border border-cyan-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+                <div className="w-8 h-8 bg-cyan-50 text-cyan-600 rounded-lg flex items-center justify-center mr-4 border border-cyan-100"><Flame size={16} /></div>
+                <div className="flex-1">
+                  <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Mapa de Calor</h4>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">Perímetro do endereço · inventário em andamento</p>
+                </div>
+              </button>
 
               {isAdmin && (<>
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.FIELD_CONFIGURATOR); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">

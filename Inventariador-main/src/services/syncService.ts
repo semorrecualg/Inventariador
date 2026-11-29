@@ -1,6 +1,7 @@
 import localforage from 'localforage';
 import { SyncQueueItem } from '../types';
-import { isQuotaExceededError, supabase, registerCampaignSyncQueueDelegate, getDatabaseMode, fetchCloudDeletedKeys, fetchCloudConflictRows, chaveDaNuvem, exigirGeracaoBaseCorrente } from './supabaseService';
+import { isQuotaExceededError, supabase, registerCampaignSyncQueueDelegate, getDatabaseMode, fetchCloudDeletedKeys, fetchCloudConflictRows, chaveDaNuvem, exigirGeracaoBaseCorrente, estadoDaSessaoNuvem, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './supabaseService';
+import { MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { BaseGenerationBlockedError } from '../utils/baseGeneration';
 import { canPushToCloud } from './pushGate';
 import { enviarFilaAuditoria } from './auditoriaNuvem';
@@ -24,6 +25,13 @@ import {
   chavesEmRecuo,
   type RegistoParaOutbox
 } from './syncOutbox';
+import {
+  diagnosticarPendentes,
+  formatarDiagnosticoFila,
+  type DiagnosticoFilaFormatado,
+  type EntradaDaOutbox,
+  type PendenteDaFila
+} from '../utils/filaEnvioDiagnostico';
 
 /**
  * Marca UM registo como sincronizado nos três stores locais, logo depois de o
@@ -701,10 +709,13 @@ const _syncService = {
       // A blindagem tem ciclo próprio de saída: quando o Administrador liga o
       // «Pronto para Campo» com o app aberto, o portão fecha no ciclo seguinte
       // (antes só fechava num arranque novo, que forçava o modo a INTERNAL).
+      // O motivo vai no resultado: sem ele o botão «Sincronizar Agora» dizia
+      // «feito» e a fila ficava igual — o operador não tinha como saber porquê.
       if (isSystemLocked()) {
         logger.info('>>> [Sync] Envio suspenso: sistema blindado (Pronto para Campo).');
+        return { success: true, processedCount: 0, error: 'Sistema blindado (Pronto para Campo): o envio está suspenso neste aparelho.' };
       }
-      return { success: true, processedCount: 0 };
+      return { success: true, processedCount: 0, error: 'Base Local ativa: o envio para a Base Oficial está suspenso até o modo ser trocado.' };
     }
     const user = getUserFromLocalStorage();
     const rawTenant = user ? resolveTenantId(user) : null;
@@ -731,6 +742,19 @@ const _syncService = {
       await exigirGeracaoBaseCorrente();
     } catch (err) {
       if (err instanceof BaseGenerationBlockedError) {
+        return { success: false, processedCount: 0, error: err.message };
+      }
+      throw err;
+    }
+
+    // SESSÃO DA NUVEM: a fila só envia com token do Supabase. Sem sessão o
+    // pedido chegaria como `anon` e cada ativo do ciclo recebia 42501 — o
+    // operador lê «permission denied» e conclui que falta permissão na nuvem.
+    // Aqui o ciclo para de uma vez e diz o que fazer (entrar de novo).
+    try {
+      await garantirSessaoNuvemParaEnvio();
+    } catch (err) {
+      if (err instanceof SessaoNuvemAusenteError) {
         return { success: false, processedCount: 0, error: err.message };
       }
       throw err;
@@ -767,7 +791,14 @@ const _syncService = {
           pendingRecords as unknown as ReadonlyArray<Record<string, unknown>>,
           { tenantid: tenantidClean, filial: filialClean }
         );
-        return { success: true, processedCount: 0, failedCount: 0 };
+        return {
+          success: true,
+          processedCount: 0,
+          failedCount: 0,
+          error: pendingRecords.length > 0
+            ? `Nada subiu: os ${pendingRecords.length} pendente(s) do aparelho são de outro contrato ou filial (a sessão está em ${tenantidClean} / ${filialClean}).`
+            : 'Nada subiu: não há ativos pendentes nesta filial.'
+        };
       }
 
       // RECUO (v9): a outbox diz quando cada ativo pode voltar a ser tentado.
@@ -784,7 +815,12 @@ const _syncService = {
         logger.info(
           `>>> [Sync] ${records.length} pendente(s) em recuo — nova tentativa quando o prazo passar.`
         );
-        return { success: true, processedCount: 0, failedCount: 0 };
+        return {
+          success: true,
+          processedCount: 0,
+          failedCount: 0,
+          error: `${records.length} pendente(s) em recuo: a nuvem recusou o último envio e o ciclo volta a tentar no prazo.`
+        };
       }
 
       // EXCLUSÃO VENCE A SUBIDA: o upsert não lê o estado remoto, por isso um
@@ -822,6 +858,11 @@ const _syncService = {
       let failureSignatures: Set<string> | null = null;
       let exceptionSignatures: Set<string> | null = null;
       let conflictSignatures: Set<string> | null = null;
+      // Uma leitura da sessão por ciclo: todos os registos do ciclo recebem o
+      // mesmo 42501, e perguntar ao cliente por cada um não muda a resposta.
+      let estadoSessaoCiclo: EstadoSessaoNuvem | null = null;
+      // Sessão perdida a meio do ciclo: o que sobrou fica «à espera de sessão».
+      let sessaoAusenteNoCiclo = false;
 
       for (const record of tentaveis) {
         // GUARDA DE CONECTIVIDADE EM TEMPO REAL: Evita enchentes de erros caso o sinal caia no meio do laço
@@ -869,14 +910,6 @@ const _syncService = {
           record as unknown as Record<string, unknown>,
           remoto
         );
-
-        const contaValue = String(record.contacontabil || (record as unknown as Record<string, unknown>).conta_contabil || '').trim();
-        if (contaValue === '131105001') {
-          // Marcar como sincronizado para pular a repetição na fila sem enviar ao Supabase (Regra Fiscal)
-          syncedPrimaryKeys.push(String(pKey));
-          await markRecordSynced(String(pKey));
-          continue;
-        }
 
         // 3. ISOLAMENTO EM CASO DE FALHA DE REDE OU RLS (401/403) COM TRATAMENTO RESILIENTE
         try {
@@ -1014,19 +1047,46 @@ const _syncService = {
               }
             }
           } else {
-            failedPrimaryKeys.push(String(pKey));
-            failedRecords.push(record as unknown as RegistoParaOutbox);
             const errObj = supabaseErr as { status?: string | number; code?: string | number; message?: string };
             const statusStr = errObj.status || errObj.code || 'SYNC_FAIL';
+            const codigo = String(errObj.code ?? statusStr);
             const baseDetails = `Erro Supabase: [${statusStr}] ${supabaseErr.message || JSON.stringify(supabaseErr)}`;
+
+            // 42501 NÃO significa sempre «falta de GRANT na nuvem»: é o mesmo
+            // código para o pedido que chega como `anon` (sem sessão do
+            // Supabase neste aparelho) e para a política de RLS a recusar a
+            // linha. Sem esta separação, a mensagem do cartão mandava abrir a
+            // tabela a `anon` — o que desfaz o endurecimento de RLS.
+            if (codigo === '42501') {
+              estadoSessaoCiclo ??= await estadoDaSessaoNuvem();
+            }
+
+            // SESSÃO AUSENTE ≠ RECUSA DO REGISTO. Um 42501 com o pedido a
+            // chegar como `anon` não diz que os dados estão mal: diz que este
+            // aparelho ainda não tem sessão. Carimbar `_syncFailAt` pintava o
+            // cartão de «Falha de envio»; o registo fica pendente, «à espera de
+            // sessão», e o ciclo para (os restantes teriam o mesmo 42501).
+            if (codigo === '42501' && estadoSessaoCiclo === 'ausente') {
+              logger.warn(
+                `>>> [Sync] ${pKey}: 42501 sem sessão da nuvem — fica à espera de sessão, sem carimbo de recusa.`
+              );
+              sessaoAusenteNoCiclo = true;
+              break;
+            }
+
+            failedPrimaryKeys.push(String(pKey));
+            failedRecords.push(record as unknown as RegistoParaOutbox);
+
             // 42P10: a nuvem não tem índice único em (tenantid, primarykey) e o
             // ON CONFLICT não encontra alvo. Repetir o ciclo não resolve — o
             // operador precisa de criar o índice (docs/supabase_bootstrap.sql).
             // A acção vem primeiro: o motivo do selo é cortado aos 90 caracteres
             // e é essa frase que o operador precisa de ler.
-            const detailsStr = String(errObj.code) === '42P10'
-              ? `Erro Supabase: [42P10] falta o índice único (tenantid, primarykey) na nuvem — ${supabaseErr.message || 'ON CONFLICT sem alvo'}`
-              : baseDetails;
+            const detailsStr = codigo === '42501'
+              ? mensagemDeRecusa42501(estadoSessaoCiclo ?? 'indeterminado', supabaseErr.message)
+              : codigo === '42P10'
+                ? `Erro Supabase: [42P10] falta o índice único (tenantid, primarykey) na nuvem — ${supabaseErr.message || 'ON CONFLICT sem alvo'}`
+                : baseDetails;
             
             logger.warn(`>>> [Sync Isolator] Erro Supabase detectado silenciosamente para chave ${pKey}:`, detailsStr);
             await marcarFalhaNoRegisto(String(pKey), detailsStr, record as unknown as Record<string, unknown>);
@@ -1039,6 +1099,17 @@ const _syncService = {
             }
           }
         } catch (err: unknown) {
+          // O portão de sessão lança aqui quando o token desaparece a meio do
+          // ciclo (logout noutro separador, refresh recusado). Não é recusa do
+          // registo: nada é carimbado e o ciclo espera nova entrada.
+          if (err instanceof SessaoNuvemAusenteError) {
+            logger.warn(
+              `>>> [Sync Isolator] Sessão da nuvem ausente ao enviar ${pKey}: o ciclo espera nova entrada, sem carimbo de recusa.`
+            );
+            sessaoAusenteNoCiclo = true;
+            break;
+          }
+
           failedPrimaryKeys.push(String(pKey));
           failedRecords.push(record as unknown as RegistoParaOutbox);
           const errMsg = err instanceof Error ? err.message : String(err);
@@ -1094,6 +1165,19 @@ const _syncService = {
           
           if (!navigator.onLine) break; // Força a saída do laço se o erro foi decorrente de queda de rede físico
         }
+      }
+
+      // Sem sessão o ciclo termina aqui: os registos continuam pendentes (nada
+      // foi carimbado como recusa) e a barra pede a reentrada.
+      if (sessaoAusenteNoCiclo) {
+        logger.warn(
+          '>>> [Sync] Ciclo interrompido sem sessão da nuvem — os pendentes ficam à espera de sessão.'
+        );
+        return {
+          success: false,
+          processedCount: syncedPrimaryKeys.length,
+          error: MENSAGEM_SESSAO_AUSENTE
+        };
       }
 
       if (failedRecords.length > 0) {
@@ -1176,6 +1260,87 @@ const _syncService = {
  */
 export const processDataSyncQueue = async (): Promise<SyncResult> => {
   return await syncService.processDataSyncQueue();
+};
+
+/**
+ * DIAGNÓSTICO DA FILA DE ENVIO — o que está a prender cada pendente
+ * ============================================================================
+ * O selo mostra «N por enviar», mas um registo de outro contrato/filial, um em
+ * recuo, um recusado pela nuvem e um nunca tentado contam todos igual. Este
+ * diagnóstico lê a fila inteira (sem filtro), a outbox e a sessão, e classifica
+ * os pendentes — a regra pura vive em `utils/filaEnvioDiagnostico`.
+ *
+ * Além da classificação local, compara as chaves da sessão com a nuvem: é a
+ * resposta ao caso em que o placar mostra LOCAL e SUPABASE com o mesmo total e
+ * o selo continua a dizer «N por enviar». Se todas as chaves já lá estiverem,
+ * não há dados em falta — falta o selo local, e reenviar só reescreve o mesmo.
+ *
+ * Só corre sob pedido (botão do Gestor de Base). Falha de rede/sessão devolve
+ * `naNuvem: null` e a classificação local continua a ser mostrada.
+ */
+const CHAVES_POR_LOTE_DIAGNOSTICO = 150;
+
+const contarChavesNaNuvem = async (
+  tenantid: string,
+  chaves: readonly string[]
+): Promise<number | null> => {
+  if (!supabase) return null;
+  if (chaves.length === 0) return 0;
+  try {
+    const encontradas = new Set<string>();
+    for (let inicio = 0; inicio < chaves.length; inicio += CHAVES_POR_LOTE_DIAGNOSTICO) {
+      const lote = chaves.slice(inicio, inicio + CHAVES_POR_LOTE_DIAGNOSTICO);
+      const { data, error } = await supabase
+        .from('assets')
+        .select('primarykey')
+        .eq('tenantid', tenantid)
+        .in('primarykey', lote);
+      if (error || !Array.isArray(data)) return null;
+      for (const linha of data as Array<{ primarykey?: unknown }>) {
+        encontradas.add(sanitizeAssetKey(linha.primarykey));
+      }
+    }
+    return encontradas.size;
+  } catch (err) {
+    logger.warn('>>> [SRE_FILA] Comparação com a nuvem indisponível (classificação local mantida):', err);
+    return null;
+  }
+};
+
+export const diagnosticarFilaEnvio = async (): Promise<DiagnosticoFilaFormatado> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  const sessao = {
+    tenantid: String(rawTenant ?? '').trim().toUpperCase(),
+    filial: String(rawFilial ?? '').trim()
+  };
+
+  const pendentes = (await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .toArray()) as unknown as PendenteDaFila[];
+  const outbox = (await db.sync_outbox.toArray()) as unknown as EntradaDaOutbox[];
+
+  const diagnostico = diagnosticarPendentes({ pendentes, outbox, sessao });
+
+  let naNuvem: number | null = null;
+  if (sessao.tenantid && diagnostico.chavesDaSessao.length > 0) {
+    // Sem sessão a consulta chegaria como `anon` e voltaria vazia (42501) — o
+    // diagnóstico diria «ausentes» sem ser verdade. Nesse caso não compara.
+    const estado = await estadoDaSessaoNuvem().catch(() => 'indeterminado' as const);
+    if (estado !== 'ausente') {
+      naNuvem = await contarChavesNaNuvem(sessao.tenantid, diagnostico.chavesDaSessao);
+    }
+  }
+
+  return formatarDiagnosticoFila({
+    ...diagnostico,
+    naNuvem,
+    ausentesNaNuvem: naNuvem === null
+      ? null
+      : Math.max(0, diagnostico.chavesDaSessao.length - naNuvem)
+  });
 };
 
 /**
