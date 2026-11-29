@@ -1,41 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   comprimentoDaEscala,
-  enderecoDesenhavel,
   enderecoDoLaudo,
-  enderecosSemGps,
   enquadramentoDosPontos,
   formatarArea,
   formatarMoeda,
-  nomeDoFicheiroDoLaudo,
-  type EnderecoDoInventario
+  nomeDoFicheiroDoLaudo
 } from '../utils/laudoEndereco';
 
 const area = { x: 100, y: 200, largura: 800, altura: 600 };
-
-const enderecos: EnderecoDoInventario[] = [
-  { local: 'Galpão Central', inventariados: 12, comGps: 12, valor: 1000 },
-  { local: 'Escritório Anexo', inventariados: 5, comGps: 0, valor: 200 },
-  { local: 'Pátio', inventariados: 3, comGps: 2, valor: 50 }
-];
-
-describe('laudo do endereço — endereços sem GPS', () => {
-  it('separa quem não tem leitura e não trata esses endereços como desenháveis', () => {
-    const semGps = enderecosSemGps(enderecos);
-
-    expect(semGps.map((endereco) => endereco.local)).toEqual(['Escritório Anexo']);
-    expect(enderecos.filter(enderecoDesenhavel).map((endereco) => endereco.local)).toEqual([
-      'Galpão Central',
-      'Pátio'
-    ]);
-  });
-
-  it('nenhum endereço sem GPS é desenhável, mesmo com muitos inventariados', () => {
-    const semGps = { local: 'Sem leituras', inventariados: 40, comGps: 0, valor: 0 };
-
-    expect(enderecoDesenhavel(semGps)).toBe(false);
-  });
-});
 
 describe('laudo do endereço — enquadramento', () => {
   it('sem pontos não há enquadramento (o laudo mostra a nota, não uma moldura vazia)', () => {

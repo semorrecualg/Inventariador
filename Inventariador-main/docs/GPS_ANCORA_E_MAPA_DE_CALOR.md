@@ -238,9 +238,11 @@ Regras:
   browser descarrega pelo link.
 - Endereço **sem nenhuma leitura GPS**: o chip fica desactivado («sem GPS») e o
   endereço nunca recorta a vista (com todos assim, um aviso substitui os
-  chips). A contagem do chip é a mesma do perímetro — `isConferido` +
-  `mapPointOf` + filtro de origem —, portanto um endereço só com GPS sintético
-  (ou todo excluído pela origem activa) também não abre vazio. Se o filtro de
+  chips). Chips, perímetro, calor, resumo e laudo saem de **uma única derivação**
+  (`resumoPorEndereco`, uma passagem por ativo com `isConferido` + `mapPointOf`
+  + filtro de origem) e a chave do endereço tem uma só grafia (`localDoAtivo`):
+  não existe contagem paralela que possa divergir — um endereço só com GPS
+  sintético (ou todo excluído pela origem activa) também não abre vazio. Se o filtro de
   origem esvaziar o endereço seleccionado, a selecção volta a «Todos os
   endereços»; o laudo só assina o endereço quando ele está entre os perímetros
   desenhados (`enderecoDoLaudo`), senão é `todos-os-enderecos`. Sem pontos não

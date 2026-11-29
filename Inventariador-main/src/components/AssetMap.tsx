@@ -15,7 +15,6 @@ import {
   LAUDO,
   comprimentoDaEscala,
   enderecoDoLaudo,
-  enderecosSemGps,
   enquadramentoDosPontos,
   formatarArea,
   formatarMoeda,
@@ -49,6 +48,10 @@ const valorDoAtivo = (asset: Asset): number => {
   }
   return Number(raw) || 0;
 };
+
+/** Chave do ENDEREÇO no mapa — uma só grafia para chips, perímetro e camadas. */
+const localDoAtivo = (asset: Asset): string =>
+  asset._localMaster || asset.endereco || 'SEM LOCAL';
 
 /** Texto que cabe na largura dada, com reticências (texto do laudo em canvas). */
 const truncarNoCanvas = (
@@ -132,27 +135,45 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   
   const sourceAssets = dexieAssets.length > 0 ? dexieAssets : assets;
 
-  // Pontos que desenham perímetro: a MESMA regra do `geojsonPerimetro`
-  // (conferido + `mapPointOf` + filtro de origem). Contar por outra regra —
-  // `hasMapCoords`, ou sem o filtro de origem — deixava um endereço só com GPS
-  // sintético com chip activo e a vista vazia ao abri-lo.
-  const pontosPorEndereco = useMemo(() => {
-    const contagem = new Map<string, number>();
-    sourceAssets.forEach(asset => {
-      if (!isConferido(asset)) return;
-      if (selectedOrigin !== 'ALL' && asset._origemTransacao !== selectedOrigin) return;
-      if (!mapPointOf(asset)) return;
-      const local = asset._localMaster || asset.endereco || 'SEM LOCAL';
-      contagem.set(local, (contagem.get(local) ?? 0) + 1);
+  // ── PERÍMETRO POR ENDEREÇO — derivação única ──────────────────────────────
+  // O inventário é feito por ENDEREÇO: os ativos de um mesmo local partilham a
+  // posição GPS lida no campo, e é essa nuvem que define a pegada do local.
+  //
+  // UMA passagem por ativo produz, por endereço: os conferidos (todos, com e
+  // sem GPS), os pontos que desenham perímetro (`isConferido` + `mapPointOf` +
+  // filtro de origem) e o valor desses pontos. Chips, contagem «com GPS»,
+  // perímetro, calor, resumo e laudo leem todos daqui — a regra não volta a ser
+  // escrita num segundo sítio (foi assim que um endereço só com GPS sintético
+  // ficou com chip activo e vista vazia).
+  const resumoPorEndereco = useMemo(() => {
+    const resumo = new Map<
+      string,
+      { inventariados: number; valorNoPerimetro: number; pontos: PontoDoMapa[] }
+    >();
+    sourceAssets.forEach(a => {
+      if (!isConferido(a)) return;
+      const local = localDoAtivo(a);
+      const atual = resumo.get(local) ?? { inventariados: 0, valorNoPerimetro: 0, pontos: [] };
+      atual.inventariados += 1;
+      if (selectedOrigin === 'ALL' || a._origemTransacao === selectedOrigin) {
+        const gps = mapPointOf(a);
+        if (gps) {
+          atual.pontos.push({ lat: gps.lat, lng: gps.lng });
+          atual.valorNoPerimetro += valorDoAtivo(a);
+        }
+      }
+      resumo.set(local, atual);
     });
-    return contagem;
+    return resumo;
   }, [sourceAssets, selectedOrigin]);
 
   // Endereço escolhido sem uma única leitura que desenhe perímetro: a vista
   // NÃO se recorta por ele (senão ficava sem perímetro e sem calor).
   const enderecoSelecionadoSemGps = useMemo(
-    () => selectedLocation !== 'ALL' && (pontosPorEndereco.get(selectedLocation) ?? 0) === 0,
-    [selectedLocation, pontosPorEndereco]
+    () =>
+      selectedLocation !== 'ALL' &&
+      (resumoPorEndereco.get(selectedLocation)?.pontos.length ?? 0) === 0,
+    [selectedLocation, resumoPorEndereco]
   );
 
   // Se o filtro activo (origem) esvaziar o endereço escolhido, a selecção volta
@@ -246,7 +267,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       filtered = filtered.filter(a => a._origemTransacao === selectedOrigin);
     }
     if (selectedLocation !== 'ALL' && !enderecoSelecionadoSemGps) {
-      filtered = filtered.filter(a => (a._localMaster || a.endereco) === selectedLocation);
+      filtered = filtered.filter(a => localDoAtivo(a) === selectedLocation);
     }
 
     return filtered;
@@ -323,7 +344,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             intensity: val > 0 ? Math.log10(val) : 1,
             id_andar: a._id_andar || 0,
             origin: a._origemTransacao || 'ALL',
-            location: a._localMaster || a.endereco || 'SEM LOCAL'
+            location: localDoAtivo(a)
           }
         };
       });
@@ -337,7 +358,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     const groups = filteredAssets.reduce((acc, a) => {
       const gps = mapPointOf(a);
       if (!gps) return acc;
-      const loc = a._localMaster || a.endereco || 'SEM LOCAL';
+      const loc = localDoAtivo(a);
       if (!acc[loc]) acc[loc] = { points: [], totalValue: 0 };
       acc[loc].points.push([gps.lng, gps.lat]);
       acc[loc].totalValue += (Number(a.vlraquisic) || 0);
@@ -370,62 +391,30 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return { type: 'FeatureCollection', features: features as unknown as maplibregl.GeoJSONFeature[] };
   }, [filteredAssets, selectedFloor]);
 
-  // ── PERÍMETRO POR ENDEREÇO ────────────────────────────────────────────────
-  // O inventário é feito por ENDEREÇO: os ativos de um mesmo local partilham a
-  // posição GPS lida no campo. Esta vista desenha o PERÍMETRO do endereço
-  // (nuvem convexa dos pontos lidos, com folga métrica; círculo quando há menos
-  // de 3 leituras) e o mapa de calor da densidade dentro dele. É por endereço,
-  // não por piso: o perímetro é a pegada do local, não de um andar.
-  const resumoPorEndereco = useMemo(() => {
-    const resumo = new Map<string, { inventariados: number; valor: number }>();
-    sourceAssets.forEach(a => {
-      if (!isConferido(a)) return;
-      const local = a._localMaster || a.endereco || 'SEM LOCAL';
-      const atual = resumo.get(local) ?? { inventariados: 0, valor: 0 };
-      atual.inventariados += 1;
-      atual.valor += valorDoAtivo(a);
-      resumo.set(local, atual);
-    });
-    return resumo;
-  }, [sourceAssets]);
-
-  // `comGps` dos chips é o que o perímetro vai desenhar, não uma contagem
-  // paralela: chip activo ⇔ existe perímetro para esse endereço.
+  // Chips do endereço: `comGps` é literalmente o número de pontos do perímetro.
   const enderecos = useMemo(
     () =>
       Array.from(resumoPorEndereco.entries())
-        .map(([local, dados]) => ({ local, ...dados, comGps: pontosPorEndereco.get(local) ?? 0 }))
+        .map(([local, dados]) => ({
+          local,
+          inventariados: dados.inventariados,
+          comGps: dados.pontos.length
+        }))
         .sort((a, b) => b.comGps - a.comGps || a.local.localeCompare(b.local)),
-    [resumoPorEndereco, pontosPorEndereco]
+    [resumoPorEndereco]
   );
 
   // Inventário todo sem uma única leitura: mostrar o aviso em vez de chips
   // todos desactivados.
-  const semGpsEmTodos = enderecos.length > 0 && enderecosSemGps(enderecos).length === enderecos.length;
+  const semGpsEmTodos = enderecos.length > 0 && enderecos.every(endereco => endereco.comGps === 0);
 
-  const assetsDoEndereco = useMemo(() => {
-    let base = sourceAssets.filter(isConferido);
-    if (selectedOrigin !== 'ALL') base = base.filter(a => a._origemTransacao === selectedOrigin);
-    if (selectedLocation !== 'ALL' && !enderecoSelecionadoSemGps) {
-      base = base.filter(a => (a._localMaster || a.endereco) === selectedLocation);
-    }
-    return base;
-  }, [sourceAssets, selectedOrigin, selectedLocation, enderecoSelecionadoSemGps]);
-
+  // O perímetro é a mesma derivação, recortada ao endereço escolhido: nuvem
+  // convexa dos pontos lidos, com folga métrica; círculo quando há menos de 3
+  // leituras. É por endereço, não por piso — o perímetro é a pegada do local.
   const geojsonPerimetro = useMemo(() => {
-    const grupos = new Map<string, { pontos: Array<{ lat: number; lng: number }>; valor: number }>();
-    assetsDoEndereco.forEach(a => {
-      const gps = mapPointOf(a);
-      if (!gps) return;
-      const local = a._localMaster || a.endereco || 'SEM LOCAL';
-      const grupo = grupos.get(local) ?? { pontos: [], valor: 0 };
-      grupo.pontos.push({ lat: gps.lat, lng: gps.lng });
-      grupo.valor += valorDoAtivo(a);
-      grupos.set(local, grupo);
-    });
-
     const features: maplibregl.GeoJSONFeature[] = [];
-    grupos.forEach((dados, local) => {
+    resumoPorEndereco.forEach((dados, local) => {
+      if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
       const poligono = perimetroDoEndereco(dados.pontos);
       if (!poligono) return;
       features.push({
@@ -435,13 +424,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           location: local,
           area: areaDoPerimetroM2(poligono),
           count: dados.pontos.length,
-          value: dados.valor
+          value: dados.valorNoPerimetro
         }
       } as unknown as maplibregl.GeoJSONFeature);
     });
 
     return { type: 'FeatureCollection', features };
-  }, [assetsDoEndereco]);
+  }, [resumoPorEndereco, selectedLocation]);
 
   const resumoDoPerimetro = useMemo(() => {
     let area = 0;
@@ -854,9 +843,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       });
 
       const pontosDosAtivos: PontoDoMapa[] = [];
-      assetsDoEndereco.forEach(asset => {
-        const gps = mapPointOf(asset);
-        if (gps) pontosDosAtivos.push({ lat: gps.lat, lng: gps.lng });
+      resumoPorEndereco.forEach((dados, local) => {
+        if (recortado && local !== localDoLaudo) return;
+        dados.pontos.forEach(ponto => pontosDosAtivos.push(ponto));
       });
 
       const enquadramento = enquadramentoDosPontos(

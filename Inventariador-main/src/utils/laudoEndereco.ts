@@ -19,15 +19,6 @@ export interface PontoDoMapa {
   lng: number;
 }
 
-export interface EnderecoDoInventario {
-  local: string;
-  /** Conferidos no endereço (inclui os que ainda não têm GPS). */
-  inventariados: number;
-  /** Conferidos com posição GPS válida — só estes desenham perímetro. */
-  comGps: number;
-  valor: number;
-}
-
 export interface AreaDoLaudo {
   x: number;
   y: number;
@@ -48,15 +39,6 @@ export const LAUDO = {
   altura: 1200,
   margem: 64
 } as const;
-
-/** Endereços que ainda não têm uma única leitura GPS. */
-export const enderecosSemGps = (
-  enderecos: EnderecoDoInventario[]
-): EnderecoDoInventario[] => enderecos.filter((endereco) => endereco.comGps === 0);
-
-/** Um endereço só desenha perímetro quando tem pelo menos um ponto lido. */
-export const enderecoDesenhavel = (endereco: EnderecoDoInventario): boolean =>
-  endereco.comGps > 0;
 
 const RAIO_DA_TERRA_M = 6378137;
 const LATITUDE_MAXIMA = 85.05112878;

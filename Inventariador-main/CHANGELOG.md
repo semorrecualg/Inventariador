@@ -38,16 +38,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Endereços sem GPS:** os chips desses endereços ficam desactivados («sem
   GPS») e, quando o inventário inteiro não tem uma única leitura, aparece um
   aviso no lugar dos chips. A contagem do chip é **o que o perímetro vai
-  desenhar**: mesma regra (`isConferido` + `mapPointOf` + filtro de origem), por
-  isso um endereço só com GPS sintético (ou todo filtrado pela origem) já não
-  abre vazio. Um endereço sem pontos nunca recorta a vista — antes o mapa
-  ficava sem perímetro e sem calor, como se estivesse avariado. Se o filtro de
-  origem esvaziar o endereço já escolhido, a selecção volta automaticamente a
-  «Todos os endereços», e o laudo só leva o nome do endereço quando ele está
-  entre os perímetros desenhados (`enderecoDoLaudo`).
+  desenhar** porque ambos saem da mesma derivação (`resumoPorEndereco`: uma
+  passagem por ativo com `isConferido` + `mapPointOf` + filtro de origem), com a
+  chave do endereço numa só grafia (`localDoAtivo`) — por isso um endereço só
+  com GPS sintético (ou todo filtrado pela origem) já não abre vazio, e uma
+  futura mudança de regra não pode ficar só num dos sítios. Um endereço sem
+  pontos nunca recorta a vista — antes o mapa ficava sem perímetro e sem calor,
+  como se estivesse avariado. Se o filtro de origem esvaziar o endereço já
+  escolhido, a selecção volta automaticamente a «Todos os endereços», e o laudo
+  só leva o nome do endereço quando ele está entre os perímetros desenhados
+  (`enderecoDoLaudo`).
 - **Testes:** `perimetroEndereco` (6) fixa a geometria e a contingência;
-  `laudoEndereco` (10) fixa o enquadramento/escala do PNG, a formatação, o nome
-  do ficheiro e a separação dos endereços sem GPS; `laudoEnderecoExport` (4)
+  `laudoEndereco` (9) fixa o enquadramento/escala do PNG, a formatação, o nome
+  do ficheiro e a assinatura do endereço no laudo; `laudoEnderecoExport` (4)
   fixa a gravação nativa em `Documentos/GBR_KARDEK_DATA` e a descarga no
   browser; `mapaSemPontoFalso` continua a passar (o perímetro lê os pontos só
   por `mapPointOf`).
