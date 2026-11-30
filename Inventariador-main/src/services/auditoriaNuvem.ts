@@ -14,7 +14,8 @@
  * linha fica na fila com o erro carimbado e o contador do Gestor mostra o
  * atraso — nada é apagado nem dado como enviado.
  */
-import { supabase } from './supabaseService';
+import { supabase, estadoDaSessaoNuvem } from './supabaseService';
+import { mensagemDeRecusa42501 } from '../utils/sessaoNuvem';
 import { canPushToCloud } from './pushGate';
 import { db, type DexieAuditLog } from './sqliteService';
 import { getCurrentTenantid } from '../utils/tenantAtual';
@@ -146,13 +147,33 @@ export const contarAuditoriaNuvem = async (
       ),
     ]);
 
-    const erro = (resposta as { error?: { message?: string } | null }).error;
+    const erro = (resposta as {
+      error?: { message?: string; code?: string; details?: string; hint?: string } | null;
+    }).error;
     if (erro) {
+      // Sem o código, um HEAD recusado sem corpo virava «Falha ao contar a
+      // trilha na nuvem.» e não se sabia o que corrigir.
+      const detalhe = [erro.message, erro.code ? `código ${erro.code}` : '', erro.details]
+        .filter(Boolean)
+        .join(' · ');
+      // Um 42501 sem token é o pedido a chegar como `anon`, não falta de GRANT:
+      // a acção é entrar com a credencial da nuvem (os eventos nunca saem da fila).
+      if (erro.code === '42501' || /permission denied|row-level security/i.test(detalhe)) {
+        const estado = await estadoDaSessaoNuvem();
+        return {
+          estado: 'erro',
+          tenantid: tenant,
+          total: null,
+          message: estado === 'ausente'
+            ? 'Sem sessão da nuvem neste aparelho — a trilha fica na fila até entrar com e-mail e senha.'
+            : mensagemDeRecusa42501(estado, erro.message)
+        };
+      }
       return {
         estado: 'erro',
         tenantid: tenant,
         total: null,
-        message: erro.message || 'Falha ao contar a trilha na nuvem.'
+        message: detalhe || 'Falha ao contar a trilha na nuvem.'
       };
     }
     const total = (resposta as { count?: number | null }).count ?? 0;

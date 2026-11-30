@@ -8,10 +8,12 @@ import { NORMALIZE_ON_UPGRADE } from '../utils/normalize';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
-import { assetGpsPair } from '../utils/assetGps';
+import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
+import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
+import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -271,13 +273,36 @@ export interface DexieAddress {
   _is_synced: number;
 }
 
+/**
+ * Fila de subida durável (schema v9).
+ *
+ * Uma linha por ativo pendente, na MESMA base Dexie para poder ser gravada na
+ * mesma transacção do ativo. `attempts`/`next_attempt_at` dão recuo ao envio e
+ * `op` diz se o que sobe é um upsert ou uma exclusão. A chave primária é
+ * `key` (`tenantid|primarykey`), por isso reenfileirar o mesmo ativo é
+ * idempotente.
+ */
+export interface DexieSyncOutbox {
+  /** `tenantid|primarykey` — contrato em caixa alta (mesma regra do muro). */
+  key: string;
+  primarykey: string;
+  tenantid: string;
+  op: 'UPSERT' | 'DELETE';
+  status: 'PENDENTE' | 'FALHA';
+  attempts: number;
+  /** Epoch ms: antes disto a entrada está em recuo. 0 = tentar já. */
+  next_attempt_at: number;
+  created_at: string;
+  updated_at: string;
+  last_error?: string | null;
+}
+
 class InventoryDexieDatabase extends Dexie {
   // v6: chave primária composta [tenantid+primarykey] — o tenantid é o muro que
   // separa os mundos de cada cliente (mesma regra da nuvem com PK (tenantid, id)).
   // Dois contratos podem ter a MESMA chave de origem (e filial homônima) sem colidir.
   local_assets!: Dexie.Table<DexieAsset, [string, string]>;
   ativos!: Dexie.Table<DexieAsset, [string, string]>;
-  assets!: Dexie.Table<DexieAsset, [string, string]>;
   audit_logs!: Dexie.Table<DexieAuditLog, string>;
   campaigns!: Dexie.Table<DexieCampaign, string>;
   SYSTEM_CONTEXT!: Dexie.Table<DexieSystemContext, string>;
@@ -290,6 +315,11 @@ class InventoryDexieDatabase extends Dexie {
    * «DESFAZER» funcionar sem rede e sem ficheiro externo.
    */
   asset_cleanup_backups!: Dexie.Table<DexieAssetCleanupBackup, number>;
+  /**
+   * Fila de subida durável (v9): envelope do envio, escrito na transacção do
+   * próprio ativo (`services/syncOutbox`).
+   */
+  sync_outbox!: Dexie.Table<DexieSyncOutbox, string>;
 
   constructor() {
     super('InventoryLocalStore');
@@ -448,6 +478,21 @@ class InventoryDexieDatabase extends Dexie {
     this.version(8).stores({
       asset_cleanup_backups: '++seq, cleanup_id, kind'
     });
+    // v9 — fila de subida durável. Tabela NOVA (`sync_outbox`): nenhuma tabela
+    // existente muda de chave ou de índices. A fila `_is_synced = 0` continua a
+    // ser a fonte da drenagem nesta fase; a outbox é o envelope com tentativas,
+    // recuo e ordem, semeado a partir dela.
+    this.version(9).stores({
+      sync_outbox: 'key, primarykey, tenantid, status, next_attempt_at'
+    });
+    // v10 e v11 — A.3a.4: resgate do que só existe em `assets` e, depois,
+    // remoção da store. O par vive em `migrationEspelhoAssets` para o teste
+    // exercitar a MESMA função que este upgrade corre.
+    registarResgateEExtincaoDoEspelho(this);
+    // v12 — reparação ÚNICA da fila da conta 131105001: os ativos que a antiga
+    // regra fiscal carimbou como sincronizados sem envio voltam a pendentes,
+    // para subirem no ciclo seguinte sem nova carga da base.
+    registarReparacaoDaFilaContaFiscal(this);
   }
 }
 
@@ -1002,7 +1047,7 @@ export class SqliteService {
     logger.info(`>>> [Dexie SRE Batch] Iniciando bulk insert de ${total} ativos...`);
 
     try {
-      await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+      await db.transaction('rw', [db.ativos, db.local_assets], async () => {
         for (let i = 0; i < total; i += CHUNK_SIZE) {
           const chunk = assets.slice(i, i + CHUNK_SIZE);
           
@@ -1014,7 +1059,6 @@ export class SqliteService {
           // (mesma regra aplicada na nuvem com onConflict 'tenantid, id').
           const safeChunk = await this.filterCrossTenantWrites(mappedChunk);
           await db.ativos.bulkPut(safeChunk);
-          await db.assets.bulkPut(safeChunk);
           await db.local_assets.bulkPut(safeChunk);
 
           processed += chunk.length;
@@ -1112,7 +1156,6 @@ export class SqliteService {
       gps_lng: null
     };
     await db.ativos.put(item);
-    await db.assets.put(item);
     await db.local_assets.put(item);
   }
 
@@ -1264,8 +1307,8 @@ export class SqliteService {
     }
     let repaired = 0;
     let skipped = 0;
-    await db.transaction('rw', db.local_assets, db.ativos, db.assets, db.SYSTEM_CONTEXT, async () => {
-      const tables: Array<'local_assets' | 'ativos' | 'assets'> = ['local_assets', 'ativos', 'assets'];
+    await db.transaction('rw', db.local_assets, db.ativos, db.SYSTEM_CONTEXT, async () => {
+      const tables: Array<'local_assets' | 'ativos'> = ['local_assets', 'ativos'];
       for (const table of tables) {
         const rows = (await db[table].toArray()) as Array<{ tenantid?: unknown; primarykey?: unknown; id?: unknown }>;
         for (const row of rows) {
@@ -1310,13 +1353,13 @@ export class SqliteService {
    */
   public async countAssetMirrors(
     tenantid?: string | null
-  ): Promise<{ local_assets: number; ativos: number; assets: number; total: number }> {
+  ): Promise<{ local_assets: number; ativos: number; total: number }> {
     const t = String(tenantid || '').trim().toUpperCase();
     // Uma leitura só para as três tabelas; falha no marcador = varredura segura.
     const canonicalized = await db.SYSTEM_CONTEXT.get(TENANT_CASE_MARKER)
       .then(Boolean)
       .catch(() => false);
-    const countTable = async (table: 'local_assets' | 'ativos' | 'assets'): Promise<number> => {
+    const countTable = async (table: 'local_assets' | 'ativos'): Promise<number> => {
       try {
         if (!t) return await db[table].count();
         if (canonicalized) {
@@ -1331,12 +1374,11 @@ export class SqliteService {
         return 0;
       }
     };
-    const [local_assets, ativos, assets] = await Promise.all([
+    const [local_assets, ativos] = await Promise.all([
       countTable('local_assets'),
-      countTable('ativos'),
-      countTable('assets')
+      countTable('ativos')
     ]);
-    return { local_assets, ativos, assets, total: Math.max(local_assets, ativos, assets) };
+    return { local_assets, ativos, total: Math.max(local_assets, ativos) };
   }
 
   public async saveInventoryConfig(config: Record<string, unknown>): Promise<void> {
@@ -1433,7 +1475,7 @@ export class SqliteService {
    * ============================================================================
    * A «Limpeza Total» de uma unidade (MainMenu) filtrava o
    * cache do localforage e o estado React, mas deixava as linhas da unidade nos
-   * três espelhos Dexie (`local_assets`/`ativos`/`assets`) — com o `_syncFailAt`
+   * duas tabelas espelhadas Dexie (`local_assets`/`ativos`) — com o `_syncFailAt`
    * agarrado a elas. O selo contava falhas de ativos que já não existiam no
    * inventário e a fila de fundo voltava a tentar enviá-los a cada ciclo.
    *
@@ -1442,7 +1484,7 @@ export class SqliteService {
    * Nada mais é tocado; os ativos das outras unidades ficam com o carimbo e a
    * pendência intactos («morre com o registo, nunca antes»).
    *
-   * Devolve quantas linhas saíram (a maior das três contagens, a mesma regra de
+   * Devolve quantas linhas saíram (a maior das duas contagens, a mesma regra de
    * `getAssetCount`).
    */
   public async deleteLocalAssetsByUnits(units: string[]): Promise<number> {
@@ -1457,8 +1499,8 @@ export class SqliteService {
     };
 
     let removidos = 0;
-    await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
-      for (const tabela of [db.ativos, db.assets, db.local_assets]) {
+    await db.transaction('rw', [db.ativos, db.local_assets], async () => {
+      for (const tabela of [db.ativos, db.local_assets]) {
         const chaves = await tabela.filter(pertence).primaryKeys();
         if (chaves.length === 0) continue;
         await tabela.bulkDelete(chaves);
@@ -1476,7 +1518,6 @@ export class SqliteService {
     this.isImportingBatch = true;
     try {
       await db.ativos.clear();
-      await db.assets.clear();
       await db.local_assets.clear();
       await db.audit_logs.clear();
       await db.campaigns.clear();
@@ -1513,9 +1554,8 @@ export class SqliteService {
     if (assets.length === 0) return 0;
     const mapped = assets.map(asset => this.mapAssetToDexie(asset, false));
     const safe = await this.filterCrossTenantWrites(mapped);
-    await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+    await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       await db.ativos.bulkPut(safe);
-      await db.assets.bulkPut(safe);
       await db.local_assets.bulkPut(safe);
     });
     return safe.length;
@@ -1547,9 +1587,8 @@ export class SqliteService {
       delete registo._syncFailReason;
       if (extra) Object.assign(registo, extra);
     };
-    await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+    await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       await db.ativos.where('primarykey').anyOf(keys).modify(marcar);
-      await db.assets.where('primarykey').anyOf(keys).modify(marcar);
       await db.local_assets.where('primarykey').anyOf(keys).modify(marcar);
     });
   }
@@ -1577,9 +1616,8 @@ export class SqliteService {
       delete registo._syncFailAt;
       delete registo._syncFailReason;
     };
-    await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+    await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       await db.ativos.where('primarykey').anyOf(keys).modify(marcar);
-      await db.assets.where('primarykey').anyOf(keys).modify(marcar);
       await db.local_assets.where('primarykey').anyOf(keys).modify(marcar);
     });
   }
@@ -1624,9 +1662,9 @@ export class SqliteService {
     }
     if (carimbos.size === 0) return 0;
 
-    await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+    await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       for (const [primarykey, carimbo] of carimbos) {
-        for (const tabela of [db.ativos, db.assets, db.local_assets]) {
+        for (const tabela of [db.ativos, db.local_assets]) {
           // CORRIDA SUCESSO × FALHA: a tentativa que falhou pode chegar aqui
           // depois de outro caminho (envio em massa, fila, foto, pull) já ter
           // marcado o registo igual à nuvem. Carimbar essa linha deixava-a
@@ -1646,7 +1684,7 @@ export class SqliteService {
 
   /**
    * Patch pontual de um ativo (ex.: coordenadas GPS que chegaram depois do
-   * commit visual) nas três tabelas espelhadas — uma transação, sem reescrever
+   * commit visual) nas duas tabelas espelhadas — uma transação, sem reescrever
    * o registro inteiro da base.
    */
   public async patchAsset(
@@ -1657,9 +1695,8 @@ export class SqliteService {
     const tenantKey = String(tenantid || '').trim().toUpperCase();
     const key = String(primarykey || '').trim();
     if (!tenantKey || !key) return;
-    await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+    await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       await db.ativos.update([tenantKey, key], changes);
-      await db.assets.update([tenantKey, key], changes);
       await db.local_assets.update([tenantKey, key], changes);
     });
   }
@@ -1667,7 +1704,7 @@ export class SqliteService {
   /**
    * MIGRAÇÃO ÚNICA DAS GRAFIAS DE `_conferido` — idempotente
    * ============================================================================
-   * Percorre os três espelhos uma vez por base (marcador em `SYSTEM_CONTEXT`) e
+   * Percorre as duas tabelas espelhadas uma vez por base (marcador em `SYSTEM_CONTEXT`) e
    * deixa a prova de conferência na grafia canônica: `_conferido = 1` + data da
    * leitura quando o registo já tem uma data legível (ver
    * `utils/conferencia.normalizarMarcaConferencia`). Não inventa datas nem
@@ -1693,8 +1730,8 @@ export class SqliteService {
 
     const convertidos = new Set<string>();
     let linhas = 0;
-    await db.transaction('rw', db.local_assets, db.ativos, db.assets, db.SYSTEM_CONTEXT, async () => {
-      const tabelas: Array<'local_assets' | 'ativos' | 'assets'> = ['local_assets', 'ativos', 'assets'];
+    await db.transaction('rw', db.local_assets, db.ativos, db.SYSTEM_CONTEXT, async () => {
+      const tabelas: Array<'local_assets' | 'ativos'> = ['local_assets', 'ativos'];
       for (const tabela of tabelas) {
         const rows = (await db[tabela].toArray()) as unknown as Array<Record<string, unknown>>;
         for (const row of rows) {
@@ -1857,9 +1894,15 @@ export class SqliteService {
           id: primaryKeyVal,
           ...marcarAlteracaoLocal()
         } as DexieAsset;
-        
+
+        // O snapshot do campo é anterior ao flush; o GPS (patch directo, logo
+        // que o sensor responde) pode ter chegado depois. Escrever o snapshot
+        // inteiro apagava a coordenada — o ponto mais recente da linha fica.
+        if (existing) {
+          Object.assign(updatedItem, reporPontoMaisRecente(existing, asset));
+        }
+
         await db.ativos.put(updatedItem);
-        await db.assets.put(updatedItem);
         await db.local_assets.put(updatedItem);
 
         const details = `Alteração do campo ${change.field} de ${change.oldValue || 'NULO'} para ${change.newValue || 'NULO'}`;

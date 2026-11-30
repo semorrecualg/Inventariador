@@ -9,6 +9,7 @@
  */
 
 import type { ChavesDistintas } from './dedupAssets';
+import { ehChaveDeSessaoSupabase } from './sessaoNuvem';
 
 /** De onde vêm as filiais que o CONTRATO está a mostrar. */
 export type FiliaisOrigem = 'base local' | 'lista da nuvem' | 'cache' | 'nenhuma';
@@ -106,7 +107,7 @@ export function minutosDesde(ms: number | null | undefined, agora: number = Date
  * rede — foi o que impediu a prova de arranque a frio sem nuvem.
  */
 export function sessaoPersistidaNasChaves(chaves: readonly string[]): boolean {
-  return chaves.some((chave) => chave.startsWith('sb-') && chave.includes('auth-token'));
+  return chaves.some((chave) => ehChaveDeSessaoSupabase(chave));
 }
 
 /**

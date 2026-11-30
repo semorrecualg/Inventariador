@@ -224,6 +224,12 @@ a palavra solta noutro ponto da linha não isenta nada.
 
 `verify:governanca` checa, em sequência: estrutura do repo → **versão do `package.json`
 com entrada no `CHANGELOG.md`** (falha se faltar — governança § 9.1) →
+
+**Topologia do PAINEL DE CONTROLE** (`topologiaPainelCongelada`, 2 testes
+no passo de testes do CI): o overlay contém exatamente estes botões — 15
+na vista completa, 2 na do auditor. Mover, duplicar ou acrescentar um botão
+falha (controle negativo com botão intruso feito à mão no PR). É este o
+portão automático da decisão de produto (o que vive onde).
 branch/limpeza/fast-forward vs `origin/main` → presença das variáveis → REST + AUTH do
 Supabase → tabelas essenciais.
 **Nunca imprime valores de chaves**, apenas presença.
@@ -264,6 +270,7 @@ quando alguém o pede. Três gestos, e só três:
 | Actions → **Build Android APK** → **Run workflow** | pedido avulso — testar um commit/branch, validar instalação no campo |
 | push de tag `v*` (`git tag v2.7.4 && git push origin v2.7.4`) | release oficial — a tag é o pedido |
 | comentar **`/apk`** num pull request | validar o commit do PR no telemóvel; o job responde no PR com o link do run |
+| etiqueta **`apk`** num pull request | o mesmo `/apk`, sem comentário — o gesto para PRs que tocam menus/mapa |
 
 Regras:
 
@@ -277,10 +284,14 @@ Regras:
    APK à tag no GitHub (passo 9) — o artefato do Actions expira.
 4. **A chave de assinatura é fixa (§ 9.2).** Vive no repositório, sem passo
    manual; chave diferente = “O app não foi instalado”.
-5. **`/apk` exige escrita no repositório.** O job valida a permissão
+5. **`/apk` e a etiqueta `apk` exigem escrita no repositório.** O job valida a permissão
    (`admin`/`maintain`/`write`) antes de compilar e falha fechado; PR de fork não
    gera APK (o código não é do repositório). O build sai do **HEAD do PR**, não
    de `main`, e um pedido novo no mesmo PR cancela o anterior.
+6. **PR que toca menus/mapa** (`MainMenu`, overlay do PAINEL, `AssetMap`,
+   rotas): pôr a etiqueta `apk` (ou comentar `/apk`) e **validar no aparelho
+   ANTES do merge, não depois**. O artefato (`gbr-kardek-apk`, 7 dias) é a
+   prova do PR.
 6. `workflow_dispatch` só aparece na lista de Actions quando este ficheiro já
    existe em `main`: no primeiro uso, faça o merge e peça o build a seguir. O
    mesmo vale para `/apk` — o GitHub lê o workflow da branch padrão.

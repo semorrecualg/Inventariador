@@ -68,4 +68,60 @@ describe('efeito realtime de App.tsx', () => {
     expect(effectCode).toContain('subscribeToAssetChanges(realtimeTenantId');
     expect(effectCode).not.toContain('user?.tenantid');
   });
+
+  it('resolve o evento por campo em vez de descartar o ativo pendente (Fase 4)', () => {
+    expect(effectCode).toContain('mesclarEventoDeAtivo(');
+    expect(effectCode).toContain('ativoTemPendencia(');
+    expect(effectCode).not.toContain('...updatedAssets[index], ...newAsset');
+  });
+
+  it('relê por checkpoint quando o canal reconecta (Fase 4)', () => {
+    expect(effectCode).toContain("estado !== 'SUBSCRIBED'");
+    expect(effectCode).toContain('reconciliarPorCheckpoint');
+    expect(effectCode).toContain('fetchAssetsChangedSince(realtimeTenantId, desde)');
+    expect(effectCode).toContain('avancarCheckpoint(checkpointRealtime');
+  });
+
+  it('mapeia a linha crua do canal antes de a aplicar ao estado (Fase 4)', () => {
+    expect(effectCode).toContain('mapCloudAssetRow((newAssetData || {})');
+  });
+
+  it('a reconciliação grava só as linhas que mudaram, não a base inteira', () => {
+    const inicio = effectCode.indexOf('const reconciliarPorCheckpoint');
+    const fim = effectCode.indexOf('const assetSubscription');
+    const reconciliar =
+      inicio !== -1 && fim > inicio ? effectCode.slice(inicio, fim) : '';
+
+    expect(reconciliar).not.toBe('');
+    expect(reconciliar).toContain('linhasQueMudaram(');
+    expect(reconciliar).toContain('saveInventory(newState, undefined, false, true)');
+    expect(reconciliar).toContain('persistAssetsBatch(alteradas');
+    // `saveInventory(newState)` sem lista regrava todos os ativos.
+    expect(reconciliar).not.toContain('saveInventory(newState)');
+  });
+
+  it('a foto sincronizada grava só a linha do ativo, não a base inteira', () => {
+    const inicio = effectCode.indexOf('const handlePhotoSynced');
+    const fim = effectCode.indexOf('window.addEventListener');
+    const foto = inicio !== -1 && fim > inicio ? effectCode.slice(inicio, fim) : '';
+
+    expect(foto).not.toBe('');
+    expect(foto).toContain('linhasQueMudaram(prev.assets, assets');
+    expect(foto).toContain('saveInventory(newState, undefined, false, true)');
+    expect(foto).toContain('persistAssetsBatch(alteradas');
+    // `saveInventory(newState)` sem lista regrava todos os ativos por foto.
+    expect(foto).not.toContain('saveInventory(newState)');
+  });
+
+  it('o evento singular grava só a linha que mudou, não a base inteira', () => {
+    const inicio = effectCode.indexOf('const assetSubscription');
+    const evento = inicio !== -1 ? effectCode.slice(inicio) : '';
+
+    expect(evento).not.toBe('');
+    expect(evento).toContain('linhasQueMudaram(prev.assets, updatedAssets');
+    expect(evento).toContain('saveInventory(newState, undefined, false, true)');
+    expect(evento).toContain('persistAssetsBatch(alteradas');
+    // `saveInventory(newState)` sem lista regrava todos os ativos a cada evento.
+    expect(evento).not.toContain('saveInventory(newState)');
+  });
 });

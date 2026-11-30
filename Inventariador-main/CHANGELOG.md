@@ -7,6 +7,851 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — APK por etiqueta nos PRs de navegação
+
+- A etiqueta `apk` num pull request dispara o mesmo build do `/apk` (HEAD
+  do PR, permissão validada, resposta no PR, artefato por 7 dias). PR que
+  toca menus/mapa: etiquetar e validar no aparelho ANTES do merge.
+  Documentado em GOVERNANCA §9.1 (quarto gesto).
+
+### Adicionado — topologia do PAINEL DE CONTROLE congelada na governança
+
+- `topologiaPainelCongelada` (2 testes): o overlay contém **exatamente**
+estes botões — 15 na vista completa, 2 na do auditor. A decisão de produto
+(o que vive onde) vira portão automático no CI; controle negativo com
+botão intruso feito à mão antes do PR.
+
+### Adicionado — guia «onde fica cada coisa» no PAINEL DE CONTROLE
+
+- Mini-mapa de 6 linhas no topo do overlay (Gestor → secção Base;
+  Filiais/Cargas/Licenças → Base; Campos/QR → Configuração; Usuários →
+  Acessos; Mapa → hub Auditoria Inteligente; Conciliação/Assinatura → hub).
+  Só diz o sítio, sem botões nem navegação; só na vista completa (admin).
+- Provas: `guiaOndeFica` (2: guia no overlay com os 6 destinos e sem botões;
+  auditor não vê o guia).
+
+### Adicionado — guarda de filial no destino do MAPA DE CALOR
+
+- Sem `filial` — ou com filial fora de `filiaisConhecidas`
+  (`inventory.companies`) — o mapa mostra o aviso (**Mapa sem filial** ou
+  **Filial desconhecida**) com **Voltar ao contrato** em vez de abrir vazio
+  em silêncio; o MapLibre nem inicializa. Lista vazia não bloqueia (base
+  ainda a carregar). O `App` passa sempre a unidade ativa mais as conhecidas.
+- Provas: `mapaFilialGuard` (6: sem filial há aviso e o mapa nem constrói;
+  com filial abre normal; desconhecida tem aviso próprio; lista vazia não
+  bloqueia; `#/map` move o estado para a tela guardada; App passa unidade
+  ativa e conhecidas).
+
+### Adicionado — modo só leitura do MAPA DE CALOR
+
+- O mapa aberto pelo hub entra com `mapReadOnly` (além do
+  `mapMode: 'ADDRESS'`): selo **Só leitura** no cabeçalho do mapa e aviso
+  no subtítulo do cartão; neste modo o `App` nem passa `onSelectLocation`,
+  por isso não há saída para o inventário (edição). Sem escrita na base,
+  sem mutação de estado, sem navegação para edição — a exportação do laudo
+  PNG é saída, não mutação. Dashboard intacto (sem o selo).
+- Provas: `mapaCalorSomenteLeitura` (5: auditor e admin abrem em só leitura;
+  nenhum gesto chama escrita ou edição; fonte sem escrita nem navegação).
+
+### Alterado — nome único PAINEL DE CONTROLE no cartão e no overlay
+
+- O cartão do **CONTRATO DE TRABALHO** já se chamava **PAINEL DE CONTROLE**;
+  o overlay abria como **Gestão da Base** e o utilizador novo não percebia
+  que eram o mesmo sítio. O overlay passa a titular-se **Painel de
+  Controle**, com o subtítulo «Gestão da base · sincronização ·
+  integridade» a manter a ligação ao conceito; o cartão ganha o mesmo
+  subtítulo. GESTÃO DA BASE continua a ser o nome do conceito (matriz de
+  guardas, testes, `docs/GESTAO_DA_BASE_GUARDS.md`).
+- Limpeza do nome ainda mais antigo **PAINEL COMPLETO**, que sobrevivia em
+  comentários e docs desde a fusão no contrato: `code_search` já não o
+  encontra em `src/` nem em `docs/` (o histórico do CHANGELOG mantém-se).
+- Provas: `painelControleNomeUnico` (2: nomes reais comparados — cartão via
+  fonte, overlay via DOM e via fonte, sem literais partilhados — sem o
+  título antigo; cartão abre o overlay ADMIN).
+
+### Adicionado — telemetria mínima de uso das portas (`open:{destino}:{perfil}`)
+
+- Novo `src/utils/usoPortas.ts`: `registarAbertura` nos handlers existentes
+  do `MainMenu` (16 portas do hub e do overlay), ANTES de navegar e sem
+  mudar destinos, guardas ou ordem. Evento anónimo — só a categoria do
+  perfil (`admin`/`auditor`/`operador`), nunca email ou id.
+- Decisão de onde fica: LOG LOCAL (`localStorage['gbr_uso_portas_v1']`,
+  anel dos últimos 1000 + linha `[SRE_USO]` no logger). Sem rede e sem PII:
+  funciona em Base Local hermética e não toca na nuvem. Leitura via
+  `contarUsoPortas()` — daqui a 2-4 semanas diz "quem abre o quê" por
+  perfil; só depois se cortam botões.
+- Provas: `usoPortas` (5: formato, perfil, sem PII, teto do anel, escrita
+  que nunca rebenta) + `usoPortasPortas` (3: cada porta aberta 1x regista
+  1 evento, navegação intacta, log sem identidade).
+
+### Adicionado — teste de contrato da hierarquia da GESTÃO DA BASE
+
+- Novo `src/__tests__/gestaoBaseHierarchy.test.tsx` (7 testes): afirma
+  overlay → secção → destino numa só peça — as 5 secções existem e nesta
+  ordem, cada porta da Base/Configuração/Acessos navega para o destino
+  único, o Gestor continua único mesmo com a Gestão e Manutenção aberta e
+  o Mapa vive só no hub. Duplicar um botão de propósito faz o teste falhar
+  (verificado à mão: 2 falhas com o Gestor duplicado); no normal passa.
+  Nenhum comportamento muda — só o CI passa a travar duplicação sozinho.
+
+### Adicionado — regra única de guardas da GESTÃO DA BASE
+
+- Nova matriz única em `src/utils/gestaoBaseGuards.ts` (documentada em
+  `docs/GESTAO_DA_BASE_GUARDS.md` e travada por
+  `src/__tests__/gestaoBaseGuards.test.ts`): cada porta do overlay, do hub
+  e do contrato tem um guarda nomeado — `MainMenu.tsx` e
+  `WorkContextSelector.tsx` passam a usá-los. Nenhum comportamento muda:
+  as divergências intencionais (DEMO sem Gestor, super-admin sem Gestão e
+  Manutenção) ficam escritas e testadas.
+
+### Corrigido — contrato volta a dizer PAINEL DE CONTROLE e Gestor sem aninhar
+
+- O último cartão do **CONTRATO DE TRABALHO** (Liberações · admin / master)
+  volta a chamar-se **PAINEL DE CONTROLE** — o nome GESTÃO DA BASE ali não
+  fazia sentido. O destino mantém-se: abre o overlay de administração do hub.
+- O **ABRIR O GESTOR DE BASE** deixa de viver aninhado dentro da **Gestão e
+  Manutenção** (uma função dentro da outra). Passa a porta direta da
+  **GESTÃO DA BASE**, ao lado da Gestão e Manutenção, com o mesmo destino
+  (`DATABASE_MANAGER`) e o guarda `canAccessDatabaseManager`. Nenhum handler
+  foi alterado — só a porta saiu do nível aninhado.
+- O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
+  INTELIGENTE** (detalhe na entrada «cartão Mapa de Calor» abaixo).
+
+### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
+
+- **O cartão mudou de sítio.** O **Mapa de Calor** deixou o overlay PAINEL
+  COMPLETO e passou ao hub **AUDITORIA INTELIGENTE – SAAS ENTERPRISE**
+  (`MainMenu`), ao lado de INVENTÁRIO, FICHA, ETIQUETAR, CONCILIAÇÃO e
+  ASSINATURA, visível para ADMIN e AUDITOR (é só leitura). Assim o mapa abre
+  com a **filial já escolhida** — recebe `filteredAssetsByUnit` e mostra o chip
+  «Filial X» no cabeçalho — e o calor é o de cada filial, com os ativos
+  inventariados e marcados com a posição GPS lida no campo.
+- **A população do mapa é a do inventário.** Nova regra única
+  `participaDoInventario(asset) = isConferido(asset) || hasMapCoords(asset)`,
+  usada por chips, contagens, perímetro, calor, resumo e laudo. Antes só o
+  ativo com carimbo de conferência entrava: um inventário com as posições GPS
+  gravadas mas sem `AUDITOR_STATUS_CONFERENCIA` abria o mapa vazio. Os textos
+  passam de «conferido(s)» para «inventariado(s)».
+- **Sem cartão duplicado:** a entrada do PAINEL COMPLETO foi removida, e o
+  `handleModuleNavigation` do hub passou a repassar `NavigationParams` para
+  pedir `mapMode: 'ADDRESS'`.
+
+### Corrigido — mapa de calor: só inventariados, localidade por filial, origem legível
+
+- **O calor não era só dos inventariados.** `geojsonAssets` enviava ao MapLibre
+  todos os ativos com GPS válido, sem passar por `isConferido`: a mancha
+  desenhava ativos carregados da planilha e nunca auditados, enquanto os chips,
+  o perímetro, o resumo e o laudo contavam apenas conferidos. Passa a cortar
+  primeiro por `participaDoInventario` (conferido **ou** com posição lida no
+  campo), para a imagem e os números descreverem a mesma população.
+- **A localidade não se deixava escolher.** A lista saía de
+  `_localMaster || endereco` sem filial; num inventário com o endereço em branco
+  ficava vazia e o select só mostrava «TODAS AS LOCALIDADES». Passa a derivar de
+  `resumoPorEndereco` (chave `localDoAtivo`), **agrupada por filial**, com
+  `com GPS/conferidos` em cada opção e um aviso quando não há endereços.
+- **A escolha era desfeita sozinha.** Se a origem activa esvaziasse o endereço
+  escolhido, um efeito devolvia a selecção a «TODOS» sem explicação — lia-se como
+  o select a recusar a localidade. A selecção passa a manter-se, com aviso de
+  «sem leitura GPS com os filtros activos»; o recorte por localidade deixa de
+  ser ignorado em `filteredAssets` quando o endereço não tem pontos.
+- **Os zeros não diziam nada.** O filtro passou a mostrar `N conferidos de X
+  ativos · Y com GPS`, e no modo Endereço um aviso explica quando não há
+  nenhuma conferência no inventário — antes um mapa vazio e contagens a zero
+  não distinguiam «sem dados carregados» de «sem conferências».
+- **«Origem da Transação» lia-se como contagem.** «INVENTÁRIO (200)» era o
+  código de movimento do ERP, não 200 ativos. O filtro passa a chamar-se
+  «Origem da última transação» e mostra o número real de conferidos por código,
+  incluindo o **800** (impairment) e «sem origem» — antes esses ativos só
+  apareciam em «Todas as origens» e nenhuma opção os podia isolar.
+
+### Adicionado — mapa de calor por endereço no hub AUDITORIA INTELIGENTE
+
+### Alterado — GESTÃO DA BASE em 5 secções internas (fase 2, sem mexer nas funções)
+
+- O overlay **GESTÃO DA BASE** organiza as portas em 5 secções só visuais —
+  **Base** (Gestão e Manutenção, ABRIR O GESTOR DE BASE, Filiais, Histórico
+  de Cargas, Licenças),
+  **Sincronização e integridade** (Integridade, Diagnóstico de Acesso,
+  Evidência Fotográfica, Módulo Protheus), **Auditoria e rastreio** (Auditoria),
+  **Configuração** (Campos, QR Code) e **Acessos** (Acessos,
+  Novo Usuário). Os cabeçalhos são texto sem handler; cada botão mantém o
+  `onClick`, o destino e o guarda de antes — só a ordem mudou. O **ABRIR O
+  GESTOR DE BASE** é porta direta da secção Base (não aninhada) e o **Mapa de
+  Calor** não está nesta lista — vive só no hub.
+
+### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
+
+- O overlay «Painel Completo» passa a chamar-se **GESTÃO DA BASE** (título e
+  subtítulo «Base · Sincronização · Integridade»); a entrada nas Liberações do
+  contrato de trabalho chama-se **PAINEL DE CONTROLE** e abre o mesmo overlay.
+- Removido o cartão duplicado **«Banco de Dados»** do overlay: a porta única
+  para o Gestor de Base é **ABRIR O GESTOR DE BASE**, direta na GESTÃO DA
+  BASE (o guarda `canAccessDatabaseManager` + App continua a valer). Nenhum
+  handler, modo de base, sincronização, backup, purga ou relatório foi
+  alterado — só rótulos e portas.
+
+- **O que era:** o mapa de calor (`AssetMap`) só se abria pelo painel do
+  Dashboard (via `window.onOpenMap`) e desenhava a área de cada local como
+  nuvem convexa, sem perímetro quando havia menos de três leituras GPS. Não
+  havia porta para ele no hub de auditoria.
+- **Agora:** o hub **AUDITORIA INTELIGENTE – SAAS ENTERPRISE** tem o cartão
+  **Mapa de Calor** («Perímetro do endereço · inventário em andamento»),
+  disponível para ADMIN e AUDITOR (é só leitura), que abre o mapa no modo
+  **Endereço** com a filial já seleccionada: o perímetro do local é desenhado
+  a partir da posição GPS dos ativos **inventariados** e o calor mostra a
+  densidade dentro dele. Uma barra de endereços (com a contagem de ativos com
+  GPS) permite recortar a vista num local; «Todos os endereços» volta à vista
+  completa. As restantes entradas do mapa (Dashboard) mantêm o modo **Área**
+  de sempre — o **Endereço** é pedido pelo cartão do hub
+  (`NavigationParams.mapMode`).
+- **Regra do perímetro:** `utils/perimetroEndereco.ts` — com 3 ou mais pontos,
+  nuvem convexa com 10 m de folga; com 1–2 pontos, ou pontos colineares,
+  círculo em volta do centro com raio mínimo de 12 m. Sem leitura GPS não há
+  perímetro — nada é inventado. A vista é por endereço, não por piso.
+- **Laudo em imagem:** no modo **Endereço**, o botão **Laudo PNG** gera
+  `laudo-perimetro-<endereço>-<aaaa-mm-dd>.png` com o perímetro desenhado, o
+  calor dos ativos e o resumo (ativos no perímetro, inventariados no endereço,
+  área, valor), pronto a anexar ao relatório. A imagem sai do GeoJSON do mapa,
+  não das tiles do OpenStreetMap — fica igual com o aparelho offline e sem
+  canvas contaminado. A projecção, a escala e o nome do ficheiro estão em
+  `utils/laudoEndereco.ts`. No **APK** o ficheiro é gravado com o mesmo caminho
+  dos backups (`Filesystem` → `Documentos/GBR_KARDEK_DATA`), de onde pode ser
+  anexado ao relatório; no browser descarrega normalmente.
+- **Endereços sem GPS:** os chips desses endereços ficam desactivados («sem
+  GPS») e, quando o inventário inteiro não tem uma única leitura, aparece um
+  aviso no lugar dos chips. A contagem do chip é **o que o perímetro vai
+  desenhar** porque ambos saem da mesma derivação (`resumoPorEndereco`: uma
+  passagem por ativo com `isConferido` + `mapPointOf` + filtro de origem), com a
+  chave do endereço numa só grafia (`localDoAtivo`) — por isso um endereço só
+  com GPS sintético (ou todo filtrado pela origem) já não abre vazio, e uma
+  futura mudança de regra não pode ficar só num dos sítios. Um endereço sem
+  pontos nunca recorta a vista — antes o mapa ficava sem perímetro e sem calor,
+  como se estivesse avariado. Se o filtro de origem esvaziar o endereço já
+  escolhido, a selecção volta automaticamente a «Todos os endereços», e o laudo
+  só leva o nome do endereço quando ele está entre os perímetros desenhados
+  (`enderecoDoLaudo`).
+- **Testes:** `perimetroEndereco` (6) fixa a geometria e a contingência;
+  `laudoEndereco` (9) fixa o enquadramento/escala do PNG, a formatação, o nome
+  do ficheiro e a assinatura do endereço no laudo; `laudoEnderecoExport` (4)
+  fixa a gravação nativa em `Documentos/GBR_KARDEK_DATA` e a descarga no
+  browser; `mapaSemPontoFalso` continua a passar (o perímetro lê os pontos só
+  por `mapPointOf`).
+
+### Removido — exceção fiscal da conta 131105001
+
+- **O que era:** um ativo com `contacontabil = '131105001'` nunca subia à
+  nuvem: a fila marcava-o `_is_synced = 1` e seguia, e o ecrã de conferência
+  travava-o localmente e mostrava um aviso de «sincronização em nuvem
+  bloqueada». O registo ficava inventariado aqui e ausente na nuvem, sem erro
+  nenhum a explicar porquê.
+- **Agora:** a exceção não existe em lado nenhum. A conta 131105001 sobe pela
+  mesma fila, com o mesmo payload, as mesmas regras de conflito e o mesmo selo
+  de sincronização de qualquer outro ativo; o filtro/aviso dedicado do cartão
+  de conferência e a classificação «regra fiscal» do diagnóstico saíram. Uma
+  nova carga da base já grava estes ativos como pendentes, como todos os
+  outros.
+- **Registos já carimbados:** a migração local `version(12)` (uma vez por
+  aparelho, `migrationFilaContaFiscal`) repõe na fila os ativos vivos da conta
+  que estavam `_is_synced = 1` sem ter subido, preservando a data da última
+  alteração, nos dois espelhos (`local_assets` e `ativos`). Limpa também o
+  carimbo de recusa (`_syncFailAt`/`_syncFailReason`) e remove o envelope de
+  recuo da outbox desses ativos, para subirem já e o diagnóstico não os
+  mostrar como recusados. Outra conta, pendentes, apagados e recuos alheios
+  ficam intactos; a primeira tentativa recria o envelope se voltar a falhar.
+- **Testes:** `baseLocalSobeParaNuvem` passa a fixar o envio da conta
+  131105001; `filaEnvioDiagnostico` deixa de ter o grupo fiscal;
+  `migracaoFilaContaFiscal` (5) fixa a reparação única e a contagem exata.
+
+### Adicionado — diagnóstico da fila de envio («N por enviar»)
+
+- **O que era:** o selo e o Gestor de Sincronização mostravam quantos ativos
+  estavam `_is_synced = 0`, mas não o que prendia cada um. Um registo de outro
+  contrato/filial, um em recuo na outbox, um recusado pela nuvem e um nunca
+  tentado contavam todos para o mesmo número — e o operador não sabia se devia
+  esperar, entrar de novo ou corrigir a nuvem.
+- **Agora:** o Gestor de Base tem **DIAGNOSTICAR FILA** (só leitura), que separa
+  os pendentes em outro contrato/filial, em recuo (com a hora da próxima
+  tentativa), recusa carimbada (agrupada por motivo), sem chave e prontos para
+  o ciclo seguinte. Compara ainda as chaves da sessão
+  com a nuvem: quando todas já lá estão, diz que não há dados em falta — falta o
+  selo local, e reenviar só reescreve o mesmo.
+- **Testes:** `filaEnvioDiagnostico` (11) fixa a classificação, a ordem dos
+  motivos e as linhas `[SRE_FILA]`.
+
+### Corrigido — sessão da nuvem ficava sem token depois de instalar ou atualizar
+
+- **O que era:** as flags do cliente Supabase (`persistSession`,
+  `autoRefreshToken`, `detectSessionInUrl`) eram calculadas com
+  `getDatabaseMode()` no momento em que o módulo era avaliado. Quem arrancava a
+  app em **Base Local** criava o cliente com as três desligadas: a entrada com a
+  senha da nuvem (ao mudar para **Base Oficial**) ficava só em memória, o token
+  expirava ao fim de ~1 h sem renovação e o arranque seguinte — fechar a app,
+  instalar ou atualizar o APK — já não tinha sessão. O pedido chegava como
+  `anon` e `assets` respondia `42501`.
+- **Agora:** as flags passam por `flagsDeAuthDoCliente` e dependem apenas de o
+  build ter credenciais; o modo de base continua a decidir só para onde vão os
+  dados (`canPushToCloud`). As purgas automáticas de cache (failsafe de arranque
+  e decifra) deixaram de apagar o `sb-<ref>-auth-token`: limpam o estado local e
+  preservam a sessão, que só `signOut()` remove.
+- **Testes:** `sessaoNuvemSobreviveAoModo` (5) fixa a independência do modo e a
+  preservação do token na purga.
+
+### Corrigido — 42501 do Gestor mandava abrir `assets` a `anon`
+
+- **O que era:** o log do telemóvel mostrava `permission denied for table assets`
+  com a dica do PostgREST `GRANT SELECT ON public.assets TO anon`. Essa dica é
+  exatamente o que o endurecimento de RLS proíbe (ver
+  `docs/SESSAO-ANON-42501.md`): sem token, o pedido chega como `anon` e a falta é
+  da sessão da nuvem, não de um privilégio da tabela.
+- **Agora:** a contagem da base e da trilha, ao receber `42501`, pergunta o papel
+  do pedido. Sem sessão dizem «sem sessão da nuvem neste aparelho — entre com
+  e-mail e senha» e o placar do SRE mostra `SEM SESSÃO` em vez de `ERRO`; com
+  sessão a mensagem continua a ser a recusa de privilégio. `descreverErroNuvem`
+  descarta qualquer dica que conceda privilégios a `anon` (as restantes passam).
+- **Testes:** `erroNuvemDizACausa` (5) fixa os dois casos e garante que a dica
+  para `anon` nunca chega ao operador.
+
+### Corrigido — «Sincronizar Agora» deixou de fingir sucesso
+
+- **O que era:** o botão chamava a fila e recarregava os contadores sem ler o
+  resultado. Com o portão fechado, a fila em recuo ou os pendentes de outra
+  filial, a fila devolvia `processedCount: 0` e a tela voltava igual: o operador
+  lia «feito» e nada subia.
+- **Agora:** a fila devolve o motivo nos casos silenciosos (Base Local ativa,
+  sistema blindado, pendentes de outro contrato/filial, registos em recuo) e o
+  botão abre um aviso com o resultado real — quantos ativos subiram e, quando
+  nenhum sobe, por quê e quantos continuam guardados no aparelho.
+- **Testes:** `resultadoEnvioManual` (5) fixa os casos: enviado, parcial,
+  portão fechado, recuo e fila vazia.
+
+### Corrigido — Gestor de Base dizia «Erro de esquema.» sem dizer o erro
+
+- **O que era:** a contagem da nuvem usa `HEAD`, e uma recusa sem corpo (projeto
+  pausado, gateway, tabela ausente, chave/RLS) chegava ao ecrã como «Falha ao
+  contar a base da Nuvem: Erro de esquema.». O mesmo em «trilha na nuvem não
+  contada».
+- **Agora:** a mensagem leva o código do PostgREST (ex.: `42P01`, `PGRST301`) e o
+  detalhe; quando o `HEAD` vem sem mensagem, uma leitura `GET` de uma linha
+  devolve o texto do erro. `contarAuditoriaNuvem` também mostra o código.
+- **Testes:** `erroNuvemDizACausa` (3) prova a sonda `GET`, o código na
+  mensagem e a contagem normal.
+
+### Adicionado — cartão de pendentes da Base Oficial em todas as telas
+
+- **O que era:** o operador não tinha como saber, no ecrã onde estava, quantos
+  ativos feitos no aparelho ainda não tinham chegado ao Supabase, nem um botão
+  direto para os enviar. A única pista era o selo do cabeçalho (só no hub) e a
+  rota do Gestor de Sincronização, e a dúvida «onde e como atualizo a Base
+  Oficial?» ficava sem resposta no meio do inventário.
+- **Agora:** um cartão global, montado no `App` e por isso presente em todas as
+  telas depois do login, mostra a quantidade de ativos pendentes (e as fotos na
+  fila) e envia tudo num toque com o mesmo fluxo de sincronização do resto do
+  app — envia as alterações locais e traz o que mudou na nuvem.
+- **Os dois modos ficam explícitos:** em **Base Oficial** o cartão diz que os
+  ativos estão «feito neste aparelho e ainda fora do Supabase» e o botão
+  «Enviar» grava-os na base oficial; em **Base Local** explica que nada sai do
+  aparelho e oferece «Ativar Base Oficial» (a troca de modo já existente), em
+  vez de um botão que não faria nada.
+- **Todos os níveis de acesso:** o cartão não consulta perfil nem permissões. A
+  autorização de escrita continua a ser a da nuvem (RLS), não uma barreira nova
+  do app.
+- Sem sessão da nuvem o botão passa a «Entrar» (reentrada já existente), e o
+  cartão minimiza-se para uma pastilha para não tapar o trabalho de campo.
+- **Testes:** `nuvemPendentesCard` (6) fixa a contagem, o envio num toque, as
+  fotos na fila (inclusive quando só restam fotos), o modo Base Local e a
+  reentrada por falta de sessão.
+
+### Corrigido — o pedido `/apk` falhava antes de começar a construir
+
+- **O que era:** comentar `/apk` num pull request abria o run e este morria no
+  primeiro passo com «An error occurred trying to start process
+  '/usr/bin/bash' with working directory
+  '/home/runner/work/Inventariador/Inventariador/Inventariador-main'». Sem APK,
+  a conferência do GPS no telemóvel ficava sem como ser validada.
+- **Causa:** o job declara `defaults.run.working-directory: Inventariador-main`,
+  mas os dois passos do pedido por comentário (validar quem pediu, resolver o
+  commit do PR) correm **antes** do checkout — a pasta do app ainda não existe
+  no runner e o bash não chega a arrancar. O `working-directory` do job vale
+  para todos os `run:`; os `workflow_dispatch` e os pushes de tag passavam
+  porque o primeiro passo deles já vem depois do checkout.
+- **Agora:** esses dois passos declaram `working-directory: ${{ github.workspace }}`
+  (a raiz do workspace existe sempre), e a partir do checkout tudo continua a
+  correr dentro de `Inventariador-main/`.
+
+### Corrigido — a coordenada lida era apagada do registo depois de gravada
+
+- **O que era:** mesmo com o sensor a entregar leituras, a conferência
+  continuava a abrir a ficha com `LATITUDE`/`LONGITUDE` a `---`.
+- **Causa:** o GPS é o único campo gravado **depois** do commit. A conferência
+  entra por um buffer (`localDb.assets.put`, que só escreve quando junta 10
+  registos; `sqliteService.bufferFieldChange`, com 600 ms) e a posição entra
+  por um patch directo (`sqliteService.patchAsset`) quando o sensor responde.
+  O flush desses buffers escrevia o snapshot tirado **antes** da leitura e o
+  `put`/`bulkPut` substitui a linha inteira: `latitude`, `longitude`,
+  `gps_lat`/`gps_lng` e a proveniência desapareciam do aparelho segundos depois
+  de terem sido gravados. O ecrã mostrava o ponto (o estado do React foi
+  actualizado) e só ao reabrir o ativo é que ele vinha vazio.
+- **Agora:** os dois escritores de buffer consultam a linha actual antes de
+  gravar e o ponto mais recente fica (`reporPontoMaisRecente`, a mesma regra de
+  tempo do pull em `utils/assetGps`): snapshot sem leitura nunca apaga um ponto
+  existente, e com ponto dos dois lados vence o mais recente. A proveniência
+  (`_gps_accuracy`, `_gps_source`, `_gps_at`, altitude, andar) viaja junto com
+  o par.
+- **Testes:** `gpsSobreviveAoBuffer` (3) fixa o flush do buffer de ativos, o do
+  buffer de campos e o snapshot sem leitura.
+
+### Corrigido — conferência gravava o item sem GPS e sem o local onde foi encontrado
+
+- **O que era:** no campo, todo o inventariado saía com `LATITUDE`/`LONGITUDE`
+  a `---` e alguns registos conferidos ficavam também sem «LOCAL ONDE FOI
+  ENCONTRADO».
+- **Sem GPS — o rastreio contínuo morria no Modo de Campo:** o efeito do
+  `startAutonomousTracking` estava invertido (`if (!isFieldMode) start()`), por
+  isso o `watchPosition` parava exactamente quando o auditor entra em Modo de
+  Campo para inventariar. Sem posição em cache, cada conferência dependia de
+  uma leitura fria do sensor — que em recinto fechado não fecha dentro dos 10 s
+  nativo / 5 s web — e o registo seguia para a nuvem sem coordenada. O rastreio
+  passa a estar ligado **só enquanto o ecrã aberto é de conferência**
+  (`INVENTORY`, `ASSET_DETAIL`, `LABELING`, `ACCOUNT_RECONCILIATION`), decidido
+  por `deveRastrearGpsContinuo`; fora desses ecrãs o watch pára, para não ficar
+  a consumir bateria o dia inteiro sem nada a carimbar.
+- **Sem GPS — o filtro recusava as leituras do próprio watch:** o filtro
+  anti-jitter usava o limite de COLETA (50 m), mas o watch é registado em
+  precisão de rede e num armazém as leituras ficam entre 60 e 150 m — todas
+  descartadas, e a última posição nunca chegava a ser guardada. Passa a usar o
+  limite de DESCARTE (150 m), o mesmo do resto do contrato de GPS; acima disso
+  continua a ser ruído.
+- **Sem local registado:** o `commitAssetUpdate` calculava o local da auditoria
+  (`targetLoc`) e usava-o só na linha de histórico; a conferência feita pela
+  ficha do ativo gravava data, auditor e TAG, mas deixava `_localMaster` vazio
+  (o inventário e o lote escrevem-no no próprio patch). A regra passa a estar
+  em `localDaConferencia` (`utils/assetAddress`): local já registado não se
+  reescreve, senão vale o endereço do inventário aberto, senão o do próprio
+  ativo — e sem nada a afirmar não se inventa local.
+- **Testes:** `gpsRastreioContinuo` (3) fixa a leitura de rede de 120 m a
+  entrar como última posição e os ecrãs em que o rastreio pode correr;
+  `localDaConferencia` (4) fixa a precedência do local.
+
+### Corrigido — envio em massa da base local pede a credencial da nuvem sem trocar de modo
+- **O que era:** ao premir «ENVIAR BASE PARA A NUVEM» no Gestor de Base de
+  Dados em BASE LOCAL, o envio falhava com `SessaoNuvemAusenteError` e a
+  instrução «saia e entre com e-mail e senha» era impossível de cumprir sem
+  trocar de modo — beco sem saída.
+- **Agora:** o botão pede o e-mail e a senha do Supabase num modal do próprio
+  Gestor só quando é premido (acção explícita do operador), abre a sessão com
+  `estabelecerSessaoNuvem` e só então envia. A BASE LOCAL permanece hermética:
+  a nuvem só é contactada nesse instante, o modo não muda e nada é lido em
+  segundo plano. Um portão puro (`motivoDoBloqueioDoEnvioEmMassa`) decide
+  sem-credenciais / offline / sem-sessão, com precedência nessa ordem.
+- **Sem efeitos colaterais no App:** a sessão aberta pelo Gestor é marcada
+  (`marcarSessaoDeEnvioEmMassa`) e o `onAuthStateChange` do App ignora os
+  eventos enquanto a marca estiver ativa; no fim do envio a sessão é encerrada
+  (`supabase.auth.signOut`), para a BASE LOCAL voltar a ficar hermética.
+- **Testes:** `entradaNuvemEnvio` (6) fixa a decisão do portão.
+
+### Corrigido — pendentes «à espera de sessão» e reentrada a partir da barra
+
+- **Falta de sessão não é recusa:** o ciclo da fila deixa de gravar
+  `_syncFailAt`/`_syncFailReason` quando o 42501 vem de um pedido `anon` (sem
+  token) ou quando o portão `SessaoNuvemAusenteError` dispara a meio do envio. O
+  registo fica pendente e o ciclo para, em vez de gastar uma tentativa e uma
+  linha de auditoria por ativo.
+- **Cartão:** `pareceFaltaDeSessao` (`utils/sessaoNuvem`) reconhece o motivo e o
+  `AssetListItem` mostra «À espera de sessão · entre com e-mail e senha» em vez
+  de «Falha de envio» — inclusive nos carimbos de ciclos anteriores. Sem sessão
+  no aparelho (`syncStore.sessaoNuvemAusente`, alimentado pelo aviso da barra),
+  todos os pendentes aparecem assim; uma recusa de dados com sessão continua
+  vermelha.
+- **Reentrada na barra:** o aviso de sessão da barra de sincronização passa a
+  ser um botão («Sem sessão · Entrar») que fecha a sessão local e abre o
+  formulário de entrada; os outros bloqueios (cópias, selo de geração) mantêm o
+  selo «Erro» e a sua própria instrução.
+- **Testes:** `esperaDeSessao` (3) fixa que sem sessão nada é carimbado e que o
+  mesmo 42501 com sessão continua a ser recusa; `syncSessionNotice` (4) cobre o
+  botão; o selo do cartão ganha 3 casos; `pareceFaltaDeSessao` tem casos puros.
+
+### Corrigido — em Base Oficial o login local abre a sessão da nuvem
+
+- **O que era:** o login por credencial local (Dexie, «Barreira Local») entrava
+  sem token do Supabase. O pull e o envio chegavam ao PostgREST como `anon` e,
+  com `assets` fechada a `anon` desde o #204, respondiam
+  `42501 permission denied for table assets` — o sintoma que o #236 tentou
+  «resolver» abrindo a tabela.
+- **Agora:** `estabelecerSessaoNuvem(email, senha)` (em
+  `src/services/supabaseService.ts`) reaproveita a sessão já aberta do mesmo
+  utilizador ou autentica no GoTrue com a credencial que o login local acabou de
+  validar. O `Login` chama-o nos dois caminhos locais, mas só em Base Oficial
+  com rede (`deveAbrirSessaoNuvemNoLogin`). Em Base Local, sem rede ou com a
+  credencial recusada na nuvem, o login local continua a entrar e a sessão fica
+  marcada como gerida pelo app, como antes.
+- **O envio deixou de tentar como `anon`:** `garantirSessaoNuvemParaEnvio()`
+  recusa o ciclo (`SessaoNuvemAusenteError`) quando não há token e pede nova
+  entrada na barra de sincronização — em vez de um 42501 por ativo. Vale para o
+  envio em massa (`syncAssetsToCloud`) e para a fila (`processDataSyncQueue`).
+- **Testes:** `sessaoNuvemEnvio` (8) fixa o reaproveitamento da sessão, a
+  entrada com a credencial local, a recusa de credencial errada, o portão e o
+  envio em massa que não toca em `assets` sem sessão; `sessaoNuvem` ganha a
+  regra de quando abrir a sessão no login.
+
+### Corrigido — o 42501 do envio era o pedido a chegar como `anon`, não falta de GRANT
+
+- **Revertido o #236:** o script de privilégios que esse PR acrescentou (removido
+  neste revert) devolvia `SELECT/INSERT/UPDATE/DELETE` sobre `assets` a `anon`
+  (e repunha a política `p_all`),
+  anulando o endurecimento do #204 — a tabela voltava a ser legível e
+  escrevível sem sessão. Saem o script, o bloco de GRANTs do
+  `docs/supabase_bootstrap.sql` e o teste `permissoesAssets`.
+- **A causa real:** o app aceita sessões sem token do Supabase (login pelo
+  Dexie, «Barreira Local» e biometria regressam ANTES do `signInWithPassword` e
+  marcam a sessão como `APP`) e o portão do envio (`canPushToCloud`) só olha
+  para o aparelho, o modo de base e a blindagem — nunca para a sessão. Nesse
+  estado o supabase-js envia apenas a `apikey` e o PostgREST resolve cada
+  pedido com o papel `anon`; com `assets` fechada a `anon`, o pull e o upsert
+  recebem `42501 permission denied for table assets`. O mesmo código serve a
+  política de RLS a recusar a linha, por isso a mensagem escondia a diferença.
+  Ver `docs/SESSAO-ANON-42501.md`.
+- **Agora:** `src/utils/sessaoNuvem.ts` separa as duas leituras e
+  `services/supabaseService` expõe `estadoDaSessaoNuvem()` (leitura local, com
+  tecto de 2 s). A fila pergunta o papel uma vez por ciclo, no primeiro `42501`,
+  e o carimbo passa a dizer «pedido chegou como anon (sem sessão) — entre de
+  novo», «sessão válida — falta o GRANT em assets» ou «política de RLS recusou a
+  linha», em vez de «permission denied» para as três situações.
+- **Testes:** `sessaoNuvem` (7) fixa a classificação da sessão pelo access
+  token, as três leituras do 42501 e o limite de 90 caracteres do motivo do
+  cartão.
+
+### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
+
+- `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto
+  `gbr-kardek-apk` de um run indicado e anexa o `.apk` e o `.sha256` à release
+  do tag, com `--clobber`. Não reconstrói nada — o ficheiro é o mesmo do run
+  (mesmo SHA-256 e mesmo certificado).
+- Era a peça que faltava: o `GUIA_APK` §6 prometia que a release guardava o APK,
+  mas o build sob demanda só publicava um artefacto de 7 dias.
+
+### Adicionado — runbook da matriz S1–S9 (H1 · Fase 5)
+
+- `docs/RUNBOOK-FASE5-S1-S9.md`: procedimento para fechar o H1.5 com dois
+  aparelhos reais — estado de partida, instrumentos, os nove cenários com
+  preparação, passos, o que registar e o critério que os reprova, folha de
+  recolha e critérios de saída.
+- O documento diz também o que **não** está coberto: o harness de dois
+  dispositivos previsto no diagnóstico não existe em `main`, por isso a matriz é
+  manual até ele existir — e não se apresenta como provada por teste.
+
+### Alterado — a troca de modo e o fim do onboarding gravam só configuração (H1 · Fase 4)
+
+- **O que era:** dois caminhos chamavam `saveInventory(state)` sem lista sem que
+  nenhum ativo tivesse mudado — a troca de modo de base (o que muda é
+  `databaseMode`) e o fim do onboarding (`hasCompletedOnboarding`). Cada um
+  regravava a base inteira nos dois espelhos.
+- **Agora:** ambos passam `skipSqlAssetsInsert` e gravam só a configuração. As
+  tabelas do Dexie não dependem do modo, por isso a troca de modo continua a
+  persistir o que precisa antes de mudar de chave de cache. Com isto, os únicos
+  saves sem `skipSqlAssetsInsert` que não passam lista são o do JSON legado
+  (gravação em massa justificada) e o do autosave (que passa os sujos).
+
+### Corrigido — a normalização de `_dataLeitura` do arranque é uma vez e grava só o delta (H1 · Fase 4)
+
+- **O que era:** o arranque media a data de leitura de cada ativo conferido e,
+  se fosse anterior a «hoje» (15/03/2026), reescrevia-a para
+  `2026-03-15T12:00:00Z` — e depois gravava **a base inteira** (`saveInventory`
+  sem lista) para corrigir um punhado de linhas. Pior: a data escrita voltava a
+  ser «anterior a 2026-03-16» no arranque seguinte, por isso a base era
+  reescrita em **todos** os arranques enquanto existisse uma linha assim.
+- **Agora:** a regra vive em `utils/normalizacaoLeitura`
+  (`normalizarLeiturasDeConferencia`) e é idempotente — só normaliza o que
+  ainda está antes do alvo; uma leitura já no alvo (ou depois) não se toca. O
+  arranque grava só as linhas devolvidas em `alteradas`
+  (`saveInventory(saved, undefined, false, true)` + `persistAssetsBatch`), e a
+  segunda passagem já não tem nada a fazer. A recuperação do JSON legado usa a
+  mesma regra.
+
+### Corrigido — o pull do arranque deixa de rebaixar o selo de sincronização (H1 · Fase 4)
+
+- **O que era:** `fetchFullInventory` grava a base com `markSynced: true`
+  (`_is_synced = 1`) e o arranque montava o estado com essas mesmas linhas —
+  que vêm de `mapCloudAssetRow` e **não** trazem `_is_synced` — e chamava
+  `saveInventory(newState)` sem lista. O `mapAssetToDexie` só mantém o selo
+  quando a linha o traz, por isso essa segunda escrita devolvia a base inteira
+  a `_is_synced = 0` logo depois do download — escrita duplicada e selo
+  rebaixado (a base recém-descarregada ficava "pendente de nuvem").
+- **Agora:** os dois caminhos do arranque (pull do boot loader e a verificação
+  secundária) gravam só configuração (`skipSqlAssetsInsert`); quem grava as
+  linhas é o download, com o selo intacto. O contrato fica fixado em teste
+  (`bootPullSeloSynced`): a reprodução mostra o rebaixamento a 0 e a correção
+  mantém o 1.
+
+### Alterado — a foto sincronizada grava só a linha do ativo (H1 · Fase 4)
+
+- **O que era:** ao receber `gbr_photo_synced` (a foto subiu e passou a ter URL da
+  nuvem), o app substituía o blob URL pela URL real no estado e chamava
+  `saveInventory(newState)` sem lista de ativos — **a base inteira** nos dois
+  espelhos por cada foto sincronizada. Uma ronda de 300 fotos pagava 300
+  escritas da base completa.
+- **Agora:** só o ativo cuja `_photoUrl` mudou volta ao disco
+  (`linhasQueMudaram` com o id do evento): `saveInventory` com
+  `skipSqlAssetsInsert` e um `persistAssetsBatch` dessa linha, sem reenvio à
+  nuvem. Foto repetida ou ativo que já não está no estado não gravam nada.
+
+### Alterado — o evento singular do tempo real grava só a linha que mudou (H1 · Fase 4)
+
+- **O que era:** cada evento do canal (`INSERT`/`UPDATE`/`DELETE` de um ativo)
+  montava o estado novo e chamava `saveInventory(newState)` sem lista de ativos.
+  Esse caminho grava a **base inteira** (`bulkInsertAssets` de todos os ativos,
+  nos dois espelhos) para aplicar uma linha — e o canal emite um evento por
+  linha alterada, pelo que uma carga externa de 500 ativos pagava 500 escritas
+  da base completa.
+- **Agora:** o evento grava só a linha que ele tocou e cujo registo final ficou
+  diferente do que já estava no estado (`linhasQueMudaram` com o id do evento):
+  `saveInventory` com `skipSqlAssetsInsert` e um `persistAssetsBatch` dessa
+  linha, sem reenvio à nuvem. Um `INSERT`/`UPDATE` grava uma linha; um `DELETE`
+  não grava nenhuma (`persistAssetsBatch` é upsert — o registo sai do estado,
+  como antes).
+
+### Alterado — a reconciliação do tempo real grava só o delta (H1 · Fase 4)
+
+- **O que era:** cada reconexão do canal remontava o estado e chamava
+  `saveInventory(newState)` sem lista de ativos. Esse caminho grava a **base
+  inteira** (`bulkInsertAssets` de todos os ativos, nos dois espelhos) para
+  corrigir as poucas linhas que a nuvem trouxe — o mesmo custo que o pull já
+  tinha deixado de pagar.
+- **Agora:** a reconciliação calcula as linhas que ficaram diferentes do que
+  já estava no estado (`linhasQueMudaram`, comparação de conteúdo sem depender
+  da ordem das chaves) e grava só essas: `saveInventory` com
+  `skipSqlAssetsInsert` e um `persistAssetsBatch` do subconjunto. Se nada mudou,
+  não há escrita nenhuma.
+
+### Corrigido — o tempo real reconcilia o que perdeu (H1 · Fase 4)
+
+- **O que era:** o canal era o caminho com janela de perda. Um evento de ativo
+  que este aparelho tinha pendente era **descartado por inteiro** («o pull
+  seguinte resolve»), por isso a conferência que outro auditor acabara de gravar
+  não aparecia aqui; e os eventos emitidos enquanto o WebSocket esteve em baixo
+  não voltam a ser entregues — ficavam perdidos até ao pull seguinte, que podia
+  ser horas depois. A linha crua do canal também entrava no estado sem
+  mapeamento (`gps_lat`/`data_leitura` em vez de `latitude`/`_dataLeitura`).
+- **Agora:** o evento passa pelo `mapCloudAssetRow` e, com pendência local, pelo
+  merge por campo do pull (`utils/realtimeAtivos`): a conferência e o ponto de
+  GPS ficam com a leitura mais recente e o resto do registo continua a ser deste
+  aparelho. Ao reconectar (segundo `SUBSCRIBED`), o app relê
+  `assets` com `updated_at > checkpoint` (`fetchAssetsChangedSince`) e aplica o
+  mesmo merge do delta (`mergeDeltaPull`). O checkpoint começa no último pull e
+  só avança com o carimbo da nuvem; se a leitura falhar, não avança e a próxima
+  reconexão repete a janela. A blindagem trava também a reconciliação.
+
+### Corrigido — conflito por campo na subida (H1 · Fase 2)
+
+- **O que era:** a descida já decidia a conferência e o ponto de GPS por tempo
+  (`utils/mergePorCampo`), mas o envio não: o ciclo de fundo montava o payload
+  inteiro e o `ON CONFLICT DO UPDATE` gravava todas as colunas. Um aparelho com
+  a fila parada (recuo, app fechado, offline) apagava na nuvem a conferência —
+  autor e data — ou o ponto que outro auditor gravou depois: a leitura mais
+  **antiga** é que ficava.
+- **Agora:** antes do envio, o ciclo lê numa única consulta o estado remoto das
+  chaves que vão subir (`fetchCloudConflictRows`) e decide grupo a grupo
+  (`utils/conflitoSubida`): a conferência (`conferido`, `auditor`,
+  `data_leitura`, `status`) e o ponto (`gps_lat`/`gps_lng`) só sobem quando a
+  leitura deste aparelho não é mais antiga do que a da nuvem. Quando a nuvem
+  vence, os campos saem do payload (a coluna remota fica intacta) e o registo
+  local adota os valores da nuvem na mesma escrita de `_is_synced = 1`.
+  O conflito fica na trilha (`SYNC_CONFLICT`), com a mesma janela das outras
+  recusas. Falha da leitura remota = envio como antes.
+
+### Corrigido — a blindagem física trava os dois sentidos (H1 · Fase 3)
+
+- **O que era:** `is_system_locked` (o «Pronto para Campo» do Gestor de Base)
+  só fechava a subida — e por via do modo forçado a INTERNAL no arranque. Com o
+  app já aberto, o ciclo de 60 s continuava a enviar, e o realtime aplicava a
+  linha da nuvem ao estado e ao disco a cada evento. A base de campo mexia-se
+  por baixo de quem estava a contar.
+- **Agora:** a chave tem uma regra só (`utils/systemLock`) e é consultada onde a
+  rede toca nos dados: `pushGate` (fila de ativos, fotos, campanhas, trilha e
+  `syncAssetsToCloud`), `syncFromCloud` (descida) e os dois canais de realtime
+  (evento a evento, porque a blindagem pode ser ligada com a subscription já
+  aberta). A grafia da chave não muda: só `'true'` fecha.
+
+### Documentado — escritas por save e recuo no aparelho (A.5)
+
+- **Contagem fixada em teste:** o critério «escritas por save: de 5 para 3» da
+  Etapa A passa a ter prova executável. `dexieCacheUnico` conta por passo as
+  escritas de um save completo — config no Dexie, ativos no Dexie, config
+  cifrada — e exige **3**; com o espelho legado ligado exige **4**; com 2.500
+  ativos exige as mesmas 3 (o espelho em lotes, que escrevia de 1000 em 1000,
+  já não corre).
+- **Runbook do operador:** `docs/RUNBOOK-RECUO-PERSISTENCIA.md` documenta
+  `gbr_read_from_dexie_first` e `gbr_legacy_assets_mirror` — o que cada uma
+  devolve, as quatro combinações, como as escrever e confirmar no aparelho, e a
+  armadilha de ler pelo blob com o espelho desligado.
+
+### Alterado — fim da escrita dupla do inventário (Dexie como cache, blob como recuo)
+
+- **O que era:** cada `saveInventory` cifrava o inventário inteiro e gravava-o
+  no localforage **e** nas tabelas do Dexie — e, no modo interno, as mesmas
+  linhas ainda voltavam a `local_assets` pelo espelho em lotes. Três escritas
+  do mesmo conjunto, com o custo do `encrypt` da base toda em cada autosave.
+- **Agora:** o Dexie é o cache e a fonte de leitura. O blob cifrado dos ativos
+  só é escrito quando é a única cópia: falha da escrita no Dexie, chave
+  `gbr_legacy_assets_mirror=1`, ou um save que não escreve ativos no cache e o
+  cache ainda vazio (nos pulls o download grava-os antes). A config (pequena)
+  continua no cache cifrado. O espelho em lotes que regravava `local_assets`
+  saiu.
+- **Leitura invertida:** o arranque lê o cache primeiro — no modo oficial
+  escopado ao contrato da sessão, para não mostrar linhas de outro contrato — e
+  o blob cifrado passa a ser o recuo das instalações antigas.
+- **Recuo sem nova release:** `gbr_read_from_dexie_first=0` devolve a leitura
+  antiga pelo blob e `gbr_legacy_assets_mirror=1` volta a gravar o espelho
+  cifrado a cada save (é a «release de fallback» da agenda).
+- **Restauro:** `restoreInventory` passa a gravar também no cache Dexie; sem
+  isso o arranque seguinte (que lê o cache) voltava à base antiga.
+- **Backup e limpeza:** `backupInventory`, `clearInventory` e
+  `clearMultipleInventories` usam o cache quando o blob já não existe (antes,
+  sem blob, o backup falhava e a limpeza parcial não fazia nada).
+- **Testes:** `dexieCacheUnico` (11).
+
+### Alterado — checksum de integridade fora do caminho crítico
+
+- **O que era:** `saveInventory` calculava o SHA-256 da base inteira antes de
+  gravar, e `loadInventory` voltava a calculá-lo em cada arranque só para um
+  `logger.warn` quando divergia. Em 12k ativos, o mesmo hash era pago duas vezes
+  no caminho mais quente da app — e o segundo não decidia nada.
+- **Agora:** o hash é calculado **depois** de o save estar gravado, em ocioso
+  (`scheduleIdle`), e guardado em `…_integrity` ao lado do cache, fora da config
+  cifrada (que já não leva `_integrity_hash`). Um save posterior invalida o hash
+  atrasado. A carga deixou de re-hashear a base.
+- **Diagnóstico:** `checkInventoryIntegrity` compara sob pedido o hash do último
+  save com o conjunto atual e devolve `confere` / `divergente` / `sem-registo` /
+  `erro`; o botão «Integridade» passa a mostrar esse veredicto — com a nota de
+  que conferências incrementais posteriores tornam a divergência esperada — em
+  vez de confirmar sempre. Os checksums por tabela do pacote de segurança (F7)
+  não mudam.
+- **Testes:** `integrityOffCriticalPath` (8).
+
+### Corrigido — «Nova Localidade» grava no índice e aparece na lista
+
+- **O local criado no ENDEREÇO FÍSICO passa a existir para escolha:**
+  `localDb.assets.ensureLocalAddress` grava a localidade no índice `addresses`
+  (contrato + filial + `codigo_endereco`) em vez de ficar só em
+  `app_manual_locations`/localStorage. O `AddressSelector` recarrega a lista
+  depois de gravar, e uma falha de escrita fica visível no modal (que não fecha
+  como se tivesse criado).
+- **Registo aditivo, sem esconder localidades:** como `getLocationsWithStats`
+  só deriva localidades dos ativos quando `addresses` está vazia, gravar uma
+  linha isolada trocava a lista inteira por ela. As localidades já visíveis são
+  fixadas no índice antes de a nova entrar.
+- **Mesma filial em duas grafias:** a leitura do índice passa a unir o caminho
+  exato com a varredura tolerante (`010101 CICOPAL GO` ×
+  `010101_CICOPAL_GO`), em vez de parar no primeiro grupo; antes a localidade
+  criada numa grafia podia não aparecer na consulta feita pela outra.
+- Provas: `src/__tests__/localAddressCreate.test.ts` e
+  `src/__tests__/addressSelectorCreateLocation.test.tsx`.
+
+### Corrigido — uma única seleção de endereço na esteira do inventário
+
+- **Fim da duplicação ENDEREÇO FÍSICO → MAPEAMENTO:** o `AddressSelector` passa a
+  ser o seletor único. Ao escolher o local, o `App.tsx` entra em `INVENTORY` já
+  com o endereço, e o `Inventory` deixou de renderizar a fase de seleção interna
+  (lista, busca de local e `getLocationsWithStats` repetidos).
+- O botão **«Nova Localidade»**, o aviso **«GPS Âncora Pendente»** (com
+  «Reconfigurar Âncora (MAPA)») e o banner de modo offline passam para o
+  `AddressSelector`, sem perda de funcionalidade. O modo imersivo continua a ser
+  ativado na escolha do local.
+- O estado `isInventorying` (`app_is_inventorying`) desaparece: já não existia
+  segunda fase para o distinguir.
+- `docs/TELA_INVENTARIO.md` e `docs/COMPONENTS_MAP.md` deixam de descrever duas
+  fases de seleção na mesma esteira.
+
+### Adicionado — guarda contra o regresso do espelho local `assets`
+
+- `npm run verify:assets-removida` (passo próprio no CI) falha se o código
+  voltar a usar `db.assets`, `.table('assets')` ou `mirrors.assets`, se o
+  schema declarar a tabela, se `MirrorCounts` voltar a contar três espelhos ou
+  se os docs voltarem a apresentar `assets` como tabela local («três
+  espelhos», linha de tabela, `db.assets`).
+- Isenções explícitas: `CHANGELOG.md`, os docs de decisão/análise anteriores à
+  A.3a.4, linhas de remoção («saiu na v11»), `public.assets`/`table_name` da
+  auditoria, a tabela de versões do `docs/SCHEMA_BASELINE.md` e o upgrade v5.
+  `localDb.assets` continua válido: é fachada de escrita para `ativos` +
+  `local_assets`, não a store removida.
+- Prova da própria guarda: `src/__tests__/verificaAssetsRemovida.test.ts`
+  (detecta as regressões e aceita os históricos).
+
+### Alinhado — A.6: contagens, limpeza de cópias e reset no contrato de duas tabelas
+
+- Provas fixam o contrato de `local_assets` + `ativos` nas três rotinas do A.6:
+  `countAssetMirrors` não devolve campo `assets`, o relatório de
+  `assetMirrorCleanupService` percorre só essas duas tabelas e o
+  `localBaseReset` confirma que a store removida na v11 não está no schema.
+- Comentários e mensagens do Gestor de Base deixam de falar em «três espelhos».
+
+### Documentado — fim do terceiro espelho local e filtro de auditoria da nuvem
+
+- `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/MIGRACAO_HIBRIDA.md`,
+  `docs/LIMPEZA_COPIAS_EXATAS.md`, `docs/VISAO_MALHA_AUDITORIA_CAMPO.md` e
+  `docs/PERFORMANCE_SINCRONIZACAO.md` deixam de tratar `assets` como tabela
+  local: a store saiu na `version(11)` e as contagens/transações usam
+  `local_assets` + `ativos`. A tabela `assets` que resta é a da nuvem
+  (`public.assets`).
+- `fetchAssetAuditLogs` (`services/supabaseService.ts`): documentado o filtro
+  `table_name in ('assets','ativos','local_assets')` — os três nomes são o
+  histórico real do campo (carga/eventos na nuvem, tabela local atual e espelho
+  legado), não um resto da store removida.
+
+### Corrigido — carga da planilha: tenantid por linha, filial única e órfãs
+
+- **`tenantid` em cada linha:** a carga passa a bloquear quando qualquer linha
+  preenchida vem sem `tenantid` e a mensagem nomeia as linhas do arquivo
+  (1 = cabeçalho). Antes só bloqueava com a coluna vazia em todas as linhas, e
+  uma linha isolada entrava com a chave composta `['', primarykey]`.
+- **Filial única:** `injetarDadosEmLotes` passa a resolver a filial pela mesma
+  cadeia das outras vias (`filial` → `unidade` → `unit` → `unitid` → `unit_id` →
+  unidade do operador). A identidade derivada usa a filial, por isso a mesma
+  planilha importada por vias diferentes criava registos novos.
+- **Órfãs da reimportação:** a reconciliação deteta os registos que ficaram na
+  base com a identidade antiga da mesma `source_primarykey` (mesmo contrato e
+  filial), regista-os em `audit_logs` (`orphans`/`orphanKeys`) e no terminal do
+  Gestor de Base. Nenhum registo é apagado automaticamente.
+
+### Adicionado — runbook de medição do A.3a.0
+
+- `docs/RUNBOOK-A3a0.md`: procedimento para o operador medir a base real no
+  aparelho (linha de base F0, pacote F7 com checksum por tabela,
+  `navigator.storage.estimate()`, arranque Android × PWA, `save` com 1 e 300
+  ativos) e preencher a coluna «Base» de §8. Sem alterações de código.
+
+### Adicionado — trilha de diretório no telemóvel
+
+- **O que era:** a pasta que o operador percorria para escolher a planilha da
+  base era descartada. Cada rotina gravava numa pasta fixa
+  (`GBR_KARDEK_DATA`), o vínculo antigo vivia em `sessionStorage` (morria ao
+  fechar a app) e o cartão «Vincular Pasta e Ver Planilhas» pedia uma segunda
+  navegação que nada acrescentava.
+- **Agora:** a pasta da planilha passa a ser a **Trilha de Diretório** — o
+  endereço físico do app no aparelho, gravado de forma persistente e mostrado
+  no Gestor de Base (com a origem e a data da captura). É por ela que o app
+  grava e procura: pacote de backup verificado, espelhos do inventário e
+  snapshot da carga.
+  Sem permissão na pasta escolhida, a gravação cai para Documentos e para o
+  armazenamento do app, sempre a devolver o caminho real usado.
+- **Cartão removido:** «PLANILHA DA PASTA — VINCULAR PASTA E VER PLANILHAS» saiu;
+  no telemóvel a barreira de pasta antes de abrir o Gestor também saiu (o
+  WebView não tem `showDirectoryPicker` e a trilha nasce dentro do Gestor).
+- **Testes:** `directoryTrailService` (9) cobre a conversão dos caminhos SAF
+  (`tree`/`document`), a persistência da trilha e a ordem de gravação
+  trilha → Documentos → app, incluindo leitura e o caso Web.
+
+### Corrigido — export do pacote de backup no telemóvel
+
+- **O que era:** no APK o «EXPORTAR PACOTE VERIFICADO» só disparava um
+  `<a download>` do WebView. O Android ignora esse download e o operador ficava
+  sem ficheiro nenhum — e sem saber onde procurá-lo.
+- **Agora:** no nativo o pacote é escrito pelo Filesystem em
+  `GBR_KARDEK_DATA/GBR_SECURITY_EXPORT_v<schema>_<data>.dat`, primeiro nos
+  Documentos e, sem permissão, no armazenamento do app. O nome é datado (um
+  export novo não apaga o pacote antigo que o restauro precisa) e o caminho
+  aparece no toast, no terminal e por baixo do botão. A Web continua a
+  descarregar `.json`/`.dat`.
+
 ### Segurança — tabelas legadas e de controlo patrimonial
 
 - **O que era:** nenhum script cobria `tenants`, `filial`, `camposAlterados`,
@@ -156,6 +1001,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   «CONSULTANDO»; mostra `SUPABASE n/d · não consultada (base local)` e regista
   no terminal que nenhuma chamada foi feita.
 - **Testes:** `sreProtocol` (5) cobre o estado de Base Local no placar.
+
 
 ### Adicionado — selo de geração da base
 
@@ -519,7 +1365,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Oficial; o nome do ficheiro vem do caminho real do banco, em vez do
   `GBR_INVENTARIO_EXPERT.DB` fixo. No Gestor, «Registros de Auditoria» passa a
   «(local)», com a nota de que é a contagem do `audit_logs` no Dexie do aparelho.
-  Teste: `painelCompletoHub` (o atalho pede o mesmo `AppScreen.DATABASE_MANAGER`).
+  Teste: `painelControleHub` (o atalho pede o mesmo `AppScreen.DATABASE_MANAGER`).
 
 ### Alterado
 
@@ -581,6 +1427,162 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sessão fantasma. A decisão vive em `resolveSessionAfterCloudCheck`, com teste
   de regressão (nuvem a responder sem sessão depois do login local) em
   `bootCloudCheck`.
+
+### Adicionado — cronómetro do `saveInventory` (`perfMetrics`)
+
+- **O que era:** o retrato da linha de base gravava `boot`, `pull.full`,
+  `pull.delta` e `push`. As duas linhas de §8 do plano de sincronização —
+  «`saveInventory` com 1 ativo (ms)» e «com 300 ativos (ms)» — não tinham
+  instrumento, por isso não eram medíveis.
+- **Agora:** cada `saveInventory` grava uma amostra `save` com o tamanho do
+  inventário no `count`, inclusive quando o save falha (o registo é no
+  `finally`). A mesma métrica serve os dois tamanhos: lê-se a amostra com
+  `count = 1` e a com `count = 300`, sem uma métrica por tamanho de base. O
+  cartão do Gestor de Base mostra o rótulo «Save».
+- **Caminho quente:** o save é autosave, por isso a amostra fica em memória e
+  só desce ao `localStorage` numa escrita única — no ocioso ou quando alguém lê
+  o retrato. Serializar o anel de 200 amostras a cada save custava mais do que
+  o próprio save.
+- **Testes:** `saveInventoryPerf` (3) fixa a amostra com 300, a separação 1/300
+  pelo `count` e a gravação em caso de falha; `perfMetrics` passa a exigir
+  `save` no contrato das métricas.
+
+### Alterado — A.3a.4: o terceiro espelho sai do schema (v10 → v11)
+
+- **v10 — resgate.** O Dexie não deixa ler uma store na mesma versão que a
+  apaga (dexie#275/#276), por isso a remoção ficou numa versão própria. A v10
+  compara `assets` com as duas tabelas vivas por `[tenantid+primarykey]` e
+  **acerta os dois espelhos**: se a chave já existe numa delas, é a linha viva
+  que se copia para a que falta — a versão atrasada de `assets` não ganha, para
+  os espelhos não ficarem divergentes; a linha de `assets` só entra quando a
+  chave não existe em nenhuma das duas.
+- **v11 — remoção.** `version(11).stores({ assets: null })` apaga a store.
+- `countAssetMirrors` devolve só `local_assets`, `ativos` e o total (maior
+  espelho); o painel e a linha de base do `perfMetrics` deixaram de mostrar a
+  terceira coluna. `migrateLegacyTenantids`, as marcações de sincronização, a
+  migração de `_conferido` e todas as transações passaram a duas tabelas.
+- O resgate e a declaração das v10/v11 vivem em
+  `services/migrationEspelhoAssets` e o construtor da base chama-os; o teste
+  **chama a mesma função** em vez de reimplementar a migração.
+- Testes: `migracaoV10` (3) prova que a linha que só existia em `assets` é
+  resgatada para as duas tabelas, que a chave já viva propaga a linha viva (nos
+  dois sentidos: `ativos`→`local_assets` e `local_assets`→`ativos`) e que a
+  comparação é pela chave composta (mesmo `primarykey` noutro contrato não
+  colide); e que a store desaparece na v11;
+  `schemaBaseline` fixa a v10 com 10 tabelas; `countAssetMirrors`,
+  `countAtivosByTenant`, `conferidoTipos`, `carimboNoReset`, `migracaoConferido`,
+  `addressSearch`, `assetDedupService`, `assetMirrorCleanupService`,
+  `freshLoadReset` e `importReconciliation` ajustados ao schema sem `assets`.
+
+### Alterado — A.3a.3: o terceiro espelho deixa de receber escrita
+
+- Criar, editar, carregar planilha, corrigir campo em lote, marcar campanha,
+  restaurar backup e sincronizar gravam só em `ativos` + `local_assets`.
+  `db.assets` saiu de 14 pontos de escrita e das transações que os envolviam
+  (`localDbService`, `DatabaseLoaderService`, `sqliteService`,
+  `DatabaseManagerScreen`).
+- `assets` continua no schema e continua a ser **limpo** nos resets/expurgo — o
+  que evita lixo do antigo espelho — mas já ninguém lhe escreve dados. A
+  remoção da tabela é a A.3a.4.
+- Testes: `escritasSemTerceiroEspelho` (3) prova a invariante em criar,
+  `patchAsset` e retirar campanha; `carimboLimpoNoSucesso`, `pullEmLotes` e
+  `importReconciliation` passaram a contar duas tabelas (e `assets` a zero).
+
+### Corrigido — leituras por campanha rebentavam por chave sem índice
+
+- **O que era:** `getMapData` e `removeCampaignFromAssets` filtravam com
+  `db.<tabela>.where('currentCampaignId')`. Essa chave **nunca** teve índice —
+  nem em `assets` (onde a query nasceu) nem em `ativos`. O Dexie responde com
+  `SchemaError: KeyPath currentCampaignId ... is not indexed`, por isso o mapa
+  vinha vazio e a limpeza de campanha não fazia nada.
+- **Agora:** as duas leituras usam `.filter()` sobre a tabela viva. Sem
+  migração de schema; o custo é uma passagem pela tabela que já era carregada.
+- **Testes:** `campaignReads` (3) — um caso prova a causa (`.where()` rejeita
+  com SchemaError, para travar o regresso), os outros fixam o resultado de
+  `getMapData` (campanha certa, exclusão e contrato da sessão).
+
+### Alterado — A.3a.2: listas por nome passam a duas tabelas
+
+- `ASSET_MIRROR_TABLES` (`assetDedupService`) e `ASSET_TABLES` (`migrationV5`)
+  ficaram com `local_assets` + `ativos`. `assets` só recebe escrita até à
+  A.3a.3/A.3a.4: medi-lo como espelho de negócio inflacionava o relatório de
+  cópias e a normalização reescrevia o terceiro espelho sem leitor.
+- Consequência assumida: a limpeza de cópias exactas deixa de tocar em `assets`
+  (a tabela sai inteira na A.3a.4) e as localidades derivadas passam a sair das
+  duas tabelas vivas. As provas foram ajustadas para este contrato.
+
+### Alterado — A.3a.1: leituras deixam de passar pelo terceiro espelho
+
+- **O que era:** quatro leitores ainda iam a `assets`, o espelho canónico do
+  último carregamento, que só recebe escrita nos caminhos antigos. Além de ler
+  dados velhos, `assets` alimentava as contagens de unidade e as estatísticas de
+  localidade.
+- **Agora:** o catálogo de contratos lê `local_assets` (o contrato/filial que
+  `assets` trazia é o mesmo e a varredura do catálogo já passava por lá);
+  `localDb.getMapData` e `localDb.count` leem `ativos` (a tabela viva); a união
+  de trabalho das estatísticas de endereço passou de três para **duas** tabelas
+  (`ativos` + `local_assets`, com `assets` fora); a conferência do cartão deixa
+  de replicar em `assets` — a verificação em `ativos` já cobria o caso.
+- **Testes:** as provas que fixavam a união de três tabelas foram actualizadas
+  para o contrato de duas (incluindo o fallback de `_is_deleted`, que agora desce
+  para o baseline) — nenhuma foi removida nem enfraquecida.
+- **Observação:** `getMapData` filtra por `currentCampaignId`, que não é índice
+  em `ativos` nem era em `assets`; o comportamento é o mesmo de antes (corrigir a
+  query não é desta etapa).
+
+### Corrigido — recuo para o registo que falha sem envelope
+
+- **O que era:** o recuo (`next_attempt_at`) só existia para quem já tinha
+  entrada na outbox. Um registo que nunca passou por ela — importação de
+  planilha, exclusão, escrita de outro caminho — falhava e voltava a ser tentado
+  a cada ciclo de 60 s, sem recuo nenhum.
+- **Agora:** a falha é o que cria o envelope. `marcarFalhasOutbox` recebe os
+  registos (não só as chaves), cria a entrada em falta com `op` e contrato
+  tirados do próprio ativo, `attempts = 1` e a primeira espera de 60 s; entradas
+  existentes continuam a subir o recuo exponencial até 30 min. Sem chave ou sem
+  contrato não há envelope possível e a fila legada trata o registo como antes.
+- **Testes:** `syncOutbox` passa a exigir a criação da entrada; `syncPushQueue`
+  fixa o caminho completo — falha sem envelope cria a entrada e o ciclo seguinte
+  não volta a tentar.
+
+## [3.1.0] — 2026-11-25
+
+### Adicionado — fila de subida durável (`sync_outbox`, schema v9)
+
+- **O que era:** a fila de envio era o próprio ativo com `_is_synced = 0`.
+  Durável, mas sem tentativas, sem recuo e sem ordem: dois ciclos a falhar o
+  mesmo registo ficavam indistinguíveis e cada volta tinha de redescobrir o
+  estado na nuvem.
+- **Agora:** a tabela `sync_outbox` guarda uma linha por ativo pendente, com
+  `op` (UPSERT/DELETE), `attempts`, `next_attempt_at` e `last_error`. A chave
+  primária é `key` (`tenantid|primarykey`), por isso reenfileirar é idempotente.
+  A entrada é escrita na **mesma transacção** da gravação do ativo
+  (`saveCollectedAssetAtomic`) e é removida quando a nuvem aceita o envio
+  (`markRecordSynced`); as recusas incrementam tentativas com recuo de 30 s a
+  30 min.
+- **Compatibilidade:** a drenagem continua a ler `_is_synced = 0` — a outbox é
+  o envelope, não (ainda) a fonte única; isso chega na Fase 2. Na primeira
+  sincronização da sessão, a outbox é semeada com o que a fila legada já tinha,
+  sem reiniciar o recuo de quem já falhou. Nenhuma tabela existente muda de
+  chave ou de índices (v9 é aditiva, como a v8).
+- **Recuo com efeito:** a drenagem passou a saltar os registos cujo
+  `next_attempt_at` ainda não chegou (`chavesEmRecuo`). Antes o campo era escrito
+  e ninguém o lia: a recusa voltava a ser tentada a cada ciclo de 60 s. Um ciclo
+  em que todos os pendentes estão em recuo devolve 0 envios sem os descartar nem
+  os auditar como perdidos; um registo sem entrada na outbox segue sem bloqueio
+  (a fonte continua a ser `_is_synced` até à Fase 2).
+- **Servidor (Fase 0):** o trigger `assets_touch_updated_at` passa a carimbar
+  com `clock_timestamp()` em vez de `now()`. `now()` é o instante do BEGIN da
+  transacção: duas actualizações do mesmo ativo no mesmo lote ficavam com o
+  mesmo `updated_at` e a segunda era invisível ao pull delta
+  (`updated_at > checkpoint`); uma transacção longa ainda podia carimbar uma
+  linha "no passado" em relação a um checkpoint já distribuído. O `DEFAULT` da
+  coluna segue a mesma regra.
+- **Testes:** `syncOutbox` (8) fixa a normalização da chave, a idempotência, a
+  semeadura a partir da fila legada, a remoção no sucesso e o recuo na falha;
+  `syncPushQueue` prova que um registo em recuo **não** é tentado e que volta a
+  sê-lo quando o prazo passa; `schemaBaseline` passa a travar `verno === 9` e as
+  11 tabelas.
 
 ## [3.0.0] — 2026-11-21
 
@@ -1134,7 +2136,7 @@ incluindo a reimportação idempotente.
 - **Acesso ao auditor preservado:** o botão PAINEL aparece para ADMIN **e** AUDITOR,
   para que a TRILHA B continue a chegar à trilha de auditoria; os itens
   administrativos do hub ficam ocultos para quem não é administrador.
-- **Contrato fixado por teste:** `src/__tests__/painelCompletoHub.test.tsx` monta a
+- **Contrato fixado por teste:** `src/__tests__/painelControleHub.test.tsx` monta a
   grelha (ADMIN e AUDITOR) e prova que só existem AJUSTES e PAINEL, e que o Painel
   Completo abre Gestão e Manutenção e Auditoria (com o «Voltar» a devolver ao hub).
 - **Resíduos removidos:** `NavigationParams.openPanel` e o estado do App ficam
