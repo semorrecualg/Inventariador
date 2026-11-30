@@ -7,6 +7,116 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — APK por etiqueta nos PRs de navegação
+
+- A etiqueta `apk` num pull request dispara o mesmo build do `/apk` (HEAD
+  do PR, permissão validada, resposta no PR, artefato por 7 dias). PR que
+  toca menus/mapa: etiquetar e validar no aparelho ANTES do merge.
+  Documentado em GOVERNANCA §9.1 (quarto gesto).
+
+### Adicionado — topologia do PAINEL DE CONTROLE congelada na governança
+
+- `topologiaPainelCongelada` (2 testes): o overlay contém **exatamente**
+estes botões — 15 na vista completa, 2 na do auditor. A decisão de produto
+(o que vive onde) vira portão automático no CI; controle negativo com
+botão intruso feito à mão antes do PR.
+
+### Adicionado — guia «onde fica cada coisa» no PAINEL DE CONTROLE
+
+- Mini-mapa de 6 linhas no topo do overlay (Gestor → secção Base;
+  Filiais/Cargas/Licenças → Base; Campos/QR → Configuração; Usuários →
+  Acessos; Mapa → hub Auditoria Inteligente; Conciliação/Assinatura → hub).
+  Só diz o sítio, sem botões nem navegação; só na vista completa (admin).
+- Provas: `guiaOndeFica` (2: guia no overlay com os 6 destinos e sem botões;
+  auditor não vê o guia).
+
+### Adicionado — guarda de filial no destino do MAPA DE CALOR
+
+- Sem `filial` — ou com filial fora de `filiaisConhecidas`
+  (`inventory.companies`) — o mapa mostra o aviso (**Mapa sem filial** ou
+  **Filial desconhecida**) com **Voltar ao contrato** em vez de abrir vazio
+  em silêncio; o MapLibre nem inicializa. Lista vazia não bloqueia (base
+  ainda a carregar). O `App` passa sempre a unidade ativa mais as conhecidas.
+- Provas: `mapaFilialGuard` (6: sem filial há aviso e o mapa nem constrói;
+  com filial abre normal; desconhecida tem aviso próprio; lista vazia não
+  bloqueia; `#/map` move o estado para a tela guardada; App passa unidade
+  ativa e conhecidas).
+
+### Adicionado — modo só leitura do MAPA DE CALOR
+
+- O mapa aberto pelo hub entra com `mapReadOnly` (além do
+  `mapMode: 'ADDRESS'`): selo **Só leitura** no cabeçalho do mapa e aviso
+  no subtítulo do cartão; neste modo o `App` nem passa `onSelectLocation`,
+  por isso não há saída para o inventário (edição). Sem escrita na base,
+  sem mutação de estado, sem navegação para edição — a exportação do laudo
+  PNG é saída, não mutação. Dashboard intacto (sem o selo).
+- Provas: `mapaCalorSomenteLeitura` (5: auditor e admin abrem em só leitura;
+  nenhum gesto chama escrita ou edição; fonte sem escrita nem navegação).
+
+### Alterado — nome único PAINEL DE CONTROLE no cartão e no overlay
+
+- O cartão do **CONTRATO DE TRABALHO** já se chamava **PAINEL DE CONTROLE**;
+  o overlay abria como **Gestão da Base** e o utilizador novo não percebia
+  que eram o mesmo sítio. O overlay passa a titular-se **Painel de
+  Controle**, com o subtítulo «Gestão da base · sincronização ·
+  integridade» a manter a ligação ao conceito; o cartão ganha o mesmo
+  subtítulo. GESTÃO DA BASE continua a ser o nome do conceito (matriz de
+  guardas, testes, `docs/GESTAO_DA_BASE_GUARDS.md`).
+- Limpeza do nome ainda mais antigo **PAINEL COMPLETO**, que sobrevivia em
+  comentários e docs desde a fusão no contrato: `code_search` já não o
+  encontra em `src/` nem em `docs/` (o histórico do CHANGELOG mantém-se).
+- Provas: `painelControleNomeUnico` (2: nomes reais comparados — cartão via
+  fonte, overlay via DOM e via fonte, sem literais partilhados — sem o
+  título antigo; cartão abre o overlay ADMIN).
+
+### Adicionado — telemetria mínima de uso das portas (`open:{destino}:{perfil}`)
+
+- Novo `src/utils/usoPortas.ts`: `registarAbertura` nos handlers existentes
+  do `MainMenu` (16 portas do hub e do overlay), ANTES de navegar e sem
+  mudar destinos, guardas ou ordem. Evento anónimo — só a categoria do
+  perfil (`admin`/`auditor`/`operador`), nunca email ou id.
+- Decisão de onde fica: LOG LOCAL (`localStorage['gbr_uso_portas_v1']`,
+  anel dos últimos 1000 + linha `[SRE_USO]` no logger). Sem rede e sem PII:
+  funciona em Base Local hermética e não toca na nuvem. Leitura via
+  `contarUsoPortas()` — daqui a 2-4 semanas diz "quem abre o quê" por
+  perfil; só depois se cortam botões.
+- Provas: `usoPortas` (5: formato, perfil, sem PII, teto do anel, escrita
+  que nunca rebenta) + `usoPortasPortas` (3: cada porta aberta 1x regista
+  1 evento, navegação intacta, log sem identidade).
+
+### Adicionado — teste de contrato da hierarquia da GESTÃO DA BASE
+
+- Novo `src/__tests__/gestaoBaseHierarchy.test.tsx` (7 testes): afirma
+  overlay → secção → destino numa só peça — as 5 secções existem e nesta
+  ordem, cada porta da Base/Configuração/Acessos navega para o destino
+  único, o Gestor continua único mesmo com a Gestão e Manutenção aberta e
+  o Mapa vive só no hub. Duplicar um botão de propósito faz o teste falhar
+  (verificado à mão: 2 falhas com o Gestor duplicado); no normal passa.
+  Nenhum comportamento muda — só o CI passa a travar duplicação sozinho.
+
+### Adicionado — regra única de guardas da GESTÃO DA BASE
+
+- Nova matriz única em `src/utils/gestaoBaseGuards.ts` (documentada em
+  `docs/GESTAO_DA_BASE_GUARDS.md` e travada por
+  `src/__tests__/gestaoBaseGuards.test.ts`): cada porta do overlay, do hub
+  e do contrato tem um guarda nomeado — `MainMenu.tsx` e
+  `WorkContextSelector.tsx` passam a usá-los. Nenhum comportamento muda:
+  as divergências intencionais (DEMO sem Gestor, super-admin sem Gestão e
+  Manutenção) ficam escritas e testadas.
+
+### Corrigido — contrato volta a dizer PAINEL DE CONTROLE e Gestor sem aninhar
+
+- O último cartão do **CONTRATO DE TRABALHO** (Liberações · admin / master)
+  volta a chamar-se **PAINEL DE CONTROLE** — o nome GESTÃO DA BASE ali não
+  fazia sentido. O destino mantém-se: abre o overlay de administração do hub.
+- O **ABRIR O GESTOR DE BASE** deixa de viver aninhado dentro da **Gestão e
+  Manutenção** (uma função dentro da outra). Passa a porta direta da
+  **GESTÃO DA BASE**, ao lado da Gestão e Manutenção, com o mesmo destino
+  (`DATABASE_MANAGER`) e o guarda `canAccessDatabaseManager`. Nenhum handler
+  foi alterado — só a porta saiu do nível aninhado.
+- O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
+  INTELIGENTE** (detalhe na entrada «cartão Mapa de Calor» abaixo).
+
 ### Adicionado — relatório dos pendentes em CSV e «Enviar» a drenar a fila real
 
 - **O cartão «N ativos para a Base Oficial» agora envia a fila de verdade.** O
@@ -27,6 +137,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A regra de sessão do relatório é a MESMA da fila (`matchUnitKeys`), e não a
   igualdade estrita do contador do cartão: o CSV descreve exatamente o conjunto
   que o envio vai tentar.
+
 
 ### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
 
@@ -76,6 +187,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   apareciam em «Todas as origens» e nenhuma opção os podia isolar.
 
 ### Adicionado — mapa de calor por endereço no hub AUDITORIA INTELIGENTE
+
+### Alterado — GESTÃO DA BASE em 5 secções internas (fase 2, sem mexer nas funções)
+
+- O overlay **GESTÃO DA BASE** organiza as portas em 5 secções só visuais —
+  **Base** (Gestão e Manutenção, ABRIR O GESTOR DE BASE, Filiais, Histórico
+  de Cargas, Licenças),
+  **Sincronização e integridade** (Integridade, Diagnóstico de Acesso,
+  Evidência Fotográfica, Módulo Protheus), **Auditoria e rastreio** (Auditoria),
+  **Configuração** (Campos, QR Code) e **Acessos** (Acessos,
+  Novo Usuário). Os cabeçalhos são texto sem handler; cada botão mantém o
+  `onClick`, o destino e o guarda de antes — só a ordem mudou. O **ABRIR O
+  GESTOR DE BASE** é porta direta da secção Base (não aninhada) e o **Mapa de
+  Calor** não está nesta lista — vive só no hub.
+
+### Alterado — card único GESTÃO DA BASE (fusão de navegação, sem mexer nas funções)
+
+- O overlay «Painel Completo» passa a chamar-se **GESTÃO DA BASE** (título e
+  subtítulo «Base · Sincronização · Integridade»); a entrada nas Liberações do
+  contrato de trabalho chama-se **PAINEL DE CONTROLE** e abre o mesmo overlay.
+- Removido o cartão duplicado **«Banco de Dados»** do overlay: a porta única
+  para o Gestor de Base é **ABRIR O GESTOR DE BASE**, direta na GESTÃO DA
+  BASE (o guarda `canAccessDatabaseManager` + App continua a valer). Nenhum
+  handler, modo de base, sincronização, backup, purga ou relatório foi
+  alterado — só rótulos e portas.
 
 - **O que era:** o mapa de calor (`AssetMap`) só se abria pelo painel do
   Dashboard (via `window.onOpenMap`) e desenhava a área de cada local como
@@ -1068,7 +1203,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Oficial; o nome do ficheiro vem do caminho real do banco, em vez do
   `GBR_INVENTARIO_EXPERT.DB` fixo. No Gestor, «Registros de Auditoria» passa a
   «(local)», com a nota de que é a contagem do `audit_logs` no Dexie do aparelho.
-  Teste: `painelCompletoHub` (o atalho pede o mesmo `AppScreen.DATABASE_MANAGER`).
+  Teste: `painelControleHub` (o atalho pede o mesmo `AppScreen.DATABASE_MANAGER`).
 
 ### Alterado
 
@@ -1839,7 +1974,7 @@ incluindo a reimportação idempotente.
 - **Acesso ao auditor preservado:** o botão PAINEL aparece para ADMIN **e** AUDITOR,
   para que a TRILHA B continue a chegar à trilha de auditoria; os itens
   administrativos do hub ficam ocultos para quem não é administrador.
-- **Contrato fixado por teste:** `src/__tests__/painelCompletoHub.test.tsx` monta a
+- **Contrato fixado por teste:** `src/__tests__/painelControleHub.test.tsx` monta a
   grelha (ADMIN e AUDITOR) e prova que só existem AJUSTES e PAINEL, e que o Painel
   Completo abre Gestão e Manutenção e Auditoria (com o «Voltar» a devolver ao hub).
 - **Resíduos removidos:** `NavigationParams.openPanel` e o estado do App ficam

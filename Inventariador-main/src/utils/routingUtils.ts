@@ -158,7 +158,7 @@ export const VOLTAR_SEM_HISTORICO: AppScreen = AppScreen.WORK_CONTEXT_SELECTION;
 /**
  * Pilha depois do «Voltar», numa regra só: recua um passo no histórico e, sem
  * histórico, ancora no CONTRATO DE TRABALHO. Usada pelo `popScreen` do App e
- * pelos fallbacks internos das sub-telas do PAINEL COMPLETO (Gestor de Base,
+ * pelos fallbacks internos das sub-telas do PAINEL DE CONTROLE (Gestor de Base,
  * Histórico de Cargas).
  */
 export function historicoAposVoltar(history: AppScreen[]): AppScreen[] {

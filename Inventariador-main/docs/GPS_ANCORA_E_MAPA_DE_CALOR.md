@@ -51,7 +51,7 @@ flags (`hasGps`, `requireNf`, …), `updated_at`, `updated_by`.
 
 | Arquivo | Papel |
 |---|---|
-| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade; pedido pelo cartão do PAINEL COMPLETO), `DENSITY`, `VALUE`, `AREA` (padrão das outras entradas), `GRID`. Exporta o **Laudo PNG** no modo `ADDRESS`. |
+| `src/components/AssetMap.tsx` | MapLibre + heatmap. Modos: `ADDRESS` (perímetro do endereço + calor da densidade; pedido pelo cartão MAPA DE CALOR do hub), `DENSITY`, `VALUE`, `AREA` (padrão das outras entradas), `GRID`. Exporta o **Laudo PNG** no modo `ADDRESS`. |
 | `src/utils/perimetroEndereco.ts` | Perímetro geográfico de um endereço a partir dos pontos GPS (nuvem convexa + folga; círculo de contingência com menos de 3 leituras). Puro, testável. |
 | `src/utils/laudoEndereco.ts` | Projecção/enquadramento do PNG do laudo, barra de escala, formatação e nome do ficheiro. Puro, testável. |
 | — | `filteredAssets` = somente `_conferido` (ou `AUDITOR_STATUS_CONFERENCIA === 'SIM'`), filtrado por piso/origem/local. |
@@ -234,10 +234,38 @@ Regras:
   ENTERPRISE** (`MainMenu`), visível para ADMIN e AUDITOR (só leitura), e abre
   esta vista com a **filial já seleccionada** (`filteredAssetsByUnit`), pedindo
   `mapMode: 'ADDRESS'` nas `NavigationParams`. O cabeçalho do mapa mostra o
-  chip «Filial X». Já não há cartão equivalente no PAINEL COMPLETO; as outras
+  chip «Filial X». Já não há cartão equivalente no PAINEL DE CONTROLE; as outras
   entradas do `AssetMap` (Dashboard) abrem no modo `AREA` de sempre.
 - O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
   `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
+
+### 3.6 Modo só leitura (item 5)
+
+O mapa aberto pelo hub é **só leitura**: entra com `mapReadOnly` (além do
+`mapMode: 'ADDRESS'`), mostra o selo **Só leitura** no cabeçalho e o cartão
+do hub avisa no subtítulo. Neste modo o `App` nem passa `onSelectLocation`
+— a saída para o inventário (edição) não existe — e o mapa não grava na
+base (só lê Dexie) nem navega para telas de edição. A exportação do laudo
+é saída, não mutação. O contrato está travado em
+`src/__tests__/mapaCalorSomenteLeitura.test.tsx` (5 testes: auditor e admin
+abrem em só leitura; nenhum gesto chama escrita ou edição; Dashboard sem o
+selo; fonte sem escrita nem navegação).
+
+### 3.7 Guarda de filial no destino (item 6)
+
+O mapa nunca abre com filial errada, vazia ou desconhecida em silêncio: sem
+`filial` — ou com filial fora de `filiaisConhecidas` (`inventory.companies`)
+— o `AssetMap` mostra o aviso (**Mapa sem filial** ou **Filial desconhecida**,
+conforme o caso) e o botão **Voltar ao contrato**, sem inicializar o
+MapLibre. Casos cobertos: deep-link `#/map`, Dashboard sem contexto, sessão
+sem unidade ou com unidade obsoleta. Lista vazia ou omissa = base ainda a
+carregar: não bloqueia (só a filial ausente bloqueia). Comparação por
+`normalizeKey`. O `App` alimenta sempre `filial={selectedUnit || undefined}`
+mais `filiaisConhecidas={inventory.companies}`, nunca fixa. Provas em
+`src/__tests__/mapaFilialGuard.test.tsx` (6 testes: sem filial há aviso e o
+mapa nem constrói; com filial abre normal; desconhecida tem aviso próprio;
+lista vazia não bloqueia; `#/map` move o estado para a tela guardada; App
+passa unidade ativa e conhecidas).
   É desenhado a partir do GeoJSON do mapa (sem tiles do OSM): sai igual offline
   e não depende de `preserveDrawingBuffer`. Entrega por
   `services/laudoEnderecoExportService`: no APK grava em

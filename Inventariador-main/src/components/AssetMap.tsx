@@ -4,13 +4,14 @@ import maplibregl from 'maplibre-gl';
 import * as turf from '@turf/turf';
 import { Asset, TransactionOrigin, DatabaseMode, type MapHeatmapMode } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon } from 'lucide-react';
+import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon, Eye } from 'lucide-react';
 import { db } from '../services/sqliteService';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
+import { normalizeKey } from '../utils/schema';
 import {
   LAUDO,
   comprimentoDaEscala,
@@ -32,6 +33,21 @@ interface AssetMapProps {
   onSelectLocation?: (location: string) => void;
   /** Modo de abertura. Sem pedido explícito (Dashboard), mantém o `AREA`. */
   initialMode?: MapHeatmapMode;
+  /**
+   * SÓ LEITURA (hub): o mapa não grava na base nem abre edição — neste modo
+   * o App nem passa `onSelectLocation`, e o selo abaixo assinala o modo no
+   * ecrã. A exportação do laudo PNG é saída, não mutação. O teste
+   * `mapaCalorSomenteLeitura` trava qualquer chamada de escrita ou saída
+   * para edição neste modo.
+   */
+  readOnly?: boolean;
+  /**
+   * Nomes das filiais conhecidas (`inventory.companies`, passados pelo App).
+   * Com lista não-vazia, filial fora dela é desconhecida e cai na mesma
+   * guarda de baixo. Lista vazia ou omissa = base ainda a carregar: não
+   * bloqueia (só a filial ausente bloqueia). Comparação por `normalizeKey`.
+   */
+  filiaisConhecidas?: string[];
 }
 
 /**
@@ -118,7 +134,7 @@ const retanguloArredondado = (
 };
 
 
-const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode }) => {
+const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, readOnly = false, filiaisConhecidas }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
@@ -1102,6 +1118,40 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     }
   };
 
+  // GUARDA DE FILIAL (item 6): o mapa nunca abre com filial errada, vazia ou
+  // desconhecida em silêncio. Sem filial — ou com filial fora da lista de
+  // conhecidas (deep-link `#/map`, Dashboard sem contexto, sessão com unidade
+  // obsoleta) — mostra o aviso e devolve ao contrato pelo Voltar, que sem
+  // histórico ancora no CONTRATO DE TRABALHO (`historicoAposVoltar`). Os
+  // efeitos acima ficam inertes: sem `mapRef` o mapa nem inicializa.
+  const filialDesconhecida =
+    !!filial &&
+    (filiaisConhecidas ?? []).length > 0 &&
+    !(filiaisConhecidas ?? []).some((c) => normalizeKey(c) === normalizeKey(filial));
+  if (!filial || filialDesconhecida) {
+    return (
+      <div className="flex flex-col items-center justify-center h-[100dvh] bg-[#0F172A] px-8 text-center font-sans text-white">
+        <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center mb-5">
+          <MapIcon size={26} className="text-cyan-300" />
+        </div>
+        <p className="text-[11px] font-black uppercase tracking-widest">
+          {filialDesconhecida ? 'Filial desconhecida' : 'Mapa sem filial'}
+        </p>
+        <p className="mt-2 text-[11px] font-medium text-white/60 leading-relaxed max-w-[280px]">
+          {filialDesconhecida
+            ? `A filial "${filial}" não existe nesta base. Volte e escolha outra no contrato para ver o perímetro, o calor e o laudo.`
+            : 'O mapa de calor abre sempre com a filial do contrato de trabalho. Volte e escolha a filial para ver o perímetro, o calor e o laudo.'}
+        </p>
+        <button
+          onClick={onBack}
+          className="mt-6 px-6 py-3 rounded-2xl bg-[#22D3EE] text-[#0F172A] text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all"
+        >
+          Voltar ao contrato
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F172A] overflow-hidden relative font-sans text-white">
       {/* Mapa Fullscreen Container */}
@@ -1192,6 +1242,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   <ShieldCheck size={10} className="text-emerald-400" />
                   <span className="text-[8px] font-bold text-emerald-400 uppercase tracking-widest">Safe</span>
                 </div>
+                {readOnly && (
+                  <div className="flex items-center space-x-1 bg-white/10 px-2 py-0.5 rounded-full border border-white/20" title="Modo só leitura: o mapa não grava nem abre edição">
+                    <Eye size={10} className="text-white/70" />
+                    <span className="text-[8px] font-bold text-white/70 uppercase tracking-widest">Só leitura</span>
+                  </div>
+                )}
                 <span className="text-[8px] font-medium text-white/40 uppercase tracking-widest">{APP_VERSION_LABEL}</span>
                 {filial && (
                   <div className="flex items-center space-x-1 bg-cyan-500/20 px-2 py-0.5 rounded-full border border-cyan-400/30" title="Filial activa do contrato de trabalho">
