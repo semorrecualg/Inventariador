@@ -1,0 +1,374 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
+  UploadCloud,
+  Loader2,
+  LogIn,
+  X
+} from 'lucide-react';
+import { DatabaseMode } from '../types';
+import { getSyncQueueLength, getUnsyncedAssetsCount } from '../services/syncService';
+import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
+import { logger } from '../utils/logger';
+
+/**
+ * «O QUE ESTÁ FEITO AINDA NÃO ESTÁ NA BASE OFICIAL»
+ * ============================================================================
+ * A conferência no campo grava no aparelho — é o desenho offline-first, e está
+ * certo. O que faltava era o operador saber, em qualquer ecrã, quantos ativos
+ * ainda não chegaram ao Supabase e ter UM botão que os enviasse sem procurar o
+ * Gestor de Sincronização.
+ *
+ * Este cartão responde a isso e aparece por cima de todas as telas depois do
+ * login (está montado no `App`, não em cada ecrã):
+ *   - BASE OFICIAL — conta os ativos pendentes deste contrato/filial e oferece
+ *     «Enviar»: o mesmo `syncFromCloud` do resto do app (envia as alterações
+ *     locais e traz o que mudou na nuvem), por isso não há um segundo caminho
+ *     de envio para divergir do primeiro.
+ *   - BASE LOCAL — modo offline para trabalhar sem dados/internet: tudo o que
+ *     é feito fica guardado no aparelho e sobe para o Supabase quando houver
+ *     rede e o operador ativar a Base Oficial. O cartão diz isso e oferece
+ *     «Ativar Base Oficial», em vez de um botão que não faria nada enquanto a
+ *     nuvem estiver desligada.
+ *
+ * NÃO consulta o perfil nem as permissões: qualquer nível de acesso vê o mesmo
+ * aviso e pode carregar no mesmo botão. A autorização de escrita continua a ser
+ * a da nuvem (RLS), não uma barreira nova do app.
+ *
+ * O cartão minimiza-se para uma pastilha (o campo tem pouco ecrã) e desaparece
+ * quando não há nada por enviar, para não tapar trabalho nenhum.
+ */
+
+/** Cadência da contagem local (mesma ordem de grandeza do selo do cabeçalho). */
+export const INTERVALO_CONTAGEM_PENDENTES_MS = 5000;
+/** Quanto tempo o «tudo na Base Oficial» fica visível antes de desaparecer. */
+export const FEEDBACK_CONCLUIDO_MS = 5000;
+
+interface NuvemPendentesCardProps {
+  /** Modo activo: BASE LOCAL (`INTERNAL`) ou BASE OFICIAL (nuvem). */
+  databaseMode: DatabaseMode;
+  /** Build com chaves do Supabase — sem elas não há Base Oficial para ligar. */
+  hasSupabase: boolean;
+  /** Envio/pull em curso (estado do `App`, partilhado com o resto do app). */
+  isSyncing: boolean;
+  /** Último erro de sincronização, quando existe. */
+  syncError?: string | null;
+  /** Envia as alterações locais e atualiza a partir da nuvem. */
+  onSync: () => void;
+  /** Sessão da nuvem ausente: sair e entrar outra vez. */
+  onReautenticar?: () => void;
+  /** Base Local activa: pedir a troca para a Base Oficial. */
+  onAtivarBaseOficial?: () => void;
+  /** Abre o Gestor de Sincronização (detalhe da fila e dos motivos). */
+  onAbrirGestor?: () => void;
+}
+
+const formatarNumero = (valor: number): string => valor.toLocaleString('pt-BR');
+
+const encurtar = (texto: string, limite = 90): string =>
+  texto.length > limite ? `${texto.slice(0, limite - 1)}…` : texto;
+
+export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
+  databaseMode,
+  hasSupabase,
+  isSyncing,
+  syncError,
+  onSync,
+  onReautenticar,
+  onAtivarBaseOficial,
+  onAbrirGestor
+}) => {
+  const [ativosPendentes, setAtivosPendentes] = useState(0);
+  const [fotosPendentes, setFotosPendentes] = useState(0);
+  const [minimizado, setMinimizado] = useState(false);
+  const [concluido, setConcluido] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [online, setOnline] = useState<boolean>(() => navigator.onLine);
+  const houveTentativaRef = useRef(false);
+  /** O envio chegou a arrancar? Distingue «terminou» de «nem começou». */
+  const envioIniciadoRef = useRef(false);
+
+  const baseOficial = databaseMode !== DatabaseMode.INTERNAL;
+  const totalPendentes = ativosPendentes + fotosPendentes;
+
+  const contar = useCallback(async (): Promise<number> => {
+    try {
+      const [ativos, fotos] = await Promise.all([
+        getUnsyncedAssetsCount(),
+        getSyncQueueLength()
+      ]);
+      setAtivosPendentes(ativos);
+      setFotosPendentes(fotos);
+      return ativos + fotos;
+    } catch (err) {
+      logger.warn('>>> [NuvemPendentes] Falha ao contar pendentes:', err);
+      return 0;
+    }
+  }, []);
+
+  useEffect(() => {
+    void contar();
+    const intervalo = setInterval(() => void contar(), INTERVALO_CONTAGEM_PENDENTES_MS);
+
+    const aoEscrever = () => void contar();
+    const aoVoltarRede = () => {
+      setOnline(true);
+      void contar();
+    };
+    const aoPerderRede = () => setOnline(false);
+
+    window.addEventListener('gbr_physical_write', aoEscrever);
+    window.addEventListener('gbr_photo_synced', aoEscrever);
+    window.addEventListener('online', aoVoltarRede);
+    window.addEventListener('offline', aoPerderRede);
+
+    return () => {
+      clearInterval(intervalo);
+      window.removeEventListener('gbr_physical_write', aoEscrever);
+      window.removeEventListener('gbr_photo_synced', aoEscrever);
+      window.removeEventListener('online', aoVoltarRede);
+      window.removeEventListener('offline', aoPerderRede);
+    };
+  }, [contar]);
+
+  /**
+   * Fim de um envio: a contagem é refeita e o cartão diz o que aconteceu. Sem
+   * isto, o operador via o botão voltar ao normal sem saber se algo subiu — e a
+   * garantia que ele pediu («tudo está na Base Oficial») ficava por confirmar.
+   */
+  useEffect(() => {
+    if (isSyncing) {
+      houveTentativaRef.current = true;
+      envioIniciadoRef.current = true;
+      return;
+    }
+    if (!houveTentativaRef.current) return;
+    houveTentativaRef.current = false;
+
+    let activo = true;
+    void (async () => {
+      const restantes = await contar();
+      if (!activo) return;
+      if (restantes === 0) {
+        setAviso(null);
+        setConcluido('Tudo na Base Oficial');
+      } else {
+        setAviso('Continua pendente — veja Detalhes para o motivo.');
+      }
+    })();
+
+    return () => {
+      activo = false;
+    };
+  }, [isSyncing, contar]);
+
+  useEffect(() => {
+    if (!concluido) return;
+    const tempo = setTimeout(() => setConcluido(null), FEEDBACK_CONCLUIDO_MS);
+    return () => clearTimeout(tempo);
+  }, [concluido]);
+
+  useEffect(() => {
+    if (!aviso) return;
+    const tempo = setTimeout(() => setAviso(null), FEEDBACK_CONCLUIDO_MS);
+    return () => clearTimeout(tempo);
+  }, [aviso]);
+
+  const posicao = { bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' } as React.CSSProperties;
+
+  if (concluido) {
+    return (
+      <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 shadow-xl">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-emerald-900">
+              {concluido}
+            </p>
+            <p className="mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide text-emerald-800/80">
+              Os ativos deste aparelho estão no Supabase.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (totalPendentes === 0) return null;
+
+  if (minimizado) {
+    return (
+      <button
+        id="nuvem-pendentes-card"
+        type="button"
+        style={posicao}
+        onClick={() => setMinimizado(false)}
+        title="Mostrar o aviso da Base Oficial"
+        className={`fixed left-3 z-[9500] flex items-center gap-1.5 rounded-full border px-3 py-2 text-[9px] font-black uppercase tracking-widest shadow-lg active:scale-95 ${
+          baseOficial
+            ? 'border-amber-300 bg-amber-50 text-amber-800'
+            : 'border-slate-300 bg-white text-slate-700'
+        }`}
+      >
+        <Cloud size={12} />
+        <span>{formatarNumero(totalPendentes)} por enviar</span>
+      </button>
+    );
+  }
+
+  const faltaSessao = !!syncError && pareceFaltaDeSessao(syncError);
+  const destino = baseOficial ? 'para a Base Oficial' : 'guardados aqui';
+  // Sem ativos mas com fotos na fila (os dados subiram, as imagens não) o
+  // título tem de falar das fotos — «0 ativos» não diria nada de útil.
+  const titulo = ativosPendentes === 0
+    ? `${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'} ${destino}`
+    : `${formatarNumero(ativosPendentes)} ${ativosPendentes === 1 ? 'ativo' : 'ativos'} ${destino}`;
+
+  const detalheFotos = ativosPendentes > 0 && fotosPendentes > 0
+    ? ` + ${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'}`
+    : '';
+
+  // O subtítulo é a resposta à dúvida «onde isto vai parar?»: muda com o modo e
+  // com o estado da rede/sessão, em vez de repetir sempre a mesma frase.
+  const subtitulo = !baseOficial
+    ? 'Base Local (offline): tudo fica guardado neste aparelho e sobe para a Base Oficial quando tiver internet e ativar o modo oficial.'
+    : faltaSessao
+      ? 'Sem sessão da nuvem neste aparelho — entre de novo para enviar.'
+      : syncError
+        ? encurtar(syncError)
+        : aviso
+          ? aviso
+          : !online
+            ? 'Sem rede — os ativos ficam guardados e sobem quando o sinal voltar.'
+            : `Feito neste aparelho e ainda fora do Supabase${detalheFotos}.`;
+
+  const acaoLabel = faltaSessao
+    ? 'Entrar'
+    : !baseOficial
+      ? 'Ativar Base Oficial'
+      : isSyncing
+        ? 'A enviar…'
+        : 'Enviar';
+
+  const acaoDesativada = faltaSessao
+    ? !onReautenticar
+    : !baseOficial
+      ? !hasSupabase || isSyncing || !onAtivarBaseOficial
+      : isSyncing || !online;
+
+  const aoAcionar = () => {
+    if (faltaSessao) {
+      onReautenticar?.();
+      return;
+    }
+    if (!baseOficial) {
+      onAtivarBaseOficial?.();
+      return;
+    }
+    setAviso(null);
+    envioIniciadoRef.current = false;
+    onSync();
+
+    // O `syncFromCloud` recusa em silêncio quando não há filial resolvida ou o
+    // aparelho está blindado: sem esta verificação o operador carregava em
+    // «Enviar» e nada acontecia. Se o envio não arrancou, o cartão di-lo.
+    setTimeout(() => {
+      if (envioIniciadoRef.current) return;
+      void (async () => {
+        const restantes = await contar();
+        if (restantes > 0) {
+          setAviso('Nada foi enviado — confirme a unidade de trabalho ou abra Detalhes.');
+        }
+      })();
+    }, 2500);
+  };
+
+  const cores = faltaSessao || syncError
+    ? {
+        caixa: 'border-red-200 bg-red-50',
+        icone: 'bg-red-100 text-red-600',
+        titulo: 'text-red-900',
+        sub: 'text-red-700/80',
+        botao: 'bg-red-600 text-white shadow-red-600/20'
+      }
+    : baseOficial
+      ? {
+          caixa: 'border-amber-300 bg-amber-50',
+          icone: 'bg-amber-100 text-amber-700',
+          titulo: 'text-amber-900',
+          sub: 'text-amber-800/80',
+          botao: 'bg-amber-600 text-white shadow-amber-600/20'
+        }
+      : {
+          caixa: 'border-slate-300 bg-white',
+          icone: 'bg-slate-100 text-slate-600',
+          titulo: 'text-slate-800',
+          sub: 'text-slate-500',
+          botao: 'bg-slate-800 text-white shadow-slate-800/20'
+        };
+
+  return (
+    <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
+      <div className={`rounded-2xl border px-3 py-2.5 shadow-xl ${cores.caixa}`}>
+        <div className="flex items-start gap-2.5">
+          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${cores.icone}`}>
+            {isSyncing ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : faltaSessao || syncError ? (
+              <AlertTriangle size={18} />
+            ) : baseOficial ? (
+              <UploadCloud size={18} />
+            ) : (
+              <Cloud size={18} />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className={`text-[10px] font-black uppercase leading-tight tracking-wider ${cores.titulo}`}>
+              {titulo}
+            </p>
+            <p className={`mt-0.5 line-clamp-2 text-[8px] font-bold uppercase leading-tight tracking-wide ${cores.sub}`}>
+              {subtitulo}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMinimizado(true)}
+            aria-label="Minimizar aviso da nuvem"
+            className="-mr-1 -mt-1 rounded-lg p-1.5 text-slate-400 active:scale-90"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            id="nuvem-acao-btn"
+            type="button"
+            onClick={aoAcionar}
+            disabled={acaoDesativada}
+            title={!baseOficial && !hasSupabase ? 'Este build não tem as chaves do Supabase.' : subtitulo}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[9px] font-black uppercase tracking-widest shadow-md transition-all active:scale-[0.98] disabled:opacity-40 ${cores.botao}`}
+          >
+            {faltaSessao ? <LogIn size={12} /> : isSyncing ? <Loader2 size={12} className="animate-spin" /> : <UploadCloud size={12} />}
+            <span>{acaoLabel}</span>
+          </button>
+          {onAbrirGestor && (
+            <button
+              type="button"
+              onClick={onAbrirGestor}
+              className="rounded-xl border border-slate-200 bg-white/70 px-3 py-2.5 text-[9px] font-black uppercase tracking-widest text-slate-500 active:scale-95"
+            >
+              Detalhes
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default NuvemPendentesCard;

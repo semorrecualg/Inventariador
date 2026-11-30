@@ -4,11 +4,11 @@
  * A rota `/db-manager` tinha o regresso FIXO em
  * `pushScreen(AppScreen.MODULE_SELECTION)`: sair do Gestor de Base caía sempre
  * na tela legada `/modules` («Selecione o módulo de trabalho»), fora da trilha
- * única (contrato → hub → PAINEL COMPLETO) e em círculo para o auditor, cuja
+ * única (contrato → hub → PAINEL DE CONTROLE) e em círculo para o auditor, cuja
  * `UNIT_SELECTION` é rebatida para o contrato pelo RouteGuard.
  *
  * Regra agora (uma só, `historicoAposVoltar`):
- *   - com histórico → recua um passo e devolve o PAINEL COMPLETO de onde veio;
+ *   - com histórico → recua um passo e devolve o PAINEL DE CONTROLE de onde veio;
  *   - sem histórico → ancora no CONTRATO DE TRABALHO;
  *   - `/modules` deixa de ser destino de «Voltar».
  */
@@ -25,7 +25,7 @@ const DB_MGR = ler('../screens/DatabaseManagerScreen.tsx');
 const LOAD_HISTORY = ler('../screens/LoadHistoryScreen.tsx');
 
 describe('«Voltar» do Gestor de Base', () => {
-  it('com histórico recua um passo — devolve o PAINEL COMPLETO de onde se veio', () => {
+  it('com histórico recua um passo — devolve o PAINEL DE CONTROLE de onde se veio', () => {
     const pilha = [
       AppScreen.LOGIN,
       AppScreen.WORK_CONTEXT_SELECTION,
@@ -63,7 +63,7 @@ describe('«Voltar» do Gestor de Base', () => {
     expect(pop![0]).not.toContain('AppScreen.MODULE_SELECTION');
   });
 
-  it('os fallbacks internos das sub-telas do PAINEL COMPLETO apontam para a mesma raiz', () => {
+  it('os fallbacks internos das sub-telas do PAINEL DE CONTROLE apontam para a mesma raiz', () => {
     for (const fonte of [DB_MGR, LOAD_HISTORY]) {
       expect(fonte).toContain('VOLTAR_SEM_HISTORICO');
       expect(fonte).not.toContain('AppScreen.MODULE_SELECTION');

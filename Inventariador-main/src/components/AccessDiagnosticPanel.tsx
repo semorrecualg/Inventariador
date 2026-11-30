@@ -1,5 +1,5 @@
 // ============================================================================
-// AccessDiagnosticPanel.tsx — «DIAGNÓSTICO DE ACESSO» do PAINEL COMPLETO.
+// AccessDiagnosticPanel.tsx — «DIAGNÓSTICO DE ACESSO» do PAINEL DE CONTROLE.
 //
 // Responde, sem devtools e ao telefone, à pergunta que custou o incidente:
 // «as filiais vêm da base local, da nuvem, da cache ou de nenhum lado — e a
