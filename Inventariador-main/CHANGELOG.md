@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o Scanner rearma a câmara quando não há recorte (A9b)
+
+- `Scanner`: três quadros **seguidos** sem recorte (`noRegion`) rearmam a câmara
+  uma vez. Recorte ausente não é enquadramento — o ZXing não recebe imagem e
+  apontar melhor não resolve —, por isso é o único motivo de diagnóstico que
+  desencadeia acção.
+- O rearme é   **de série, não de ciclo**: seis quadros seguidos continuam a valer
+  um só reinício, e uma leitura confirmada repõe a contagem para que uma série
+  nova possa voltar a rearmar. Pausa, segundo plano e inatividade não consomem o
+  rearme.
+- `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: têm
+  recorte, e o problema é do operador. A regra do A9 fica intacta.
+- `docs/TELA_INVENTARIO.md` § 3.2 passa a listar **duas** recuperações
+  automáticas: a de arranque (A9) e a de `noRegion` (A9b).
+- Provas: `scannerRearmeSemRecorte` (5: dois quadros não reiniciam, três
+  reiniciam uma vez, série longa sem ciclo, leitura pelo meio repõe a contagem,
+  série nova volta a rearmar).
+
 ### Adicionado — o diagnóstico de leitura agregado no Gestor de Base
 
 - **Gestor de Base** (`DatabaseManagerScreen`): painel «Diagnóstico de Leitura

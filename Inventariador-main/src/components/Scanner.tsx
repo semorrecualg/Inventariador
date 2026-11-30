@@ -86,6 +86,10 @@ const REPEAT_SCAN_GUARD_MS = 2000;
  */
 const RESCAN_MAX_ATTEMPTS = 3;
 const RESCAN_DELAY_MS = 1500;
+// A9b — quadros seguidos SEM recorte que justificam rearmar o pipeline uma vez.
+// Não é o mesmo que «não descodificou»: sem recorte o ZXing não recebe imagem,
+// por isso insistir no enquadramento não resolve.
+const NO_REGION_REARM_THRESHOLD = 3;
 
 const Scanner: React.FC<ScannerProps> = ({ 
   mode, 
@@ -161,6 +165,9 @@ const Scanner: React.FC<ScannerProps> = ({
   const rescanAttemptsRef = useRef(0);
   const rescanTimerRef = useRef<NodeJS.Timeout | null>(null);
   const startScannerRef = useRef<() => Promise<void>>(async () => {});
+  // A9b — série de quadros sem recorte e a trava de «já rearmou nesta série».
+  const noRegionStreakRef = useRef(0);
+  const noRegionRearmedRef = useRef(false);
   const isPausedRef = useRef(isPaused);
   const isTabHiddenRef = useRef(isTabHidden);
   useEffect(() => {
@@ -419,6 +426,29 @@ const Scanner: React.FC<ScannerProps> = ({
       });
       recordScanAttempt(attempt);
       setLastScanAttempt(attempt);
+
+      // `decodeFailed` e `regionTooSmall` têm recorte: o problema é
+      // enquadramento ou zoom, do operador — não se reinicia a câmara.
+      if (attempt.outcome !== 'noRegion') {
+        noRegionStreakRef.current = 0;
+        noRegionRearmedRef.current = false;
+        return;
+      }
+
+      // A9b — sem recorte não há imagem para o ZXing: o pipeline está partido,
+      // não a pontaria. Rearma-se uma vez por série (nunca em ciclo).
+      noRegionStreakRef.current += 1;
+      if (noRegionStreakRef.current < NO_REGION_REARM_THRESHOLD) return;
+      if (noRegionRearmedRef.current) return;
+      // Pausado, em segundo plano ou inativo: rearmar agora gastaria sensor
+      // para nada. A trava fica em aberto para a próxima tentativa.
+      if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
+
+      noRegionRearmedRef.current = true;
+      logger.warn(
+        `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
+      );
+      void stopScannerRef.current().then(() => startScannerRef.current());
     },
     [mode, batterySaver]
   );
@@ -548,6 +578,10 @@ const Scanner: React.FC<ScannerProps> = ({
         if (isRepeat) return;
         lastReadRef.current = { text: decodedText, at: now };
         isHandlingScanRef.current = true;
+        // A9b — leitura confirmada prova que há recorte: a série sem recorte
+        // terminou e uma próxima pode voltar a rearmar.
+        noRegionStreakRef.current = 0;
+        noRegionRearmedRef.current = false;
 
         resetInactivityTimeout();
 

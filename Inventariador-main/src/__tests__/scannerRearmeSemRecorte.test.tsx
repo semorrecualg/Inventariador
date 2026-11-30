@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+// src/__tests__/scannerRearmeSemRecorte.test.tsx
+//
+// A9b — rearmar a leitura quando o pipeline está SEM RECORTE.
+//
+// O A9 fixou uma fronteira: `decodeFailed` é do operador (enquadramento) e não
+// reinicia a câmara. `noRegion` é outra coisa: não há recorte nenhum (arranque a
+// meio, viewfinder a 0 px, região pedida antes do vídeo ter dimensões). Nesse
+// caso o operador pode apontar bem e o ZXing nunca recebe imagem — reiniciar o
+// pipeline uma vez é legítimo.
+//
+// Contrato fixado aqui:
+// - 3 `noRegion` seguidos → um reinício da câmara (stop + start), uma só vez;
+// - nunca em ciclo: uma série longa de `noRegion` continua a valer um reinício;
+// - uma leitura confirmada repõe a contagem — e uma série nova pode rearmar;
+// - `decodeFailed` continua a não reiniciar nada (só o `noRegion` arma).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React from 'react';
+import { render, act, cleanup } from '@testing-library/react';
+import Scanner from '../components/Scanner';
+import { ScannerMode } from '../types';
+import { recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
+
+const fake = vi.hoisted(() => ({
+  starts: 0,
+  success: [] as ((text: string) => Promise<void> | void)[],
+  failures: [] as (() => void)[],
+  region: null as { x: number; y: number; width: number; height: number } | null
+}));
+
+vi.mock('html5-qrcode', () => {
+  class FakeHtml5Qrcode {
+    static getCameras = vi.fn(async () => []);
+
+    qrRegion?: { x: number; y: number; width: number; height: number };
+
+    constructor() {
+      if (fake.region) this.qrRegion = { ...fake.region };
+    }
+
+    start = vi.fn(
+      async (
+        _camera: unknown,
+        _config: unknown,
+        onSuccess: (text: string) => Promise<void> | void,
+        onFailure?: () => void
+      ) => {
+        fake.starts += 1;
+        fake.success.push(onSuccess);
+        if (onFailure) fake.failures.push(onFailure);
+      }
+    );
+
+    stop = vi.fn(async () => {});
+  }
+
+  return {
+    Html5Qrcode: FakeHtml5Qrcode,
+    Html5QrcodeSupportedFormats: {
+      QR_CODE: 0,
+      CODE_128: 1,
+      EAN_13: 2,
+      EAN_8: 3,
+      CODE_39: 4,
+      UPC_A: 5,
+      UPC_E: 6
+    }
+  };
+});
+
+vi.mock('../utils/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
+}));
+
+vi.mock('../utils/scanFeedback', () => ({ playScanFeedback: vi.fn() }));
+
+const scanner = () =>
+  render(<Scanner mode={ScannerMode.BARCODE} onScan={vi.fn(async () => {})} onClose={vi.fn()} />);
+
+const flush = async (ms = 1600) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+/** Quadro sem descodificação: com `region` nula, o motivo é `noRegion`. */
+const semRecorte = async () => {
+  const onFailure = fake.failures[fake.failures.length - 1];
+  expect(onFailure).toBeTypeOf('function');
+  await act(async () => {
+    onFailure();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+/** Leitura confirmada: prova que há região e o pipeline está vivo. */
+const leu = async (text = '7891234567890') => {
+  const onSuccess = fake.success[fake.success.length - 1];
+  expect(onSuccess).toBeTypeOf('function');
+  await act(async () => {
+    await onSuccess(text);
+    await vi.advanceTimersByTimeAsync(10);
+  });
+};
+
+const serie = async (n: number) => {
+  for (let i = 0; i < n; i += 1) {
+    await semRecorte();
+  }
+  await flush();
+};
+
+beforeEach(() => {
+  resetScanDiagnostics();
+  fake.starts = 0;
+  fake.success.length = 0;
+  fake.failures.length = 0;
+  // Sem região: é o estado em que o html5-qrcode ainda não expôs `qrRegion`.
+  fake.region = null;
+  vi.useFakeTimers();
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: { getUserMedia: vi.fn() },
+    configurable: true
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('Scanner — rearme por falta de recorte (A9b)', () => {
+  it('dois quadros sem recorte não reiniciam a câmara', async () => {
+    scanner();
+    await flush();
+    expect(fake.starts).toBe(1);
+
+    await serie(2);
+
+    expect(fake.starts).toBe(1);
+  });
+
+  it('três quadros sem recorte seguidos reiniciam a câmara uma vez', async () => {
+    scanner();
+    await flush();
+
+    await serie(3);
+
+    expect(fake.starts).toBe(2);
+    // O diagnóstico continua a registar o motivo: o rearme não o substitui.
+    expect(recentScanAttempts().filter(a => a.outcome === 'noRegion')).toHaveLength(3);
+  });
+
+  it('uma série longa não entra em ciclo: um reinício, não seis', async () => {
+    scanner();
+    await flush();
+
+    await serie(6);
+
+    expect(fake.starts).toBe(2);
+  });
+
+  it('uma leitura confirmada pelo meio repõe a contagem', async () => {
+    scanner();
+    await flush();
+
+    await serie(2);
+    await leu();
+    await serie(2);
+
+    expect(fake.starts).toBe(1);
+  });
+
+  it('depois de um rearme, uma série nova volta a poder rearmar', async () => {
+    scanner();
+    await flush();
+
+    await serie(3);
+    expect(fake.starts).toBe(2);
+
+    await leu();
+    await serie(3);
+
+    expect(fake.starts).toBe(3);
+  });
+});
