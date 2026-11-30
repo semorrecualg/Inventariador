@@ -150,6 +150,18 @@ export const describeScanAttempt = (attempt: ScanAttempt): string => {
 
 export const recentScanAttempts = (): readonly ScanAttempt[] => [..._ring];
 
+// A9b — quantos rearmes por falta de recorte esta sessão já gastou. O limiar de
+// 3 quadros é uma escolha, não uma medição: este contador é o que a torna
+// medível em campo (o painel do Gestor de Base mostra-o).
+let _noRegionRearms = 0;
+
+export const recordNoRegionRearm = (): void => {
+  _noRegionRearms += 1;
+};
+
+export const noRegionRearmCount = (): number => _noRegionRearms;
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
+  _noRegionRearms = 0;
 };

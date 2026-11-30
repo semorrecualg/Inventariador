@@ -19,7 +19,7 @@ import React from 'react';
 import { render, act, cleanup } from '@testing-library/react';
 import Scanner from '../components/Scanner';
 import { ScannerMode } from '../types';
-import { recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
+import { noRegionRearmCount, recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
 
 const fake = vi.hoisted(() => ({
   starts: 0,
@@ -169,6 +169,18 @@ describe('Scanner — rearme por falta de recorte (A9b)', () => {
     await serie(2);
 
     expect(fake.starts).toBe(1);
+  });
+
+  it('conta o rearme no diagnóstico, para o limiar de 3 poder ser medido', async () => {
+    scanner();
+    await flush();
+    expect(noRegionRearmCount()).toBe(0);
+
+    await serie(3);
+
+    // O painel do Gestor de Base lê este contador: sem ele, o limiar de 3 nunca
+    // teria dados de campo.
+    expect(noRegionRearmCount()).toBe(1);
   });
 
   it('depois de um rearme, uma série nova volta a poder rearmar', async () => {

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — contador de rearmes por falta de recorte
+
+- `utils/scanDiagnostics`: `recordNoRegionRearm()` e `noRegionRearmCount()` —
+  contador **da sessão** dos rearmes do A9b, limpo pelo `resetScanDiagnostics()`
+  (o mesmo que limpa o ring, no arranque da sessão de inventário).
+- `Scanner`: cada rearme por `noRegion` incrementa o contador antes de rearmar.
+- Painel do Gestor de Base (A1b): mostra «Rearmes por falta de recorte: N ·
+  dispara ao 3.º quadro seguido sem recorte», para o limiar de 3 deixar de ser
+  uma escolha sem dados. O «Limpar» do painel repõe o contador.
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta o contador.
+- Provas: `scanDiagnosticsRearme` (3: conta cada rearme, reset volta a zero, não
+  mexe no ring), mais 2 no painel (mostra o contador, «Limpar» repõe) e 1 no
+  Scanner (o rearme do A9b incrementa-o).
+
 ### Alterado — o Scanner rearma a câmara quando não há recorte (A9b)
 
 - `Scanner`: três quadros **seguidos** sem recorte (`noRegion`) rearmam a câmara

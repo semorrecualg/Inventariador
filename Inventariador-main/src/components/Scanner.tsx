@@ -19,6 +19,7 @@ import {
   classifyScanAttempt,
   describeScanAttempt,
   recentScanAttempts,
+  recordNoRegionRearm,
   recordScanAttempt,
   ScanAttempt
 } from '../utils/scanDiagnostics';
@@ -445,6 +446,8 @@ const Scanner: React.FC<ScannerProps> = ({
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
 
       noRegionRearmedRef.current = true;
+      // Contador de sessão: é o que dá dados de campo sobre o limiar de 3.
+      recordNoRegionRearm();
       logger.warn(
         `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
       );

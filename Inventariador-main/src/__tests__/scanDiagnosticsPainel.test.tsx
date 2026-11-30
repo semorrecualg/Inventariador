@@ -10,7 +10,9 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import ScanDiagnosticsPanel from '../components/ScanDiagnosticsPanel';
 import {
   classifyScanAttempt,
+  noRegionRearmCount,
   recentScanAttempts,
+  recordNoRegionRearm,
   recordScanAttempt,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
@@ -76,6 +78,25 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
 
     expect(recentScanAttempts()).toEqual([]);
     expect(screen.getByText('Sem tentativas nesta sessão')).toBeTruthy();
+  });
+
+  it('mostra o contador de rearmes por falta de recorte', () => {
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Rearmes por falta de recorte: 2/)).toBeTruthy();
+  });
+
+  it('«Limpar» também repõe o contador de rearmes', () => {
+    recordNoRegionRearm();
+    render(<ScanDiagnosticsPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: /limpar/i }));
+
+    expect(noRegionRearmCount()).toBe(0);
+    expect(screen.getByText(/Rearmes por falta de recorte: 0/)).toBeTruthy();
   });
 
   it('o painel não escreve nada em storage', () => {
