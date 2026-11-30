@@ -1,5 +1,5 @@
-# Dependencies
-node_modules/
+# Dependencies (sem barra: apanha também o link node_modules das worktrees)
+node_modules
 .pnp
 .pnp.js
 
