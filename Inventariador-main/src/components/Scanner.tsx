@@ -476,15 +476,6 @@ const Scanner: React.FC<ScannerProps> = ({
           await onScanRef.current(decodedText);
 
           // FEEDBACK CONFIRMADO PELO BANCO
-          recordScanAttempt(
-            classifyScanAttempt({
-              region: (scannerRef.current as unknown as { qrRegion?: unknown } | null)?.qrRegion ?? undefined,
-              mode: mode === ScannerMode.QRCODE ? 'QRCODE' : 'BARCODE',
-              profile: batterySaver ? 'saver' : 'performance',
-              decodeFps: batterySaver ? 8 : 10,
-              decoded: true
-            })
-          );
           playBeep();
           setIsFlashing(true);
           setShowSuccess(true);
