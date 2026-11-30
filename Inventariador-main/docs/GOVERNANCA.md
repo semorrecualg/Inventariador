@@ -208,6 +208,12 @@ a palavra solta noutro ponto da linha não isenta nada.
 
 `verify:governanca` checa, em sequência: estrutura do repo → **versão do `package.json`
 com entrada no `CHANGELOG.md`** (falha se faltar — governança § 9.1) →
+
+**Topologia do PAINEL DE CONTROLE** (`topologiaPainelCongelada`, 2 testes
+no passo de testes do CI): o overlay contém exatamente estes botões — 15
+na vista completa, 2 na do auditor. Mover, duplicar ou acrescentar um botão
+falha (controle negativo com botão intruso feito à mão no PR). É este o
+portão automático da decisão de produto (o que vive onde).
 branch/limpeza/fast-forward vs `origin/main` → presença das variáveis → REST + AUTH do
 Supabase → tabelas essenciais.
 **Nunca imprime valores de chaves**, apenas presença.
