@@ -56,7 +56,13 @@ no computador e envie o APK para o telemóvel por WhatsApp, e-mail ou cabo.
 
 ## 3. Instalar no telemóvel
 
-1. Toque no ficheiro `.apk` (se veio num `.zip`, extraia primeiro).
+1. **Extraia o `.zip` primeiro.** O GitHub entrega um `.zip`; o Android **não**
+   instala de dentro dele. No gestor de ficheiros, toque sem soltar no `.zip` →
+   **Extrair** → confirme a pasta de destino (por exemplo **Download**).
+   Depois abra a pasta extraída e toque no `.apk` que está lá dentro.
+   Se tocar no `.apk` enquanto o ecrã mostra o **conteúdo do `.zip`** (o título
+   do ecrã termina em `.zip`), o telemóvel responde **“Ocorreu um problema ao
+   analisar o pacote”** — o instalador recebe um ficheiro que não consegue ler.
 2. O Android avisa que a app não é da Play Store. Toque em **Configurações** e
    ligue **“Permitir desta fonte”** para o app de onde abriu o ficheiro
    (Arquivos, Chrome, WhatsApp…).
@@ -90,6 +96,7 @@ não se repete.
 | O que aparece | O que significa | O que fazer |
 |---|---|---|
 | “App não instalado” | assinatura diferente da versão que está no telemóvel | desinstalar a antiga (ponto 4) e instalar de novo |
+| “Ocorreu um problema ao analisar o pacote” | o `.apk` está a ser instalado de dentro da janela do `.zip`, ou a cópia ficou incompleta | extrair o `.zip` para uma pasta (**Download**) e instalar o `.apk` de lá; se continuar, comparar o tamanho do ficheiro com o **Tamanho (bytes)** do resumo do run e copiar de novo por cabo USB |
 | “Fonte desconhecida bloqueada” | o Android não permite instalar fora da Play Store | ligar “Permitir desta fonte” nas configurações |
 | O comentário `/apk` não gerou nada | quem comentou não tem permissão de escrita | pedir a um administrador do projeto |
 | O build ficou vermelho (❌) | alguma verificação falhou | abrir o run e ler a última linha vermelha; o motivo está escrito em português |
@@ -117,5 +124,5 @@ não se repete.
 ## 7. Resumo em uma linha
 
 > Pedir: comentar `/apk` no pull request. Baixar: Artifacts → `gbr-kardek-apk`.
-> Instalar: tocar no ficheiro e permitir a fonte. Na primeira vez desta versão,
-> sincronizar → desinstalar → instalar.
+> Instalar: extrair o `.zip`, tocar no `.apk` extraído e permitir a fonte. Na
+> primeira vez desta versão, sincronizar → desinstalar → instalar.
