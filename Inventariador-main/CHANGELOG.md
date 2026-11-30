@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — guarda de filial no destino do MAPA DE CALOR
+
+- Sem `filial` — ou com filial fora de `filiaisConhecidas`
+  (`inventory.companies`) — o mapa mostra o aviso (**Mapa sem filial** ou
+  **Filial desconhecida**) com **Voltar ao contrato** em vez de abrir vazio
+  em silêncio; o MapLibre nem inicializa. Lista vazia não bloqueia (base
+  ainda a carregar). O `App` passa sempre a unidade ativa mais as conhecidas.
+- Provas: `mapaFilialGuard` (6: sem filial há aviso e o mapa nem constrói;
+  com filial abre normal; desconhecida tem aviso próprio; lista vazia não
+  bloqueia; `#/map` move o estado para a tela guardada; App passa unidade
+  ativa e conhecidas).
+
 ### Adicionado — modo só leitura do MAPA DE CALOR
 
 - O mapa aberto pelo hub entra com `mapReadOnly` (além do
