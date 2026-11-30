@@ -23,8 +23,14 @@ vi.hoisted(() => {
 
 const upsert = vi.fn();
 // Guarda «exclusão vence a subida»: mockada para não ir à rede (nada apagado).
-const { fetchCloudDeletedKeys } = vi.hoisted(() => ({ fetchCloudDeletedKeys: vi.fn() }));
+const { fetchCloudDeletedKeys, fetchCloudConflictRows } = vi.hoisted(() => ({
+  fetchCloudDeletedKeys: vi.fn(),
+  fetchCloudConflictRows: vi.fn()
+}));
 fetchCloudDeletedKeys.mockResolvedValue(new Set<string>());
+// Conflito por campo: a nuvem não devolve linha nenhuma — o envio é o de
+// sempre. Sem este stub a leitura real iria à rede em cada ciclo.
+fetchCloudConflictRows.mockResolvedValue(new Map<string, Record<string, unknown>>());
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: vi.fn(() => true) }
@@ -32,18 +38,30 @@ vi.mock('@capacitor/core', () => ({
 
 vi.mock('../services/supabaseService', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/supabaseService')>();
+  // A leitura do papel no 42501 usa o cliente real do módulo (o stub abaixo só
+  // substitui o `from`). Com sessão, um 42501 é recusa de dados — o que este
+  // ficheiro mede — e não falta de sessão (essa tem teste próprio).
+  const auth = actual.supabase.auth as unknown as { getSession: () => Promise<unknown> };
+  vi.spyOn(auth, 'getSession').mockResolvedValue({
+    data: { session: { access_token: 'jwt-válido', user: { email: 'semorr@gmail.com' } } },
+    error: null
+  } as never);
   return {
     ...actual,
     supabase: {
       from: () => ({ upsert: (...args: unknown[]) => upsert(...args) })
     },
     fetchCloudDeletedKeys,
-    registerCampaignSyncQueueDelegate: vi.fn()
+    fetchCloudConflictRows,
+    registerCampaignSyncQueueDelegate: vi.fn(),
+    // Sessão da nuvem: tem teste próprio (sessaoNuvemEnvio). Aqui o alvo é a
+    // janela da trilha, que corre como utilizador autenticado.
+    garantirSessaoNuvemParaEnvio: vi.fn(async () => {})
   };
 });
 
 import { db } from '../services/sqliteService';
-import { processDataSyncQueue } from '../services/syncService';
+import { processDataSyncQueue as drenarFilaReal } from '../services/syncService';
 import { inicioDoDiaDaFalha } from '../utils/syncFalha';
 
 const RLS_ERROR = { code: '42501', message: 'new row violates row-level security policy' };
@@ -75,13 +93,27 @@ const failureLogs = () =>
 const exceptionLogs = () =>
   db.audit_logs.filter((log) => log.acao === 'SYNC_RECORD_EXCEPTION').toArray();
 
+/**
+ * Os ciclos destes testes correm em milissegundos; na produção distam 60 s. O
+ * recuo da outbox (`next_attempt_at`) é tempo real, por isso cada chamada aqui
+ * simula o ciclo seguinte recuando o prazo dos envelopes ao passado. Sem isto
+ * os ciclos seguintes saltavam o registo e não se media a janela da trilha.
+ */
+const processDataSyncQueue = async () => {
+  const entradas = await db.sync_outbox.toArray();
+  if (entradas.length > 0) {
+    await db.sync_outbox.bulkPut(entradas.map((entrada) => ({ ...entrada, next_attempt_at: 0 })));
+  }
+  return drenarFilaReal();
+};
+
 beforeEach(async () => {
   upsert.mockReset();
   upsert.mockResolvedValue({ error: RLS_ERROR });
   await db.local_assets.clear();
   await db.ativos.clear();
-  await db.assets.clear();
   await db.audit_logs.clear();
+  await db.sync_outbox.clear();
   localStorage.setItem('gbr_user_session', JSON.stringify({ id: 'u-1', email: 'semorr@gmail.com', tenantid: 'CICOPAL' }));
   localStorage.removeItem('filial');
   sessionStorage.setItem('filial', '010101 CICOPAL GO');

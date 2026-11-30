@@ -22,7 +22,12 @@ import * as turf from '@turf/turf';
 import BackButton from './BackButton';
 import type { NavigationParams, UnitConfig, User } from '../types';
 import { AppModule, AppScreen, DatabaseMode } from '../types';
-import { isAdminUser } from '../services/rbacService';
+import {
+  canAdministrarBase,
+  canOpenGestaoManutencao,
+  canOpenGestorBase,
+  canSeeLiberacaoUnidade
+} from '../utils/gestaoBaseGuards';
 import { canonicalRole, isFieldAuditorRole } from '../utils/roles';
 import { readVirtualSnapshot } from '../services/localDbService';
 import { db, type DexieAsset } from '../services/sqliteService';
@@ -42,7 +47,7 @@ import {
   normalizeWorkTenant,
   normalizeWorkFilial
 } from '../utils/workContextUtils';
-import { canAccessDatabaseManager, isAdminEmail } from '../utils/authUtils';
+import { isAdminEmail } from '../utils/authUtils';
 import {
   describeUnitReleaseMissing,
   readUnitRelease,
@@ -162,7 +167,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
   // DONO GLOBAL (admin sem contrato no perfil): o contrato vem da BASE — o
   // tenantid é a primeira coluna dos ativos. Liberado somente pelo gate
   // administrativo; um usuário comum nunca vê os contratos de outros clientes.
-  const isGlobalAdmin = !activeGroup && canAccessDatabaseManager(user);
+  const isGlobalAdmin = !activeGroup && canOpenGestorBase(user);
   const [baseContracts, setBaseContracts] = useState<ContractSummary[]>([]);
   const [manualTenant, setManualTenant] = useState(preselectedTenant);
 
@@ -382,13 +387,11 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
   };
 
   const isAuditor = isFieldAuditorRole(user.role);
-  // AUDITOR DE CAMPO: quem não administra a unidade. O admin/master configura a
-  // unidade (âncora + campanha) e libera o inventário — para ele esta tela não
-  // muda nada.
-  const isAuditorOnly = isAuditor && !canAccessDatabaseManager(user);
+  // Regra única da GESTÃO DA BASE (`src/utils/gestaoBaseGuards.ts`):
+  // `isAdmin` ≡ pode abrir a Gestão e Manutenção (Trilha A).
   // ADMIN/MASTER: dono das liberações. Nesta tela ele vê o estado da unidade
   // (âncora + campanha) e o cadastro de acessos, sem sair do contrato.
-  const isAdmin = isAdminUser(user);
+  const isAdmin = canOpenGestaoManutencao(user);
 
   const baseFiliais = useMemo(() => {
     const tenant = normalizeWorkTenant(selectedTenant);
@@ -438,7 +441,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
   // pelo administrador. Unidade sem as duas NÃO entra no inventário de campo.
   // O auditor vê como trava; o admin vê como pendência a configurar (sem trava,
   // ele é quem entra na Unidade Operacional para resolver).
-  const showRelease = isAuditorOnly || isAdmin;
+  const showRelease = canSeeLiberacaoUnidade(user);
   const releaseOf = (filial: string) =>
     showRelease && filial ? readUnitRelease(unitRelease, selectedTenant, filial) : null;
   // Chave EXATA do contrato: a leitura acima é tolerante e atravessa contratos
@@ -484,7 +487,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
   // Sem filial NENHUMA na lista não há escolha a fazer: bloquear aqui fechava a
   // porta (o aviso prometia a Unidade Operacional na tela seguinte). Quem
   // administra segue para lá; o auditor continua bloqueado.
-  const podeAdministrar = canAccessDatabaseManager(user);
+  const podeAdministrar = canAdministrarBase(user);
   const semFiliaisNaLista = filialOptionsView.length === 0;
   const canProceed =
     !!selectedTenant &&
@@ -1044,10 +1047,12 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
 
             {/* LIBERAÇÕES · ADMIN/MASTER — uma única entrada. As ferramentas
                 (acessos, filiais, campanhas, campos, QR, base, cargas, licenças,
-                integridade, fotos e Protheus) vivem no PAINEL COMPLETO do hub;
-                manter a lista aqui duplicava cada botão sem acrescentar nenhuma
-                regra. A exceção é a liberação da unidade (âncora + campanha),
-                configurada pelos botões de cada cartão, logo acima. */}
+                integridade, fotos e Protheus) vivem no PAINEL DE CONTROLE do
+                hub — o overlay abre com o mesmo nome, para se perceber que é
+                o mesmo sítio; manter a lista aqui duplicava cada botão sem
+                acrescentar nenhuma regra. A exceção é a liberação da unidade
+                (âncora + campanha), configurada pelos botões de cada cartão,
+                logo acima. */}
             {isAdmin && (
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-widest text-ink-muted mb-2">
@@ -1065,10 +1070,10 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                     </div>
                     <div className="min-w-0 text-left">
                       <p className="text-[13px] font-black uppercase tracking-wide text-ink">
-                        Painel completo
+                        PAINEL DE CONTROLE
                       </p>
                       <p className="text-[8px] font-bold uppercase tracking-widest text-ink-muted">
-                        Integridade, fotos, Protheus e demais liberações
+                        Gestão da base, sincronização, backup e liberações
                       </p>
                     </div>
                   </div>

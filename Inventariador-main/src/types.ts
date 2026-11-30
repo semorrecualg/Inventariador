@@ -352,9 +352,19 @@ export interface CampaignSnapshot {
  */
 export type CampaignOpenIntent = 'CREATE' | 'OPEN';
 
+/**
+ * Modo de leitura do mapa de calor (`AssetMap`). `ADDRESS` desenha o
+ * perímetro do endereço a partir do GPS dos ativos conferidos.
+ */
+export type MapHeatmapMode = 'ADDRESS' | 'DENSITY' | 'VALUE' | 'AREA' | 'GRID';
+
 export interface NavigationParams {
   assets?: Asset[];
   unitName?: string;
+  /** Modo inicial do mapa de calor; o cartão MAPA DE CALOR do hub pede `ADDRESS`. */
+  mapMode?: MapHeatmapMode;
+  /** Mapa de calor aberto pelo hub: só leitura (sem saída para edição). */
+  mapReadOnly?: boolean;
   /** Botão CAMPANHA do cartão da filial: abrir a campanha ativa ou o cadastro. */
   campaignAction?: CampaignOpenIntent;
   campaign?: InventoryCampaign | null;
@@ -362,7 +372,7 @@ export interface NavigationParams {
   responsibleName?: string;
   /** Painel do MainMenu a abrir automaticamente ao chegar (usado pela tool grid da Unidade Operacional). */
   openPanel?: 'PREFERENCES' | 'ADMIN';
-  /** Abre o cadastro de NOVO USUÁRIO direto no formulário (Painel Completo → Acessos). */
+  /** Abre o cadastro de NOVO USUÁRIO direto no formulário (Painel de Controle → Acessos). */
   openAddUser?: boolean;
 }
 

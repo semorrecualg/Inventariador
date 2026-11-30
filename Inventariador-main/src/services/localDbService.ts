@@ -3,12 +3,13 @@ import { getCurrentTenantid } from '../utils/tenantAtual';
 import { isAdminEmail } from '../utils/authUtils';
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { pickAssetAddress } from '../utils/assetAddress';
+import { reporPontoMaisRecente } from '../utils/assetGps';
 import { isConferido, type MarcaDeConferencia } from '../utils/conferencia';
 import { normalizeFlag } from '../utils/normalize';
 import { Asset, UnitConfig, AuditLogEntry, User, InventoryCampaign, CampaignStatus } from '../types';
 import localforage from 'localforage';
 import { Capacitor } from '@capacitor/core';
-import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { saveFileOnTrail } from './directoryTrailService';
 
 type SqlValue = string | number | boolean | null;
 
@@ -170,7 +171,7 @@ function toReactAsset(row: DexieAsset | Record<string, unknown>): Asset {
 }
 
 /**
- * Uma linha das três tabelas de ativos, para a união de cópias.
+ * Uma linha de qualquer espelho de ativos, para a união de cópias.
  * (Só os campos que a contagem por localidade lê.)
  */
 export type CopiaDeAtivo = {
@@ -234,7 +235,6 @@ export const localDb = {
     add: async (asset: Asset, userId?: string) => {
       const dexieAsset = toDexieAsset(asset);
       await db.ativos.put(dexieAsset);
-      await db.assets.put(dexieAsset);
       await db.local_assets.put(dexieAsset);
       handleDemoAuditIncrement();
       if (userId) {
@@ -271,12 +271,32 @@ export const localDb = {
       const bufferCopy = [...localDb.assets._mutationBuffer];
       localDb.assets._mutationBuffer = [];
       
-      await db.transaction('rw', [db.ativos, db.assets, db.local_assets, db.audit_logs], async () => {
+      await db.transaction('rw', [db.ativos, db.local_assets, db.audit_logs], async () => {
         // Bulk insert real dentro da transação única: um `bulkPut` por tabela em
         // vez de 3 `put` por item (antes eram 30 operações para um flush de 10).
-        const dexieAssets = bufferCopy.map(item => toDexieAsset(item.asset));
+        //
+        // O snapshot do buffer pode ser de minutos antes do flush, e o GPS é
+        // gravado FORA dele (`sqliteService.patchAsset`) assim que o sensor
+        // responde. Um `bulkPut` do snapshot reescrevia a linha inteira e
+        // apagava a coordenada que tinha acabado de ser lida — a ficha voltava
+        // a `LATITUDE ---` ao ser reaberta. Cada linha é lida antes do put e o
+        // ponto mais recente fica (`reporPontoMaisRecente`).
+        const dexieAssets: DexieAsset[] = [];
+        for (const item of bufferCopy) {
+          const snapshot = toDexieAsset(item.asset);
+          const chave = String(snapshot.primarykey || '');
+          const atual = chave && snapshot.tenantid !== undefined && snapshot.tenantid !== null
+            ? await db.ativos.get([String(snapshot.tenantid), chave])
+            : undefined;
+          if (!atual) {
+            dexieAssets.push(snapshot);
+            continue;
+          }
+          const linha = { ...atual, ...snapshot } as unknown as Record<string, unknown>;
+          Object.assign(linha, reporPontoMaisRecente(atual, snapshot));
+          dexieAssets.push(linha as unknown as DexieAsset);
+        }
         await db.ativos.bulkPut(dexieAssets);
-        await db.assets.bulkPut(dexieAssets);
         await db.local_assets.bulkPut(dexieAssets);
 
         const auditLogs = bufferCopy
@@ -302,9 +322,11 @@ export const localDb = {
 
     getMapData: async (campaignId: string): Promise<Asset[]> => {
       const tenant = getCurrentTenantid().trim().toUpperCase();
-      const results = await db.assets
-        .where('currentCampaignId')
-        .equals(campaignId)
+      // `currentCampaignId` NÃO é índice em `ativos` (nunca foi em `assets`):
+      // `.where()` lança `SchemaError: KeyPath ... is not indexed` e o mapa
+      // vinha vazio. O filtro percorre a tabela viva — correto sem migração.
+      const results = await db.ativos
+        .filter((a) => String(a.currentCampaignId || '') === String(campaignId))
         .toArray();
 
       return results
@@ -335,9 +357,8 @@ export const localDb = {
         // SRE ISOLAMENTO (local): preserva registros de outro contrato com chaves
         // coincidentes (mesma proteção do bulkInsertAssetsOfflineFirst).
         const safeChunk = await sqliteService.filterCrossTenantWrites(mappedChunk);
-        await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+        await db.transaction('rw', [db.ativos, db.local_assets], async () => {
           await db.ativos.bulkPut(safeChunk);
-          await db.assets.bulkPut(safeChunk);
           await db.local_assets.bulkPut(safeChunk);
         });
         
@@ -352,7 +373,7 @@ export const localDb = {
 
     update: async (id: string, changes: Partial<Asset>, userId?: string) => {
       const cleanId = String(id);
-      await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+      await db.transaction('rw', [db.ativos, db.local_assets], async () => {
         // Chave composta [tenantid+primarykey] (v6): resolve o tenant pelo próprio
         // objeto de alteração quando presente, senão pelo tenant da sessão.
         const tenantKey = String((changes as Record<string, unknown>).tenantid || getCurrentTenantid() || '').trim().toUpperCase();
@@ -373,7 +394,6 @@ export const localDb = {
             tenantid: String((mappedChanges.tenantid ?? existing.tenantid) || '').trim().toUpperCase()
           };
           await db.ativos.put(updated);
-          await db.assets.put(updated);
           await db.local_assets.put(updated);
         }
       });
@@ -396,13 +416,12 @@ export const localDb = {
 
     count: async () => {
       const tenant = getCurrentTenantid().trim().toUpperCase();
-      const all = await db.assets.toArray();
+      const all = await db.ativos.toArray();
       return all.filter(a => String(a.tenantid || a.tenantid || '').trim().toUpperCase() === tenant).length;
     },
 
     clear: async () => {
       await db.ativos.clear();
-      await db.assets.clear();
       await db.local_assets.clear();
     },
 
@@ -499,11 +518,11 @@ export const localDb = {
       // Dashboard, a Consulta e o Mapa leem). Ler só `assets`/`local_assets`
       // deixava o ecrã vazio num aparelho com os ativos carregados em `ativos`.
       //
-      // As três tabelas são UNIDAS — nunca «a primeira que tem linhas»: uma
-      // filial pode ter em `assets` só as linhas sem endereço e as localidades
+      // As duas tabelas são UNIDAS — nunca «a primeira que tem linhas»: uma
+      // filial pode ter no baseline só as linhas sem endereço e as localidades
       // em `ativos`, e parar na primeira deixava o ecrã vazio. A união é feita
       // pela chave do ativo (`[tenantid+primarykey]`), para o mesmo ativo
-      // espelhado nas três tabelas contar UMA vez nas estatísticas.
+      // espelhado nas duas tabelas contar UMA vez nas estatísticas.
       const unitMatch = normalizeUnitMatchKey(unitId);
       /**
        * Endereço EFETIVO do ativo — a MESMA regra do inventário
@@ -530,27 +549,38 @@ export const localDb = {
         return rows.filter(r => normalizeUnitMatchKey(r.filial) === unitMatch);
       };
       // ORDEM = PRECEDÊNCIA da união. `ativos` é a tabela VIVA (é onde o
-      // trabalho de campo grava e apaga); `assets` é a canónica do último
-      // carregamento e `local_assets` o baseline do restore. A ordem só decide
+      // trabalho de campo grava e apaga); `local_assets` é o baseline do
+      // restore. `assets` saiu da união (A.3a.1): era o terceiro espelho e
+      // alimentava as estatísticas com linhas antigas. A ordem só decide
       // `_is_deleted` (ver `mergeAssetCopies`) — endereço e conferência são
       // combinados, não sobrepostos.
       const workTables: UnitTable[] = [
         db.ativos as unknown as UnitTable,
-        db.assets as unknown as UnitTable,
         db.local_assets as unknown as UnitTable
       ];
       const addressRows = async (): Promise<DexieAddress[]> => {
         const table = db.addresses as unknown as UnitTable;
-        const exatos = await exactRowsOf(table);
-        if (exatos.length > 0 || !unitMatch) return exatos as unknown as DexieAddress[];
-        return (await doContrato(table)) as unknown as DexieAddress[];
+        const exatos = (await exactRowsOf(table)) as unknown as DexieAddress[];
+        if (!unitMatch) return exatos;
+        // UNIÃO das duas grafias da filial (índice exato + varredura tolerante).
+        // Parar no exato escondia as linhas gravadas com outra grafia — o caso
+        // real é a mesma filial em `010101 CICOPAL GO` e `010101_CICOPAL_GO`:
+        // a localidade criada à mão entrava numa grafia e a lista consultada
+        // pela outra mostrava só o grupo antigo. Dedup por código do endereço.
+        const tolerantes = (await doContrato(table)) as unknown as DexieAddress[];
+        const porCodigo = new Map<string, DexieAddress>();
+        for (const row of [...exatos, ...tolerantes]) {
+          const key = String(row.codigo_endereco || '').trim().toUpperCase();
+          if (!porCodigo.has(key)) porCodigo.set(key, row);
+        }
+        return Array.from(porCodigo.values());
       };
       /**
-       * Ativos da filial nas TRÊS tabelas, pela ordem de precedência (`ativos`
-       * viva → `assets` canónica → `local_assets` baseline), com índice exato
-       * em cada uma e a varredura tolerante do mesmo contrato quando a tabela
-       * não tem o índice exato. A união é deduplicada pela chave do ativo;
-       * linhas sem chave são mantidas individualmente.
+       * Ativos da filial nas DUAS tabelas da união, pela ordem de precedência
+       * (`ativos` viva → `local_assets` baseline), com índice exato em cada uma
+       * e a varredura tolerante do mesmo contrato quando a tabela não tem o
+       * índice exato. A união é deduplicada pela chave do ativo; linhas sem
+       * chave são mantidas individualmente.
        */
       const assetRows = async (): Promise<CopiaDeAtivo[]> => {
         const byKey = new Map<string, CopiaDeAtivo>();
@@ -695,6 +725,68 @@ export const localDb = {
     },
 
     /**
+     * Cria/garante uma localidade no índice `addresses` — a fonte da lista do
+     * ENDEREÇO FÍSICO sempre que a filial tem linhas nesse índice.
+     *
+     * O registo é ADITIVO de propósito: `getLocationsWithStats` só deriva
+     * localidades dos ativos quando `addresses` está vazia. Gravar apenas a
+     * localidade nova numa filial que ainda vivia do fallback trocava a lista
+     * inteira por essa única linha; por isso as localidades que o ecrã já
+     * mostra são fixadas no índice antes de a nova entrar. Nada do que estava
+     * visível desaparece.
+     *
+     * Idempotente por contrato + filial (tolerante a `_`/`-`/caixa) + código.
+     * Devolve `true` quando a localidade pedida passou a existir no índice.
+     */
+    ensureLocalAddress: async (unitId: string, codigoEndereco: string): Promise<boolean> => {
+      const tenant = getCurrentTenantid().trim().toUpperCase();
+      const unit = String(unitId || '').trim();
+      const codigo = String(codigoEndereco || '').trim();
+      if (!tenant || !unit || !codigo) {
+        throw new Error('Contrato, filial e nome do local são obrigatórios para criar a localidade.');
+      }
+
+      const unitKey = normalizeUnitMatchKey(unit);
+      const existentes = (await db.addresses.toArray()).filter(row =>
+        String(row.tenantid || '').trim().toUpperCase() === tenant &&
+        normalizeUnitMatchKey(row.filial) === unitKey
+      );
+      const jaNoIndice = new Set(
+        existentes
+          .map(row => normalizeAddressSearch(row.codigo_endereco))
+          .filter(Boolean)
+      );
+
+      // O que o ecrã mostra hoje (inclui o fallback derivado dos ativos).
+      const visiveis = await localDb.assets.getLocationsWithStats(unit);
+      const desejadas = new Set<string>();
+      for (const local of visiveis) {
+        const nome = String(local.displayName || '').trim();
+        if (!nome) continue;
+        // «SEM LOCAL» sintético não é um endereço: nunca entra no índice.
+        if (normalizeAddressSearch(nome) === SEM_LOCAL_LABEL) continue;
+        desejadas.add(nome);
+      }
+      desejadas.add(codigo);
+
+      const novas = Array.from(desejadas).filter(
+        nome => !jaNoIndice.has(normalizeAddressSearch(nome))
+      );
+      if (novas.length > 0) {
+        await db.addresses.bulkAdd(novas.map(nome => ({
+          tenantid: tenant,
+          filial: unit.toUpperCase(),
+          codigo_endereco: nome,
+          setor: '',
+          bloco: '',
+          _is_synced: 1
+        })) as DexieAddress[]);
+      }
+
+      return novas.some(nome => normalizeAddressSearch(nome) === normalizeAddressSearch(codigo));
+    },
+
+    /**
      * Itens que precisam de plaqueta na unidade em que o auditor está atuando:
      * TODOS os registros daquela filial com o campo `etiqueta` = "ETIQUETAR".
      */
@@ -736,12 +828,14 @@ export const localDb = {
     },
 
     removeCampaignFromAssets: async (campaignId: string): Promise<void> => {
-      const allAtivos = await db.ativos.where('currentCampaignId').equals(campaignId).toArray();
-      await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+      // Mesmo motivo de `getMapData`: chave sem índice → filtro, não `.where()`.
+      const allAtivos = await db.ativos
+        .filter((a) => String(a.currentCampaignId || '') === String(campaignId))
+        .toArray();
+      await db.transaction('rw', [db.ativos, db.local_assets], async () => {
         for (const asset of allAtivos) {
           asset.currentCampaignId = null;
           await db.ativos.put(asset);
-          await db.assets.put(asset);
           await db.local_assets.put(asset);
         }
       });
@@ -1048,7 +1142,6 @@ export const localDb = {
 
       // 2. Limpeza síncrona e exclusiva com as tabelas ativas do Dexie.js (.clear())
       await db.ativos.clear();
-      await db.assets.clear();
       await db.local_assets.clear();
       await db.audit_logs.clear();
       await db.unit_configs.clear();
@@ -1148,15 +1241,17 @@ export async function backupDatabaseToPhysicalStorage(assetsData: any[]): Promis
 
   try {
     const payloadString = JSON.stringify(assetsData);
-    
-    // Força a criação física do diretório estrutural e do arquivo de dados real
-    await Filesystem.writeFile({
-      path: 'GBR_KARDEK_DATA/local_assets_secure.dat',
-      data: payloadString,
-      directory: Directory.Documents,
-      encoding: Encoding.UTF8,
-      recursive: true // Garante a criação da pasta pai física se não existir
-    });
+
+    // O backup do inventário vive na TRILHA DE DIRETÓRIO (pasta escolhida pelo
+    // operador na carga da planilha) — e não numa pasta fixa que o operador
+    // não escolheu. Sem trilha/permissão, a própria trilha cai para Documentos
+    // e para o armazenamento do app, devolvendo o caminho usado.
+    const resultado = await saveFileOnTrail('local_assets_secure.dat', payloadString);
+    if (resultado.saved) {
+      logger.info(`[SRE GESTOR] Backup físico gravado em ${resultado.path}.`);
+    } else {
+      logger.error('[SRE GESTOR] Nenhuma pasta aceitou o backup físico:', resultado.tentativas.join(' · '));
+    }
   } catch (error) {
     // SRE Protocol: Logs de diagnóstico expostos no barramento
     logger.error("[SRE GESTOR] Erro crítico de gravação física em hardware:", error);
@@ -1290,6 +1385,12 @@ export async function saveSnapshotToWorkspace(dataPayload: any[]): Promise<boole
     }
 
     return snapshotSaved;
+  }
+
+  // NATIVO: o snapshot também vai para a trilha de diretório do aparelho.
+  if (Capacitor.isNativePlatform()) {
+    const resultado = await saveFileOnTrail('gbr_kardek_backup.dat', JSON.stringify(dataPayload));
+    return resultado.saved;
   }
 
   if (!userWorkspaceHandle) return false;

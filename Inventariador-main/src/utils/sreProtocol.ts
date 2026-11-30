@@ -11,7 +11,7 @@ export { APP_VERSION };
 /** Primeira linha fixa do SRE. */
 export const SRE_PROTOCOL_LINE = `INVENTARIADOR v${APP_VERSION} · SRE · GESTOR DE BASE DE DADOS`;
 
-export type CloudBaseState = 'loading' | 'online' | 'offline' | 'internal' | 'local' | 'error';
+export type CloudBaseState = 'loading' | 'online' | 'offline' | 'internal' | 'local' | 'sem-sessao' | 'error';
 
 export interface CloudBaseCount {
   state: CloudBaseState;
@@ -26,6 +26,7 @@ export const CLOUD_STATE_LABEL: Record<CloudBaseState, string> = {
   offline: 'offline · sem conexão',
   internal: 'não configurado',
   local: 'não consultada (base local)',
+  'sem-sessao': 'sem sessão da nuvem',
   error: 'erro na leitura',
 };
 
@@ -43,6 +44,8 @@ export const formatBasesLine = (local: number, cloud: CloudBaseCount): string =>
       return `${base} · NÃO CONFIGURADO`;
     case 'local':
       return `${base} · BASE LOCAL`;
+    case 'sem-sessao':
+      return `${base} · SEM SESSÃO`;
     default:
       return `${base} · ERRO`;
   }
