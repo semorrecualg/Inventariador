@@ -117,6 +117,28 @@ botão intruso feito à mão antes do PR.
 - O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
   INTELIGENTE** (detalhe na entrada «cartão Mapa de Calor» abaixo).
 
+### Adicionado — relatório dos pendentes em CSV e «Enviar» a drenar a fila real
+
+- **O cartão «N ativos para a Base Oficial» agora envia a fila de verdade.** O
+  `syncFromCloud` só empurrava os ativos editados nesta sessão
+  (`dirtyAssetsRef`), por isso os pendentes vindos da carga da planilha, de
+  outro arranque ou de uma conferência antiga ficavam de fora do botão
+  «Enviar» — o botão recomeçava o pull e o selo nunca descia. Passa a chamar
+  `processDataSyncQueue` (com tecto de 120 s), que percorre o Dexie com os
+  mesmos portões do ciclo de fundo: Base Oficial, blindagem «Pronto para
+  Campo», sessão da nuvem, selo de geração da base e recuo da outbox.
+- **Gestor de Base → Fila de Envio → «RELATÓRIO DOS PENDENTES (CSV)».** Lista
+  nominal, só leitura, de cada `_is_synced = 0` da sessão: `primarykey`,
+  `filial`, `etiqueta`, `descricao`, `motivo` da recusa, `tentativas`,
+  `recuo_ate`, `ultima_falha` e `na_nuvem` (`SIM`/`NAO`/`?`, comparado por
+  `tenantid + primarykey` em lotes de 150). O CSV (`;`, BOM, CRLF) permite
+  separar «falta enviar» de «falta o selo local» antes de destravar ou
+  reimportar o que quer que seja.
+- A regra de sessão do relatório é a MESMA da fila (`matchUnitKeys`), e não a
+  igualdade estrita do contador do cartão: o CSV descreve exatamente o conjunto
+  que o envio vai tentar.
+
+
 ### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
 
 - **O cartão mudou de sítio.** O **Mapa de Calor** deixou o overlay PAINEL
@@ -519,6 +541,26 @@ botão intruso feito à mão antes do PR.
 - **Testes:** `sessaoNuvem` (7) fixa a classificação da sessão pelo access
   token, as três leituras do 42501 e o limite de 90 caracteres do motivo do
   cartão.
+
+### Corrigido — a descrição e a série digitadas na inclusão manual ficam no registo
+
+- **Etiqueta já registada:** o item incluído à mão porque não existe no
+  cadastro caía num registo da mesma etiqueta que já estava na base sem
+  descrição nem série. O envio recusava-o como «etiqueta duplicada», o
+  formulário fechava e o texto do auditor desaparecia — o cartão continuava
+  «SEM DESCRIÇÃO · S/N». A inclusão passa a **completar** esse registo em
+  branco (`utils/rascunhoInclusaoManual`): só na mesma unidade e no mesmo
+  endereço, e só quando a descrição **e** a série estão vazias. Um registo já
+  descrito nunca é tocado, para as plaquetas repetidas com itens distintos
+  continuarem a criar registos separados.
+- **Gravação sem resposta:** `saveManualEntry` chamava a gravação sem a
+  esperar, fechava o formulário e abria a ficha do item mesmo quando nada tinha
+  sido gravado (tenant/filial inválidos, falha da gravação local). Passa a
+  esperar, a manter os dados no formulário e a dizer o motivo da recusa; só
+  depois do sucesso é que fecha e limpa o formulário.
+- **Testes:** `rascunhoInclusaoManual` fixa o registo em branco completado, a
+  não-interferência com registos descritos e a barreira de unidade/endereço.
+
 
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
@@ -981,26 +1023,46 @@ botão intruso feito à mão antes do PR.
 - **Testes:** `baseModeBeacon` (10) fixa a regra da luz e o selo nos cinco
   estados.
 
-### Corrigido — troca para Base Oficial que voltava a BASE LOCAL
+### Alterado — «Modo de Base» guiado, offline-first e cartões passivos
 
 - **O que era:** com a blindagem física («Pronto para Campo», `PROTEGIDO`), o
-  botão «VALIDAR SOBERANIA» grava `is_system_locked` e o arranque força
+  botão «VALIDAR SOBERANIA» gravava `is_system_locked` e o arranque forçava
   BASE LOCAL. Ao escolher Base Oficial, o diálogo anunciava «MODO NUVEM»; no
   reload, todas as telas voltavam a dizer BASE LOCAL — a troca nunca valia.
-- **Agora:** a troca para Base Oficial com blindagem ativa mostra o bloqueio e
-  explica o caminho, sem alterar o modo nem remover a blindagem por conta
-  própria; sem as chaves do Supabase no build, a troca é recusada antes de
-  gravar o modo, em vez de anunciar uma nuvem que não existe. O desbloqueio é
-  uma ação explícita no cartão «Status de Blindagem» («Desbloquear
-  blindagem»), com confirmação e registo de auditoria — só depois a Base
-  Oficial fica disponível. No sentido inverso, «VALIDAR SOBERANIA» passa a
-  recusar selar o aparelho enquanto a Base Oficial estiver ativa (a blindagem
-  voltaria a forçar BASE LOCAL no arranque).
+- **Base Oficial, sem adivinhação:** build sem chaves do Supabase recusa a
+  troca; **sem internet a troca é recusada de imediato** («Você está sem
+  internet. Conecte-se a uma rede de dados ou Wi-Fi para acessar a Base
+  Oficial») sem alterar a blindagem nem o modo atual. Online e blindado, **um
+  único modal** explica que a blindagem local será pausada; ao confirmar, o app
+  remove `is_system_locked` e a chave de integridade, registra «Blindagem física
+  removida automaticamente na troca para Base Oficial», avisa as telas abertas e
+  ativa a Base Oficial na sequência — sem segundo modal.
+- **Base Local, resiliente:** a troca funciona online e offline, encerra o modo
+  oficial e **sela o aparelho nos bastidores** (`is_system_locked` + chave de
+  integridade, auditoria «Blindagem física aplicada automaticamente na troca
+  para Base Local»), sem cliques extra. Na reconexão, o pendente é tratado em
+  segundo plano (fila da nuvem quando aplicável; gravação física em Base Local),
+  com log e sem interromper o operador.
+- **Fecho determinístico:** o fim do fluxo guiado já não depende de um
+  `setTimeout(350)`. A auditoria do desbloqueio e a da troca são aguardadas
+  (com teto de 2 s para o utilizador nunca ficar preso se o IndexedDB bloquear),
+  o diálogo fecha com commit síncrono no DOM e só então a app reinicia — o
+  evento de auditoria deixa de se perder no reload.
+- **Cartões 100% passivos:** saíram «VALIDAR SOBERANIA» e «Desbloquear
+  blindagem». Os cartões «Status de Blindagem» e «Vínculo de Diretório» só
+  refletem o estado real (PROTEGIDO/MONITORANDO, ONLINE/OFFLINE/SINCRONIZANDO);
+  o selo global continua a mostrar base e sincronização em todas as telas.
+- **Invariantes:** nunca se sela com a Base Oficial ativa e nunca se inicia a
+  troca para a nuvem sem rede ou sem chaves do Supabase.
 - **Placar do Gestor:** em BASE LOCAL ou com blindagem ativa o cartão do
   protocolo SRE já não dispara uma leitura à nuvem que ficava eternamente em
   «CONSULTANDO»; mostra `SUPABASE n/d · não consultada (base local)` e regista
   no terminal que nenhuma chamada foi feita.
-- **Testes:** `sreProtocol` (5) cobre o estado de Base Local no placar.
+- **Testes:** `sreProtocol` (5) cobre o estado de Base Local no placar;
+  `baseModeTransition` (6) fixa a decisão do seletor, `sovereignty` (4) o
+  selo/remoção e o evento, `baseModeRestart` (4) a ordem auditoria → fecho →
+  reinício, `cartoesStatusPassivos` (2) a ausência de botões, e o E2E `modoBase`
+  cobre offline, o modal único, o selo automático e os cartões passivos.
 
 
 ### Adicionado — selo de geração da base
