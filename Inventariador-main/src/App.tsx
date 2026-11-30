@@ -14,7 +14,7 @@ import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
-import { normalizeFlag, pickCanonical } from './utils/normalize';
+import { normalizeFlag } from './utils/normalize';
 import {
   summarizeDistinctKeys,
   summarizeDuplicateAssetKeys,
@@ -96,7 +96,7 @@ import AssetControlModule from './components/AssetControlModule';
 import TenantWorkSelector from './components/TenantWorkSelector';
 import WorkContextSelector from './components/WorkContextSelector';
 import { processarRoteamentoPosLoginSaas, resolveModuleEntryScreen, shouldReturnHubToWorkContext, historicoAposVoltar, SupabaseUserProfile } from './utils/routingUtils';
-import { resolveTenantId, readSessionTenantId, readLocalTenantId, clearTenantContext } from './utils/tenantUtils';
+import { resolveTenantId, firstTenantid, readSessionTenantId, readLocalTenantId, clearTenantContext } from './utils/tenantUtils';
 import { isSovereigntyLocked, sealSovereignty, unsealSovereignty, notifySovereigntyChanged } from './utils/sovereignty';
 import { planBaseModeSwitch } from './utils/baseModeTransition';
 import { fecharComAuditoriaGravada } from './utils/baseModeRestart';
@@ -2897,7 +2897,11 @@ useEffect(() => {
       setIsSyncing(true);
       try {
         const { backupService } = await import('./services/backupService');
-        const res = await backupService.performMobileSingleBackup(user.id || user.email);
+        // `explicitTenantid` chega como string OU lista (perfil multi-filial):
+        // sem normalizar, o caminho saía «photos/A,B/backups/...» e a política
+        // do bucket (uma só pasta de tenant) negava o upload. Fica a primeira.
+        const backupTenant = firstTenantid(explicitTenantid || user.tenantid);
+        const res = await backupService.performMobileSingleBackup(user.id || user.email, backupTenant);
         if (res.success) {
           setLastSyncTime(new Date().toISOString());
           setSyncError(null);
@@ -4104,33 +4108,35 @@ useEffect(() => {
   useEffect(() => {
     if (!isDataLoaded) return;
 
-    // Check for URL parameters (e.g., ?etq=006731 or ?d=base64)
+    // Check for URL parameters (e.g., ?etq=006731)
     const params = new URLSearchParams(window.location.search);
     const etqParam = params.get('etq');
-    const dataParam = params.get('d');
 
-    if (dataParam && !publicAsset) {
-      try {
-        const decoded = JSON.parse(decodeURIComponent(escape(atob(dataParam))));
-        if (decoded && pickCanonical(decoded as Record<string, unknown>, 'etiqueta')) {
-          setPublicAsset(decoded as Asset);
-        }
-      } catch (e) {
-        logger.error('Erro ao decodificar dados do QR Code:', e);
-      }
-    } else if (etqParam && !publicAsset) {
+    if (params.has('d')) {
+      // QR antigos punham o ativo INTEIRO em base64 no URL (descrição, série,
+      // valores, endereço). O Kardex público foi fechado: o parâmetro é
+      // descartado e o URL limpo, para não ficar no histórico.
+      logger.warn('[Kardex] Parâmetro legado ?d= recusado: o payload do ativo não viaja em URL.');
+      const url = new URL(window.location.href);
+      url.searchParams.delete('d');
+      window.history.replaceState({}, document.title, url.pathname + url.search);
+    } else if (etqParam && !publicAsset && user?.tenantid) {
       // 1. Tenta encontrar no inventário local primeiro (mais rápido)
       const foundLocal = inventoryRef.current.assets.find(a => normalizeKey(a.etiqueta || "") === normalizeKey(etqParam));
       if (foundLocal) {
         setPublicAsset(foundLocal);
       } else {
         // 2. Se não estiver local, tenta buscar no Supabase (para novos usuários/dispositivos)
-        getAssetByTag(etqParam, user?.tenantid).then(foundCloud => {
+        //    Sempre com o tenant do utilizador: a consulta sem tenant lia a
+        //    primeira etiqueta que aparecesse na tabela.
+        getAssetByTag(etqParam, user.tenantid).then(foundCloud => {
           if (foundCloud) {
             setPublicAsset(foundCloud);
           }
         });
       }
+    } else if (etqParam && !publicAsset) {
+      logger.warn('[Kardex] Consulta por etiqueta recusada: é preciso sessão com tenant.');
     }
 
     const currentScreen = history[history.length - 1] || AppScreen.LOGIN;
@@ -5740,6 +5746,13 @@ useEffect(() => {
       return;
     }
 
+    // BLINDAGEM FÍSICA × NUVEM: o selo «Pronto para Campo» suspende a
+    // sincronização e mantém o app na Base Local. A regra do PR #204 vive agora
+    // dentro do plano: com o aparelho blindado `planBaseModeSwitch` nunca
+    // devolve `switch` para a nuvem — devolve `unseal-and-switch`, que só troca
+    // depois de uma confirmação explícita e com a remoção do selo na auditoria.
+    // Este ramo é o caso sem rede, que recusa a troca sem tocar no modo nem na
+    // blindagem.
     if (plan.action === 'offline') {
       setModalConfig({
         isOpen: true,
@@ -5801,6 +5814,22 @@ useEffect(() => {
         'Deseja continuar?',
       type: 'confirm',
       onConfirm: () => {
+        // `mode` já não é INTERNAL aqui, mas o selo pode ter entrado entre
+        // abrir o diálogo e confirmar (outra aba, evento de soberania): a Base
+        // Oficial nunca ativa com o aparelho blindado. Regra do PR #204,
+        // aplicada no último passo antes de o modo ser gravado.
+        if (isSystemLocked()) {
+          setModalConfig({
+            isOpen: true,
+            title: 'Blindagem ativa — Base Oficial bloqueada',
+            message: 'Este aparelho está blindado («Pronto para Campo») e a blindagem suspende a sincronização com a nuvem. ' +
+              'Enquanto ela estiver ativa, o app opera na Base Local e a Base Oficial não pode ser ativada. ' +
+              'Peça a troca outra vez: com o selo ativo, o app pede confirmação e remove a blindagem com registo de auditoria. ' +
+              'Nada foi alterado: o modo atual e a base local continuam intactos.',
+            type: 'warning'
+          });
+          return;
+        }
         handleUpdateDatabaseMode(mode);
       }
     });
@@ -8063,6 +8092,7 @@ useEffect(() => {
             setPublicAsset(null);
             const url = new URL(window.location.href);
             url.searchParams.delete('etq');
+            url.searchParams.delete('d');
             window.history.replaceState({}, document.title, url.pathname + url.search);
           }} 
         />
