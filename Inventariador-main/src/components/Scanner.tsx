@@ -372,20 +372,20 @@ const Scanner: React.FC<ScannerProps> = ({
     if (rescanTimerRef.current) return true;
     if (rescanAttemptsRef.current >= RESCAN_MAX_ATTEMPTS) return false;
 
-    rescanAttemptsRef.current += 1;
-    const attempt = rescanAttemptsRef.current;
-    logger.warn(`>>> [Scanner] Câmara indisponível; a retomar (tentativa ${attempt}/${RESCAN_MAX_ATTEMPTS})`);
+    // Aviso imediato: o operador vê que o leitor vai voltar sozinho.
     setError(
-      detail
-        ? `${detail} · a retomar automaticamente (${attempt}/${RESCAN_MAX_ATTEMPTS})`
-        : `Câmera indisponível — a retomar automaticamente (${attempt}/${RESCAN_MAX_ATTEMPTS})…`
+      detail ? `${detail} · a retomar automaticamente…` : 'Câmera indisponível — a retomar automaticamente…'
     );
 
     rescanTimerRef.current = setTimeout(() => {
       rescanTimerRef.current = null;
       // Pausado, em segundo plano ou parado por inatividade: a retomada é
-      // cancelada, não adiada — quem manda é o efeito que arranca e pára.
+      // cancelada, não adiada — e não gasta orçamento, porque a tentativa só
+      // é contada quando chega mesmo a arrancar.
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
+
+      rescanAttemptsRef.current += 1;
+      logger.warn(`>>> [Scanner] Câmara indisponível; a retomar (tentativa ${rescanAttemptsRef.current}/${RESCAN_MAX_ATTEMPTS})`);
       void startScannerRef.current();
     }, RESCAN_DELAY_MS);
 
@@ -668,6 +668,19 @@ const Scanner: React.FC<ScannerProps> = ({
         const errLower = errMsg.toLowerCase();
         const isPermissionDenied = errLower.includes("permission") || errLower.includes("not allowed") || errLower.includes("denied");
         const isMissingCamera = errLower.includes("not found") || errLower.includes("no camera") || errLower.includes("devices not found") || errLower.includes("overconstrained");
+        // Nem tudo o que falha no arranque melhora a repetir: API ausente,
+        // contexto inseguro (HTTP) ou falha de enumeração não ficam verdes por
+        // insistência. Gastar aqui as 3 retomadas é ruído no ecrã e bateria
+        // sem retorno — fica o erro real e o botão manual.
+        const isUnsupportedEnvironment =
+          errLower.includes("not supported") ||
+          errLower.includes("notsupported") ||
+          errLower.includes("insecure") ||
+          errLower.includes("not secure") ||
+          errLower.includes("securityerror") ||
+          errLower.includes("enumerationerror") ||
+          errLower.includes("não suporta acesso à câmera") ||
+          errLower.includes("conexão não segura");
         if (isPermissionDenied) {
           setError("Câmera bloqueada. Autorize o acesso nas permissões do navegador/aparelho e tente novamente.");
         } else if (isMissingCamera) {
@@ -676,10 +689,16 @@ const Scanner: React.FC<ScannerProps> = ({
           setError(errMsg || "Erro ao acessar câmera. Verifique as permissões de hardware.");
         }
         setIsLoading(false);
-        // Permissão negada e aparelho sem câmara não se resolvem sozinhos:
-        // esses erros exigem o utilizador e não são retomados (A9).
-        if (!isPermissionDenied && !isMissingCamera) {
+        // Permissão negada, aparelho sem câmara e ambiente sem suporte não se
+        // resolvem sozinhos: esses erros exigem o utilizador e não são
+        // retomados (A9).
+        if (!isPermissionDenied && !isMissingCamera && !isUnsupportedEnvironment) {
           scheduleRescan(errMsg || 'Erro ao acessar câmera.');
+        } else {
+          // Erro permanente: orçamento reposto para que um «Tentar Novamente»
+          // depois de o utilizador corrigir (permissão, HTTPS, câmara ligada)
+          // volte a ter as 3 tentativas.
+          rescanAttemptsRef.current = 0;
         }
       }
     }

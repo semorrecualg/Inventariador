@@ -11,7 +11,7 @@
 // insiste quando a permissão da câmara foi negada (isso exige o utilizador).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, act, screen } from '@testing-library/react';
+import { render, act, screen, fireEvent } from '@testing-library/react';
 import Scanner from '../components/Scanner';
 import { ScannerMode } from '../types';
 
@@ -115,6 +115,36 @@ describe('Scanner — A9 rescan depois de uma falha', () => {
     await flush(20000);
     expect(fake.starts).toBe(4);
     expect(screen.getByText(/Tentar Novamente/i)).toBeTruthy();
+  });
+
+  it('não gasta tentativas num erro permanente de ambiente', async () => {
+    fake.failuresLeft = 99;
+    fake.failure = 'NotSupportedError: mediaDevices indisponível em contexto inseguro';
+
+    abrir();
+    await flush();
+    await flush(20000);
+
+    // Repetir não torna a API disponível: uma tentativa e nada mais.
+    expect(fake.starts).toBe(1);
+    expect(screen.getByText(/NotSupportedError/)).toBeTruthy();
+    expect(screen.getByText(/Tentar Novamente/i)).toBeTruthy();
+  });
+
+  it('o botão manual repõe o orçamento de retomadas', async () => {
+    fake.failuresLeft = 99;
+
+    abrir();
+    await flush();
+    await flush(20000);
+    expect(fake.starts).toBe(4);
+
+    fireEvent.click(screen.getByText(/Tentar Novamente/i));
+    await flush(20000);
+
+    // Mais 1 tentativa + 3 retomadas: corrigido o problema, o operador volta a
+    // ter o mesmo orçamento, em vez de ficar preso a um contador esgotado.
+    expect(fake.starts).toBe(8);
   });
 
   it('não insiste quando a permissão da câmara foi negada', async () => {
