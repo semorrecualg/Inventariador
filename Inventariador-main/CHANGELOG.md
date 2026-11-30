@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — guia «onde fica cada coisa» no PAINEL DE CONTROLE
+
+- Mini-mapa de 6 linhas no topo do overlay (Gestor → secção Base;
+  Filiais/Cargas/Licenças → Base; Campos/QR → Configuração; Usuários →
+  Acessos; Mapa → hub Auditoria Inteligente; Conciliação/Assinatura → hub).
+  Só diz o sítio, sem botões nem navegação; só na vista completa (admin).
+- Provas: `guiaOndeFica` (2: guia no overlay com os 6 destinos e sem botões;
+  auditor não vê o guia).
+
 ### Adicionado — guarda de filial no destino do MAPA DE CALOR
 
 - Sem `filial` — ou com filial fora de `filiaisConhecidas`

@@ -226,6 +226,12 @@ sincronização passaram para o `WorkContextSelector.tsx` (`/contexto`), que é 
 naquela tela deixou de existir; o **Painel de Controle** continua a ser aberto
 pelo hub (`MAIN_MENU`).
 
+**Guia «onde fica cada coisa» (item 7):** o overlay abre com um mini-mapa
+de 6 linhas (Gestor → secção Base; Filiais/Cargas/Licenças → Base; Campos/QR
+→ Configuração; Usuários → Acessos; Mapa → hub Auditoria Inteligente;
+Conciliação/Assinatura → hub). Só diz o sítio, sem botões; só na vista
+completa (admin). Travado em `src/__tests__/guiaOndeFica.test.tsx`.
+
 **Painel de Controle como hub único (2026-11-20):** os antigos botões **DADOS** e
 **AUDITORIA** saíram da tool grid. Os painéis **Gestão e Manutenção**
 (`isDataMenuOpen`, ADMIN) e **Auditoria e Concordância** (`isAuditMenuOpen`, TRILHA B)

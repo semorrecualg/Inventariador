@@ -5,7 +5,7 @@
 // liberações administrativas.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import MainMenu from '../components/MainMenu';
 import {
   AppScreen,
@@ -160,11 +160,14 @@ describe('GESTÃO DA BASE — o hub abre Gestão e Manutenção e Auditoria', ()
     // «Acessos» existe duas vezes: cabeçalho da secção + botão Gerir Usuários.
     expect(screen.getAllByText('Acessos')).toHaveLength(2);
 
-    // As portas continuam todas presentes e únicas. O Mapa de Calor não
-    // está no overlay — vive só no hub; o Gestor é porta direta da secção Base.
+    // As portas continuam todas presentes e únicas. A porta do Mapa de Calor
+    // não está no overlay — vive só no hub (o guia «onde fica cada coisa»
+    // pode citar o nome, mas sem botão); o Gestor é porta direta da secção Base.
     expect(screen.getByText('Gestão e Manutenção')).toBeTruthy();
     expect(screen.getByText('ABRIR O GESTOR DE BASE')).toBeTruthy();
-    expect(screen.queryByText('Mapa de Calor')).toBeNull();
+    const overlay = screen.getByText('Painel de Controle').closest('div.fixed');
+    expect(overlay).toBeTruthy();
+    expect(within(overlay as HTMLElement).queryByRole('button', { name: /mapa de calor/i })).toBeNull();
     expect(screen.getByText('Integridade')).toBeTruthy();
     expect(screen.getByText('Filiais')).toBeTruthy();
   });
