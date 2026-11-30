@@ -2,7 +2,7 @@ name: Build Android APK (versão lida do package.json)
 
 # APK SOB DEMANDA — o build nativo não roda a cada merge em main (gastava
 # vários minutos de runner e produzia um APK que ninguém pediu). Ele nasce em
-# dois gestos, e só neles:
+# quatro gestos, e só neles:
 #   1. pedido explícito: Actions → "Build Android APK" → Run workflow
 #      (branch/commit escolhidos no próprio diálogo); ou
 #   2. release: push de tag `v*` (git tag v2.7.4 && git push origin v2.7.4).
@@ -10,12 +10,17 @@ name: Build Android APK (versão lida do package.json)
 # ci.yml — o que ficou sob demanda é só o artefato Android.
 #   3. pedido por comentário: `/apk` num pull request (só quem tem escrita no
 #      repositório; o build sai do HEAD do PR, nunca de um fork).
+#   4. pedido por etiqueta: `apk` num pull request (mesmas regras do /apk;
+#      é o gesto para PRs que tocam menus/mapa — validar no aparelho ANTES
+#      do merge, não depois).
 on:
   workflow_dispatch:
   push:
     tags: [ "v*" ]
   issue_comment:
     types: [ created ]
+  pull_request_target:
+    types: [ labeled ]
 
 permissions:
   contents: read        # checkout do commit pedido
@@ -26,7 +31,7 @@ permissions:
 
 concurrency:
   # Um pedido novo no mesmo PR cancela o anterior: sem builds duplicados.
-  group: apk-${{ github.event.issue.number || github.ref }}
+  group: apk-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -37,12 +42,14 @@ jobs:
     name: Generate APK 
     runs-on: ubuntu-latest
     # Comentário que não começa por /apk nem chega a abrir run (sem X vermelho
-    # em conversa normal do PR).
+    # em conversa normal do PR). Etiqueta que não seja `apk` também não abre.
     if: >
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'push' ||
       (github.event.issue.pull_request != null &&
-       startsWith(github.event.comment.body, '/apk'))
+       startsWith(github.event.comment.body, '/apk')) ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.label.name == 'apk')
 
     env:
       # Identidade do admin: sem isto o APK nasce sem soberania (isAdminEmail
@@ -66,21 +73,26 @@ jobs:
       # falha ao arrancar o bash ("No such file or directory"). Os dois passos que
       # correm antes do checkout usam a raiz do workspace.
       - name: Validar pedido /apk
-        if: github.event_name == 'issue_comment'
+        if: github.event_name == 'issue_comment' || github.event_name == 'pull_request_target'
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          ACTOR: ${{ github.event.comment.user.login }}
-          ASSOC: ${{ github.event.comment.author_association }}
-          BODY: ${{ github.event.comment.body }}
+          EVENTO: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          ASSOC: ${{ github.event.comment.author_association || '' }}
+          BODY: ${{ github.event.comment.body || '' }}
         run: |
           set -euo pipefail
 
-          pedido="$(printf '%s' "$BODY" | head -1 | tr -d '\r' | awk '{print $1}')"
-          if [ "$pedido" != "/apk" ]; then
-            echo "::error::Pedido ignorado: o comentário tem de começar por /apk."
-            exit 1
+          # Por comentário, o pedido tem de começar por /apk; por etiqueta, o
+          # `if` do job já garantiu que a etiqueta é `apk`.
+          if [ "$EVENTO" = "issue_comment" ]; then
+            pedido="$(printf '%s' "$BODY" | head -1 | tr -d '\r' | awk '{print $1}')"
+            if [ "$pedido" != "/apk" ]; then
+              echo "::error::Pedido ignorado: o comentário tem de começar por /apk."
+              exit 1
+            fi
           fi
 
           perm="$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission 2>/dev/null || true)"
@@ -106,15 +118,15 @@ jobs:
               ;;
           esac
 
-      # O comentário é sobre um PR: o build tem de sair do HEAD dele, não de main.
+      # O pedido é sobre um PR: o build tem de sair do HEAD dele, não de main.
       - name: Resolver commit do PR
         id: request
-        if: github.event_name == 'issue_comment'
+        if: github.event_name == 'issue_comment' || github.event_name == 'pull_request_target'
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.issue.number }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
         run: |
           set -euo pipefail
           info="$(gh pr view "$PR" --repo "$REPO"             --json headRefOid,headRefName,isCrossRepository,headRepositoryOwner,headRepository)"
@@ -425,11 +437,11 @@ jobs:
       # Fecha o ciclo do pedido: o run de /apk não aparece nos checks do PR,
       # então sem este comentário ninguém sabe se o APK saiu (nem onde).
       - name: Responder no PR
-        if: always() && github.event_name == 'issue_comment'
+        if: always() && (github.event_name == 'issue_comment' || github.event_name == 'pull_request_target')
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.issue.number }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
           RESULTADO: ${{ job.status }}
           ARQUIVO: ${{ steps.apk.outputs.name }}
           SHA: ${{ steps.request.outputs.sha || github.sha }}

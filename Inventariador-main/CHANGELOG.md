@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — APK por etiqueta nos PRs de navegação
+
+- A etiqueta `apk` num pull request dispara o mesmo build do `/apk` (HEAD
+  do PR, permissão validada, resposta no PR, artefato por 7 dias). PR que
+  toca menus/mapa: etiquetar e validar no aparelho ANTES do merge.
+  Documentado em GOVERNANCA §9.1 (quarto gesto).
+
 ### Adicionado — topologia do PAINEL DE CONTROLE congelada na governança
 
 - `topologiaPainelCongelada` (2 testes): o overlay contém **exatamente**
