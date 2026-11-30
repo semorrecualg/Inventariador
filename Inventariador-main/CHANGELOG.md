@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o Scanner retoma a câmara sozinho depois de uma falha
+
+- `Scanner`: uma falha de arranque da câmara (fonte ocupada por outra app, track
+  reclamado pelo sistema, WebView a voltar do segundo plano) deixava o ecrã num
+  erro que só o botão «Tentar Novamente» resolvia — em campo o operador ficava
+  sem leitor até reparar no aviso, e o inventário parava. O arranque passa a ser
+  retomado automaticamente, com teto de 3 tentativas e 1,5 s entre elas.
+- A instância que falhou é libertada antes da nova tentativa: `scannerRef`
+  continuava a apontar para ela, e a guarda de arranque (`scannerRef.current &&
+  currentModeRef === mode`) devolvia cedo — a retomada nunca chegava a correr.
+- Permissão negada e aparelho sem câmara continuam a exigir o utilizador: esses
+  erros não são retomados. Pausa, segundo plano e inatividade cancelam a
+  retomada pendente; uma câmara viva repõe a contagem a zero.
+- Provas: `scannerRescanAposFalha` (3: retoma sozinho e limpa o aviso, teto de
+  tentativas sem ciclo, permissão negada não insiste).
+
 ### Corrigido — a tag das saídas e a unidade da App
 
 - `Signature` (termo de aceite) passa a ler a tag por `tagParaSaida`; era o
