@@ -32,6 +32,8 @@ import { preservarGpsMaisRecente } from './utils/assetGps';
 import { comTecto, TempoEsgotadoError } from './utils/comTecto';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
+import { ADMIN_SEED_VERIFIER, createPasswordVerifier, stripUserSecrets } from './utils/passwordHash';
+import { writeAppUsersCache } from './utils/appUsersCache';
 import { isUnitInScope } from './utils/unitScope';
 import { limparLocalStoragePreservandoSessaoNuvem, MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
 import { useSyncStore } from './stores/syncStore';
@@ -113,7 +115,7 @@ import {
 } from './utils/syncCheckpoint';
 import { resolveUnitFilter, resolveBootUnitFilter, resolveBootPullPlan, resolveSyncPullScope, unitListScope, decideUnitListAction, hasFiliaisLocaisDoContrato, unitNamesCacheKey, readUnitNamesCache, writeUnitNamesCache } from './utils/unitContextUtils';
 import { buildAccessDiagnostic, sessaoPersistidaNasChaves } from './utils/accessDiagnostics';
-import { clearPersistedSession, hasLocalSessionInCache, resolveInitialScreenHistory, resolveSessionAfterCloudCheck, restorePersistedSession, writePersistedSession } from './utils/sessionPersistence';
+import { clearPersistedSession, hasLocalSessionInCache, resolveInitialScreenHistory, resolveSessionAfterCloudCheck, restorePersistedSession, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
 import { shouldForceUnitOnEmptyBase } from './utils/bootRedirects';
 import { screenToPath, telaDoEstado } from './router/routes';
 import { escreverHash, historicoDeAncoragem, proximaPilha } from './utils/navegacaoHash';
@@ -156,7 +158,7 @@ import { saveInventory, loadInventory, clearInventory, clearMultipleInventories,
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
 import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, isSessaoDeEnvioEmMassa } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
-import { getPendingSyncItems, processSyncQueue } from './services/syncService';
+import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
 import {
   BIOMETRIC_FALLBACK_ACTION,
@@ -1026,7 +1028,10 @@ useEffect(() => {
   const [users, setUsers] = useState<User[]>(() => {
     try {
       const saved = localStorage.getItem('app_users');
-      const userList: User[] = saved ? JSON.parse(saved) : [];
+      // Lido cru: registos antigos ainda podem ter `password` em texto. A
+      // conversão para verificador (PBKDF2) é assíncrona e corre no efeito de
+      // persistência — que grava primeiro, para nenhum utilizador perder a senha.
+      const userList: User[] = saved ? (JSON.parse(saved) as User[]) : [];
       
       // Admin Padrão
       const adminIndex = userList.findIndex(u => (u.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase());
@@ -1035,7 +1040,7 @@ useEffect(() => {
           username: "ADMINISTRADOR", 
           name: "ADMINISTRADOR GLOBAL",
           email: ADMIN_EMAIL, 
-          password: "admin", 
+          ...ADMIN_SEED_VERIFIER,
           role: UserRole.ADMIN,
           is_admin: true,
           isAdmin: true, 
@@ -2952,6 +2957,24 @@ useEffect(() => {
         // pull sequer começar. Esgotado o tempo, o pull segue — é ele que
         // interessa ao operador.
         await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
+        // FILA REAL (v3.1.1): o `pushLocalChanges` só envia os ativos editados
+        // NESTA sessão (`dirtyAssetsRef`). Os pendentes que vieram da carga da
+        // planilha, de outro arranque ou de uma conferência antiga ficavam fora
+        // do botão «Enviar» do cartão — ele recomeçava o pull e não drenava
+        // nada, e o selo «N por enviar» nunca descia. `processDataSyncQueue`
+        // percorre o Dexie com os MESMOS portões do ciclo de fundo (Base
+        // Oficial, blindagem, sessão, selo de geração e recuo da outbox).
+        setSyncEtapa('A drenar a fila de ativos pendentes…');
+        const filaDeAtivos = await comTecto(
+          processDataSyncQueue(),
+          120_000,
+          'fila de ativos pendentes'
+        );
+        if (filaDeAtivos.error) {
+          logger.warn(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.error}`);
+        } else if (filaDeAtivos.processedCount > 0) {
+          logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
+        }
         await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
         logger.warn('[Sync] Falha ao enviar alterações locais antes do pull. Continuando pull para restaurar integridade...', pushErr);
@@ -4315,9 +4338,35 @@ useEffect(() => {
     setBiometricRequirement(null);
   }, [user?.email]);
 
+  // Senhas antigas em texto que ficaram no aparelho: a sessão do separador e a
+  // cópia persistida são limpas já (e regravadas sem `password`) e os registos
+  // de `localDb.users` são convertidos para verificador (PBKDF2) no arranque —
+  // o login local deixa de aceitar o texto guardado.
+  useEffect(() => {
+    sanitizeSessionUserCache();
+    sanitizePersistedSession();
+    void localDb.users
+      .migrateLocalUserPasswords()
+      .then((migrated) => {
+        if (migrated > 0) {
+          logger.info(`[Acessos] ${migrated} senha(s) local(is) convertida(s) para verificador.`);
+        }
+      })
+      .catch((err) => logger.warn('[Acessos] Falha ao migrar senhas locais:', err));
+  }, []);
+
   // Sincronização automática de usuários com o Supabase e persistência local
   useEffect(() => {
-    localStorage.setItem('app_users', JSON.stringify(users));
+    // Nunca escreve senha em texto: converte em verificador (PBKDF2) antes de
+    // gravar, e a guarda de sequência garante que a última lista pedida é a que
+    // fica no disco. Quando havia texto antigo, a memória passa também a ter o
+    // hash.
+    void writeAppUsersCache(users).then((stored) => {
+      if (!stored) return;
+      if (users.some((u) => typeof u.password === 'string' && u.password !== '')) {
+        setUsers(stored);
+      }
+    });
     
     if (users.length > 0 && databaseMode === DatabaseMode.SUPABASE && hasFetchedUsers) {
       const isAdmin = user?.role === UserRole.ADMIN || user?.role === UserRole.MASTER || user?.isAdmin || user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -4353,7 +4402,8 @@ useEffect(() => {
                   // Mas a nuvem deve ser a verdade eventual. 
                   // Para evitar o "revert" imediato, poderíamos preferir o local se for diferente.
                   // No entanto, syncUsersToCloud já deve ter enviado o local para a nuvem.
-                  password: local.password, 
+                  passwordHash: local.passwordHash,
+                  passwordSalt: local.passwordSalt,
                   mustChangePassword: local.mustChangePassword
                 };
               }
@@ -4589,9 +4639,9 @@ useEffect(() => {
         // `null` nunca pode substituir a sessão: no arranque o utilizador ainda
         // não foi reidratado e esta gravação apagava o login do separador.
         if (user) {
-          sessionStorage.setItem('app_current_user', safeStringify(user));
+          sessionStorage.setItem('app_current_user', safeStringify(stripUserSecrets(user)));
         }
-        localStorage.setItem('app_users', safeStringify(users));
+        void writeAppUsersCache(users);
         localStorage.setItem('app_selected_unit', selectedUnit || '');
         localStorage.setItem('app_inventory_location', inventoryLocation || '');
         localStorage.setItem('app_consultation_filters', safeStringify(consultationFilters));
@@ -7907,7 +7957,7 @@ useEffect(() => {
                     setUser(updatedUser);
                     sessionStorage.setItem('app_current_user', safeStringify(updatedUser));
                     // Salva no SQLite local
-                    localDb.users.add(updatedUser);
+                    localDb.users.add(stripUserSecrets(updatedUser) as User);
                   }
                 });
               }}
@@ -8366,16 +8416,17 @@ useEffect(() => {
           {screen === AppScreen.CHANGE_PASSWORD && (
             <ChangePassword 
               onPasswordChanged={async (p) => { 
-                const upd = users.map(u => u.email === user?.email ? { ...u, password: p, mustChangePassword: false } : u); 
+                const credentials = await createPasswordVerifier(p);
+                const upd = users.map(u => u.email === user?.email ? { ...stripUserSecrets(u), ...credentials, mustChangePassword: false } : u); 
                 setUsers(upd); 
                 // Persiste a nova senha na tabela local (localforage/Dexie). Sem
                 // isto o perfil trocava a senha na tela, mas o login local
                 // continuava exigindo a senha antiga (e o acesso ficava travado).
                 if (user) {
-                  const updatedUser: User = { ...user, password: p, mustChangePassword: false };
+                  const updatedUser: User = { ...stripUserSecrets(user), ...credentials, mustChangePassword: false };
                   sessionStorage.setItem('app_current_user', safeStringify(updatedUser));
                   try {
-                    await localDb.users.add(updatedUser);
+                    await localDb.users.add(stripUserSecrets(updatedUser) as User);
                   } catch (persistErr) {
                     logger.warn('[ChangePassword] Falha ao persistir a nova senha localmente:', persistErr);
                   }
