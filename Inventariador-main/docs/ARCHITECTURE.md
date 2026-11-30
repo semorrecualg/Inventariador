@@ -158,16 +158,16 @@ Guarda: `DATABASE_MANAGER` só para `isSuperAdmin` ou `semorr@gmail.com`.
 
 ### 7.1 O "SQLite" local é Dexie/IndexedDB
 Apesar do nome `sqliteService`, no browser/Web o motor é **Dexie sobre IndexedDB**:
-- Banco: `InventoryLocalStore` (`class InventoryDexieDatabase`, versões 1→7 — **baseline
+- Banco: `InventoryLocalStore` (`class InventoryDexieDatabase`, versões 1→11 — **baseline
   congelado em `docs/SCHEMA_BASELINE.md`**, Fase 0 do plano de migração).
 - `sqliteService = new Proxy({}, …)` — inicialização lazy.
 - `getStorageSource()` → `'IndexedDB://InventoryLocalStore'` (no Capacitor nativo há
   caminho físico; em Web `persist()` é no-op).
 
-**Tabelas (v7 canônica — snapshot congelado em `docs/SCHEMA_BASELINE.md`):**
+**Tabelas (v11 canônica — snapshot congelado em `docs/SCHEMA_BASELINE.md`):**
 | Tabela | Chave/índices |
 |---|---|
-| `local_assets`, `ativos`, `assets` (DexieAsset) | **`[tenantid+primarykey]`** (composta), `primarykey, filial, _is_synced, [tenantid+filial]` |
+| `local_assets`, `ativos` (DexieAsset) | **`[tenantid+primarykey]`** (composta), `primarykey, filial, _is_synced, [tenantid+filial]` |
 | `addresses` | `++id, [tenantid+filial], codigo_endereco, setor, bloco, _is_synced` |
 | `audit_logs` | `id, updated_at` |
 | `campaigns` | `id, tenantid` |
@@ -175,11 +175,16 @@ Apesar do nome `sqliteService`, no browser/Web o motor é **Dexie sobre IndexedD
 | `unit_configs` | `id, filial` |
 | `campaign_snapshots` | `id, campaign_id` |
 
+> **Terceiro espelho removido (A.3a.4):** a store local `assets` saiu na
+> `version(11)` — resgate na v10, extinção na v11. Restam `local_assets` e
+> `ativos`; a tabela `assets` que o sync usa é a **da nuvem** (`public.assets`).
+> Ver `docs/SCHEMA_BASELINE.md` §1–§2.
+
 ### 7.2 Carga da base (DATABASE_MANAGER)
 `services/DatabaseLoaderService.ts`:
 `extrairDadosDaPlanilha(file)` → parse de **Excel (.xlsx/.csv)** →
 `injetarDadosEmLotes(raw, onProgresso)` / `processExcelFile` / `importExcelBulkData`
-→ grava em **lotes** via `db.transaction('rw', [ativos, assets, local_assets, …])`
+→ grava em **lotes** via `db.transaction('rw', [local_assets, ativos, …])`
 (ACID, com progresso na UI — `DatabaseProgressBar`).
 
 **Contrato do loader (planilha):** o arquivo deve ter **exatamente 21 colunas**, com nomes
@@ -226,7 +231,10 @@ bloqueiam sync sem tenant na tela de login). Upsert `onConflict('tenantid, id')`
 `processDataSyncQueue`, `addCampaignToSyncQueue`, `checkHardwareSafety`.
 - **Envio do aparelho (`syncService.canPushToCloud`):** `processDataSyncQueue`,
   `processCampaignSyncQueue`, `photoSyncManager` e `runSyncLoopCycle` só correm com
-  `Capacitor.isNativePlatform()`. Até 2026-11 havia uma constante fixa
+  `Capacitor.isNativePlatform()` **e** `isOnlineDatabaseMode(getDatabaseMode())` —
+  em BASE LOCAL (`INTERNAL`/`INTERNAL_PLUS`) o ciclo devolve 0 registos sem tocar
+  na nuvem e `createCampaign` grava só no aparelho. O ecrã mostra um aviso
+  permanente de que nada sai do aparelho e que desinstalar apaga a base. Até 2026-11 havia uma constante fixa
   (`IS_OFFLINE_FIRST_PHASE = true`) nas quatro: devolviam sucesso com 0 registros e
   nada subia — a etiqueta **PENDENTE NUVEM** ficava para sempre, com o Supabase
   conectado. O payload leva agora `conferido`, `auditor` e `data_leitura`
@@ -313,6 +321,24 @@ O `ALT-<aleatório>` foi removido: linha sem nenhuma identidade recebe
 ocorrência)`. Mesmo arquivo ⇒ mesmas chaves (reimportar substitui); `ocorrência`
 distingue linhas realmente repetidas no mesmo arquivo. A impressão digital ignora
 chaves técnicas (`tenantid`, `filial`, flags `_*`). Ver `utils/assetKey.ts`.
+
+**Contrato da carga (planilha):** as três vias (`injetarDadosEmLotes`,
+`processExcelFile`, `importExcelBulkData`) partilham as mesmas regras em
+`services/DatabaseLoaderService.ts`:
+
+- `assertTenantInEveryRow` bloqueia a carga se QUALQUER linha preenchida vier sem
+  `tenantid` (antes só bloqueava com a coluna vazia em todas) e a mensagem nomeia
+  as linhas do arquivo (1 = cabeçalho). Sem isso a linha entrava com a chave
+  composta `['', primarykey]`, misturando contratos;
+- `resolveFilialRaw` resolve a filial pela mesma ordem (`filial` → `unidade` →
+  `unit` → `unitid` → `unit_id` → unidade do operador). Antes
+  `injetarDadosEmLotes` lia só `filial`, e a identidade derivada — que usa a
+  filial — saía diferente da de `processExcelFile` para a mesma linha;
+- `findOrphanRows` (em `utils/importReconciliation.ts`) deteta os registos que
+  uma reimportação deixou na base: mesma `source_primarykey`, filial e contrato,
+  mas identidade que a carga atual não usa. São reportados em `audit_logs`
+  (`IMPORT_RECONCILIATION`, campos `orphans`/`orphanKeys`) e no terminal do Gestor
+  de Base; nada é apagado automaticamente.
 
 **Guardião de duplicidade por recno** — `utils/recnoGuard.ts` (regra pura: `recnoKeyOf`,
 `sameRecnoData`, `findRecnoCollisions`, `describeRecnoCollision`) +
@@ -474,6 +500,29 @@ cai para INTERNAL em vez de rebentar.
   descarta a coluna em falta e reenvia (`PGRST204`) e o pull devolve o item marcado por
   `status = 'CONFERIDO'`, mas fica sem autor/data: correr o script não é pré-requisito para
   sincronizar, é o que impede perder o autor e a data ao reinstalar o app.
+
+**A trilha de auditoria tem destino durável (F2).** `logAuditEvent` grava sempre em
+`audit_logs` do Dexie, em Base Local e em Base Oficial; a fila
+`services/auditoriaNuvem.ts` sobe lotes de 200 por `upsert` com `client_event_id`
+(= `id` local), por isso o reenvio não duplica. A recusa fica carimbada na linha
+(`_syncError`, `_syncAttempts`), o Gestor mostra «N por subir» ao lado da contagem
+local e a retenção apaga o confirmado aos 7 dias, deixando o não confirmado para a
+janela de segurança de 30. Exige a migração de `docs/supabase_bootstrap.sql`
+(`audit_logs.client_event_id` + índice único); sem ela o envio falha com o erro na
+fila, e nada é apagado nem dado como enviado. O passo-a-passo da migração (com
+diagnóstico condicional, descoberta das colunas `NOT NULL` e teste de `upsert` em
+transação) está em [docs/MIGRACAO_AUDITORIA_CLIENT_EVENT_ID.md](MIGRACAO_AUDITORIA_CLIENT_EVENT_ID.md).
+As linhas lidas da nuvem passam por `textoDoDetails`: a coluna `details` de
+produção é `json` e chega como objeto, não como texto.
+
+**Filtro de auditoria da nuvem (três nomes, de propósito).** `fetchAssetAuditLogs`
+(`services/supabaseService.ts`) lê `public.audit_logs` com
+`table_name in ('assets', 'ativos', 'local_assets')`. Os três nomes são o
+histórico real do campo, **não** um resto da store local removida: `assets` é o
+nome com que a carga (`IMPORT`, no Gestor de Base) e os eventos de ativo gravam
+na nuvem; `local_assets` é a tabela de estado local atual; `ativos` é o espelho
+legado que ainda assina eventos antigos. Restringir o filtro a `local_assets`
+faria o histórico anterior à A.3a.4 desaparecer da tela de auditoria.
 
 **Modos de falha da credencial** (diagnóstico rápido):
 

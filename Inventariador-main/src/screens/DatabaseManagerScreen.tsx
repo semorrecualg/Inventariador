@@ -3,26 +3,52 @@ import { db, sqliteService, invalidateTenantCaseMarker } from '../services/sqlit
 import { showRecoveryToast as originalShowRecoveryToast } from '../services/NavigationGuardService';
 import { AppScreen, Asset } from '../types';
 import { DatabaseLoaderService } from '../services/DatabaseLoaderService';
+import {
+  buildWebDirectoryTrail,
+  captureDirectoryTrail,
+  clearDirectoryTrail,
+  getDirectoryTrail,
+  saveDirectoryTrail,
+  type DirectoryTrail
+} from '../services/directoryTrailService';
+import { Capacitor } from '@capacitor/core';
+import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot } from '../services/localDbService';
-import { syncAssetsToCloud, isInternalMode, logAuditEvent, countCloudAssets } from '../services/supabaseService';
+import { syncAssetsToCloud, isInternalMode, logAuditEvent, countCloudAssets, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
+import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
 import { CloudPushPolicyError } from '../utils/cloudPushGuard';
+import { motivoDoBloqueioDoEnvioEmMassa } from '../utils/entradaNuvemEnvio';
 import { previewAssetDuplicateCleanup, formatDedupReport } from '../services/assetDedupService';
+import { previewExactCopyCleanup, cleanExactAssetCopies, restoreExactCopyCleanup, latestExactCopyBackup, formatExactCopyReport, type ExactCopyReport, type ExactCopyBackupInfo } from '../services/assetMirrorCleanupService';
 import { downloadRecnoReportCsv, formatRecnoReport, reportRecnoCollisions, type RecnoReport } from '../services/recnoGuardService';
+import { exportVerifiedSecurityPackage } from '../services/securityExportService';
+import { SecurityPackageRestore, type SecurityPackageRestoredInfo } from '../components/SecurityPackageRestore';
+import { resetLocalBaseForFreshLoad } from '../services/localBaseReset';
+import { adotarGeracaoAtualDaNuvem } from '../services/supabaseService';
 import { logger } from '../utils/logger';
 import { APP_VERSION } from '../utils/appVersion';
 import { collectPerfSummary, formatPerfBaseline, PERF_METRICS, readPerfBaseline, savePerfBaseline, type PerfBaseline, type PerfMetricName, type PerfSummary } from '../utils/perfMetrics';
 import { redactDiagnosticText } from '../utils/diagnosticRedaction';
 import { SRE_PROTOCOL_LINE, CLOUD_STATE_LABEL, formatBasesLine, type CloudBaseCount } from '../utils/sreProtocol';
-import { Database, Trash2, ArrowLeft, Terminal, AlertTriangle, FileSpreadsheet, UploadCloud, FolderOpen, Download, Copy, Check, Maximize2, Minimize2, RefreshCw } from 'lucide-react';
+import { Database, Trash2, ArrowLeft, Terminal, AlertTriangle, FileSpreadsheet, UploadCloud, FolderOpen, Download, Copy, Check, Maximize2, Minimize2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { VOLTAR_SEM_HISTORICO } from '../utils/routingUtils';
+import { diagnosticarFilaEnvio } from '../services/syncService';
+import type { DiagnosticoFilaFormatado } from '../utils/filaEnvioDiagnostico';
 
 export async function processAndInjectSpreadsheetData(file: File, onProgress: (p: number) => void): Promise<any[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const data = await DatabaseLoaderService.extrairDadosDaPlanilha(file);
   if (!data || data.length === 0) {
     throw new Error("Planilha vazia ou inválida.");
   }
-  await DatabaseLoaderService.injetarDadosEmLotes(data, onProgress);
+  // Mesma filial das outras vias de carga: com a coluna 'filial' vazia, usa a
+  // unidade do operador (contexto já gravado pelo login/seleção) em vez de
+  // 'FILIAL_DEFAULT'. Sem isso, a mesma planilha gerava chaves diferentes
+  // conforme a via que a importava.
+  const unidadeAtual = typeof window !== 'undefined'
+    ? sessionStorage.getItem('filial') || sessionStorage.getItem('selectedUnit') || ''
+    : '';
+  await DatabaseLoaderService.injetarDadosEmLotes(data, onProgress, unidadeAtual || undefined);
   return data;
 }
 
@@ -31,7 +57,8 @@ const PERF_LABELS: Record<PerfMetricName, string> = {
   boot: 'Boot',
   'pull.full': 'Pull completo',
   'pull.delta': 'Delta',
-  push: 'Push'
+  push: 'Push',
+  save: 'Save'
 };
 
 /** `p50 / p95 ms · n` ou “sem amostra”. */
@@ -54,6 +81,14 @@ interface DatabaseManagerScreenProps {
 export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ onBack, onLocalBaseLoaded }) => {
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [isPurging, setIsPurging] = useState<boolean>(false);
+  /** Caminho do último pacote gravado no telefone (export nativo). */
+  const [ultimoPacoteExportado, setUltimoPacoteExportado] = useState<string>('');
+  /**
+   * TRILHA DE DIRETÓRIO: pasta física escolhida pelo operador (a pasta onde
+   * ele navegou para escolher a planilha). É o endereço de todo o I/O do app
+   * no telemóvel — gravação do pacote, espelhos e backups.
+   */
+  const [trail, setTrail] = useState<DirectoryTrail | null>(() => getDirectoryTrail());
   const [progress, setProgress] = useState<number>(0);
   const [showModal, setShowModal] = useState<boolean>(false);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -75,7 +110,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   const [cloudBase, setCloudBase] = useState<CloudBaseCount>({ state: 'loading', count: null });
   // Contra-prova física: cada espelho é contado em separado, para o painel poder
   // explicar uma diferença em vez de a esconder num único número.
-  const [mirrors, setMirrors] = useState<{ local_assets: number; ativos: number; assets: number }>({ local_assets: 0, ativos: 0, assets: 0 });
+  const [mirrors, setMirrors] = useState<{ local_assets: number; ativos: number }>({ local_assets: 0, ativos: 0 });
   // F0: resumo das amostras locais (boot/delta/push) + último retrato registrado.
   const [perfSummaries, setPerfSummaries] = useState<Partial<Record<PerfMetricName, PerfSummary>>>({});
   const [baseline, setBaseline] = useState<PerfBaseline | null>(() => readPerfBaseline());
@@ -83,6 +118,14 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   // banco local está vazio. Só é lido quando o banco está vazio (diagnóstico).
   const [virtualCount, setVirtualCount] = useState<number>(0);
   const [logCount, setLogCount] = useState<number>(0);
+  // F2: eventos da trilha que ainda não foram confirmados pela nuvem.
+  const [pendingAuditCount, setPendingAuditCount] = useState<number>(0);
+  // F2: retrato da trilha do contrato na nuvem (contra-prova do «por subir»).
+  const [cloudAudit, setCloudAudit] = useState<ContagemAuditoriaNuvem>({
+    estado: 'off',
+    tenantid: null,
+    total: null
+  });
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const [isLogExpanded, setIsLogExpanded] = useState<boolean>(false);
   const [logCopied, setLogCopied] = useState<boolean>(false);
@@ -150,7 +193,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       '',
       `- local_assets: ${mirrors.local_assets}`,
       `- ativos: ${mirrors.ativos}`,
-      `- assets: ${mirrors.assets}`,
+      `- assets: removida do schema na v10 (A.3a.4)`,
       `- Espelho virtual (sandbox): ${virtualCount}`,
       `- Ativos exibidos no painel: ${assetCount}`,
       `- Base na Nuvem (Supabase, lida agora): ${cloudBase.count ?? '—'} (${CLOUD_STATE_LABEL[cloudBase.state]})`,
@@ -208,6 +251,44 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     setConsoleLogs(prev => [...prev, `>> [${time}] ${msg}`].slice(-15));
   }, []);
 
+  /**
+   * F7 — pacote de backup exportável: snapshot de todas as tabelas Dexie com
+   * contagem + checksum por tabela e hash do pacote inteiro. O ficheiro sai
+   * depois de verificado; o restauro recusa qualquer pacote cujo hash não
+   * confira (`restoreSecurityExport`), por isso o mesmo cálculo é o portão.
+   *
+   * Montagem, portão e descarga vivem em `exportVerifiedSecurityPackage`, que a
+   * Gestão e Manutenção também usa: o mesmo pacote nos dois caminhos de backup.
+   */
+  const handleSecurityPackageExport = async () => {
+    try {
+      addLog('[F7] Montando pacote de backup verificado...');
+      const result = await exportVerifiedSecurityPackage();
+      if (!result.ok) {
+        addLog(`[F7] Pacote recusado: ${result.problems.join('; ')}`);
+        showRecoveryToast('✗ PACOTE DE BACKUP NÃO VERIFICADO.', 'red');
+        return;
+      }
+      addLog(`[F7] Pacote verificado: ${result.total} registros, schema v${result.manifest.schemaVersion}, SHA-256 ${result.manifest.packageChecksum.slice(0, 16)}…`);
+      if (result.savedFile?.saved) {
+        const caminho = result.savedFile.path || result.savedFile.uri || 'Documentos/GBR_KARDEK_DATA';
+        setUltimoPacoteExportado(caminho);
+        addLog(`[F7] Pacote gravado no telefone: ${caminho}`);
+        showRecoveryToast(`✓ PACOTE EXPORTADO EM ${caminho}`, 'blue');
+      } else if (result.savedFile) {
+        setUltimoPacoteExportado('');
+        addLog('[F7] Pacote verificado, mas nenhuma pasta do telefone aceitou a gravação.');
+        showRecoveryToast('✗ PACOTE VERIFICADO, MAS NÃO FOI GRAVADO NO TELEMÓVEL.', 'red');
+      } else {
+        showRecoveryToast('✓ PACOTE DE BACKUP VERIFICADO EXPORTADO (.json/.dat).', 'blue');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      addLog(`[F7] Falha ao exportar o pacote: ${msg}`);
+      logger.warn('[F7] Falha ao exportar o pacote de backup:', err);
+    }
+  };
+
   const handleBackupButtonClick = (e: React.MouseEvent) => {
     e.preventDefault();
     if (backupInputRef.current) {
@@ -241,13 +322,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
 
         // Backup pode trazer tenantid em qualquer casing: invalida a migração.
         await invalidateTenantCaseMarker();
-        await db.transaction('rw', [db.ativos, db.assets, db.local_assets], async () => {
+        await db.transaction('rw', [db.ativos, db.local_assets], async () => {
           await db.ativos.clear();
-          await db.assets.clear();
           await db.local_assets.clear();
           
           await db.ativos.bulkPut(parsed);
-          await db.assets.bulkPut(parsed);
           await db.local_assets.bulkPut(parsed);
         });
 
@@ -290,7 +369,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     if (isIframe) {
       return sessionFolder ? `iFrame Sandbox / ${sessionFolder}` : "iFrame Sandbox / GBR_Inventario_Virtual";
     }
-    return sessionFolder || "NENHUM DIRETÓRIO VINCULADO";
+    return getDirectoryTrail()?.path || sessionFolder || "NENHUM DIRETÓRIO VINCULADO";
   });
 
   const [isMirroring, setIsMirroring] = useState<boolean>(false);
@@ -302,6 +381,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   // são escopadas a ele (nunca à contagem global, que poderia expor dados de
   // outro contrato, ex.: CICOPAL para um MASTER de CLIENTETESTE).
   const [activeTenantid, setActiveTenantid] = useState<string>('');
+  // Modal de entrada na nuvem para o envio em massa da base local: o operador
+  // dá a credencial do Supabase só neste momento (acção explícita), sem trocar
+  // de modo e sem contacto com a nuvem fora deste instante.
+  const [cloudLogin, setCloudLogin] = useState<{ email: string; password: string; error: string | null } | null>(null);
+  const [isOpeningCloudSession, setIsOpeningCloudSession] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -331,12 +415,26 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       addLog(`[SRE_BASES] Nuvem (Supabase) do contrato ${activeTenantid || 'GLOBAL'}: ${count} registo(s) na tabela assets (leitura online).`);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      setCloudBase({ state: 'error', count: null, message: errMsg });
+      // Sem token o pedido chega como `anon` e o PostgREST responde 42501: não é
+      // erro da tabela, é este aparelho que não tem sessão. O placar diz isso e
+      // não manda o operador abrir `assets` a `anon` (ver docs/SESSAO-ANON-42501).
+      const semSessao = err instanceof SessaoNuvemAusenteError;
+      setCloudBase({ state: semSessao ? 'sem-sessao' : 'error', count: null, message: errMsg });
       addLog(`[SRE_BASES] Falha ao ler a base da Nuvem (nada foi alterado): ${errMsg}`);
     }
   }, [activeTenantid, addLog]);
 
-  const enviarBaseParaNuvem = async () => {
+  /** Abre o pedido de credencial da nuvem, com o e-mail do operador já preenchido. */
+  const abrirEntradaNaNuvem = (error: string | null = null) => {
+    let email = '';
+    try {
+      const userStr = sessionStorage.getItem('app_current_user') || localStorage.getItem('user');
+      if (userStr) email = String(JSON.parse(userStr)?.email || '').trim();
+    } catch { /* ignore */ }
+    setCloudLogin({ email, password: '', error });
+  };
+
+  const executarEspelhamentoEmMassa = async () => {
     try {
       setIsMirroring(true);
       setMirrorProgress(1);
@@ -393,6 +491,12 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         // apresenta as linhas do mesmo erro, para não haver duas regras.
         setCloudPushBlock(err.lines);
         err.lines.forEach((line) => addLog(`[SRE_CLOUD] ${line}`));
+      } else if (err instanceof SessaoNuvemAusenteError) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        addLog(`[SRE_CLOUD] Erro no espelhamento em massa: ${errMsg}`);
+        // A sessão da nuvem não existe: pede a credencial agora, sem trocar de
+        // modo. O operador entra e o envio segue de onde parou.
+        abrirEntradaNaNuvem(errMsg);
       } else {
         const errMsg = err instanceof Error ? err.message : String(err);
         addLog(`[SRE_CLOUD] Erro no espelhamento em massa: ${errMsg}`);
@@ -401,6 +505,72 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     } finally {
       setIsMirroring(false);
       setMirrorProgress(0);
+    }
+  };
+
+  // Portão de entrada do envio em massa: decide, sem tocar na nuvem, se é
+  // preciso pedir a credencial da nuvem ao operador (BASE LOCAL hermética).
+  const enviarBaseParaNuvem = async () => {
+    if (isMirroring) return;
+
+    const estadoSessao = isInternalMode ? 'indeterminado' : await estadoDaSessaoNuvem();
+    const motivo = motivoDoBloqueioDoEnvioEmMassa({
+      isInternalMode,
+      online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+      estadoSessao
+    });
+
+    if (motivo === 'sem-credenciais') {
+      addLog('[SRE_CLOUD] BASE LOCAL: a nuvem não foi consultada (nada foi lido nem alterado).');
+      addLog('[SRE_CLOUD] Supabase não configurado neste ambiente — envio em massa indisponível.');
+      return;
+    }
+    if (motivo === 'offline') {
+      addLog('[SRE_CLOUD] Aparelho sem conexão — envio em massa adiado.');
+      return;
+    }
+    if (motivo === 'sem-sessao') {
+      addLog('[SRE_CLOUD] Sem sessão da nuvem — a pedir a credencial ao operador.');
+      abrirEntradaNaNuvem();
+      return;
+    }
+
+    await executarEspelhamentoEmMassa();
+  };
+
+  const confirmarEntradaNaNuvem = async () => {
+    if (!cloudLogin) return;
+    const email = cloudLogin.email.trim();
+    const password = cloudLogin.password;
+    if (!email || !password) {
+      setCloudLogin({ ...cloudLogin, error: 'E-mail e senha da nuvem são obrigatórios.' });
+      return;
+    }
+    setIsOpeningCloudSession(true);
+    const sessaoJaAberta = (await estadoDaSessaoNuvem()) === 'autenticada';
+    // A sessão é aberta no cliente partilhado: sem esta marca o App recebia
+    // SIGNED_IN e podia reprocessar login/modo/pull. No fim, a sessão aberta
+    // aqui é encerrada para a BASE LOCAL voltar a estar hermética.
+    marcarSessaoDeEnvioEmMassa(true);
+    try {
+      const ok = await estabelecerSessaoNuvem(email, password);
+      if (!ok) {
+        setCloudLogin({ ...cloudLogin, error: 'Credencial da nuvem recusada — verifique e-mail e senha.' });
+        return;
+      }
+      setCloudLogin(null);
+      addLog('[SRE_CLOUD] Sessão da nuvem aberta — a enviar a base.');
+      await executarEspelhamentoEmMassa();
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setCloudLogin({ ...cloudLogin, error: errMsg });
+    } finally {
+      if (sessaoJaAberta) {
+        marcarSessaoDeEnvioEmMassa(false);
+      } else {
+        await encerrarSessaoDeEnvioEmMassa();
+      }
+      setIsOpeningCloudSession(false);
     }
   };
 
@@ -416,11 +586,10 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           if (userStr) tid = String(JSON.parse(userStr)?.tenantid || '').trim().toUpperCase();
         } catch { /* ignore */ }
       }
-      // Contagem contra os TRÊS espelhos (local_assets · ativos · assets), com a
-      // mesma regra do resto do app (maior espelho). Antes contava só
-      // `local_assets` e anunciava 0 ativos com dados vivos noutro espelho.
+      // Contagem contra os DOIS espelhos vivos (local_assets · ativos), com a
+      // mesma regra do resto do app (maior espelho). `assets` saiu na v10.
       const counts = await sqliteService.countAssetMirrors(tid || null);
-      setMirrors({ local_assets: counts.local_assets, ativos: counts.ativos, assets: counts.assets });
+      setMirrors({ local_assets: counts.local_assets, ativos: counts.ativos });
       setPerfSummaries(collectPerfSummary());
       const aCount = counts.total;
 
@@ -437,15 +606,116 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       setAssetCount(aCount);
       const lCount = await db.audit_logs.count();
       setLogCount(lCount);
+      setPendingAuditCount(await contarAuditoriaPendente());
+      // Contador remoto por contrato: só leitura, e nunca em BASE LOCAL.
+      const remoto = await contarAuditoriaNuvem(tid || activeTenantid || null);
+      setCloudAudit(remoto);
+      if (remoto.estado === 'erro') {
+        addLog(`[SRE_AUDITORIA] Trilha na nuvem não contada (nada foi alterado): ${remoto.message || 'erro desconhecido'}`);
+      }
       if (vCount > 0) {
         addLog(`[SRE_STATS] Banco local vazio, mas existe espelho virtual com ${vCount} ativos (origem do número mostrado na Unidade Operacional).`);
       } else {
-        addLog(`[SRE_STATS] Espelhos: local_assets=${counts.local_assets} · ativos=${counts.ativos} · assets=${counts.assets}.`);
+        addLog(`[SRE_STATS] Espelhos: local_assets=${counts.local_assets} · ativos=${counts.ativos}.`);
       }
     } catch (err: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
       console.error("[SRE STATS ERR]", err);
     }
   }, [activeTenantid, addLog]);
+
+  /**
+   * F7 (2/2) — o pacote restaurado é a BASE LOCAL deste aparelho: o App tem de
+   * operar nela e os espelhos/estatísticas do Gestor têm de refletir o restauro.
+   * Os tenantids saem da própria base restaurada (nunca de valor fixo).
+   */
+  const handleSecurityPackageRestored = useCallback(({ manifest, result }: SecurityPackageRestoredInfo) => {
+    const total = Object.values(result.restored).reduce((sum, count) => sum + count, 0);
+    const registos = manifest.tables.assets?.records
+      ?? manifest.tables.local_assets?.records
+      ?? manifest.tables.ativos?.records
+      ?? [];
+    const tenantids = [...new Set(registos
+      .map((r) => String((r as { tenantid?: unknown })?.tenantid ?? '').trim().toUpperCase())
+      .filter(Boolean))];
+    addLog(
+      `[F7] Pacote restaurado: ${total} registos em ${Object.keys(result.restored).length} tabela(s), schema v${manifest.schemaVersion}` +
+      `${result.skipped.length > 0 ? `, ${result.skipped.length} tabela(s) pulada(s): ${result.skipped.join(', ')}` : ''}.`
+    );
+    showRecoveryToast('✓ PACOTE DE BACKUP RESTAURADO COM HASH VERIFICADO.', 'blue');
+    void loadStats();
+    onLocalBaseLoaded?.({ count: registos.length || total, tenantids });
+  }, [addLog, loadStats, onLocalBaseLoaded]);
+
+  /**
+   * Prepara o dispositivo para uma nova carga depois de a nuvem ser reiniciada:
+   * limpa o inventário local, o espelho virtual, os endereços, a trilha e a
+   * fila da âncora. Sem isto, o aparelho reenvia as chaves antigas e o reset da
+   * nuvem não serve.
+   */
+  const handlePrepareFreshLoad = useCallback(async () => {
+    const confirmado = window.confirm(
+      'PREPARAR NOVA CARGA\n\n' +
+      'Isto apaga a base local (ativos, espelhos, endereços e auditoria), o espelho virtual\n' +
+      'e a fila de âncoras por subir.\n\n' +
+      'Use DEPOIS de reiniciar a base da nuvem e ANTES de carregar a planilha.\n' +
+      'Recarregue o app depois para o ecrã refletir a base vazia. Continuar?'
+    );
+    if (!confirmado) return;
+
+    setIsPurging(true);
+    try {
+      const result = await resetLocalBaseForFreshLoad();
+      addLog(
+        `[SRE_RESET] Base local limpa (${result.clearedAssets} ativo(s)) · fila da âncora ${
+          result.clearedPendingAnchors ? 'removida' : 'já estava vazia'
+        }.`
+      );
+      showRecoveryToast('🧹 PRONTO PARA NOVA CARGA: base local e fila da âncora limpas.', 'blue');
+      await loadStats();
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      addLog(`[SRE ERROR] Falha ao preparar a nova carga: ${errMsg}`);
+      showRecoveryToast('❌ NÃO FOI POSSÍVEL LIMPAR A BASE LOCAL.', 'red');
+    } finally {
+      setIsPurging(false);
+    }
+  }, [addLog, loadStats]);
+
+  /**
+   * Restauro de um pacote da geração CORRENTE: o pacote não leva selo, por isso
+   * o envio fica bloqueado até o aparelho adotar a geração atual. Exige
+   * confirmação explícita e não apaga nada.
+   */
+  const handleAdoptCurrentGeneration = useCallback(async () => {
+    const confirmado = window.confirm(
+      'ADOTAR GERAÇÃO ATUAL\n\n' +
+      'Isto assume que a base local pertence à geração atual da nuvem e libera o envio.\n' +
+      'Use SÓ depois de restaurar um pacote que pertence a esta base. Nada é apagado.\n\n' +
+      'Se a base local é de um reset anterior, o caminho certo é «Preparar Nova Carga». Continuar?'
+    );
+    if (!confirmado) return;
+
+    setIsPurging(true);
+    try {
+      const result = await adotarGeracaoAtualDaNuvem();
+      if (!result.adopted) {
+        addLog(`[SRE_RESET] Geração atual não adotada: ${result.reason}`);
+        showRecoveryToast('❌ NÃO FOI POSSÍVEL ADOTAR A GERAÇÃO DA NUVEM.', 'red');
+        return;
+      }
+      addLog(
+        `[SRE_RESET] Geração ${result.generation.seq} adotada explicitamente (restauro de pacote); ` +
+        'a base local foi mantida e o envio está liberado.'
+      );
+      showRecoveryToast(`✓ GERAÇÃO ${result.generation.seq} ADOTADA: o envio volta a estar liberado.`, 'blue');
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      addLog(`[SRE ERROR] Falha ao adotar a geração da nuvem: ${errMsg}`);
+      showRecoveryToast('❌ NÃO FOI POSSÍVEL ADOTAR A GERAÇÃO DA NUVEM.', 'red');
+    } finally {
+      setIsPurging(false);
+    }
+  }, [addLog]);
 
   /** F0: grava no aparelho o retrato da linha de base (espelhos + p50/p95). */
   const registrarLinhaDeBase = useCallback(async () => {
@@ -457,7 +727,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       setBaseline(saved);
       setPerfSummaries(saved.metrics);
       addLog(
-        `[F0] Linha de base registrada: local_assets=${counts.local_assets} · ativos=${counts.ativos} · assets=${counts.assets} · ` +
+        `[F0] Linha de base registrada: local_assets=${counts.local_assets} · ativos=${counts.ativos} · ` +
         `boot=${fmtPerf(saved.metrics.boot)} · pull.full=${fmtPerf(saved.metrics['pull.full'])} · ` +
         `pull.delta=${fmtPerf(saved.metrics['pull.delta'])} · push=${fmtPerf(saved.metrics.push)}`
       );
@@ -536,10 +806,27 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   const [dedupRunning, setDedupRunning] = useState<boolean>(false);
   const [dedupLines, setDedupLines] = useState<string[]>([]);
 
+  // ── Limpeza de cópias EXATAS (mesma primarykey + conteúdo idêntico) ──
+  // Só remove a linha que é literalmente a mesma linha gravada duas vezes;
+  // `primarykey`s diferentes (bens distintos) nunca são tocadas.
+  const [cleanupPlan, setCleanupPlan] = useState<ExactCopyReport | null>(null);
+  const [cleanupRunning, setCleanupRunning] = useState<boolean>(false);
+  const [cleanupRestoring, setCleanupRestoring] = useState<boolean>(false);
+  const [showCleanupModal, setShowCleanupModal] = useState<boolean>(false);
+  const [cleanupLines, setCleanupLines] = useState<string[]>([]);
+  const [lastCleanup, setLastCleanup] = useState<ExactCopyBackupInfo | null>(null);
+
   // ── Guardião suave de duplicidade por recno (tenantid + filial + sn1_recno) ──
   const [recnoRunning, setRecnoRunning] = useState<boolean>(false);
   const [recnoLines, setRecnoLines] = useState<string[]>([]);
   const [recnoReport, setRecnoReport] = useState<RecnoReport | null>(null);
+
+  // ── Diagnóstico da fila de envio (`_is_synced = 0`) ──
+  // O selo diz quantos estão por enviar; este diagnóstico diz o que prende
+  // cada um (outro contrato/filial, recuo, recusa, regra fiscal, nunca tentado).
+  const [filaRunning, setFilaRunning] = useState<boolean>(false);
+  const [filaDiag, setFilaDiag] = useState<DiagnosticoFilaFormatado | null>(null);
+  const [filaLines, setFilaLines] = useState<string[]>([]);
 
   const recnoCounts = (() => {
     if (!recnoReport) return null;
@@ -575,6 +862,27 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     }
   };
 
+  const handleFilaDiagnostico = async () => {
+    if (filaRunning) return;
+    setFilaRunning(true);
+    setFilaDiag(null);
+    addLog('[SRE_FILA] Lendo a fila de envio (somente leitura)...');
+    try {
+      const diag = await diagnosticarFilaEnvio();
+      diag.linhas.forEach(addLog);
+      setFilaLines(diag.linhas);
+      setFilaDiag(diag);
+      showRecoveryToast(diag.resumo, diag.recusados > 0 ? 'red' : 'blue');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_FILA ERROR] ${errMsg}`);
+      setFilaLines([]);
+      showRecoveryToast('Falha no diagnóstico da fila — nada foi alterado.', 'red');
+    } finally {
+      setFilaRunning(false);
+    }
+  };
+
   const handleDedupClick = async () => {
     if (dedupRunning) return;
     setDedupRunning(true);
@@ -598,6 +906,94 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     addLog("[SRE BOOT] Inicializando painel de gestão de base de dados...");
   }, [addLog]);
 
+  const carregarUltimaLimpeza = useCallback(async () => {
+    try {
+      setLastCleanup(await latestExactCopyBackup());
+    } catch (err) {
+      logger.warn('[SRE_DEDUP] Falha ao ler o backup da última limpeza:', err);
+      setLastCleanup(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregarUltimaLimpeza();
+  }, [carregarUltimaLimpeza]);
+
+  /** Mede as cópias exatas e abre a confirmação — nada é escrito aqui. */
+  const handleCleanupPreview = async () => {
+    if (cleanupRunning) return;
+    setCleanupRunning(true);
+    addLog('[SRE_DEDUP] Medindo cópias exatas (mesma primarykey + mesmo conteúdo) — nada é alterado...');
+    try {
+      const plan = await previewExactCopyCleanup(activeTenantid || null);
+      const lines = formatExactCopyReport(plan);
+      lines.forEach(addLog);
+      setCleanupLines(lines);
+      setCleanupPlan(plan);
+      if (plan.removedTotal === 0) {
+        showRecoveryToast('Nenhuma cópia exata encontrada — base intacta.', 'blue');
+        return;
+      }
+      setShowCleanupModal(true);
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_DEDUP ERROR] ${errMsg}`);
+      showRecoveryToast('Falha ao medir as cópias — nada foi alterado.', 'red');
+    } finally {
+      setCleanupRunning(false);
+    }
+  };
+
+  /** Backup e remoção na MESMA transação: ou fica tudo, ou nada. */
+  const handleCleanupConfirm = async () => {
+    setShowCleanupModal(false);
+    if (cleanupRunning) return;
+    setCleanupRunning(true);
+    addLog('[SRE_DEDUP] Limpando cópias exatas (backup gravado na mesma transação)...');
+    try {
+      const report = await cleanExactAssetCopies(activeTenantid || null);
+      const lines = formatExactCopyReport(report);
+      lines.forEach(addLog);
+      setCleanupLines(lines);
+      setCleanupPlan(report);
+      await loadStats();
+      await carregarUltimaLimpeza();
+      showRecoveryToast(
+        report.removedTotal > 0
+          ? `✓ ${report.removedTotal} cópia(s) exata(s) removida(s) — ${report.distinctAfter} ativo(s) preservado(s).`
+          : 'Nenhuma cópia exata — base intacta.',
+        'blue'
+      );
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_DEDUP ERROR] ${errMsg} — transação abortada, nada foi apagado.`);
+      showRecoveryToast('❌ Limpeza abortada — nenhuma linha foi apagada.', 'red');
+    } finally {
+      setCleanupRunning(false);
+    }
+  };
+
+  /** Reversão com um clique: devolve as linhas do backup às duas tabelas espelhadas. */
+  const handleCleanupRestore = async () => {
+    if (!lastCleanup || cleanupRestoring) return;
+    setCleanupRestoring(true);
+    addLog(`[SRE_DEDUP] Desfazendo a limpeza ${lastCleanup.id}...`);
+    try {
+      const { restored } = await restoreExactCopyCleanup(lastCleanup.id);
+      const linhas = [`[DEDUP] Desfazer ${lastCleanup.id}: ${restored} linha(s) devolvida(s) às duas tabelas espelhadas.`];
+      linhas.forEach(addLog);
+      setCleanupLines(linhas);
+      await loadStats();
+      showRecoveryToast(`✓ ${restored} linha(s) restaurada(s).`, 'blue');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_DEDUP ERROR] Falha ao desfazer: ${errMsg}`);
+      showRecoveryToast('❌ Falha ao desfazer — veja o log.', 'red');
+    } finally {
+      setCleanupRestoring(false);
+    }
+  };
+
   // Carga central de planilha (usada pelo input de arquivo E pela listagem de
   // planilhas da pasta vinculada). O parser XLSX (SheetJS) suporta .xls/.xlsx/.csv.
   const loadSpreadsheetFile = async (file: File) => {
@@ -609,10 +1005,20 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     const stableHistory = JSON.stringify([AppScreen.DATABASE_MANAGER]);
     
     const isIframe = typeof window !== 'undefined' && window.self !== window.top;
-    const pathName = isIframe ? `iFrame Sandbox / ${file.name}` : `GBR_Inventario / ${file.name}`;
+    const trailAtual = getDirectoryTrail();
+    const pathName = isIframe
+      ? `iFrame Sandbox / ${file.name}`
+      : trailAtual
+        ? `${trailAtual.path}/${file.name}`
+        : `GBR_Inventario / ${file.name}`;
     setActivePathName(pathName);
-    sessionStorage.setItem('gbr_physical_folder_name', 'GBR_Inventario_Virtual');
-    localStorage.setItem('gbr_physical_link_active', 'true');
+    if (trailAtual) {
+      // A planilha veio da trilha: não sobrepor a pasta escolhida pelo operador.
+      localStorage.setItem('gbr_physical_link_active', 'true');
+    } else {
+      sessionStorage.setItem('gbr_physical_folder_name', 'GBR_Inventario_Virtual');
+      localStorage.setItem('gbr_physical_link_active', 'true');
+    }
 
     try {
       addLog("[SRE_LOADER] Extraindo e fatiando planilha Excel...");
@@ -718,52 +1124,115 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     e.target.value = '';
   };
 
-  // ── Pasta vinculada: listar as planilhas .xls/.xlsx/.csv existentes ──
-  const [workspaceSheets, setWorkspaceSheets] = useState<{ name: string; handle: FileSystemFileHandle }[]>([]);
-  const [workspaceFolderName, setWorkspaceFolderName] = useState<string | null>(null);
-
-  const handleLinkFolder = async () => {
-    const w = window as unknown as { showDirectoryPicker?: (opts?: { mode?: string }) => Promise<{ name: string; values: () => AsyncIterable<{ kind: string; name: string; getFile: () => Promise<File> }> }> };
-    if (typeof w.showDirectoryPicker !== 'function') {
-      addLog('[SRE_LOADER] Seletor de pasta indisponível neste navegador. Use SELECIONAR E CARREGAR PLANILHA.');
-      showRecoveryToast('Seletor de pasta indisponível — use SELECIONAR E CARREGAR PLANILHA.', 'red');
-      return;
-    }
+  /**
+   * Seletor NATIVO de planilha. Além do ficheiro, devolve o caminho dele — e é
+   * desse caminho que sai a TRILHA DE DIRETÓRIO (a pasta onde o operador
+   * navegou). Devolve `false` quando o seletor nativo não está disponível,
+   * para o `<input type="file">` do WebView continuar a ser o recurso.
+   */
+  const selecionarPlanilhaNativa = async (): Promise<boolean> => {
+    if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('FilePicker')) return false;
     try {
-      const handle = await w.showDirectoryPicker({ mode: 'read' });
-      const sheets: { name: string; handle: FileSystemFileHandle }[] = [];
-      for await (const entry of handle.values()) {
-        if (entry.kind === 'file' && /\.(xlsx?|csv)$/i.test(entry.name)) {
-          sheets.push({ name: entry.name, handle: entry as unknown as FileSystemFileHandle });
-        }
+      const { files } = await FilePicker.pickFiles({
+        types: [
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-excel',
+          'text/csv'
+        ],
+        limit: 1,
+        readData: true
+      });
+      const escolhido = files?.[0];
+      if (!escolhido) return true; // operador cancelou
+
+      const novaTrilha = captureDirectoryTrail(escolhido.path ?? '', {
+        origem: 'planilha',
+        sourceFileName: escolhido.name
+      });
+      if (novaTrilha) {
+        setTrail(novaTrilha);
+        setActivePathName(`${novaTrilha.path}/${escolhido.name}`);
+        addLog(`[SRE_TRILHA] Pasta da planilha: ${novaTrilha.path}`);
+      } else {
+        addLog('[SRE_TRILHA] O seletor não devolveu o caminho da pasta; a trilha anterior foi mantida.');
       }
-      setWorkspaceSheets(sheets);
-      setWorkspaceFolderName(handle.name);
-      sessionStorage.setItem('gbr_physical_folder_name', handle.name);
-      localStorage.setItem('gbr_physical_link_active', 'true');
-      addLog(`[SRE_LOADER] Pasta vinculada: ${handle.name} — ${sheets.length} planilha(s) encontrada(s).`);
-    } catch {
-      addLog('[SRE_LOADER] Seletor de pasta cancelado.');
-    }
-  };
 
-  const handleLoadWorkspaceSheet = async (sheet: { name: string; handle: FileSystemFileHandle }) => {
-    try {
-      const file = await sheet.handle.getFile();
-      addLog(`[SRE_LOADER] Carregando planilha da pasta: ${sheet.name}`);
+      const base64 = escolhido.data;
+      if (!base64) {
+        addLog('[SRE_TRILHA] O seletor não devolveu o conteúdo da planilha; usando o seletor do WebView.');
+        return false;
+      }
+      const binario = atob(base64);
+      const bytes = new Uint8Array(binario.length);
+      for (let i = 0; i < binario.length; i += 1) bytes[i] = binario.charCodeAt(i);
+      const file = new File([bytes], escolhido.name, { type: escolhido.mimeType || 'application/octet-stream' });
       await loadSpreadsheetFile(file);
+      return true;
     } catch (err) {
-      addLog(`[SRE ERROR] Falha ao ler planilha da pasta: ${err instanceof Error ? err.message : String(err)}`);
-      showRecoveryToast('❌ ERRO AO LER PLANILHA DA PASTA.', 'red');
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(msg)) {
+        addLog('[SRE_TRILHA] Seleção nativa cancelada.');
+        return true;
+      }
+      addLog(`[SRE_TRILHA] Seletor nativo indisponível (${msg}); usando o seletor do WebView.`);
+      return false;
     }
   };
 
-  const handleButtonClick = (e: React.MouseEvent) => {
-    e.preventDefault();
+  const handleSpreadsheetPick = async () => {
+    if (isUploading || isPurging) return;
+    if (await selecionarPlanilhaNativa()) return;
     if (fileInputRef.current) {
       addLog("[SRE_UI] Acionando seletor de arquivos de forma síncrona...");
       fileInputRef.current.click();
     }
+  };
+
+  /** Escolhe/actualiza a pasta da trilha (seletor nativo ou da Web). */
+  const handleChooseTrailFolder = async () => {
+    if (Capacitor.isNativePlatform()) {
+      if (!Capacitor.isPluginAvailable('FilePicker')) {
+        showRecoveryToast('SELETOR DE PASTA INDISPONÍVEL NESTE APK.', 'red');
+        return;
+      }
+      try {
+        const { path } = await FilePicker.pickDirectory();
+        const novaTrilha = captureDirectoryTrail(path, { origem: 'pasta-escolhida' });
+        if (!novaTrilha) {
+          showRecoveryToast('❌ A PASTA ESCOLHIDA NÃO TEM CAMINHO FÍSICO CONHECIDO.', 'red');
+          return;
+        }
+        setTrail(novaTrilha);
+        setActivePathName(novaTrilha.path);
+        addLog(`[SRE_TRILHA] Trilha de diretório: ${novaTrilha.path}`);
+      } catch (err) {
+        addLog(`[SRE_TRILHA] Seletor de pasta cancelado: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
+
+    const w = window as unknown as { showDirectoryPicker?: (opts?: { mode?: string }) => Promise<{ name: string }> };
+    if (typeof w.showDirectoryPicker !== 'function') {
+      showRecoveryToast('SELETOR DE PASTA INDISPONÍVEL NESTE NAVEGADOR.', 'red');
+      return;
+    }
+    try {
+      const handle = await w.showDirectoryPicker({ mode: 'readwrite' });
+      const novaTrilha = buildWebDirectoryTrail(handle.name);
+      saveDirectoryTrail(novaTrilha);
+      setTrail(novaTrilha);
+      setActivePathName(novaTrilha.path);
+      addLog(`[SRE_TRILHA] Trilha de diretório: ${novaTrilha.path}`);
+    } catch {
+      addLog('[SRE_TRILHA] Seletor de pasta cancelado.');
+    }
+  };
+
+  const handleClearTrail = () => {
+    clearDirectoryTrail();
+    setTrail(null);
+    setActivePathName('NENHUM DIRETÓRIO VINCULADO');
+    addLog('[SRE_TRILHA] Trilha de diretório removida.');
   };
 
   const handleCompleteDatabasePurge = async () => {
@@ -772,13 +1241,10 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     addLog("[SRE_PURGE] Iniciando higienização estrutural de tabelas...");
     
     try {
-      await db.transaction('rw', [db.local_assets, db.addresses, db.ativos, db.assets], async () => {
+      await db.transaction('rw', [db.local_assets, db.addresses, db.ativos], async () => {
         await db.local_assets.clear();
         await db.addresses.clear();
         await db.ativos.clear();
-        // `assets` também é espelho do inventário: sem o limpar, a higienização
-        // deixava dados vivos e as contagens por espelho divergiam.
-        await db.assets.clear();
       });
       // Espelho virtual (sandbox): alimentava a Unidade Operacional com milhares
       // de ativos depois de o banco local ser higienizado.
@@ -900,7 +1366,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{activeTenantid ? 'Ativos do Contrato' : 'Ativos Locais'}</span>
           <span className="text-xl font-black text-emerald-400 mt-1 font-mono">{assetCount}</span>
           <span className="text-[8px] font-mono text-slate-500 uppercase tracking-wider mt-1 leading-tight">
-            local_assets {mirrors.local_assets} · ativos {mirrors.ativos} · assets {mirrors.assets}
+            local_assets {mirrors.local_assets} · ativos {mirrors.ativos}
           </span>
           {virtualCount > 0 && (
             <span className="text-[8px] font-bold text-amber-400 uppercase tracking-wider mt-1 leading-tight">
@@ -909,8 +1375,23 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           )}
         </div>
         <div className="p-4 bg-slate-900/30 border border-slate-800/50 rounded-xl flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Registros de Auditoria</span>
+          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Registros de Auditoria (local)</span>
           <span className="text-xl font-black text-blue-400 mt-1 font-mono">{logCount}</span>
+          <span className="text-[8px] font-mono text-slate-500 uppercase tracking-wider mt-1 leading-tight">
+            audit_logs no Dexie deste aparelho
+          </span>
+          <span className="text-[8px] font-bold text-amber-400 uppercase tracking-wider mt-1 leading-tight">
+            {pendingAuditCount} por subir para a nuvem
+          </span>
+          <span
+            className={`text-[8px] font-mono uppercase tracking-wider mt-1 leading-tight ${cloudAudit.estado === 'ok' ? 'text-sky-300' : 'text-slate-500'}`}
+          >
+            {cloudAudit.estado === 'ok'
+              ? `${cloudAudit.total} na nuvem · contrato ${cloudAudit.tenantid}`
+              : cloudAudit.estado === 'off'
+                ? 'nuvem não consultada (BASE LOCAL)'
+                : `nuvem indisponível: ${cloudAudit.message || 'erro'}`}
+          </span>
         </div>
       </div>
 
@@ -959,7 +1440,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         </div>
         <div className="mt-2 text-[8px] font-mono text-slate-500 uppercase tracking-wider break-all">
           {baseline
-            ? `Última: ${new Date(baseline.at).toLocaleString('pt-BR')} · ${baseline.trigger} · local_assets ${baseline.mirrors?.local_assets ?? '—'} · ativos ${baseline.mirrors?.ativos ?? '—'} · assets ${baseline.mirrors?.assets ?? '—'}`
+            ? `Última: ${new Date(baseline.at).toLocaleString('pt-BR')} · ${baseline.trigger} · local_assets ${baseline.mirrors?.local_assets ?? '—'} · ativos ${baseline.mirrors?.ativos ?? '—'}`
             : 'Nenhuma linha de base registrada neste aparelho.'}
         </div>
       </div>
@@ -997,12 +1478,114 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           </div>
           <button 
             disabled={isUploading || isPurging}
-            onClick={handleButtonClick}
+            onClick={() => { void handleSpreadsheetPick(); }}
             className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-emerald-500/20"
           >
             <UploadCloud size={14} />
             <span>{isUploading ? `CARREGANDO: ${progress}%` : "SELECIONAR E CARREGAR PLANILHA"}</span>
           </button>
+        </div>
+
+        {/* TRILHA DE DIRETÓRIO — endereço físico único do app no telemóvel.
+            Nasce da pasta onde o operador escolhe a planilha e passa a ser o
+            destino de todo o I/O gerado pelo app (pacote, espelhos, backups). */}
+        <div className="p-5 bg-slate-900/40 border border-indigo-800/60 rounded-2xl flex flex-col space-y-3">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-indigo-950/40 text-indigo-400 rounded-full border border-indigo-900/30">
+              <FolderOpen className="w-6 h-6" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Trilha de Diretório</h3>
+              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+                Pasta física da planilha: é onde o app procura e grava os ficheiros no telemóvel
+              </p>
+            </div>
+          </div>
+          <div
+            className={`w-full rounded-lg border px-3 py-2 font-mono text-[10px] break-all ${
+              trail
+                ? 'bg-indigo-950/30 border-indigo-900/40 text-indigo-100'
+                : 'bg-slate-950/50 border-slate-800/60 text-slate-500'
+            }`}
+          >
+            {trail ? trail.path : 'NENHUMA PASTA DEFINIDA — SELECIONE A PLANILHA PARA DEFINIR A TRILHA'}
+            {trail && (
+              <span className="block mt-1 text-[9px] font-bold text-indigo-300/80 uppercase tracking-wider">
+                {trail.origem === 'planilha'
+                  ? `Pasta da planilha ${trail.sourceFileName || ''}`.trim()
+                  : trail.plataforma === 'web'
+                    ? 'Pasta escolhida no navegador'
+                    : 'Pasta escolhida pelo operador'}
+                {trail.capturedAt ? ` · ${new Date(trail.capturedAt).toLocaleString('pt-BR')}` : ''}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              onClick={() => { void handleChooseTrailFolder(); }}
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-indigo-700 hover:bg-indigo-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-indigo-500/30"
+            >
+              <FolderOpen size={14} />
+              <span>ESCOLHER PASTA DA TRILHA</span>
+            </button>
+            <button
+              type="button"
+              disabled={!trail}
+              onClick={handleClearTrail}
+              className="flex items-center justify-center space-x-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 text-slate-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+            >
+              <Trash2 size={14} />
+              <span>LIMPAR TRILHA</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Fila de envio: por que um ativo continua «Pendente Nuvem». */}
+        <div className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col space-y-3">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-sky-950/40 text-sky-400 rounded-full border border-sky-900/30">
+              <UploadCloud className="w-6 h-6" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Fila de Envio</h3>
+              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+                Separa o que está por enviar: outro contrato/filial, recuo, recusa da nuvem, regra fiscal e nunca tentados. Só lê.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={filaRunning}
+            onClick={() => { void handleFilaDiagnostico(); }}
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-600/20"
+          >
+            <UploadCloud size={14} />
+            <span>{filaRunning ? '...' : 'DIAGNOSTICAR FILA'}</span>
+          </button>
+          {filaDiag && (
+            <div className="grid grid-cols-3 gap-2">
+              <div className="px-2 py-2 bg-slate-950/40 border border-slate-800/60 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-slate-400">Por enviar</p>
+                <p className="text-[11px] font-mono text-slate-100 mt-0.5">{filaDiag.total}</p>
+              </div>
+              <div className="px-2 py-2 bg-amber-950/30 border border-amber-900/30 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-amber-400">Em recuo</p>
+                <p className="text-[11px] font-mono text-amber-100 mt-0.5">{filaDiag.emRecuo}</p>
+              </div>
+              <div className="px-2 py-2 bg-rose-950/30 border border-rose-900/30 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-rose-400">Recusados</p>
+                <p className="text-[11px] font-mono text-rose-100 mt-0.5">{filaDiag.recusados}</p>
+              </div>
+            </div>
+          )}
+          {filaLines.length > 0 && (
+            <div className="space-y-1 max-h-48 overflow-y-auto no-scrollbar">
+              {filaLines.map((line, index) => (
+                <p key={`fila-${index}`} className="text-[9px] font-mono text-slate-300 break-words">{line}</p>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Guardião suave de duplicidade por recno (Protheus sn1_recno) */}
@@ -1067,7 +1650,8 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         </div>
 
         {/* Diagnóstico de cópias repetidas: mesmo tenantid + filial + etiqueta.
-            A limpeza foi removida — nenhuma linha da base é apagada pelo app. */}
+            A limpeza por etiqueta foi removida. A limpeza que resta é a de
+            cópias EXATAS (mesma primarykey + conteúdo idêntico), com backup. */}
         <div className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col space-y-3">
           <div className="flex items-center space-x-3">
             <div className="p-3 bg-amber-950/40 text-amber-400 rounded-full border border-amber-900/30">
@@ -1076,7 +1660,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             <div className="flex-1">
               <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Diagnóstico de Cópias</h3>
               <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
-                Mesmo contrato + filial + etiqueta gravados mais de uma vez. Nenhum registo é apagado.
+                Diagnóstico por etiqueta não apaga nada. A limpeza remove só a MESMA primarykey com conteúdo idêntico — bens distintos ficam.
               </p>
             </div>
           </div>
@@ -1090,6 +1674,31 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               <Database size={14} />
               <span>{dedupRunning ? '...' : 'DIAGNOSTICAR'}</span>
             </button>
+            <button
+              type="button"
+              disabled={cleanupRunning}
+              onClick={() => { void handleCleanupPreview(); }}
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-amber-600/30"
+            >
+              <Trash2 size={14} />
+              <span>{cleanupRunning ? '...' : 'LIMPAR CÓPIAS EXATAS'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!lastCleanup || cleanupRestoring || cleanupRunning}
+              onClick={() => { void handleCleanupRestore(); }}
+              title={lastCleanup ? `Limpeza ${lastCleanup.id} · ${lastCleanup.removedTotal} linha(s)` : 'Sem limpeza para desfazer'}
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+            >
+              <RefreshCw size={14} />
+              <span>
+                {cleanupRestoring
+                  ? '...'
+                  : lastCleanup
+                    ? `DESFAZER LIMPEZA (${lastCleanup.removedTotal})`
+                    : 'DESFAZER LIMPEZA'}
+              </span>
+            </button>
           </div>
           {dedupLines.length > 0 && (
             <div className="space-y-1 max-h-40 overflow-y-auto no-scrollbar">
@@ -1098,55 +1707,76 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               ))}
             </div>
           )}
-        </div>
-
-        {/* Planilhas da Pasta Vinculada: lista os .xls/.xlsx/.csv existentes */}
-        <div className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col space-y-3">
-          <div className="flex items-center space-x-3">
-            <div className="p-3 bg-indigo-950/40 text-indigo-400 rounded-full border border-indigo-900/30">
-              <FolderOpen className="w-6 h-6" />
-            </div>
-            <div className="flex-1">
-              <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Planilhas da Pasta</h3>
-              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
-                Vincule a pasta e veja os arquivos .xls/.xlsx/.csv existentes nela
-              </p>
-            </div>
-          </div>
-          <button 
-            onClick={handleLinkFolder}
-            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 border border-indigo-500/20"
-          >
-            <FolderOpen size={14} />
-            <span>VINCULAR PASTA E VER PLANILHAS</span>
-          </button>
-          {workspaceFolderName && (
-            <p className="text-[9px] font-mono text-indigo-300 uppercase tracking-wider">Pasta: {workspaceFolderName}</p>
-          )}
-          {workspaceSheets.length === 0 && workspaceFolderName && (
-            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide">
-              Nenhuma planilha .xls/.xlsx/.csv encontrada na pasta.
-            </p>
-          )}
-          {workspaceSheets.length > 0 && (
-            <div className="space-y-1.5 max-h-48 overflow-y-auto no-scrollbar">
-              {workspaceSheets.map((sheet) => (
-                <div key={sheet.name} className="flex items-center justify-between bg-slate-800/40 border border-slate-700/50 rounded-xl px-3 py-2.5">
-                  <span className="text-[10px] font-bold text-slate-300 truncate flex items-center space-x-2 min-w-0">
-                    <FileSpreadsheet size={14} className="text-emerald-400 shrink-0" />
-                    <span className="truncate">{sheet.name}</span>
-                  </span>
-                  <button
-                    disabled={isUploading}
-                    onClick={() => handleLoadWorkspaceSheet(sheet)}
-                    className="ml-3 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 text-white text-[9px] font-black uppercase tracking-widest rounded-lg transition-all shrink-0"
-                  >
-                    {isUploading ? '...' : 'Carregar'}
-                  </button>
-                </div>
+          {cleanupLines.length > 0 && (
+            <div className="space-y-1 max-h-40 overflow-y-auto no-scrollbar">
+              {cleanupLines.map((line, index) => (
+                <p key={`cleanup-${index}`} className="text-[9px] font-mono text-amber-200 break-words">{line}</p>
               ))}
             </div>
           )}
+        </div>
+
+        {/* F7 — pacote de backup exportável e verificado (todas as tabelas). */}
+        <div className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col items-center text-center space-y-4">
+          <div className="p-3 bg-emerald-950/40 text-emerald-400 rounded-full border border-emerald-900/30">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div>
+            <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Pacote de Backup Verificado</h3>
+            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+              Todas as tabelas locais, com contagem e SHA-256 por tabela e do pacote. Restauro recusa hash que não confira
+            </p>
+          </div>
+          <button
+            disabled={isUploading || isPurging}
+            onClick={() => { void handleSecurityPackageExport(); }}
+            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-emerald-500/30"
+          >
+            <ShieldCheck size={14} />
+            <span>EXPORTAR PACOTE VERIFICADO</span>
+          </button>
+          {ultimoPacoteExportado && (
+            <p className="w-full text-[9px] font-mono text-emerald-200 break-all bg-emerald-950/30 border border-emerald-900/40 rounded-lg px-2 py-1.5 text-left">
+              Último pacote: {ultimoPacoteExportado}
+            </p>
+          )}
+        </div>
+
+        {/* F7 (2/2) — restauro do pacote verificado (relatório antes da escrita). */}
+        <SecurityPackageRestore dbInstance={db} onRestored={handleSecurityPackageRestored} />
+
+        {/* Reset da base de teste → dispositivo limpo para nova carga. */}
+        <div className="p-5 bg-amber-950/20 border border-amber-900/40 rounded-2xl flex flex-col md:flex-row md:items-center gap-4">
+          <div className="p-3 bg-amber-950/40 text-amber-400 rounded-full border border-amber-900/30 shrink-0">
+            <RefreshCw className="w-6 h-6" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-xs font-black uppercase text-amber-200 tracking-wider">Preparar Nova Carga</h3>
+            <p className="text-[10px] text-amber-200/70 font-bold uppercase tracking-wide mt-1 leading-relaxed">
+              Limpa a base local, o espelho virtual e a fila de âncoras por subir, e larga o selo de geração antigo.
+              Use depois de reiniciar a base da nuvem (scripts/reset-test-database.sql) e antes de carregar a planilha;
+              sem este passo o envio fica bloqueado pelo selo da nova geração.
+              Restaurou um pacote desta base? Use «Adotar geração atual» em vez de limpar.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 shrink-0">
+            <button
+              disabled={isUploading || isPurging}
+              onClick={() => { void handlePrepareFreshLoad(); }}
+              className="flex items-center justify-center space-x-2 px-5 py-3 font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg border bg-amber-600 hover:bg-amber-700 text-white cursor-pointer border-amber-500/30 active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <RefreshCw size={14} />
+              <span>{isPurging ? 'PREPARANDO...' : 'LIMPAR BASE LOCAL E ÂNCORAS'}</span>
+            </button>
+            <button
+              disabled={isUploading || isPurging}
+              onClick={() => { void handleAdoptCurrentGeneration(); }}
+              className="flex items-center justify-center space-x-2 px-5 py-2.5 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer border-slate-600/50 active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <ShieldCheck size={13} />
+              <span>ADOTAR GERAÇÃO ATUAL</span>
+            </button>
+          </div>
         </div>
 
         {/* Reconexão de Backup Físico Sandbox */}
@@ -1334,6 +1964,127 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
                 className="flex-1 py-3 bg-red-650 hover:bg-red-700 text-white rounded-xl font-bold text-[9px] uppercase tracking-wider transition-all border border-red-500 active:scale-95 cursor-pointer"
               >
                 Confirmar Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Entrada na nuvem para o envio em massa (BASE LOCAL hermética) */}
+      {cloudLogin && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-sky-800/60 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-start gap-4">
+              <div className="p-3 bg-sky-950 text-sky-400 rounded-xl border border-sky-900/50">
+                <UploadCloud className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-xs font-black uppercase text-slate-100 tracking-wider">Entrar na Nuvem para Enviar</h3>
+                <p className="text-[8px] text-slate-500 uppercase font-bold tracking-widest">
+                  O modo não muda — a nuvem só é contactada agora.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <input
+                type="email"
+                autoComplete="username"
+                placeholder="E-mail da nuvem"
+                value={cloudLogin.email}
+                onChange={(e) => setCloudLogin({ ...cloudLogin, email: e.target.value, error: null })}
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+              />
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="Senha da nuvem"
+                value={cloudLogin.password}
+                onChange={(e) => setCloudLogin({ ...cloudLogin, password: e.target.value, error: null })}
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+              />
+              {cloudLogin.error && (
+                <p className="text-[9px] text-rose-300 font-bold uppercase">{cloudLogin.error}</p>
+              )}
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCloudLogin(null);
+                  addLog('[SRE_CLOUD] Envio em massa cancelado pelo operador.');
+                }}
+                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-[9px] uppercase tracking-wider transition-all border border-slate-700 active:scale-95 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => { void confirmarEntradaNaNuvem(); }}
+                disabled={isOpeningCloudSession}
+                className="flex-1 py-3 bg-sky-650 hover:bg-sky-700 text-white rounded-xl font-bold text-[9px] uppercase tracking-wider transition-all border border-sky-500 active:scale-95 cursor-pointer disabled:opacity-50"
+              >
+                {isOpeningCloudSession ? 'ENTRANDO...' : 'Entrar e enviar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmação da limpeza de cópias EXATAS (mesma primarykey + conteúdo) */}
+      {showCleanupModal && cleanupPlan && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-amber-800/60 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-start gap-4">
+              <div className="p-3 bg-amber-950 text-amber-400 rounded-xl border border-amber-900/50">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-xs font-black uppercase text-slate-100 tracking-wider">Limpar cópias exatas</h3>
+                <p className="text-[8px] text-slate-500 uppercase font-bold tracking-widest">
+                  {cleanupPlan.tenantid || 'TODOS OS CONTRATOS (sem cruzar contratos)'}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 font-mono text-[10px] text-slate-300">
+              {cleanupPlan.tables.map((table) => (
+                <p key={`cleanup-plan-${table.table}`}>
+                  {table.table}: {table.before} → <span className="text-emerald-300">{table.after}</span> · {table.removed} cópia(s)
+                </p>
+              ))}
+              <p className="pt-1 text-emerald-300">
+                Ativos distintos preservados: {cleanupPlan.distinctBefore} → {cleanupPlan.distinctAfter}
+              </p>
+              {cleanupPlan.skippedDifferentContent > 0 && (
+                <p className="text-amber-300">
+                  Intocados (conteúdo diferente): {cleanupPlan.skippedDifferentContent} grupo(s)
+                </p>
+              )}
+            </div>
+
+            <p className="text-[10px] text-slate-300 leading-relaxed font-bold uppercase">
+              Remove só a MESMA <span className="text-amber-300">primarykey</span> com conteúdo idêntico. O backup é gravado na mesma transação e o botão <span className="text-amber-300">DESFAZER LIMPEZA</span> devolve as linhas.
+            </p>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCleanupModal(false);
+                  addLog('[SRE_DEDUP] Limpeza de cópias exatas cancelada pelo operador.');
+                }}
+                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-[9px] uppercase tracking-wider transition-all border border-slate-700 active:scale-95 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => { void handleCleanupConfirm(); }}
+                className="flex-1 py-3 bg-amber-700 hover:bg-amber-600 text-white rounded-xl font-bold text-[9px] uppercase tracking-wider transition-all border border-amber-500 active:scale-95 cursor-pointer"
+              >
+                Confirmar Limpeza
               </button>
             </div>
           </div>

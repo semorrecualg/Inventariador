@@ -1,15 +1,18 @@
 # GBR KARDEK – Inventariador · Baseline de Schema (Fase 0)
 
-> **Status:** CONGELADO ✅ · **Data:** 2026-08-06 (v4) · **v5:** 2026-08-07 (Fase C4) · **v7:** 2026-08-12 (Muro multi-tenant)
-> **Banco:** `InventoryLocalStore` (`class InventoryDexieDatabase`) · **Versão atual:** **7**
+> **Status:** CONGELADO ✅ · **Data:** 2026-08-06 (v4) · **v5:** 2026-08-07 (Fase C4) · **v7:** 2026-08-12 (Muro multi-tenant) · **v8:** 2026-11-22 (backup da limpeza de cópias exatas) · **v9:** 2026-11-25 (fila de subida durável) · **v10:** 2026-11-25 (resgate do terceiro espelho) · **v11:** 2026-11-25 (remoção do terceiro espelho) · **v12:** 2026-11-29 (reparação única da fila da conta 131105001)
+> **Banco:** `InventoryLocalStore` (`class InventoryDexieDatabase`) · **Versão atual:** **12**
 > **Fase:** 0 do plano `docs/MIGRACAO_HIBRIDA.md` (baseline estável) + Fase C4
 > (`docs/PLANO_FASE_C_HIGIENIZACAO.md` §6 — v5 = v4 **sem mudança estrutural**, apenas etapa de dados)
 > + Muro multi-tenant (v6→v7 — chave composta `[tenantid+primarykey]`, ver §1).
 >
-> Este documento é o **snapshot canônico e congelado** do schema local (9 tabelas Dexie +
+> Este documento é o **snapshot canônico e congelado** do schema local (10 tabelas Dexie +
 > `src/constants/schema.ts`). A conformidade é garantida por contrato automatizado:
 > `src/__tests__/schemaBaseline.test.ts` — qualquer mudança não intencional no schema
 > **quebra o teste** e exige decisão explícita (documentar aqui + nova `version(n)`).
+> O regresso **textual** (acesso directo à store removida, contagem com três entradas
+> e apresentação dela como tabela local) é travado por `npm run verify:assets-removida`
+> no CI, que isenta os docs históricos.
 
 ---
 
@@ -24,6 +27,11 @@
 | **v5** | **Fase C4** — MESMAS assinaturas do v4 (sem mudança estrutural). Etapa de DADOS no `upgrade(tx)`: reescreve chaves UPPER → canônico minúsculo e normaliza valores por classe (K/T/N/D/F) nas 3 tabelas de ativos + reconcile **aditivo** de `addresses` (nunca apaga linhas). Idempotente (`modify` retorna `false` quando nada muda — 2ª execução → 0 escritas); PK (`primarykey`/`id`) imutável; chaves de runtime (`TAG_INVENTARIO`, `DE_PARA`, …) preservadas; pulável via `NORMALIZE_ON_UPGRADE=false` (rollback instantâneo). Módulo: `src/services/migrationV5.ts` |
 | **v6** | **Muro multi-tenant (passo 1/2)** — o Dexie **não suporta trocar a chave primária num upgrade direto** ("Not yet support for changing primary key"); a receita oficial é REMOVER numa versão e RECRIAR na seguinte. v6: DROP das 3 tabelas de ativos (`local_assets`, `ativos`, `assets`) + cópia **integral** para backups `_v6_bkp_local/_v6_bkp_ativos/_v6_bkp_assets` |
 | **v7** | **Muro multi-tenant (passo 2/2)** — RECREATE com **chave primária composta `[tenantid+primarykey]`** nas 3 tabelas (o `tenantid` normalizado para UPPER canônico garante chaves consistentes; `primarykey` vira **índice**) + restauração a partir dos backups + descarte dos backups. Dois contratos com a mesma chave de origem **coexistem sem colidir** (mesma regra da nuvem: PK composta `(tenantid, id)`). Guard `filterCrossTenantWrites` (`sqliteService`) permanece como invariante de segurança p/ escritas legadas |
+| **v8** | **Backup da limpeza de cópias exatas** — tabela nova `asset_cleanup_backups` (`++seq`, índices `cleanup_id`, `kind`) guarda as linhas removidas pela limpeza do Gestor de Base, na MESMA transação das remoções. Nenhuma tabela existente muda de chave/índices; o «DESFAZER LIMPEZA» restaura por `cleanup_id` |
+| **v9** | **Fila de subida durável** — tabela nova `sync_outbox` (chave `key` = `tenantid|primarykey`; índices `primarykey`, `tenantid`, `status`, `next_attempt_at`). `key` como chave primária torna o reenfileiramento idempotente; `attempts`/`next_attempt_at` dão recuo ao envio e `op` distingue upsert de exclusão. A entrada é escrita na MESMA transação do ativo (`saveCollectedAssetAtomic`) e removida quando a nuvem aceita. Nenhuma tabela existente muda de chave/índices. Módulo: `src/services/syncOutbox.ts` |
+| **v10** | **Resgate do terceiro espelho** — antes de o remover, compara `assets` com `local_assets`/`ativos` por `[tenantid+primarykey]` e **acerta os dois espelhos**: quando a chave já existe numa delas, copia essa linha viva para a que falta (a versão atrasada de `assets` não ganha, para os espelhos não ficarem divergentes); a linha de `assets` só entra quando a chave não existe em nenhuma das duas. A leitura tem de acontecer numa versão anterior à remoção: o Dexie não expõe uma store no upgrade que a apaga (dexie#275/#276). Nenhuma tabela muda de chave/índices; nada é apagado. Prova: `src/__tests__/migracaoV10.test.ts` |
+| **v11** | **Remoção do terceiro espelho** — `assets: null` apaga a store no upgrade. Desde a A.3a.3 ninguém lhe escrevia e desde a A.3a.1 ninguém a lia; o que tinha de único foi resgatado na v10 |
+| **v12** | **Reparação única da fila da conta 131105001** — a regra fiscal antiga marcava estes ativos `_is_synced = 1` sem os enviar. A etapa de dados (sem mudança de chave/índices) repõe como pendentes os registos **vivos** dessa conta nos dois espelhos (`local_assets`, `ativos`), preservando `_lastUpdated`, limpa o carimbo de recusa (`_syncFailAt`/`_syncFailReason`) e remove o envelope de recuo da `sync_outbox` desses ativos (a primeira tentativa volta a criá-lo se falhar). Outra conta, pendentes, apagados e recuos alheios ficam intactos. Idempotente (`modify` só escreve o que muda). Módulo: `src/services/migrationFilaContaFiscal.ts` · Prova: `src/__tests__/migracaoFilaContaFiscal.test.ts` |
 
 **Regra de evolução:** alterar o schema local = **nova `version(n)`** no
 `InventoryDexieDatabase` (`src/services/sqliteService.ts`) com `upgrade` idempotente,
@@ -31,31 +39,32 @@ atualização **deste** documento e do teste de contrato. Proibido editar `versi
 
 ---
 
-## 2. Tabelas — snapshot canônico v7 (9 tabelas + 3 backups transitórios descartados)
+## 2. Tabelas — snapshot canônico v12 (10 tabelas + 3 backups transitórios descartados em v6)
 
 | Tabela | Chave primária | Índices | Tipo (fonte) |
 |---|---|---|---|
 | `local_assets` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]` | `DexieAsset` |
 | `ativos` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]` | `DexieAsset` |
-| `assets` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]` | `DexieAsset` |
 | `audit_logs` | `id` | `updated_at` | `DexieAuditLog` |
 | `campaigns` | `id` | `tenantid` | `DexieCampaign` |
 | `SYSTEM_CONTEXT` | `key` | — | `DexieSystemContext` |
 | `unit_configs` | `id` | `filial` | `DexieUnitConfig` |
 | `campaign_snapshots` | `id` | `campaign_id` | `DexieCampaignSnapshot` |
 | `addresses` | `++id` (auto) | `[tenantid+filial]`, `codigo_endereco`, `setor`, `bloco`, `_is_synced` | `DexieAddress` |
+| `asset_cleanup_backups` | `++seq` (auto) | `cleanup_id`, `kind` | `DexieAssetCleanupBackup` |
+| `sync_outbox` | `key` (`tenantid\|primarykey`) | `primarykey`, `tenantid`, `status`, `next_attempt_at` | `DexieSyncOutbox` |
 
 Fonte das definições: `src/services/sqliteService.ts` (interfaces exportadas;
 classe `InventoryDexieDatabase`). Declaração das tabelas no Dexie:
-`version(7).stores({ ... })` (ver §1) — a leitura por chave em código usa o par
+`version(9).stores({ sync_outbox: 'key, primarykey, tenantid, status, next_attempt_at' })` (ver §1) — a leitura por chave em código usa o par
 composto `[tenantid, primarykey]` (`persistenceService`, `InventoryCard`, `App`).
 
 ---
 
 ## 3. Colunas por tabela (tipos canônicos)
 
-### 3.1 `local_assets` / `ativos` / `assets` → `DexieAsset`
-Três tabelas espelho (mesmo tipo/shape). Isolamento multi-tenant obrigatório por
+### 3.1 `local_assets` / `ativos` → `DexieAsset`
+Duas tabelas espelho (mesmo tipo/shape). `assets` saiu na v11 (resgate na v10). Isolamento multi-tenant obrigatório por
 `tenantid` + `filial`.
 
 | Campo | Tipo | Observação |
@@ -78,7 +87,63 @@ Três tabelas espelho (mesmo tipo/shape). Isolamento multi-tenant obrigatório p
 | `currentCampaignId?`, `tag_atual?`, `status_auditoria?`, `descricao?`, `codigo_barra_coletado?` | opcionais | Metadados de auditoria |
 
 ### 3.2 `audit_logs` → `DexieAuditLog`
-`id` (pk), `usuario`, `acao`, `tabela`, `registro_id`, `details`, `delta` (`string|null`), `updated_at`.
+`id` (pk), `usuario`, `acao`, `tabela`, `registro_id`, `details`, `delta` (`string|null`), `updated_at`,
+`tenantid?`, `new_data?` (`string|null`), `old_data?` (`string|null`),
+`_synced?` (`0|1`), `_syncAttempts?`, `_syncError?` (`string|null`).
+
+- `tenantid` é o **contrato do momento do evento**, carimbado no nascimento
+  (`localDb.auditLogs.add` e `sqliteService.logAuditEvent`). Antes, a fila de F2
+  resolvia-o no envio — um evento de A subia carimbado como B se o operador
+tivesse trocado de contrato entretanto.
+- `new_data`/`old_data` são os dois estados, em JSON próprio. O `delta` legado
+  guardava UM deles (`new_data ? … : old_data`) e perdia o anterior; continua a
+  ser preenchido como espelho do estado novo porque a deduplicação de falhas lê
+  `delta.signature`.
+
+`_synced`, `_syncAttempts` e `_syncError` são o estado da fila para a nuvem (F2):
+ausente/`0` = por subir, `1` = confirmado pelo Supabase. **Nenhum destes campos é
+índice** e não mudam `version()` — a fila lê por `filter`, para apanhar também as
+linhas escritas antes deste campo existir (que continuam a contar como por subir).
+
+### 3.2.1 Nuvem — `public.audit_logs` (Supabase)
+
+O bootstrap declara a tabela como a produção a tem de facto, verificada em
+23/11/2026 contra o projeto real:
+
+| Item | Produção / bootstrap |
+|---|---|
+| `id` | `uuid PRIMARY KEY DEFAULT gen_random_uuid()` |
+| `user_email` | `text NOT NULL` |
+| `tenantid`, `action`, `table_name`, `record_id`, `origin` | `text` |
+| `details`, `new_data`, `old_data` | `jsonb` — confirmado na `information_schema` em 23/11/2026 |
+| `created_at` | `timestamptz DEFAULT now()` |
+| `client_event_id` | `text`, índice único `audit_logs_client_event_id_key` |
+
+Divergências que já custaram erros em produção:
+
+- `CREATE TABLE IF NOT EXISTS` **não** altera uma tabela existente: esta secção
+  documenta o alvo, não migra a base.
+- `details` era `text` no bootstrap antigo; na produção é `jsonb`. O app envia o
+  payload como documento JSON (uma string vira `"…"`), por isso o `upsert` da
+  fila funciona; um `insert` manual em SQL tem de usar `to_jsonb('…'::text)`.
+- `user_email` é `NOT NULL`: o app envia `''`, nunca `null`.
+- `id` em produção é `uuid` com default (o app nunca o envia); o bootstrap antigo
+  declarava `bigint GENERATED ALWAYS AS IDENTITY`.
+
+Verificado em 23/11/2026: `details`, `new_data` e `old_data` são `jsonb`;
+`user_email` e `action` são `NOT NULL` sem default; as restantes colunas são
+nuláveis. A migração `client_event_id` está aplicada (coluna `text`, índice
+único `audit_logs_client_event_id_key` válido e sem duplicados). Para
+reconfirmar tipos e nulabilidades:
+
+```sql
+select column_name, data_type, is_nullable, column_default
+from information_schema.columns
+where table_schema = 'public' and table_name = 'audit_logs'
+order by ordinal_position;
+```
+
+Guia operacional: `docs/MIGRACAO_AUDITORIA_CLIENT_EVENT_ID.md`.
 
 ### 3.3 `campaigns` → `DexieCampaign`
 `id` (pk), `name`, `status`, `tenantid` (canônico), `created_at`.
@@ -96,6 +161,12 @@ Três tabelas espelho (mesmo tipo/shape). Isolamento multi-tenant obrigatório p
 ### 3.7 `addresses` → `DexieAddress`
 `id` (`number`, auto-incremento `++id`), `tenantid`, `filial`, `codigo_endereco`, `setor`, `bloco`, `_is_synced`.
 Indexação composta `[tenantid+filial]` → queries sub-12ms no `AddressSelector`.
+
+### 3.8 `asset_cleanup_backups` → `DexieAssetCleanupBackup`
+`seq` (`number`, auto-incremento `++seq`), `cleanup_id`, `kind` (`meta` | `rows`),
+`table`, `chunk`, `rows` (JSON), `created_at`. Um `meta` por limpeza e blocos de
+1.000 linhas removidas (`kind: 'rows'`). É o que o «DESFAZER LIMPEZA» do Gestor
+de Base lê (`services/assetMirrorCleanupService`); ver `docs/LIMPEZA_COPIAS_EXATAS.md`.
 
 ---
 
@@ -118,13 +189,15 @@ Indexação composta `[tenantid+filial]` → queries sub-12ms no `AddressSelecto
 ## 5. Garantias do congelamento
 
 1. **Contrato automatizado:** `src/__tests__/schemaBaseline.test.ts` (node) asserta
-   `db.verno === 7`, o conjunto exato das tabelas, a assinatura de chave/índices de cada
+   `db.verno === 12`, o conjunto exato das tabelas, a assinatura de chave/índices de cada
    tabela e a presença dos 21 canônicos em `DB_ASSET_COLUMNS`. Drift → teste vermelho.
-2. **Fingerprint de drift:** a assinatura canônica congelada das 9 tabelas é:
+2. **Fingerprint de drift:** a assinatura canônica congelada das 10 tabelas é:
    `local_assets: [tenantid+primarykey],primarykey,filial,_is_synced,[tenantid+filial]` ·
-   `ativos: idem` · `assets: idem` · `audit_logs: id,updated_at` · `campaigns: id,tenantid` ·
+   `ativos: idem` · `audit_logs: id,updated_at` · `campaigns: id,tenantid` ·
    `SYSTEM_CONTEXT: key` · `unit_configs: id,filial` ·
-   `campaign_snapshots: id,campaign_id` · `addresses: ++id,[tenantid+filial],codigo_endereco,setor,bloco,_is_synced`.
+   `campaign_snapshots: id,campaign_id` · `addresses: ++id,[tenantid+filial],codigo_endereco,setor,bloco,_is_synced` ·
+   `asset_cleanup_backups: ++seq,cleanup_id,kind` ·
+   `sync_outbox: key,primarykey,tenantid,status,next_attempt_at`.
 3. **Proibição:** editar `version(4)`/`version(5)`/`version(6)` retroativo; escrever colunas legadas (`_unitid`,
    `tenantId`, `tenant_id`, `_tenantid`); SQL raw (proibido pelo contrato SRE — só API Dexie).
 4. **Muro multi-tenant:** a chave composta `[tenantid+primarykey]` torna a colisão entre

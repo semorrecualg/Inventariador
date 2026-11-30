@@ -50,6 +50,9 @@ vi.mock('../services/supabaseService', () => ({
   ensureUserProfile: ensureUserProfileMock,
   logAuditEvent: vi.fn().mockResolvedValue(undefined),
   getEmailByUsername: vi.fn().mockResolvedValue(null),
+  // O login local em Base Oficial tenta abrir a sessão da nuvem; aqui a nuvem
+  // recusa (sem rede no teste) e o login local segue, como em produção.
+  estabelecerSessaoNuvem: vi.fn().mockResolvedValue(false),
   isInternalMode: false
 }));
 

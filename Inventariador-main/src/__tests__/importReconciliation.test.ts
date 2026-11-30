@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '../services/sqliteService';
 import { DatabaseLoaderService } from '../services/DatabaseLoaderService';
 import {
+  findOrphanRows,
   reconcileImport,
   type LoadedAssetRef
 } from '../utils/importReconciliation';
@@ -98,11 +99,38 @@ describe('reconcileImport — planilha × base por filial', () => {
   });
 });
 
+describe('findOrphanRows — sobras de identidade da mesma chave de origem', () => {
+  it('deteta a identidade antiga e ignora outras filiais e outras origens', () => {
+    const expected: LoadedAssetRef[] = [
+      { ...refOf('CICOPAL', '010101 CICOPAL GO', 'D1'), source_primarykey: '008810 CICOPAL' },
+      { ...refOf('CICOPAL', '010101 CICOPAL GO', 'D2'), source_primarykey: '008810 CICOPAL' }
+    ];
+    const existing: LoadedAssetRef[] = [
+      // Sobra da carga anterior: mesma origem, identidade canónica antiga.
+      { ...refOf('CICOPAL', '010101 CICOPAL GO', '008810CICOPAL'), source_primarykey: '008810 CICOPAL', import_batch: 'CARGA-1' },
+      // Linha que esta carga gravou: não é órfã.
+      { ...refOf('CICOPAL', '010101 CICOPAL GO', 'D1'), source_primarykey: '008810 CICOPAL', import_batch: 'CARGA-2' },
+      // Mesma origem noutra filial: é outro escopo, não é órfã.
+      { ...refOf('CICOPAL', '010102 CICOPAL GO', '008810CICOPAL'), source_primarykey: '008810 CICOPAL', import_batch: 'CARGA-1' },
+      // Outra chave de origem: fora do escopo desta carga.
+      { ...refOf('CICOPAL', '010101 CICOPAL GO', 'OUTRA'), source_primarykey: 'OUTRA-PK', import_batch: 'CARGA-1' }
+    ];
+
+    expect(findOrphanRows(expected, existing)).toEqual([
+      {
+        tenantid: 'CICOPAL',
+        primarykey: '008810CICOPAL',
+        source_primarykey: '008810 CICOPAL',
+        import_batch: 'CARGA-1'
+      }
+    ]);
+  });
+});
+
 describe('carga da planilha — portão planilha N · base N', () => {
   beforeEach(async () => {
     await db.local_assets.clear();
     await db.ativos.clear();
-    await db.assets.clear();
     await db.audit_logs.clear();
   });
 
@@ -112,7 +140,8 @@ describe('carga da planilha — portão planilha N · base N', () => {
     expect(gravadas).toBe(50);
     expect(await db.local_assets.count()).toBe(50);
     expect(await db.ativos.count()).toBe(50);
-    expect(await db.assets.count()).toBe(50);
+    // A.3a.4: `assets` saiu do schema (v10).
+    expect(db.tables.some((t) => t.name === 'assets')).toBe(false);
     expect(await db.local_assets.where('filial').equals('010101 CICOPAL GO').count()).toBe(30);
     expect(await db.local_assets.where('filial').equals('010102 CICOPAL GO').count()).toBe(20);
 

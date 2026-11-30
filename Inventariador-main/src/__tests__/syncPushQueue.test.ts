@@ -11,32 +11,62 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.stubEnv('VITE_SUPABASE_URL', 'https://fake.supabase.co');
-vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'fake-anon-key');
+// `isInternalMode`/`getDatabaseMode` são calculados quando `supabaseService` é
+// carregado: sem credenciais o modo é INTERNAL e a guarda da BASE LOCAL fecha a
+// fila. O stub tem de existir ANTES desse import — `vi.hoisted` corre acima dos
+// imports (içados); no topo do ficheiro, um ambiente sem `.env` (o CI) ficava em
+// INTERNAL e estes testes da fila real de envio mediam zero envios.
+vi.hoisted(() => {
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://fake.supabase.co');
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'fake-anon-key');
+});
 
 const upsert = vi.fn();
 // Guarda «exclusão vence a subida»: por omissão a nuvem não tem nada apagado.
-// `vi.hoisted` porque o factory de `vi.mock` é içado acima destes `const`.
-const { fetchCloudDeletedKeys } = vi.hoisted(() => ({ fetchCloudDeletedKeys: vi.fn() }));
+// Conflito por campo: por omissão a nuvem não devolve linha nenhuma para as
+// chaves do ciclo (o envio é o de sempre). `vi.hoisted` porque o factory de
+// `vi.mock` é içado acima destes `const`.
+const { fetchCloudDeletedKeys, fetchCloudConflictRows } = vi.hoisted(() => ({
+  fetchCloudDeletedKeys: vi.fn(),
+  fetchCloudConflictRows: vi.fn()
+}));
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: vi.fn(() => true) }
 }));
 
+// A guarda do selo é substituída: este ficheiro testa o encaixe na fila, e a
+// leitura real do selo faria um pedido de rede a cada ciclo.
+const { exigirGeracao } = vi.hoisted(() => ({ exigirGeracao: vi.fn() }));
+
 vi.mock('../services/supabaseService', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/supabaseService')>();
+  // A leitura do papel no 42501 usa o cliente real do módulo (o stub abaixo só
+  // substitui o `from`): estes ciclos correm como utilizador autenticado.
+  const auth = actual.supabase.auth as unknown as { getSession: () => Promise<unknown> };
+  vi.spyOn(auth, 'getSession').mockResolvedValue({
+    data: { session: { access_token: 'jwt-válido', user: { email: 'semorr@gmail.com' } } },
+    error: null
+  } as never);
   return {
     ...actual,
     supabase: {
       from: () => ({ upsert: (...args: unknown[]) => upsert(...args) })
     },
     fetchCloudDeletedKeys,
-    registerCampaignSyncQueueDelegate: vi.fn()
+    fetchCloudConflictRows,
+    registerCampaignSyncQueueDelegate: vi.fn(),
+    exigirGeracaoBaseCorrente: exigirGeracao,
+    // A sessão da nuvem tem teste próprio (sessaoNuvemEnvio): aqui o alvo é o
+    // envio em si, que corre como utilizador autenticado.
+    garantirSessaoNuvemParaEnvio: vi.fn(async () => {})
   };
 });
 
 import { db } from '../services/sqliteService';
+import { entradaOutbox, semearOutboxDePendentes } from '../services/syncOutbox';
 import { ASSETS_CONFLICT_TARGET, processDataSyncQueue } from '../services/syncService';
+import { BaseGenerationBlockedError } from '../utils/baseGeneration';
 import { SyncRequestTimeoutError, UPSERT_TIMEOUT_MS } from '../services/syncQueueGuards';
 
 const asset = (over: Record<string, unknown> = {}) =>
@@ -60,21 +90,103 @@ const asset = (over: Record<string, unknown> = {}) =>
     ...over
   }) as Record<string, unknown>;
 
+/**
+ * Ciclos simulados: estes testes correm o ciclo duas vezes em milissegundos, na
+ * produção distam 60 s. O recuo criado pela falha é tempo real, por isso recua-se
+ * o prazo dos envelopes antes de simular o ciclo seguinte.
+ */
+const proximoCiclo = async () => {
+  const entradas = await db.sync_outbox.toArray();
+  if (entradas.length > 0) {
+    await db.sync_outbox.bulkPut(entradas.map((entrada) => ({ ...entrada, next_attempt_at: 0 })));
+  }
+};
+
 describe('processDataSyncQueue — envio real da conferência do aparelho', () => {
   beforeEach(async () => {
     upsert.mockReset();
     upsert.mockResolvedValue({ error: null });
     fetchCloudDeletedKeys.mockReset();
     fetchCloudDeletedKeys.mockResolvedValue(new Set<string>());
+    fetchCloudConflictRows.mockReset();
+    fetchCloudConflictRows.mockResolvedValue(new Map<string, Record<string, unknown>>());
     await db.local_assets.clear();
     await db.ativos.clear();
-    await db.assets.clear();
     await db.audit_logs.clear();
+    await db.sync_outbox.clear();
     localStorage.setItem('gbr_user_session', JSON.stringify({ id: 'u-1', email: 'semorr@gmail.com', tenantid: 'CICOPAL' }));
     localStorage.removeItem('filial');
     localStorage.removeItem('app_selected_unit');
     sessionStorage.setItem('filial', '010101 CICOPAL GO');
     sessionStorage.setItem('tenantid', 'CICOPAL');
+  });
+
+  it('um registo que falha SEM entrada na outbox ganha entrada e não é retentado no ciclo seguinte', async () => {
+    // A semeadura corre uma vez por sessão: aqui roda com a base vazia para o
+    // registo nascer DEPOIS dela — o caso real de quem entra por importação de
+    // planilha ou por uma escrita que não passa pela `saveCollectedAssetAtomic`.
+    await semearOutboxDePendentes();
+    upsert.mockResolvedValue({
+      error: { message: 'new row violates row-level security policy', code: '42501' }
+    });
+    await db.local_assets.put(asset() as never);
+    expect(await db.sync_outbox.count()).toBe(0);
+
+    await processDataSyncQueue();
+
+    // A falha criou o envelope: sem isto o registo voltava a cada 60 s.
+    const [entrada] = await db.sync_outbox.toArray();
+    expect(entrada).toMatchObject({
+      key: 'CICOPAL|01010100000005000001',
+      primarykey: '01010100000005000001',
+      tenantid: 'CICOPAL',
+      op: 'UPSERT',
+      status: 'FALHA',
+      attempts: 1
+    });
+    expect(entrada.next_attempt_at).toBeGreaterThan(Date.now());
+
+    // Ciclo seguinte, dentro do prazo: em recuo, não há segundo envio.
+    await processDataSyncQueue();
+    expect(upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('um registo em recuo NÃO volta a ser tentado (next_attempt_at no futuro)', async () => {
+    const registo = asset();
+    await db.local_assets.put(registo as never);
+    await db.sync_outbox.put({
+      ...entradaOutbox(registo),
+      status: 'FALHA',
+      attempts: 2,
+      next_attempt_at: Date.now() + 60_000
+    });
+
+    const result = await processDataSyncQueue();
+
+    expect(upsert).not.toHaveBeenCalled();
+    expect(result.processedCount).toBe(0);
+    expect(result.success).toBe(true);
+    // O registo continua pendente: só não é tentado antes do prazo.
+    expect((await db.local_assets.get(['CICOPAL', '01010100000005000001']))?._is_synced).toBe(0);
+    expect(await db.sync_outbox.count()).toBe(1);
+  });
+
+  it('passado o recuo, o mesmo registo volta a ser tentado', async () => {
+    const registo = asset();
+    await db.local_assets.put(registo as never);
+    await db.sync_outbox.put({
+      ...entradaOutbox(registo),
+      status: 'FALHA',
+      attempts: 2,
+      next_attempt_at: Date.now() - 1
+    });
+
+    const result = await processDataSyncQueue();
+
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(result.processedCount).toBeGreaterThan(0);
+    // Envio aceite: a entrada do envelope sai.
+    expect(await db.sync_outbox.count()).toBe(0);
   });
 
   it('envia o ativo pendente e leva conferido, auditor e data da leitura', async () => {
@@ -103,6 +215,27 @@ describe('processDataSyncQueue — envio real da conferência do aparelho', () =
     // A etiqueta PENDENTE NUVEM só desaparece com a marcação local.
     const local = await db.local_assets.where('primarykey').equals('01010100000005000001').first();
     expect(Number(local?._is_synced)).toBe(1);
+  });
+
+  // SELO DE GERAÇÃO: a fila escreve em `assets` directamente, por isso o portão
+  // tem de estar aqui e não só em `syncAssetsToCloud`. Sem isto, o aparelho com
+  // a base antiga repovoava a nuvem reiniciada no primeiro ciclo.
+  it('recusa a fila quando o selo diz que a base é de outra geração', async () => {
+    await db.local_assets.put(asset() as never);
+    exigirGeracao.mockRejectedValueOnce(
+      new BaseGenerationBlockedError(
+        { generation: 'geracao-nova', seq: 2 },
+        { generation: 'geracao-antiga', seq: 1 }
+      )
+    );
+
+    const result = await processDataSyncQueue();
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('ENVIO BLOQUEADO');
+    expect(upsert).not.toHaveBeenCalled();
+    const local = await db.local_assets.where('primarykey').equals('01010100000005000001').first();
+    expect(Number(local?._is_synced)).toBe(0);
   });
 
   // EXCLUSÃO VENCE A SUBIDA: a cópia local está ativa, mas a nuvem diz
@@ -227,6 +360,7 @@ describe('processDataSyncQueue — envio real da conferência do aparelho', () =
 
     upsert.mockReset();
     upsert.mockResolvedValue({ error: null });
+    await proximoCiclo();
     const result = await processDataSyncQueue();
 
     expect(result.processedCount).toBeGreaterThan(0);
@@ -362,6 +496,7 @@ describe('processDataSyncQueue — envio real da conferência do aparelho', () =
     // No ciclo seguinte só o que falhou é reenviado.
     upsert.mockReset();
     upsert.mockResolvedValue({ error: null });
+    await proximoCiclo();
     await processDataSyncQueue();
     expect(upsert).toHaveBeenCalledTimes(1);
     expect((upsert.mock.calls[0][0] as Record<string, unknown>).primarykey).toBe('PK-B');
@@ -465,6 +600,133 @@ describe('processDataSyncQueue — formatos da conferência local', () => {
 
     expect(upsert).toHaveBeenCalledTimes(1);
     expect((upsert.mock.calls[0][0] as Record<string, unknown>).conferido).toBe(false);
+  });
+});
+
+// ----------------------------------------------------------------------------
+// H1 · Fase 2 — CONFLITO POR CAMPO NA SUBIDA
+//
+// O upsert sobrescreve todas as colunas que leva. Sem ler o estado remoto, um
+// aparelho com a fila parada (recuo, app fechado, offline) apagava a conferência
+// ou o ponto de GPS que outro auditor gravou depois. A decisão é por tempo e
+// vive em `utils/conflitoSubida`; aqui prova-se o encaixe no ciclo real: os
+// campos do grupo que a nuvem ganhou SAEM do payload e o registo local adota-os.
+// ----------------------------------------------------------------------------
+describe('processDataSyncQueue — conflito por campo com outro auditor', () => {
+  const PK = '01010100000005000001';
+
+  const linhaNaNuvem = (over: Record<string, unknown> = {}) => ({
+    tenantid: 'CICOPAL',
+    primarykey: PK,
+    conferido: true,
+    auditor: 'outro.auditor@gbr.com.br',
+    data_leitura: '2026-11-20T10:00:00.000Z',
+    status: 'CONFERIDO',
+    gps_lat: -15.7942,
+    gps_lng: -47.8825,
+    ...over
+  });
+
+  beforeEach(async () => {
+    upsert.mockReset();
+    upsert.mockResolvedValue({ error: null });
+    fetchCloudDeletedKeys.mockReset();
+    fetchCloudDeletedKeys.mockResolvedValue(new Set<string>());
+    fetchCloudConflictRows.mockReset();
+    fetchCloudConflictRows.mockResolvedValue(new Map<string, Record<string, unknown>>());
+    exigirGeracao.mockReset();
+    exigirGeracao.mockResolvedValue(undefined);
+    await db.local_assets.clear();
+    await db.ativos.clear();
+    await db.audit_logs.clear();
+    await db.sync_outbox.clear();
+    localStorage.setItem('gbr_user_session', JSON.stringify({ id: 'u-1', email: 'semorr@gmail.com', tenantid: 'CICOPAL' }));
+    localStorage.removeItem('filial');
+    localStorage.removeItem('app_selected_unit');
+    sessionStorage.setItem('filial', '010101 CICOPAL GO');
+    sessionStorage.setItem('tenantid', 'CICOPAL');
+  });
+
+  it('não atropela a conferência mais recente da nuvem e adota-a localmente', async () => {
+    await db.local_assets.put(asset() as never);
+    fetchCloudConflictRows.mockResolvedValue(new Map([[`CICOPAL|${PK}`, linhaNaNuvem()]]));
+
+    const result = await processDataSyncQueue();
+
+    expect(result.processedCount).toBe(1);
+    const payload = upsert.mock.calls[0][0] as Record<string, unknown>;
+    // O grupo da conferência sai do payload: o `ON CONFLICT DO UPDATE` não
+    // toca nessas colunas e a leitura da nuvem fica.
+    expect(payload).not.toHaveProperty('conferido');
+    expect(payload).not.toHaveProperty('auditor');
+    expect(payload).not.toHaveProperty('data_leitura');
+    expect(payload).not.toHaveProperty('status');
+    // O resto do ativo continua a subir deste aparelho.
+    expect(payload).toMatchObject({ etiqueta: '000420', primarykey: PK });
+
+    const local = await db.local_assets.where('primarykey').equals(PK).first();
+    expect(Number(local?._is_synced)).toBe(1);
+    expect(local?._auditor).toBe('outro.auditor@gbr.com.br');
+    expect(local?._dataLeitura).toBe('2026-11-20T10:00:00.000Z');
+
+    const logs = await db.audit_logs.filter((log) => log.acao === 'SYNC_CONFLICT').toArray();
+    expect(logs).toHaveLength(1);
+    expect(String(logs[0].details)).toContain('conferência');
+  });
+
+  it('a leitura deste aparelho mais recente continua a subir', async () => {
+    await db.local_assets.put(asset({ _dataLeitura: '2026-11-21T08:00:00.000Z' }) as never);
+    fetchCloudConflictRows.mockResolvedValue(new Map([[`CICOPAL|${PK}`, linhaNaNuvem()]]));
+
+    await processDataSyncQueue();
+
+    const payload = upsert.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.conferido).toBe(true);
+    expect(payload.auditor).toBe('semorr@gmail.com');
+    expect(payload.data_leitura).toBe('2026-11-21T08:00:00.000Z');
+
+    const local = await db.local_assets.where('primarykey').equals(PK).first();
+    expect(local?._auditor).toBe('semorr@gmail.com');
+  });
+
+  it('o ponto da nuvem mais recente não é apagado, e o local adota-o', async () => {
+    await db.local_assets.put(asset({ latitude: -16.0, longitude: -48.0 }) as never);
+    fetchCloudConflictRows.mockResolvedValue(new Map([[`CICOPAL|${PK}`, linhaNaNuvem()]]));
+
+    await processDataSyncQueue();
+
+    const payload = upsert.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(payload, 'gps_lat')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(payload, 'gps_lng')).toBe(false);
+
+    const local = await db.local_assets.where('primarykey').equals(PK).first();
+    expect(Number(local?.latitude)).toBeCloseTo(-15.7942);
+    expect(Number(local?.longitude)).toBeCloseTo(-47.8825);
+  });
+
+  it('sem estado remoto o envio é o de sempre (não se inventa conflito)', async () => {
+    await db.local_assets.put(asset() as never);
+    fetchCloudConflictRows.mockResolvedValue(new Map<string, Record<string, unknown>>());
+
+    await processDataSyncQueue();
+
+    const payload = upsert.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      conferido: true,
+      auditor: 'semorr@gmail.com',
+      data_leitura: '2026-11-12T13:00:00.000Z'
+    });
+    expect(await db.audit_logs.filter((log) => log.acao === 'SYNC_CONFLICT').count()).toBe(0);
+  });
+
+  it('a leitura do estado remoto a falhar não bloqueia o envio', async () => {
+    await db.local_assets.put(asset() as never);
+    fetchCloudConflictRows.mockRejectedValue(new Error('sem rede'));
+
+    const result = await processDataSyncQueue();
+
+    expect(result.processedCount).toBe(1);
+    expect((upsert.mock.calls[0][0] as Record<string, unknown>).conferido).toBe(true);
   });
 });
 

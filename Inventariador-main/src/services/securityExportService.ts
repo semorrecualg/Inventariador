@@ -11,13 +11,15 @@
 // seguem o mesmo padrão best-effort dos serviços existentes.
 import Dexie from 'dexie';
 import { Capacitor } from '@capacitor/core';
-import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { saveFileOnTrail } from './directoryTrailService';
 import { generateChecksum } from './utils';
 import { logger } from '../utils/logger';
 import { db } from './sqliteService';
 
 export const SECURITY_EXPORT_FORMAT = 'GBR_KARDEK_SECURITY_EXPORT' as const;
-export const SECURITY_EXPORT_VERSION = '1.0' as const;
+// 1.1 — pacote inteiro com hash próprio (`packageChecksum`), verificado antes
+// de qualquer restauro. A v1.0 só tinha checksum por tabela.
+export const SECURITY_EXPORT_VERSION = '1.1' as const;
 
 export interface SecurityExportTable {
   /** Número de registros na tabela no momento do snapshot. */
@@ -38,6 +40,31 @@ export interface SecurityExportManifest {
   source: 'DEXIE_INDEXEDDB';
   /** Mapa nome-da-tabela → snapshot (uma entrada por tabela do banco). */
   tables: Record<string, SecurityExportTable>;
+  /**
+   * SHA-256 do pacote inteiro (formato, schema, data, tabelas e registros, em
+   * ordem canónica). Um pacote que não confere é recusado no restauro — cobre a
+   * corrupção no transporte e a edição de um ficheiro à mão.
+   */
+  packageChecksum: string;
+}
+
+/**
+ * Corpo canónico do pacote, sem o próprio hash. As tabelas entram ordenadas por
+ * nome para o hash não depender da ordem em que o Dexie as expõe.
+ */
+function packageBody(manifest: Omit<SecurityExportManifest, 'packageChecksum'>): Record<string, unknown> {
+  const tables: Record<string, SecurityExportTable> = {};
+  for (const name of Object.keys(manifest.tables ?? {}).sort()) {
+    tables[name] = manifest.tables[name];
+  }
+  return {
+    format: manifest.format,
+    version: manifest.version,
+    schemaVersion: manifest.schemaVersion,
+    exportedAt: manifest.exportedAt,
+    source: manifest.source,
+    tables
+  };
 }
 
 /** Ordena registros pela chave primária (canônica) para checksum determinístico. */
@@ -70,7 +97,8 @@ export async function buildSecurityExport(
     schemaVersion: dbInstance.verno,
     exportedAt: new Date().toISOString(),
     source: 'DEXIE_INDEXEDDB',
-    tables: {}
+    tables: {},
+    packageChecksum: ''
   };
 
   for (const table of dbInstance.tables) {
@@ -84,7 +112,59 @@ export async function buildSecurityExport(
     logger.info(`[SecurityExport] Tabela '${table.name}': ${canonical.length} registros (checksum ${canonical.length > 0 ? 'calculado' : 'vazio'}).`);
   }
 
+  manifest.packageChecksum = await generateChecksum(packageBody(manifest));
+  logger.info(`[SecurityExport] Pacote selado: SHA-256 ${manifest.packageChecksum.slice(0, 16)}…`);
   return manifest;
+}
+
+export interface SecurityExportVerification {
+  ok: boolean;
+  /** Problemas encontrados, na ordem em que a verificação os deteta. */
+  problems: string[];
+}
+
+/**
+ * Verifica um pacote SEM tocar em nenhuma base: formato, contagem por tabela e
+ * hash do pacote. É o portão do restauro — recusar aqui é o que impede um
+ * ficheiro corrompido de substituir o trabalho de campo.
+ *
+ * O `packageChecksum` cobre os registos de todas as tabelas (corpo canónico),
+ * por isso não se recalcula o SHA-256 por tabela: o checksum de cada tabela
+ * viaja no manifesto como evidência da Fase 0, não como segundo portão.
+ */
+export async function verifySecurityExport(
+  manifest: SecurityExportManifest
+): Promise<SecurityExportVerification> {
+  if (!manifest || manifest.format !== SECURITY_EXPORT_FORMAT) {
+    return { ok: false, problems: ['formato inválido'] };
+  }
+
+  const problems: string[] = [];
+  for (const [name, snapshot] of Object.entries(manifest.tables ?? {})) {
+    if (!snapshot || !Array.isArray(snapshot.records)) {
+      problems.push(`${name}: registros ausentes`);
+      continue;
+    }
+    if (snapshot.count !== snapshot.records.length) {
+      problems.push(`${name}: contagem ${snapshot.count} ≠ ${snapshot.records.length} registros`);
+    }
+  }
+
+  if (!manifest.packageChecksum) {
+    problems.push('hash do pacote ausente');
+  } else if (!/^[0-9a-f]{64}$/.test(manifest.packageChecksum)) {
+    // `generateChecksum` devolve `checksum_error` quando o `crypto.subtle`
+    // falha: sem esta guarda esse valor compararia igual a si próprio e o
+    // pacote passava sem selo nenhum.
+    problems.push('hash do pacote inválido');
+  } else {
+    const expected = await generateChecksum(packageBody(manifest));
+    if (expected !== manifest.packageChecksum) {
+      problems.push('hash do pacote não confere');
+    }
+  }
+
+  return { ok: problems.length === 0, problems };
 }
 
 export interface SecurityRestoreResult {
@@ -119,6 +199,13 @@ export async function restoreSecurityExport(
     );
   }
 
+  // Portão do restauro: verifica o pacote inteiro antes da primeira escrita.
+  // Um ficheiro corrompido não chega a limpar nenhuma tabela.
+  const verification = await verifySecurityExport(manifest);
+  if (!verification.ok) {
+    throw new Error(`Pacote de backup inválido: ${verification.problems.join('; ')}`);
+  }
+
   const result: SecurityRestoreResult = { restored: {}, skipped: [] };
   const existingTables = new Set(dbInstance.tables.map(t => t.name));
 
@@ -148,34 +235,67 @@ export function serializeSecurityExport(manifest: SecurityExportManifest): strin
 }
 
 /**
- * Persiste o snapshot em arquivo físico `.dat` no dispositivo (Capacitor,
- * Directory.Documents/GBR_KARDEK_DATA). Best-effort: em Web/iFrame retorna false
- * silenciosamente (mesmo padrão de `backupDatabaseToPhysicalStorage`).
+ * Lê o texto de um pacote exportado por este serviço (`.json`/`.dat`). Não toca
+ * em nenhuma base: um ficheiro truncado ou que não seja JSON é recusado aqui,
+ * antes de `verifySecurityExport` julgar o conteúdo.
+ */
+export function parseSecurityExport(text: string): SecurityExportManifest {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('ficheiro não é JSON válido');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('conteúdo do ficheiro não é um pacote de backup');
+  }
+  return parsed as SecurityExportManifest;
+}
+
+/** Resultado da gravação do pacote no telefone. */
+export interface SecurityExportSavedFile {
+  saved: boolean;
+  /** Caminho legível para o operador (pasta/nome). */
+  path?: string;
+  /** URI devolvido pelo Capacitor (`file://…`). */
+  uri?: string;
+}
+
+/**
+ * Persiste o snapshot em arquivo físico `.dat` no dispositivo (Capacitor).
+ *
+ * No APK o download por `<a download>` do WebView não escreve nada, e o
+ * operador ficava sem saber onde o pacote foi parar. A gravação passa pela
+ * TRILHA DE DIRETÓRIO (`saveFileOnTrail`): a pasta que o operador escolheu ao
+ * carregar a planilha é o primeiro destino; sem ela — ou sem permissão — a
+ * trilha cai para Documentos e para o armazenamento do app. O nome é datado,
+ * para um export novo não apagar o pacote antigo que o restauro precisa, e o
+ * caminho devolvido é o que a UI mostra ao operador.
  */
 export async function persistSecurityExportPhysical(
   manifest: SecurityExportManifest
-): Promise<boolean> {
-  if (!Capacitor.isNativePlatform()) return false;
-  try {
-    await Filesystem.writeFile({
-      path: `GBR_KARDEK_DATA/security_export_v${manifest.schemaVersion}.dat`,
-      data: serializeSecurityExport(manifest),
-      directory: Directory.Documents,
-      encoding: Encoding.UTF8,
-      recursive: true
-    });
-    logger.info(`[SecurityExport] Artefato físico .dat gravado (schema v${manifest.schemaVersion}).`);
-    return true;
-  } catch (error) {
-    logger.error('[SecurityExport] Erro ao gravar artefato físico .dat:', error);
-    return false;
+): Promise<SecurityExportSavedFile> {
+  if (!Capacitor.isNativePlatform()) return { saved: false };
+
+  const stamp = new Date(manifest.exportedAt).toISOString().replace(/[:.]/g, '-');
+  const fileName = `GBR_SECURITY_EXPORT_v${manifest.schemaVersion}_${stamp}.dat`;
+  const resultado = await saveFileOnTrail(fileName, serializeSecurityExport(manifest));
+
+  if (!resultado.saved) {
+    logger.error('[SecurityExport] Não foi possível gravar o pacote no telefone:', resultado.tentativas.join(' · '));
+    return { saved: false };
   }
+
+  logger.info(`[SecurityExport] Pacote gravado em ${resultado.path} (${resultado.uri}).`);
+  return { saved: true, path: resultado.path, uri: resultado.uri };
 }
 
 /**
  * Dispara o download do snapshot no navegador/Web (artefato fora do app, em
- * `.json` e `.dat`). Em sandbox/iFrame o download pode ser bloqueado — a falha
- * é esperada e não-fatal (mesmo padrão de `saveSnapshotToWorkspace`).
+ * `.json` e `.dat`). Só corre fora do nativo: no WebView do APK o `<a download>`
+ * é ignorado e não grava ficheiro nenhum (aí o caminho é
+ * `persistSecurityExportPhysical`). Em sandbox/iFrame o download pode ser
+ * bloqueado — a falha é esperada e não-fatal.
  */
 export function downloadSecurityExport(manifest: SecurityExportManifest): void {
   if (typeof document === 'undefined') return;
@@ -196,4 +316,38 @@ export function downloadSecurityExport(manifest: SecurityExportManifest): void {
       logger.warn(`[SecurityExport] Download .${ext} bloqueado (esperado em sandbox):`, error);
     }
   }
+}
+
+export interface SecurityPackageExport {
+  ok: boolean;
+  /** Problemas que recusaram o pacote (vazio quando `ok`). */
+  problems: string[];
+  /** Pacote montado — o mesmo que foi (ou seria) descarregado. */
+  manifest: SecurityExportManifest;
+  /** Total de registos em todas as tabelas do pacote. */
+  total: number;
+  /** Ficheiro gravado no telefone (só no nativo; a Web descarrega). */
+  savedFile?: SecurityExportSavedFile;
+}
+
+/**
+ * Monta, verifica e descarrega o pacote de backup verificado. Ponto único do
+ * export: o Gestor de Base e a Gestão e Manutenção não repetem nem a montagem
+ * nem o portão, e nenhum deles descarrega um pacote recusado.
+ */
+export async function exportVerifiedSecurityPackage(
+  dbInstance: Dexie = db
+): Promise<SecurityPackageExport> {
+  const manifest = await buildSecurityExport(dbInstance);
+  const verification = await verifySecurityExport(manifest);
+  const total = Object.values(manifest.tables).reduce((sum, table) => sum + table.count, 0);
+  if (!verification.ok) {
+    return { ok: false, problems: verification.problems, manifest, total };
+  }
+  if (Capacitor.isNativePlatform()) {
+    const savedFile = await persistSecurityExportPhysical(manifest);
+    return { ok: true, problems: [], manifest, total, savedFile };
+  }
+  downloadSecurityExport(manifest);
+  return { ok: true, problems: [], manifest, total };
 }

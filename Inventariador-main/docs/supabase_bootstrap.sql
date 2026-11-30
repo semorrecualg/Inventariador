@@ -168,14 +168,18 @@ CREATE INDEX IF NOT EXISTS assets_tenant_filial_idx ON public.assets (tenantid, 
 -- do aparelho podia empurrar o checkpoint para o futuro); quem carimba é o
 -- servidor. Numa base que já existe, o mesmo bloco vive em
 -- scripts/assets-updated-at-trigger.sql.
-UPDATE public.assets SET updated_at = COALESCE(created_at, now()) WHERE updated_at IS NULL;
+UPDATE public.assets SET updated_at = COALESCE(created_at, clock_timestamp()) WHERE updated_at IS NULL;
 
 CREATE OR REPLACE FUNCTION public.touch_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  NEW.updated_at := now();
+  -- clock_timestamp() e não now(): `now()` é o instante do BEGIN da transacção,
+  -- igual para todas as linhas do lote — duas actualizações do mesmo ativo
+  -- ficavam com o mesmo carimbo e a segunda era invisível ao pull delta
+  -- (`updated_at > checkpoint`). Ver scripts/assets-updated-at-trigger.sql.
+  NEW.updated_at := clock_timestamp();
   RETURN NEW;
 END;
 $$;
@@ -262,14 +266,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS unit_configs_tenant_filial_key
 --    (FONTE DO ERRO 42703: tabela legada sem a coluna created_at — corrigido
 --     pelos ALTERs abaixo)
 -- ============================================================================
+-- Esquema real verificado no projeto de produção (23/11/2026): `id` uuid com
+-- default, `user_email` NOT NULL e `details`/`new_data`/`old_data` em jsonb
+-- (confirmado na information_schema; a mensagem 22P02 diz «type json» para os
+-- dois tipos). Instalações novas usam jsonb, alinhado com a produção; uma base
+-- já existente NÃO é alterada por este CREATE TABLE IF NOT EXISTS. Ver
+-- SCHEMA_BASELINE §3.2.1.
 CREATE TABLE IF NOT EXISTS public.audit_logs (
-  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenantid    text,
-  user_email  text,
+  user_email  text NOT NULL,
   action      text,
   table_name  text,
   record_id   text,
-  details     text,
+  details     jsonb,
   origin      text,
   new_data    jsonb,
   old_data    jsonb,
@@ -290,6 +300,14 @@ ALTER TABLE public.audit_logs ADD COLUMN IF NOT EXISTS tenant_id text;
 
 CREATE INDEX IF NOT EXISTS audit_logs_tenantid_idx ON public.audit_logs (tenantid);
 CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON public.audit_logs (created_at DESC);
+
+-- F2 — idempotência da trilha enviada pelo app.
+-- `client_event_id` é o `id` do evento no Dexie; o app faz upsert por ele, e o
+-- índice único garante que um reenvio (offline → online, retry) não duplica.
+-- Linhas antigas ficam com NULL, e vários NULL convivem num índice único.
+ALTER TABLE public.audit_logs ADD COLUMN IF NOT EXISTS client_event_id text;
+CREATE UNIQUE INDEX IF NOT EXISTS audit_logs_client_event_id_key
+  ON public.audit_logs (client_event_id);
 
 -- ============================================================================
 -- 4. USER_PERMISSIONS — perfil de usuário (upsert onConflict email)
@@ -535,6 +553,32 @@ CREATE POLICY p_all ON public.asset_logs FOR ALL TO anon, authenticated USING (t
 
 DROP POLICY IF EXISTS p_all ON public."asset-photos";
 CREATE POLICY p_all ON public."asset-photos" FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- ============================================================================
+-- 8. SELO DE GERAÇÃO DA BASE (uma linha) — ver docs/GERACAO_BASE.md
+-- ----------------------------------------------------------------------------
+-- Depois de um reset da nuvem, um aparelho com a base antiga reenviaria as
+-- chaves velhas e repovoaria a tabela `assets`. O selo dá identidade à geração
+-- corrente: o app compara-a antes de cada envio e recusa a base de uma geração
+-- anterior (Gestor de Base → «Preparar Nova Carga» resolve).
+--
+-- `seq` sobe a cada reset e só serve para o rollout do selo: aparelhos que nunca
+-- o viram adotam a geração 1 sem bloquear. O app só LÊ esta tabela; a escrita é
+-- feita pelo SQL de reset (service_role/SQL Editor), nunca pelo cliente.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.base_generation (
+  id         smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  generation uuid NOT NULL DEFAULT gen_random_uuid(),
+  seq        bigint NOT NULL DEFAULT 1,
+  reset_at   timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.base_generation ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS p_all ON public.base_generation;
+CREATE POLICY p_all ON public.base_generation FOR SELECT TO anon, authenticated USING (true);
+
+INSERT INTO public.base_generation (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 COMMIT;
 

@@ -1,13 +1,13 @@
 // src/__tests__/schemaBaseline.test.ts
 // CONTRATO DE CONGELAMENTO DO SCHEMA LOCAL (Fase 0 — docs/MIGRACAO_HIBRIDA.md).
 //
-// Trava o baseline canônico `InventoryLocalStore` v7:
-//  - `db.verno === 7`
+// Trava o baseline canônico `InventoryLocalStore` v9:
+//  - `db.verno === 9`
 //
 // A chave composta `[tenantid+primarykey]` foi aplicada na cadeia v6→v7
 // (v6: DROP + backup; v7: RECREATE + restauração — o Dexie não permite trocar
 // a chave primária num único upgrade).
-//  - conjunto exato das 9 tabelas Dexie
+//  - conjunto exato das 10 tabelas Dexie
 //  - assinatura de chave primária + índices de cada tabela (order-insensitive)
 //  - os 21 canônicos do contrato de carga presentes em DB_ASSET_COLUMNS
 //
@@ -15,6 +15,13 @@
 // (o tenantid é o muro entre contratos — mesma regra da nuvem com PK (tenantid, id)).
 // `primarykey` passou de chave primária para ÍNDICE. v5 (Fase C4) não mudou a
 // estrutura; a etapa de DADOS (normalização) segue no upgrade do v5.
+// v8 = tabela `asset_cleanup_backups` (backup da limpeza de cópias exatas do
+// Gestor de Base). Tabela NOVA — nenhuma tabela existente muda de assinatura.
+// v9 = tabela `sync_outbox` (fila de subida durável da Fase 1: tentativas,
+// recuo e ordem por ativo). Tabela NOVA — as 10 anteriores ficam intactas.
+// v12 = reparação ÚNICA da fila da conta 131105001 (etapa de dados, sem
+// mudança estrutural): os ativos carimbados como sincronizados sem envio
+// voltam a pendentes para subirem normalmente.
 // Referência congelada: docs/SCHEMA_BASELINE.md.
 // Qualquer evolução do schema exige nova version(n) no InventoryDexieDatabase,
 // atualização do doc E deste contrato.
@@ -49,18 +56,20 @@ function normalize(sig: string): string {
     .join(', ');
 }
 
-// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v6: chave primária
-// composta `[tenantid+primarykey]` nas 3 tabelas de ativos; `primarykey` virou índice.
+// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v12: chave primária
+// composta `[tenantid+primarykey]` nas 2 tabelas de ativos; `primarykey` virou
+// índice. `assets` saiu na v11 (A.3a.4; a v10 resgatou o que só lá existia).
 const BASELINE: Record<string, string> = {
   local_assets: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced',
   ativos: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced',
-  assets: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced',
   audit_logs: 'id, updated_at',
   campaigns: 'id, tenantid',
   SYSTEM_CONTEXT: 'key',
   unit_configs: 'id, filial',
   campaign_snapshots: 'id, campaign_id',
-  addresses: '++id, [tenantid+filial], codigo_endereco, setor, bloco, _is_synced'
+  addresses: '++id, [tenantid+filial], codigo_endereco, setor, bloco, _is_synced',
+  asset_cleanup_backups: '++seq, cleanup_id, kind',
+  sync_outbox: 'key, primarykey, tenantid, status, next_attempt_at'
 };
 
 // Contrato do loader: exatamente 21 colunas canônicas (nome e ordem fixas,
@@ -73,17 +82,17 @@ const LOADER_CONTRACT_21 = [
 ];
 
 describe('schemaBaseline — congelamento do InventoryLocalStore (Fase 0)', () => {
-  it('banco canônico `InventoryLocalStore` na versão de schema v7', () => {
+  it('banco canônico `InventoryLocalStore` na versão de schema v12', () => {
     expect(db.name).toBe('InventoryLocalStore');
-    expect(db.verno).toBe(7);
+    expect(db.verno).toBe(12);
   });
 
-  it('conjunto exato de 9 tabelas (sem tabelas órfãs nem faltantes)', () => {
+  it('conjunto exato de 10 tabelas (sem tabelas órfãs nem faltantes)', () => {
     const names = db.tables.map((t) => t.name).sort();
     expect(names).toEqual(Object.keys(BASELINE).sort());
   });
 
-  it('assinatura de chave primária + índices de cada tabela corresponde ao baseline v6', () => {
+  it('assinatura de chave primária + índices de cada tabela corresponde ao baseline', () => {
     for (const table of db.tables) {
       expect(normalize(tableSignature(table)), `tabela: ${table.name}`).toBe(
         normalize(BASELINE[table.name])

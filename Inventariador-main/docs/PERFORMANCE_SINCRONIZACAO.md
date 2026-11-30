@@ -160,7 +160,6 @@ encadeados.
 ## 4. O que **não** mudou
 
 - Contratos de isolamento por `tenantid` (chave composta e `onConflict`).
-- Regra fiscal da conta `131105001`.
 - Formato dos ficheiros de backup e chaves de `localStorage`.
 - Fluxo de confirmação, unitização, adoção e exclusão.
 - Nenhuma dependência nova, nenhum `eslint-disable`, nenhum `@ts-ignore`.
@@ -187,6 +186,6 @@ encadeados.
   do módulo; as últimas
   200 amostras ficam em `gbr_perf_samples_v1`. **Gestor de Base → Linha de Base
   (F0)** grava `gbr_perf_baseline_v1` com p50/p95 e a contagem por espelho
-  (`local_assets` / `ativos` / `assets`) — automaticamente no fim do boot e de
+  (`local_assets` / `ativos` — o `assets` local saiu na v11) — automaticamente no fim do boot e de
   cada pull completo (contagem em momento ocioso), ou pelo botão Registrar. **Copiar** e **Exportar** devolvem
   o snapshot em JSON para enviar no suporte.

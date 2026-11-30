@@ -1,15 +1,19 @@
 
 import { createClient } from '@supabase/supabase-js';
+import { Capacitor } from '@capacitor/core';
 import { Asset, InventoryState, User, UserRole, InventoryCampaign, CampaignStatus, UnitConfig, AuditLogEntry, CampaignSnapshot, DatabaseMode } from '../types';
 import { getAppBaseUrl } from '../utils/urlUtils';
+import { urlDeRecuperacao } from '../utils/recoveryLink';
 import { sanitizeForSupabase } from './utils';
 import { localDb } from './localDbService';
 import { sqliteService, db } from './sqliteService';
 import { compressImage } from '../utils/imageUtils';
 import { logger } from '../utils/logger';
+import { textoDoDetails } from '../utils/auditDetails';
 import { recordPerf, recordPerfSample, startPerf } from '../utils/perfMetrics';
 import { resolveTenantId, readLocalTenantId, readSessionTenantId } from '../utils/tenantUtils';
 import { hasRealAnchor } from '../utils/gpsAnchors';
+import { lerAncorasPendentes, registarAncoraPendente, removerAncoraPendente } from '../utils/ancoraPendente';
 import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
@@ -19,12 +23,24 @@ import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
 import { isAdminEmail } from '../utils/authUtils';
 import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
+import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
+import { classificarSessao, flagsDeAuthDoCliente, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { matchUnitKeys, normalizeKey } from '../utils/schema';
 import { advanceSyncCheckpoint, computeMaxUpdatedAt } from '../utils/syncCheckpoint';
 import { assetUuid } from './uuidV5';
 import { sanitizeAssetKey } from '../utils/assetKey';
 import { normalizeFlag } from '../utils/normalize';
 import { normalizeUnitNames } from '../utils/unitContextUtils';
+import {
+  BaseGenerationBlockedError,
+  avaliarGeracaoBase,
+  gravarSeloBase,
+  lerSeloBase,
+  mensagemGeracaoAntiga,
+  normalizarGeracao,
+  type BaseGeneration,
+  type BaseGenerationVerdict
+} from '../utils/baseGeneration';
 import {
   checkCloudPushGuard,
   findIdentityConflicts,
@@ -53,6 +69,18 @@ export class SupabaseAuthException extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SupabaseAuthException';
+  }
+}
+
+/**
+ * O envio foi recusado porque este aparelho não tem sessão do Supabase. Sem
+ * token, o pedido chegaria como `anon` e o RLS responderia `42501 permission
+ * denied for table assets` — um erro que parecia falta de GRANT.
+ */
+export class SessaoNuvemAusenteError extends Error {
+  constructor(message: string = MENSAGEM_SESSAO_AUSENTE) {
+    super(message);
+    this.name = 'SessaoNuvemAusenteError';
   }
 }
 
@@ -452,20 +480,202 @@ function createSupabaseInterceptor(originalClient: any) {
 }
 
 // Blindagem de Instância (Failsafe Guard): Nunca exportamos nulo para evitar Cannot read properties of null (reading 'auth')
+//
+// As flags de autenticação NÃO dependem do modo de base: um cliente criado com
+// `persistSession: false` (o que acontecia ao arrancar em BASE LOCAL) guardava o
+// token da nuvem só em memória e o arranque/atualização seguinte ficava sem
+// sessão — os pedidos chegavam como `anon` (42501). Ver utils/sessaoNuvem.
+const authFlagsDoCliente = flagsDeAuthDoCliente({ temCredenciaisDoBuild: !isInternalMode });
+
 const rawSupabase = createClient(supabaseUrl, supabaseAnonKey, {
   db: {
     schema: supabaseSchema
   },
-  auth: {
-    autoRefreshToken: getDatabaseMode() !== 'INTERNAL',
-    persistSession: getDatabaseMode() !== 'INTERNAL',
-    detectSessionInUrl: getDatabaseMode() !== 'INTERNAL'
-  }
+  auth: authFlagsDoCliente
 });
 
 export const supabase = createSupabaseInterceptor(rawSupabase);
 
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+/**
+ * SESSÃO DA NUVEM — há um token do Supabase neste aparelho?
+ * ============================================================================
+ * O app aceita sessões sem token (login pelo Dexie/Barreira Local, biometria e
+ * os «fail-safe» de arranque que mantêm o utilizador na app quando a nuvem não
+ * responde). Nesse estado o supabase-js envia só a `apikey`, o PostgREST trata
+ * o pedido como `anon` e, com o RLS endurecido, `assets` responde
+ * `42501 permission denied` — que era lido como falta de GRANT.
+ *
+ * A leitura é local (o `getSession` lê o storage) e tem tecto: a fila chama
+ * isto uma vez por ciclo, no primeiro 42501, e nunca deixa a mensagem do cartão
+ * depender de uma resposta pendurada. Falha para `indeterminado`, nunca para
+ * uma excepção.
+ */
+/**
+ * SESSÃO ABERTA SÓ PARA O ENVIO EM MASSA (BASE LOCAL)
+ * ============================================================================
+ * O envio em massa do Gestor de Base abre a sessão no cliente partilhado
+ * (`estabelecerSessaoNuvem`). O supabase-js notifica todos os listeners com
+ * `SIGNED_IN` — inclusive o `onAuthStateChange` do App, que pode reprocessar o
+ * login, mudar o modo de base e disparar um pull.
+ *
+ * Enquanto esta marca estiver ativa, o App ignora os eventos de auth da nuvem.
+ * O Gestor liga-a antes de abrir a sessão e desliga-a depois de a encerrar.
+ */
+let sessaoDeEnvioEmMassaAtiva = false;
+
+export const marcarSessaoDeEnvioEmMassa = (ativa: boolean): void => {
+  sessaoDeEnvioEmMassaAtiva = ativa;
+};
+
+export const isSessaoDeEnvioEmMassa = (): boolean => sessaoDeEnvioEmMassaAtiva;
+
+/**
+ * Encerra a sessão aberta só para o envio em massa e limpa a marca sempre —
+ * mesmo se a saída da nuvem falhar ou ficar pendurada (tecto de 5 s).
+ */
+export const encerrarSessaoDeEnvioEmMassa = async (): Promise<void> => {
+  try {
+    const cliente = supabase as unknown as {
+      auth?: { signOut?: () => Promise<unknown> };
+    };
+    if (typeof cliente?.auth?.signOut === 'function') {
+      await comTecto(cliente.auth.signOut.call(cliente.auth), 5_000, 'saída da sessão do envio em massa');
+    }
+  } catch (err) {
+    logger.warn('>>> [Supabase] Não foi possível encerrar a sessão do envio em massa:', err);
+  } finally {
+    marcarSessaoDeEnvioEmMassa(false);
+  }
+};
+
+const SESSION_PROBE_TIMEOUT_MS = 2_000;
+
+export const estadoDaSessaoNuvem = async (): Promise<EstadoSessaoNuvem> => {
+  try {
+    const cliente = supabase as unknown as {
+      auth?: { getSession?: () => Promise<{ data?: { session?: { access_token?: string | null } | null } }> };
+    };
+    const getSession = cliente?.auth?.getSession;
+    if (typeof getSession !== 'function') return 'indeterminado';
+    const resultado = await comTecto(
+      getSession.call(cliente.auth),
+      SESSION_PROBE_TIMEOUT_MS,
+      'sessão da nuvem'
+    );
+    return classificarSessao(resultado?.data?.session);
+    // Nota: com as flags de `utils/sessaoNuvem.flagsDeAuthDoCliente` a sessão é
+    // persistida mesmo em BASE LOCAL, por isso este resultado sobrevive ao
+    // reinício da app e ao `getSession()` do arranque.
+  } catch {
+    return 'indeterminado';
+  }
+};
+
+/**
+ * ABRIR A SESSÃO DA NUVEM NO LOGIN LOCAL (Base Oficial, com rede)
+ * ============================================================================
+ * O login por credencial local (Dexie, «Barreira Local») autenticava sem token:
+ * todos os pedidos seguintes chegavam ao PostgREST como `anon`. Em Base Oficial
+ * com rede, a mesma credencial tem de abrir também a sessão do Supabase.
+ *
+ * Devolve `true` quando há sessão para o e-mail pedido no fim (já existente ou
+ * acabada de criar). Falha para `false` sem lançar: o login local continua a
+ * entrar (offline-first) e é o envio que recusa, com a ação certa
+ * (`garantirSessaoNuvemParaEnvio`).
+ */
+const LOGIN_SESSION_TIMEOUT_MS = 15_000;
+
+export const estabelecerSessaoNuvem = async (
+  email: string,
+  password?: string
+): Promise<boolean> => {
+  if (isInternalMode || !supabase) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  const alvo = String(email || '').trim().toLowerCase();
+  if (!alvo) return false;
+
+  const cliente = supabase as unknown as {
+    auth?: {
+      getSession?: () => Promise<{ data?: { session?: { access_token?: string | null; user?: { email?: string | null } | null } | null } }>;
+      signInWithPassword?: (credenciais: { email: string; password: string }) => Promise<{
+        data?: { session?: { access_token?: string | null } | null };
+        error?: { message?: string } | null;
+      }>;
+    };
+  };
+
+  const authClient = cliente?.auth;
+  const getSession = authClient?.getSession;
+  const signInWithPassword = authClient?.signInWithPassword;
+  if (!authClient || typeof getSession !== 'function') return false;
+
+  try {
+    // Já há sessão deste utilizador? Não vale a pena pedir outra ao GoTrue (e
+    // um login repetido invalida refresh tokens de outro separador).
+    const atual = await comTecto(
+      getSession.call(authClient),
+      3_000,
+      'sessão actual'
+    );
+    const sessaoAtual = atual?.data?.session;
+    if (
+      sessaoAtual?.access_token &&
+      String(sessaoAtual.user?.email || '').trim().toLowerCase() === alvo
+    ) {
+      return true;
+    }
+
+    if (!password || typeof signInWithPassword !== 'function') return false;
+    const entrada = await comTecto(
+      signInWithPassword.call(authClient, { email: alvo, password }),
+      LOGIN_SESSION_TIMEOUT_MS,
+      'entrada na nuvem'
+    );
+    if (entrada?.error) {
+      logger.warn(
+        `>>> [Supabase] Login local sem sessão da nuvem para ${alvo}: ${entrada.error.message || 'credencial recusada'}`
+      );
+      return false;
+    }
+    return Boolean(entrada?.data?.session?.access_token);
+  } catch (err) {
+    logger.warn('>>> [Supabase] Não foi possível abrir a sessão da nuvem no login local:', err);
+    return false;
+  }
+};
+
+/** Aviso único por episódio de sessão ausente (o ciclo tenta a cada 60 s). */
+let lastSessaoAusenteNotice: string | null = null;
+
+/**
+ * PORTÃO DE SESSÃO DO ENVIO
+ * ============================================================================
+ * Recusa o envio quando o pedido iria chegar como `anon`, com o texto que diz o
+ * que fazer. `indeterminado` (cliente stub, leitura sem resposta) deixa passar:
+ * o portão não pode bloquear o envio por não conseguir perguntar.
+ *
+ * Sem isto, cada ativo do ciclo recebia um 42501 e o operador lia «permission
+ * denied» como falta de permissão na nuvem (foi assim que o #236 abriu `assets`
+ * a `anon`).
+ */
+const announceSessaoAusenteOnce = (): void => {
+  if (lastSessaoAusenteNotice === MENSAGEM_SESSAO_AUSENTE) return;
+  lastSessaoAusenteNotice = MENSAGEM_SESSAO_AUSENTE;
+  logger.warn(`>>> [Supabase] ${MENSAGEM_SESSAO_AUSENTE}`);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gbr_cloud_push_blocked', {
+      detail: { message: MENSAGEM_SESSAO_AUSENTE }
+    }));
+  }
+};
+
+export const garantirSessaoNuvemParaEnvio = async (): Promise<void> => {
+  if (await estadoDaSessaoNuvem() !== 'ausente') return;
+  announceSessaoAusenteOnce();
+  throw new SessaoNuvemAusenteError();
+};
 
 /**
  * Realiza o logout completo do sistema, limpando sessões locais e da nuvem
@@ -527,58 +737,22 @@ export const logAuditEvent = async (entry: {
     // Ignora silenciosamente durante a carga em lote para isolar o SQLite local
     return;
   }
-  // `getDatabaseMode()`: sem a chave gravada e sem credenciais no build isto é
-  // INTERNAL. Antes a leitura crua dava `false` e o log tentava o Supabase num
-  // build offline, perdendo o registo de auditoria.
-  const isInternal = getDatabaseMode() === 'INTERNAL';
-
-  // Se for modo interno, salva no Dexie
-  if (isInternal) {
-    try {
-      await localDb.auditLogs.add({
-        ...entry,
-        user: entry.user_email,
-        timestamp: new Date().toISOString()
-      } as AuditLogEntry);
-      logger.info('>>> [Persistence] Log de auditoria salvo localmente (Dexie).');
-    } catch (dexieErr) {
-      logger.warn('>>> [Persistence] Falha ao salvar log no Dexie:', dexieErr);
-    }
-    return;
-  }
-
-  if (!supabase) return;
-
+  // A trilha local é o destino durável (F2): o evento é gravado SEMPRE no
+  // Dexie — em Base Local e em Base Oficial — e sobe pela fila de
+  // `services/auditoriaNuvem`, em lotes idempotentes (`client_event_id`).
+  //
+  // Antes, em Base Oficial, tentava-se um `insert` direto com timeout de 2 s:
+  // uma falha de rede perdia o evento (só ficava no log técnico) e não havia
+  // retry nem rasto de qual evento faltava.
   try {
-    // Sanitiza dados para evitar erros de estrutura circular
-    const tenantVal = resolveTenantId(entry as unknown as Record<string, unknown>);
-    const dbPayload: Record<string, unknown> = {
-      user_email: entry.user_email,
-      action: entry.action,
-      table_name: entry.table_name || '',
-      record_id: entry.record_id || '',
-      details: entry.details || '',
-      origin: entry.origin || 'WEB',
-      tenantid: tenantVal
-    };
-
-    if (entry.new_data !== undefined) {
-      dbPayload.new_data = sanitizeForSupabase(entry.new_data);
-    }
-    if (entry.old_data !== undefined) {
-      dbPayload.old_data = sanitizeForSupabase(entry.old_data);
-    }
-
-    const { error } = await Promise.race([
-      supabase.from('audit_logs').insert([dbPayload]),
-      new Promise<null>((_, reject) => setTimeout(() => reject(new Error("LOG_TIMEOUT")), 2000))
-    ]).catch(err => ({ error: err })) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-
-    if (error && error.message !== "LOG_TIMEOUT") {
-      logger.warn('Erro ao registrar log de auditoria:', error);
-    }
-  } catch (err) {
-    logger.warn('Erro inesperado ao registrar log:', err);
+    await localDb.auditLogs.add({
+      ...entry,
+      user: entry.user_email,
+      timestamp: new Date().toISOString()
+    } as AuditLogEntry);
+    logger.info('>>> [Persistence] Log de auditoria salvo localmente (Dexie).');
+  } catch (dexieErr) {
+    logger.warn('>>> [Persistence] Falha ao salvar log no Dexie:', dexieErr);
   }
 };
 
@@ -989,6 +1163,182 @@ let lastIdentityNoticeKey: string | null = null;
 export const resetCloudPushBlockedNotice = (): void => {
   lastCloudPushBlockedNoticeKey = null;
   lastIdentityNoticeKey = null;
+  lastBaseGenerationNoticeKey = null;
+  resetBaseGenerationCache();
+};
+
+// ============================================================================
+// SELO DE GERAÇÃO DA BASE — portão de envio
+// ----------------------------------------------------------------------------
+// A nuvem guarda a geração corrente em `public.base_generation` (uma linha).
+// O aparelho espelha-a em `localStorage` (utils/baseGeneration). Se a nuvem foi
+// reiniciada e este aparelho ainda tem a base antiga, o envio é bloqueado antes
+// de qualquer upsert: sem isto, o primeiro sync repovoava a nuvem com as chaves
+// que o reset acabou de apagar.
+//
+// A leitura é cacheada por um minuto (a fila da nuvem tenta de novo a cada
+// 1,2 s) e FALHA ABERTA: sem tabela, sem rede ou com resposta inválida o envio
+// segue sem portão — compatibilidade com projetos que ainda não correram o
+// bootstrap novo.
+// ============================================================================
+
+const BASE_GENERATION_TTL_MS = 60_000;
+// Sem tecto, um pedido pendurado ao selo travava a fila inteira (a leitura é
+// awaited antes do primeiro upsert). Esgotar o tempo é falha aberta.
+const BASE_GENERATION_READ_TIMEOUT_MS = 4_000;
+
+let baseGenerationCache: { at: number; value: BaseGeneration | null } | null = null;
+let lastBaseGenerationReadWarn = '';
+let lastBaseGenerationNoticeKey: string | null = null;
+
+/** Rearranque do cache/aviso do selo (testes e fim de episódio). */
+export const resetBaseGenerationCache = (): void => {
+  baseGenerationCache = null;
+  lastBaseGenerationReadWarn = '';
+};
+
+/** Geração corrente da nuvem; `null` quando não há como saber (falha aberta). */
+export const lerGeracaoNuvem = async (): Promise<BaseGeneration | null> => {
+  const now = Date.now();
+  if (baseGenerationCache && now - baseGenerationCache.at < BASE_GENERATION_TTL_MS) {
+    return baseGenerationCache.value;
+  }
+
+  let value: BaseGeneration | null = null;
+  try {
+    const { data, error } = await comTecto<{ data: unknown; error: { message?: string } | null }>(
+      supabase
+        .from('base_generation')
+        .select('generation, seq')
+        .eq('id', 1)
+        .maybeSingle() as unknown as PromiseLike<{ data: unknown; error: { message?: string } | null }>,
+      BASE_GENERATION_READ_TIMEOUT_MS,
+      'leitura do selo de geração'
+    );
+    if (error) throw new Error(error.message || 'erro de esquema');
+    value = normalizarGeracao(data);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message !== lastBaseGenerationReadWarn) {
+      lastBaseGenerationReadWarn = message;
+      logger.warn(
+        `>>> [Supabase] Selo de geração indisponível (${message}); o envio segue sem portão. ` +
+        'Corra docs/supabase_bootstrap.sql para ativar o selo.'
+      );
+    }
+    value = null;
+  }
+
+  baseGenerationCache = { at: Date.now(), value };
+  return value;
+};
+
+/** Avisa UMA vez por episódio que o envio foi bloqueado pelo selo. */
+const announceBaseGenerationOnce = (message: string): void => {
+  if (message === lastBaseGenerationNoticeKey) return;
+  lastBaseGenerationNoticeKey = message;
+  logger.warn(`>>> [Supabase] ${message}`);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gbr_base_generation_blocked', {
+      detail: { message }
+    }));
+  }
+};
+
+/** `true` enquanto houver inventário local (as duas tabelas espelho). */
+const baseLocalTemInventario = async (): Promise<boolean> => {
+  try {
+    const counts = await sqliteService.countAssetMirrors();
+    return counts.local_assets + counts.ativos > 0;
+  } catch {
+    // Na dúvida nunca se adota: adotar é o caminho que permite enviar.
+    return true;
+  }
+};
+
+/**
+ * Compara a geração da nuvem com a do aparelho e adota-a quando é seguro
+ * (base local vazia ou primeira geração).
+ */
+const verificarGeracaoBase = async (): Promise<{
+  verdict: BaseGenerationVerdict;
+  remoto: BaseGeneration | null;
+  local: BaseGeneration | null;
+}> => {
+  const remoto = await lerGeracaoNuvem();
+  const local = lerSeloBase();
+  if (!remoto) return { verdict: 'unknown', remoto: null, local };
+
+  // Caminho quente: gerações iguais não custam leitura do Dexie.
+  if (local && local.generation === remoto.generation) {
+    return { verdict: 'ok', remoto, local };
+  }
+
+  const decisao = avaliarGeracaoBase({
+    local,
+    remoto,
+    baseLocalVazia: !(await baseLocalTemInventario())
+  });
+
+  if (decisao.verdict === 'adopt') {
+    const gravou = gravarSeloBase(remoto);
+    logger.info(
+      `>>> [Supabase] Selo de geração ${remoto.seq} adotado` +
+      `${gravou ? '' : ' (storage indisponível: o aviso repete na próxima sessão)'} — ${decisao.reason}`
+    );
+  }
+
+  return { verdict: decisao.verdict, remoto, local };
+};
+
+/**
+ * Portão único do envio de ativos: recusa a base de uma geração anterior,
+ * avisa uma vez e lança. Chamado por `syncAssetsToCloud` e pela fila
+ * (`processDataSyncQueue`) — os dois caminhos que escrevem em `assets`.
+ */
+export const exigirGeracaoBaseCorrente = async (): Promise<void> => {
+  const { verdict, remoto, local } = await verificarGeracaoBase();
+  if (verdict !== 'blocked' || !remoto) return;
+  const message = mensagemGeracaoAntiga(remoto, local);
+  announceBaseGenerationOnce(message);
+  throw new BaseGenerationBlockedError(remoto, local);
+};
+
+/**
+ * Adoção EXPLÍCITA da geração atual, sem limpar a base local.
+ *
+ * Existe para o restauro de um pacote que pertence à geração corrente da nuvem:
+ * o pacote não leva selo, por isso o portão o bloquearia para sempre. Só é
+ * chamada por um botão do Gestor de Base, com confirmação — nunca sozinha.
+ */
+export const adotarGeracaoAtualDaNuvem = async (): Promise<
+  { adopted: true; generation: BaseGeneration } | { adopted: false; reason: string }
+> => {
+  // Leitura fresca: o operador acabou de ver o bloqueio e pode ter corrido o
+  // reset entretanto.
+  resetBaseGenerationCache();
+  const remoto = await lerGeracaoNuvem();
+  if (!remoto) {
+    return {
+      adopted: false,
+      reason: 'A nuvem não devolveu um selo legível (sem rede ou sem bootstrap). Sem selo, o envio já não está bloqueado.'
+    };
+  }
+  if (!gravarSeloBase(remoto)) {
+    return { adopted: false, reason: 'Não foi possível gravar o selo neste aparelho (storage indisponível).' };
+  }
+
+  lastBaseGenerationNoticeKey = null;
+  logger.info(
+    `>>> [Supabase] Geração ${remoto.seq} adotada explicitamente no Gestor de Base ` +
+    '(base local mantida, sem enviar nada).'
+  );
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gbr_base_generation_adopted', {
+      detail: { seq: remoto.seq }
+    }));
+  }
+  return { adopted: true, generation: remoto };
 };
 
 /**
@@ -1088,7 +1438,12 @@ const warnIdentityConflicts = async (rows: Record<string, unknown>[]): Promise<v
 };
 
 /** Chave canónica (tenantid|primarykey) usada pelas guardas de exclusão. */
-const chaveDaNuvem = (tenantid: unknown, primarykey: unknown): string =>
+/**
+ * Chave de uma linha da nuvem no vocabulário do muro multi-tenant
+ * (`CONTRATO|primarykey`). É a mesma forma usada pela guarda de exclusão e
+ * pelo conflito por campo — o envio procura as duas leituras pela mesma chave.
+ */
+export const chaveDaNuvem = (tenantid: unknown, primarykey: unknown): string =>
   `${String(tenantid || '').trim().toUpperCase()}|${String(primarykey || '').trim()}`;
 
 /**
@@ -1135,6 +1490,109 @@ export const fetchCloudDeletedKeys = async (
   }
 };
 
+/**
+ * ESTADO REMOTO PARA O CONFLITO POR CAMPO — uma leitura por ciclo
+ * ============================================================================
+ * A subida inteira é um `ON CONFLICT DO UPDATE`: cada coluna do payload
+ * sobrescreve a da nuvem. Enquanto o envio não souber o que a nuvem já tem,
+ * um aparelho com a fila parada apaga a conferência (ou o ponto de GPS) que
+ * outro auditor gravou depois — a leitura mais ANTIGA fica na nuvem.
+ *
+ * Aqui vai-se buscar, numa consulta só por ciclo (nunca por registo), o que é
+ * preciso para decidir por tempo: quem conferiu, quando, e o ponto. A decisão
+ * em si é pura e vive em `utils/conflitoSubida`; esta função só lê.
+ *
+ * Falha para o lado seguro: sem resposta (schema antigo, rede, RLS) devolve
+ * mapa vazio e o envio segue como antes — nenhum ativo fica preso por causa
+ * desta leitura.
+ */
+export const fetchCloudConflictRows = async (
+  tenantids: Array<string | null | undefined>,
+  primarykeys: Array<string | null | undefined>
+): Promise<Map<string, Record<string, unknown>>> => {
+  const vazio = new Map<string, Record<string, unknown>>();
+  if (!supabase) return vazio;
+  const tenants = Array.from(new Set(tenantids.map(t => String(t || '').trim().toUpperCase()).filter(Boolean)));
+  const keys = Array.from(new Set(primarykeys.map(k => String(k || '').trim()).filter(Boolean)));
+  if (tenants.length === 0 || keys.length === 0) return vazio;
+  try {
+    const { data, error } = await supabase
+      .from('assets')
+      .select('tenantid, primarykey, conferido, auditor, data_leitura, status, gps_lat, gps_lng')
+      .in('tenantid', tenants)
+      .in('primarykey', keys);
+    if (error || !Array.isArray(data)) return vazio;
+    const linhas = new Map<string, Record<string, unknown>>();
+    for (const row of data as Record<string, unknown>[]) {
+      linhas.set(chaveDaNuvem(row.tenantid, row.primarykey), row);
+    }
+    return linhas;
+  } catch (err) {
+    logger.warn('>>> [Supabase] Estado remoto indisponível para o conflito por campo; o envio segue sem ele:', err);
+    return vazio;
+  }
+};
+
+/**
+ * RECONCILIAÇÃO DO TEMPO REAL — o que mudou desde o checkpoint
+ * ============================================================================
+ * Um evento emitido enquanto o canal estava em baixo (rede perdida, app
+ * suspenso, reconexão do WebSocket) não volta a ser entregue: sem esta
+ * releitura, a alteração só chegava no pull seguinte — que pode ser horas
+ * depois. Ao reconectar, `App.tsx` pede aqui as linhas com
+ * `updated_at > checkpoint` e aplica-as com o mesmo merge do delta.
+ *
+ * Lê a linha inteira (`select('*')`) porque o merge precisa do registo, não só
+ * da conferência: a linha da nuvem substitui a cópia local que não está
+ * pendente. Paginado a 1.000 (limite do PostgREST), como o pull.
+ *
+ * Devolve `null` quando não conseguiu ler — o chamador NÃO avança o checkpoint,
+ * para a próxima reconexão voltar a tentar a mesma janela. Uma lista vazia é
+ * uma resposta válida: nada mudou.
+ */
+export const fetchAssetsChangedSince = async (
+  tenantid: string | string[] | undefined,
+  since: string
+): Promise<Asset[] | null> => {
+  if (!supabase) return null;
+  const desde = String(since || '').trim();
+  if (!desde) return null;
+  const tenants = Array.from(
+    new Set(
+      (Array.isArray(tenantid) ? tenantid : [tenantid])
+        .map(t => String(t || '').trim())
+        .filter(Boolean)
+    )
+  );
+  if (tenants.length === 0) return null;
+
+  const PAGE_SIZE = 1000;
+  const encontrados: Asset[] = [];
+  let from = 0;
+
+  try {
+    for (;;) {
+      const { data, error } = await supabase
+        .from('assets')
+        .select('*')
+        .in('tenantid', tenants)
+        .gt('updated_at', desde)
+        .order('updated_at', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error) throw error;
+      const pagina = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      encontrados.push(...pagina.map(row => mapCloudAssetRow(row)));
+      if (pagina.length < PAGE_SIZE) break;
+      from += PAGE_SIZE;
+    }
+    return encontrados;
+  } catch (err) {
+    logger.warn('>>> [Supabase] Reconciliação do tempo real indisponível; o próximo pull cobre a janela:', err);
+    return null;
+  }
+};
+
 export const syncAssetsToCloud = async (
   assets: Asset[],
   tenantid?: string | string[],
@@ -1170,6 +1628,15 @@ export const syncAssetsToCloud = async (
     logger.warn('>>> [Supabase] Sincronização ignorada: Sem conexão ou Supabase não configurado.');
     return [];
   }
+
+  // SESSÃO DA NUVEM: sem token o pedido chega como `anon` e o RLS responde
+  // 42501 (ver utils/sessaoNuvem). Recusar aqui, com a ação certa, em vez de
+  // deixar o upsert falhar ativo a ativo com um erro que parecia GRANT.
+  await garantirSessaoNuvemParaEnvio();
+
+  // SELO DE GERAÇÃO: sem isto, um aparelho com a base antiga repovoava a nuvem
+  // reiniciada no primeiro sync. Falha aberta quando a nuvem não tem selo.
+  await exigirGeracaoBaseCorrente();
 
   const isBatteryCritical = await sqliteService.isBatteryCritical?.() ?? false;
   if (isBatteryCritical) {
@@ -1535,6 +2002,7 @@ export const syncAssetsToCloud = async (
 
   // Envio aceito: o episódio de bloqueio fecha e o próximo volta a avisar.
   lastCloudPushBlockedNoticeKey = null;
+  lastSessaoAusenteNotice = null;
   return successfullySyncedIds;
 };
 
@@ -1568,6 +2036,37 @@ export const syncAssetsToCloudAndMark = async (
 };
 
 /**
+ * Texto de um erro do PostgREST. O `HEAD` usado nas contagens pode ser recusado
+ * sem corpo (projeto pausado, gateway, RLS), e aí `error.message` vem vazio —
+ * o log mostrava só «Erro de esquema.» e não dizia o que corrigir. O código e o
+ * detalhe entram sempre que existam.
+ */
+/**
+ * A dica do PostgREST para um 42501 é «GRANT SELECT ON public.assets TO anon» —
+ * exatamente o que o endurecimento de RLS proíbe (`docs/SESSAO-ANON-42501.md`).
+ * Mostrá-la ao operador mandava-o reabrir a tabela a quem não tem sessão, em vez
+ * de o mandar entrar. As restantes dicas (coluna em falta, etc.) continuam a
+ * passar; só a que concede privilégios a `anon` é descartada.
+ */
+const dicaSegura = (hint?: string | null): string => {
+  const texto = String(hint || '').trim();
+  if (!texto || /\banon\b/i.test(texto)) return '';
+  return `dica: ${texto}`;
+};
+
+export const descreverErroNuvem = (
+  error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined
+): string => {
+  if (!error) return '';
+  return [
+    String(error.message || '').trim(),
+    error.code ? `código ${error.code}` : '',
+    error.details ? `detalhe: ${error.details}` : '',
+    dicaSegura(error.hint)
+  ].filter(Boolean).join(' · ');
+};
+
+/**
  * Placar do SRE: quantos registos existem HOJE na Nuvem (Supabase) para o
  * contrato ativo. É só leitura (`head: true`, `count: exact`) — não envia, não
  * altera e não apaga nada. Sem contrato, conta a tabela inteira (dono global).
@@ -1584,7 +2083,36 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
   if (tenant) query = query.eq('tenantid', tenant);
   const { count, error } = await query;
   if (error) {
-    throw new SupabaseNetworkException(`Falha ao contar a base da Nuvem: ${error.message || 'Erro de esquema.'}`);
+    let detalhe = descreverErroNuvem(error);
+    if (!detalhe) {
+      // Sem mensagem no HEAD, a mesma leitura por GET devolve o texto do erro
+      // (é a diferença entre «Erro de esquema.» e a causa real no log).
+      const sonda = tenant
+        ? await supabase.from('assets').select('id').eq('tenantid', tenant).limit(1)
+        : await supabase.from('assets').select('id').limit(1);
+      detalhe = descreverErroNuvem(sonda.error as typeof error);
+    }
+    // 42501 com o pedido a chegar como `anon` NÃO é falta de GRANT na nuvem: é
+    // este aparelho que não tem token (login local, biometria, Base Local). A
+    // leitura não acontece — mas a acção é entrar, nunca reabrir `assets` a
+    // `anon` (foi o erro do #236). Com sessão, o 42501 volta a ser uma recusa
+    // de privilégio da nuvem, e aí a dica do GRANT é a correcta.
+    const recusaDePrivilegio =
+      error.code === '42501' || /permission denied|row-level security/i.test(detalhe);
+    if (recusaDePrivilegio) {
+      const estado = await estadoDaSessaoNuvem();
+      if (estado === 'ausente') {
+        throw new SessaoNuvemAusenteError(
+          'Sem sessão da nuvem neste aparelho — o pedido chegou como anon. Entre com e-mail e senha para ler a Nuvem.'
+        );
+      }
+      throw new SupabaseNetworkException(
+        `Falha ao contar a base da Nuvem: ${mensagemDeRecusa42501(estado, detalhe)}`
+      );
+    }
+    throw new SupabaseNetworkException(
+      `Falha ao contar a base da Nuvem: ${detalhe || 'a nuvem recusou a leitura sem mensagem (verifique sessão, RLS da tabela assets e se o projeto Supabase está ativo).'}`
+    );
   }
   return count || 0;
 };
@@ -2393,6 +2921,41 @@ export interface FetchInventoryOptions {
  */
 const pendingPulls = new Map<string, Promise<{ assets: Asset[]; config: Partial<InventoryState> } | null>>();
 
+/**
+ * Tecto de um pull completo/delta de [contrato|filial].
+ *
+ * A paginação fala com a nuvem sem limite de tempo. Um pedido pendurado prendia
+ * quem o espera (o ecrã «SINCRONIZANDO BASE» ficava a rodar sem fim) e, pior,
+ * ficava no mapa de dedup: todos os pulls seguintes para o mesmo
+ * [contrato|filial] herdavam a mesma promessa morta. Com o tecto a promessa
+ * rejeita e sai do mapa — o chamador avisa o operador e pode tentar de novo.
+ * Um pull de 12.636 linhas a 1.000/página são 13 idas à rede; 2 minutos é
+ * folgado para uma filial e curto que baste para não parecer travado.
+ */
+const PULL_TOTAL_TIMEOUT_MS = 120_000;
+
+/**
+ * Tecto de UMA página do pull — e, ao contrário do tecto total, com abort REAL.
+ *
+ * O tecto do pull inteiro liberta quem espera, mas deixa o `fetch` da página
+ * pendurado no WebView: o socket fica aberto e o pedido seguinte herda a mesma
+ * ligação morta. Aqui o `AbortController` mata o pedido — a página que não
+ * responde em 25 s é abandonada, o pull rejeita com `TempoEsgotadoError` e o
+ * ecrã devolve o controlo ao operador.
+ */
+const PULL_PAGE_TIMEOUT_MS = 25_000;
+
+/**
+ * Tecto de páginas de um pull (200 × 1.000 = 200.000 linhas).
+ *
+ * Existe para o caso em que o servidor devolve sempre a mesma página (proxy ou
+ * pooler que ignora o `Range`, `max-rows` diferente do esperado): aí
+ * `pageData.length === PAGE_SIZE` para sempre e o `while` nunca terminava —
+ * o ecrã ficava a «baixar dados da nuvem» indefinidamente e a memória crescia
+ * sem fim.
+ */
+const PULL_MAX_PAGES = 200;
+
 export const fetchFullInventory = async (
   tenantid?: string | string[], 
   unitid?: string,
@@ -2410,7 +2973,13 @@ export const fetchFullInventory = async (
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user?.email) {
-        const profile = await ensureUserProfile(session.user.email, undefined, session.user.id);
+        // Resolver o perfil é uma ida à rede ANTES do tecto do pull: sem
+        // limite, uma sessão pendurada prendia o ecrã antes de começar.
+        const profile = await comTecto(
+          ensureUserProfile(session.user.email, undefined, session.user.id),
+          15_000,
+          'perfil do usuário (resolução do contrato)'
+        );
         if (profile) {
           resolvedTenantid = profile.tenantid || undefined;
           logger.info(`>>> [Supabase Param resolved] tenantid sanitizado de undefined para perfil real: ${JSON.stringify(resolvedTenantid)}`);
@@ -2439,7 +3008,11 @@ export const fetchFullInventory = async (
     return inFlight;
   }
 
-  const promise = fetchFullInventoryImpl(resolvedTenantid, unitid, onProgress, onComplete, options);
+  const promise = comTecto(
+    fetchFullInventoryImpl(resolvedTenantid, unitid, onProgress, onComplete, options),
+    PULL_TOTAL_TIMEOUT_MS,
+    'pull do contrato'
+  );
   pendingPulls.set(pullKey, promise);
   void promise
     .finally(() => {
@@ -2609,6 +3182,8 @@ const fetchFullInventoryImpl = async (
     const PAGE_SIZE = 1000;
     let from = 0;
     let hasMore = true;
+    let paginas = 0;
+    let primeiroIdAnterior: string | null = null;
 
     logger.info(`>>> [Supabase] Iniciando busca paginada de ativos...`);
 
@@ -2635,7 +3210,25 @@ const fetchFullInventoryImpl = async (
         q = q.gt('updated_at', options.since);
       }
 
-      const { data: pageData, error: assetsError } = await q;
+      // UMA PÁGINA COM TECTO E ABORT: página que não responde em
+      // `PULL_PAGE_TIMEOUT_MS` é abortada (o socket morre) e o pull rejeita —
+      // não fica nenhum pedido pendurado a segurar o ecrã.
+      const controladorPagina = new AbortController();
+      const timerPagina = setTimeout(() => controladorPagina.abort(), PULL_PAGE_TIMEOUT_MS);
+      let pageData: Record<string, unknown>[] | null = null;
+      let assetsError: { code?: string; message?: string } | null = null;
+      try {
+        const resposta = await q.abortSignal(controladorPagina.signal);
+        pageData = (resposta.data as Record<string, unknown>[] | null) ?? null;
+        assetsError = (resposta.error as { code?: string; message?: string } | null) ?? null;
+      } catch (erroPagina) {
+        if (controladorPagina.signal.aborted) {
+          throw new TempoEsgotadoError(`pull do contrato (página ${paginas + 1})`, PULL_PAGE_TIMEOUT_MS);
+        }
+        throw erroPagina;
+      } finally {
+        clearTimeout(timerPagina);
+      }
       
       if (assetsError) {
         logger.error(`[Supabase] Erro em fetchFullInventory (Paginação ${from}): ${assetsError.code} - ${assetsError.message}`, assetsError);
@@ -2643,6 +3236,19 @@ const fetchFullInventoryImpl = async (
       }
 
       if (pageData && pageData.length > 0) {
+        paginas += 1;
+        const primeiroId = String((pageData[0] as Record<string, unknown>).id ?? '');
+        // GUARDA DE PAGINAÇÃO: a mesma página duas vezes seguidas significa que
+        // o servidor ignorou o `Range` — sem esta paragem o `while` repetia a
+        // mesma descida para sempre.
+        if (primeiroId !== '' && primeiroId === primeiroIdAnterior) {
+          logger.error(`>>> [Supabase] Página repetida no pull (primeiro id ${primeiroId}). A encerrar a paginação para não repetir a mesma descida sem fim.`);
+          hasMore = false;
+        } else if (paginas >= PULL_MAX_PAGES) {
+          logger.error(`>>> [Supabase] Pull atingiu o tecto de ${PULL_MAX_PAGES} páginas (${assets.length} ativos). A encerrar a paginação; o que desceu fica gravado.`);
+          hasMore = false;
+        }
+        primeiroIdAnterior = primeiroId || primeiroIdAnterior;
         const mappedPage = pageData.map((a: Record<string, unknown>) => mapCloudAssetRow(a));
         
         assets = [...assets, ...mappedPage];
@@ -2830,8 +3436,12 @@ export const subscribeToInventoryChanges = (
 
 /**
  * Assina mudanças em tempo real na tabela de ativos
+ *
+ * `onStatus` recebe o estado do canal (`SUBSCRIBED`, `CHANNEL_ERROR`,
+ * `TIMED_OUT`…). Quem assina usa-o para reconciliar o que passou enquanto o
+ * canal esteve em baixo: os eventos perdidos não voltam a ser emitidos.
  */
-export const subscribeToAssetChanges = (tenantid: string | string[], onUpdate: (payload: { new: Record<string, unknown>; old: Record<string, unknown>; eventType: string }) => void) => {
+export const subscribeToAssetChanges = (tenantid: string | string[], onUpdate: (payload: { new: Record<string, unknown>; old: Record<string, unknown>; eventType: string }) => void, onStatus?: (status: string) => void) => {
   if (!supabase) return null;
 
   const channel = supabase
@@ -2863,7 +3473,9 @@ export const subscribeToAssetChanges = (tenantid: string | string[], onUpdate: (
         }
       }
     )
-    .subscribe();
+    .subscribe((status: unknown) => {
+      onStatus?.(String(status));
+    });
 
   return channel;
 };
@@ -3099,16 +3711,32 @@ export const deleteAssetPhoto = async (photoUrl: string): Promise<boolean> => {
  */
 export const resetPassword = async (email: string) => {
   if (!supabase) return;
+  // No APK o origin é `https://localhost`: um link para lá não abre em browser
+  // nenhum. No nativo o e-mail manda para o deep link da própria app.
+  const redirectTo = urlDeRecuperacao(Capacitor.isNativePlatform());
+  logger.info('[Supabase] Recuperação de senha — destino do link:', redirectTo);
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: getAppBaseUrl(),
+    redirectTo,
   });
   if (error) throw error;
 };
 
 /**
- * Busca os logs de auditoria do Supabase
+ * Normaliza `details` de uma linha lida da nuvem.
+ *
+ * A coluna de produção é `json` (o bootstrap declara `text`), por isso o
+ * PostgREST devolve objeto/array. Converter aqui, no único ponto em que a
+ * trilha e o histórico são lidos, evita que `details.toLowerCase()`,
+ * `details.match()` ou um nó React recebam um objeto.
  */
-export const fetchAuditLogs = async (tenantid: string, recordId?: string): Promise<Record<string, unknown>[]> => {
+const normalizarDetalhesDaLinha = (row: Record<string, unknown>): Record<string, unknown> => ({
+  ...row,
+  details: textoDoDetails(row.details)
+});
+
+/**
+ * Busca os logs de auditoria do Supabase
+ */export const fetchAuditLogs = async (tenantid: string, recordId?: string): Promise<Record<string, unknown>[]> => {
   if (!supabase) return [];
 
   try {
@@ -3129,7 +3757,7 @@ export const fetchAuditLogs = async (tenantid: string, recordId?: string): Promi
       return [];
     }
 
-    return (data || []) as Record<string, unknown>[];
+    return (data || []).map((row: unknown) => normalizarDetalhesDaLinha(row as Record<string, unknown>));
   } catch (err) {
     logger.error('Erro inesperado ao buscar logs:', err);
     return [];
@@ -3160,9 +3788,44 @@ export const fetchAssetLogs = async (tenantid: string, assetId?: string): Promis
       return [];
     }
 
-    return (data || []) as Record<string, unknown>[];
+    return (data || []).map((row: unknown) => normalizarDetalhesDaLinha(row as Record<string, unknown>));
   } catch (err) {
     logger.error('Erro inesperado ao buscar logs de ativos:', err);
+    return [];
+  }
+};
+
+/**
+ * Busca no `audit_logs` da nuvem os eventos de ATIVO arquivados pela fila da
+ * F2. O `client_event_id` liga a linha ao evento local; sem esta leitura, um
+ * aparelho reinstalado via só o histórico dos triggers de `asset_logs` e
+ * perdia de vista o que a própria fila já tinha arquivado.
+ *
+ * O filtro pelos três `table_name` é intencional: `assets` é o nome que a carga
+ * (IMPORT) e os eventos de ativo usam na nuvem, `local_assets` é a tabela de
+ * estado local atual e `ativos` é o espelho legado que ainda assina eventos
+ * antigos. Restringir a `local_assets` faria esse histórico desaparecer da tela.
+ */
+export const fetchAssetAuditLogs = async (tenantid: string, limit = 500): Promise<Record<string, unknown>[]> => {
+  if (!supabase) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('*')
+      .eq('tenantid', tenantid)
+      .in('table_name', ['assets', 'ativos', 'local_assets'])
+      .order('timestamp', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      logger.error('Erro ao buscar eventos de ativos arquivados:', error);
+      return [];
+    }
+
+    return (data || []).map((row: unknown) => normalizarDetalhesDaLinha(row as Record<string, unknown>));
+  } catch (err) {
+    logger.error('Erro inesperado ao buscar eventos de ativos arquivados:', err);
     return [];
   }
 };
@@ -3201,7 +3864,7 @@ export const fetchLoadHistory = async (tenantid?: string, limit = 300): Promise<
       return [];
     }
 
-    return (data || []) as Record<string, unknown>[];
+    return (data || []).map((row: unknown) => normalizarDetalhesDaLinha(row as Record<string, unknown>));
   } catch (err) {
     logger.error('Erro inesperado ao buscar histórico de cargas:', err);
     return [];
@@ -3540,7 +4203,9 @@ export const createCampaign = async (campaign: Partial<InventoryCampaign>): Prom
   // 2. SINCRONIZAÇÃO EM NUVEM (Resiliência Distribuída)
   // v25.70: a nuvem e tentada sempre que o client Supabase estiver configurado,
   // independente do modo — o try-catch isolado mantem o fluxo local-first offline.
-  if (supabase) {
+  // BASE LOCAL é hermética: a campanha fica gravada no aparelho e não sobe.
+  // Antes subia sempre que houvesse client Supabase, mesmo em modo INTERNAL.
+  if (supabase && isOnlineDatabaseMode(getDatabaseMode())) {
     logger.info(">>> [Hybrid] Tentando subir campanha para nuvem...");
     const payload = {
       id: newCampaign.id,
@@ -4086,6 +4751,84 @@ export const saveUnitConfigFlags = async (config: UnitConfig): Promise<boolean> 
   }
 };
 
+/**
+ * Payload de `inventory_config.data` — a MESMA forma no cache local
+ * (`local_unit_configs`) e na nuvem. Existe uma vez só para os dois caminhos
+ * não divergirem (uma cópia local mais rica do que a que sobe é uma âncora que
+ * «volta» noutro aparelho sem proveniência ou sem raio).
+ */
+const buildUnitConfigDataPayload = (config: UnitConfig, tenantid: string, unitId: string) => ({
+  filial: unitId,
+  tenantid,
+  unit_id: unitId, // Legado
+  lat: Number(config.lat),
+  lng: Number(config.lng),
+  radius_meters: Number(config.radius_meters),
+  is_active: Boolean(config.is_active),
+  // Proveniência da âncora (sensor | manual): viaja no JSONB `inventory_config.data`,
+  // sem depender de coluna nova na tabela da nuvem.
+  source: config.source,
+  updated_by: String(config.updated_by || 'system'),
+  updated_at: new Date().toISOString(),
+  // Flags de política viajam no cache local (e no data do inventory_config):
+  // é isso que faz o chip/regras resolverem offline.
+  flags: buildUnitFlags(config, hasRealAnchor(config.lat, config.lng))
+});
+
+/**
+ * Envia a âncora de uma unidade para a nuvem: `inventory_config` (payload
+ * completo, compatibilidade com builds antigos) + `unit_configs` (linha
+ * canónica, com as flags de política).
+ *
+ * Devolve `true` só quando as DUAS gravações foram confirmadas — uma âncora que
+ * sobe sem as regras da unidade continua a mostrar a filial «sem regras» noutro
+ * aparelho, que é metade do problema da F5.
+ */
+const pushUnitConfigToCloud = async (
+  config: UnitConfig,
+  tenantid: string,
+  unitId: string
+): Promise<boolean> => {
+  if (!supabase) return false;
+
+  const payload = buildUnitConfigDataPayload(config, tenantid, unitId);
+
+  try {
+    // FIX(CRITICO): onConflict 'tenantid, filial' — sem isso, o 1º salvamento
+    // insere (201) mas re-salvar a MESMA unidade estoura 23505 (indice unico).
+    const { error } = await supabase
+      .from('inventory_config')
+      .upsert({
+        tenantid,
+        filial: unitId,
+        data: payload,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'tenantid, filial' });
+
+    if (error) {
+      logger.warn(`>>> [Supabase] Sincronização de config falhou (Code: ${error.code}): ${error.message}`);
+      // Se for erro de RLS ou coluna, tentamos um fallback para log_audit para não perder o rastro
+      if (error.code === '42501' || error.code === 'PGRST204') {
+        await logAuditEvent({
+          user_email: payload.updated_by,
+          action: 'GPS_CONFIG_SYNC_FAIL',
+          details: `Falha ao sincronizar configuração de unidade ${unitId}. Erro: ${error.message}`,
+          tenantid
+        });
+      }
+      return false;
+    }
+
+    logger.info('>>> [Supabase] Configuração de unidade sincronizada com a nuvem com sucesso!');
+
+    // Política da unidade (flags) na nuvem: mesma unidade, mesma linha.
+    return await saveUnitConfigFlags({ ...config, tenantid, filial: unitId, unit_id: unitId });
+  } catch (err) {
+    logger.warn('>>> [Supabase] Erro silencioso na sincronização:', err);
+    return false;
+  }
+};
+
 export const saveUnitConfig = async (config: UnitConfig): Promise<boolean | string> => {
   // Âncora revogada na nuvem (apagada em 2026-11-16) não pode voltar por um
   // formulário que ainda traga o valor do cache do aparelho. Recusa aqui, antes
@@ -4133,24 +4876,8 @@ export const saveUnitConfig = async (config: UnitConfig): Promise<boolean | stri
       logger.warn('>>> [Governance] tenantid/filial ausentes ao salvar âncora. Sincronização em nuvem ignorada.');
       return true;
     }
-    
-    const payload = {
-      filial: unitId,
-      tenantid: tenantid,
-      unit_id: unitId, // Legado
-      lat: Number(config.lat),
-      lng: Number(config.lng),
-      radius_meters: Number(config.radius_meters),
-      is_active: Boolean(config.is_active),
-      // Proveniência da âncora (sensor | manual): viaja no JSONB `inventory_config.data`,
-      // sem depender de coluna nova na tabela da nuvem.
-      source: config.source,
-      updated_by: String(config.updated_by || 'system'),
-      updated_at: new Date().toISOString(),
-      // Flags de política viajam no cache local (e no data do inventory_config):
-      // é isso que faz o chip/regras resolverem offline.
-      flags: buildUnitFlags(config, hasRealAnchor(config.lat, config.lng))
-    };
+
+    const payload = buildUnitConfigDataPayload(config, tenantid, unitId);
 
     logger.info('>>> [Persistence] Salvando GPS Local-First (Cache):', unitKey);
 
@@ -4169,52 +4896,23 @@ export const saveUnitConfig = async (config: UnitConfig): Promise<boolean | stri
       logger.warn('>>> [Persistence] Falha ao espelhar GPS no Dexie:', dexieErr);
     }
 
-    // Modo INTERNAL = zero chamadas de rede (docs/ARCHITECTURE.md §10). A âncora
-    // e as flags já ficaram no SQLite/Dexie acima; sem esta guarda, um aparelho
-    // em modo interno gravava em `inventory_config` e disparava auditoria.
-    if (!supabase || getDatabaseMode() === 'INTERNAL') return true;
+    // Sem credenciais no build não há nuvem nenhuma: nada a enviar, nem a enfileirar.
+    if (!supabase) return true;
 
-  // 2. SINCRONIZAÇÃO EM NUVEM (falha silenciosa nao bloqueia o fluxo local)
-  const syncToCloud = async () => {
-      try {
-        // Tentativa na tabela de configuração (inventory_config) de forma segura conforme v2.6 (tenantid e filial)
-        // FIX(CRITICO): onConflict 'tenantid, filial' — sem isso, o 1º salvamento insere (201)
-        // mas re-salvar a MESMA unidade estoura 23505 (indice unico), pois o upsert sem
-        // on_conflict resolve so pela PK (id gerado) e cai no INSERT em vez de UPDATE.
-        const { error } = await supabase
-          .from('inventory_config')
-          .upsert({
-            tenantid: tenantid,
-            filial: unitId,
-            data: payload,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'tenantid, filial' });
-
-        if (error) {
-          logger.warn(`>>> [Supabase] Sincronização de config falhou (Code: ${error.code}): ${error.message}`);
-          // Se for erro de RLS ou coluna, tentamos um fallback para log_audit para não perder o rastro
-          if (error.code === '42501' || error.code === 'PGRST204') {
-             await logAuditEvent({
-               user_email: payload.updated_by,
-               action: 'GPS_CONFIG_SYNC_FAIL',
-               details: `Falha ao sincronizar configuração de unidade ${unitId}. Erro: ${error.message}`,
-               tenantid: tenantid
-             });
-          }
-        } else {
-          logger.info('>>> [Supabase] Configuração de unidade sincronizada com a nuvem com sucesso!');
-        }
-
-        // Política da unidade (flags) na nuvem: mesma unidade, mesma linha.
-        await saveUnitConfigFlags(config);
-      } catch (err) {
-        logger.warn('>>> [Supabase] Erro silencioso na sincronização:', err);
-      }
-    };
-
-    // Aguardamos a sincronizacao (try-catch interno) para nao perder a ancora
-    // em caso de fechamento rapido do app — o dado local ja esta garantido antes.
-    await syncToCloud();
+    // A âncora e as flags já ficaram no SQLite/Dexie acima. Só há envio em modo
+    // online com rede; um único ponto decide se fica por subir — em BASE LOCAL
+    // (zero chamadas de rede, docs/ARCHITECTURE.md §10), sem rede ou com a
+    // nuvem a recusar, a âncora entra na fila e sobe depois (portão da F5).
+    const modo = getDatabaseMode();
+    let confirmada = false;
+    if (modo !== 'INTERNAL' && navigator.onLine) {
+      confirmada = await pushUnitConfigToCloud(config, tenantid, unitId);
+    }
+    if (!confirmada) {
+      const fila = registarAncoraPendente(localStorage, { ...config, tenantid, filial: unitId, unit_id: unitId });
+      const motivo = modo === 'INTERNAL' ? 'BASE LOCAL' : navigator.onLine ? 'nuvem não confirmou' : 'sem rede';
+      logger.info(`>>> [GPS] Âncora de ${unitId} fica por subir (${motivo}); fila: ${fila}.`);
+    }
 
     return true;
   } catch (err: unknown) {
@@ -4222,6 +4920,37 @@ export const saveUnitConfig = async (config: UnitConfig): Promise<boolean | stri
     logger.error('Erro no salvamento Local-First:', error);
     return `Erro Local: ${error.message || 'Falha ao gravar no navegador'}`;
   }
+};
+
+/**
+ * Reenvia a fila de âncoras que não chegaram à nuvem (`utils/ancoraPendente`).
+ *
+ * Corre no arranque (dentro do `fetchUnitConfigs`) e quando a rede volta
+ * (`App.tsx`). Só actua em modo online com credenciais: em BASE LOCAL a fila
+ * espera, sem uma única chamada de rede (F1). Âncora revogada na nuvem sai da
+ * fila em vez de ser reposta.
+ *
+ * Devolve quantas unidades foram confirmadas neste ciclo.
+ */
+export const flushAncorasPendentes = async (): Promise<number> => {
+  if (!supabase || getDatabaseMode() === 'INTERNAL' || !navigator.onLine) return 0;
+
+  let enviadas = 0;
+  for (const item of lerAncorasPendentes(localStorage)) {
+    if (isRevokedAnchor(item.filial, item.config.lat, item.config.lng)) {
+      removerAncoraPendente(localStorage, item.tenantid, item.filial);
+      continue;
+    }
+    const ok = await pushUnitConfigToCloud(item.config, item.tenantid, item.filial);
+    if (!ok) continue; // mantém na fila para o próximo ciclo
+    removerAncoraPendente(localStorage, item.tenantid, item.filial);
+    enviadas++;
+  }
+
+  if (enviadas > 0) {
+    logger.info(`>>> [GPS] ${enviadas} âncora(s) por subir sincronizada(s) com a nuvem.`);
+  }
+  return enviadas;
 };
 
 /**
@@ -4439,7 +5168,12 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
     }
 
     if (!supabase) return visibleConfigs();
-    
+
+    // Âncoras que ficaram por subir (marcadas sem rede ou em BASE LOCAL) sobem
+    // antes da leitura: é isto que faz a âncora de um aparelho voltar noutro
+    // depois de reconectar, sem obrigar a reabrir a tela de configuração.
+    await flushAncorasPendentes();
+
     // 2. Tenta carregar da Nuvem (inventory_config) para atualizar o local
     try {
       const { data, error } = await supabase
