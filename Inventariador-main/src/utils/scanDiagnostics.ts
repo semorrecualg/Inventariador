@@ -1,0 +1,131 @@
+// src/utils/scanDiagnostics.ts
+// Diagnóstico de leitura do Scanner, observável e só em memória.
+//
+// Problema que resolve (checklist A3): hoje o Scanner só fala ao operador quando
+// a persistência aceita a leitura ou quando falha. Entre o recorte do
+// html5-qrcode e o ZXing há tentativas que não chegam ao operador: recorte
+// ausente no arranque, recorte pequeno demais, ou recorte válido onde o ZXing
+// não devolveu nada. Isso acontece silenciosamente e fica confuso em campo
+// («o quadrado cobre o código, por que é que não leu?»).
+//
+// O que sai daqui (contrato mínimo, e nada mais nesta versão):
+// - `ScanAttemptInput` — o que aparece numa tentativa (sem nenhum dado do ativo,
+//   nem texto do código lido, nem configuração de câmara).
+// - `classifyScanAttempt` — motivo da tentativa: `decoded`, `noRegion`,
+//   `regionTooSmall`, `decodeFailed`.
+// - `recordScanAttempt` / `recentScanAttempts` / `resetScanDiagnostics` —
+//   ring buffer de no máximo 30 tentativas, em memória, sem persistir em
+//   storage (para não separar o histórico de qualquer limpeza).
+//
+// O que STAY-OUT, propositalmente:
+// - nenhum UI, `console` ou feedback visível para o operador (é observável, não
+//   um painel); o feedback de leitura continua no `Scanner.tsx`.
+// - nenhuma dependência de `threadId`, posição da caixa azul, config do video,
+//   câmara escolhida ou texto do código descodificado.
+// - nenhum envio para rede, nada em localStorage/sessionStorage.
+export type ScanProfile = 'performance' | 'saver';
+
+export type ScanAttemptInput = {
+  // `region` é o `qrRegion` interno do html5-qrcode (não API pública): pode
+  // vir ausente, inválido, ou um objecto com x/y/width/height. O consumo deste
+  // módulo guarda apenas as duas dimensões para a tentativa, nunca o `x/y`.
+  region: unknown;
+  // Modo de leitura do Scanner (barras ou QR). Usa-se o mesmo tipo do componente
+  // para não inventar outro contrato: 'BARCODE' | 'QRCODE'.
+  mode: 'BARCODE' | 'QRCODE';
+  profile: ScanProfile;
+  decodeFps: number;
+  decoded: boolean;
+};
+
+export type ScanOutcome = 'noRegion' | 'regionTooSmall' | 'decoded' | 'decodeFailed';
+
+export type ScanAttempt = {
+  outcome: ScanOutcome;
+  mode: 'BARCODE' | 'QRCODE';
+  profile: ScanProfile;
+  regionWidth: number | null;
+  regionHeight: number | null;
+  decodeFps: number;
+};
+
+type StoredAttempt = ScanAttempt;
+
+const isUsableRegion = (r: unknown): r is { width: number; height: number } => {
+  if (typeof r !== 'object' || r === null) return false;
+  const candidate = r as Partial<Record<'width' | 'height', unknown>>;
+  const dimensions = [candidate.width, candidate.height];
+  return (
+    dimensions.every((v) => typeof v === 'number' && Number.isFinite(v)) &&
+    (candidate.width as number) > 0 &&
+    (candidate.height as number) > 0
+  );
+};
+
+export const MIN_USABLE_DECODE_PX = 64;
+export const SCAN_DIAGNOSTICS_RING = 30;
+
+const _ring: StoredAttempt[] = [];
+
+
+export const classifyScanAttempt = (input: ScanAttemptInput): ScanAttempt => {
+  if (input.decoded) {
+    // Quando o ZXing devolveu texto, a leitura aconteceu. Marcá-la como
+    // `noRegion` (porque o recorte estivesse ainda não pronto) esconderia uma
+    // leitura real — pior do que não ter diagnóstico.
+    return {
+      outcome: 'decoded',
+      mode: input.mode,
+      profile: input.profile,
+      regionWidth: isUsableRegion(input.region) ? input.region.width : null,
+      regionHeight: isUsableRegion(input.region) ? input.region.height : null,
+      decodeFps: input.decodeFps
+    };
+  }
+
+  if (!isUsableRegion(input.region)) {
+    return {
+      outcome: 'noRegion',
+      mode: input.mode,
+      profile: input.profile,
+      regionWidth: null,
+      regionHeight: null,
+      decodeFps: input.decodeFps
+    };
+  }
+
+  if (input.region.width < MIN_USABLE_DECODE_PX || input.region.height < MIN_USABLE_DECODE_PX) {
+    return {
+      outcome: 'regionTooSmall',
+      mode: input.mode,
+      profile: input.profile,
+      regionWidth: input.region.width,
+      regionHeight: input.region.height,
+      decodeFps: input.decodeFps
+    };
+  }
+
+  return {
+    outcome: 'decodeFailed',
+    mode: input.mode,
+    profile: input.profile,
+    regionWidth: input.region.width,
+    regionHeight: input.region.height,
+    decodeFps: input.decodeFps
+  };
+};
+
+export const recordScanAttempt = (attempt: ScanAttempt): void => {
+  _ring.push(attempt);
+
+  while (_ring.length > SCAN_DIAGNOSTICS_RING) {
+    _ring.shift();
+  }
+
+};
+
+export const recentScanAttempts = (): readonly ScanAttempt[] => [..._ring];
+
+export const resetScanDiagnostics = (): void => {
+  _ring.length = 0;
+};

@@ -15,6 +15,7 @@ import {
   isUsableQrRegion
 } from '../utils/cameraZoom';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
+import { classifyScanAttempt, recordScanAttempt } from '../utils/scanDiagnostics';
 
 interface ScannerProps {
   mode: ScannerMode;
@@ -551,13 +552,35 @@ const Scanner: React.FC<ScannerProps> = ({
             if (isMounted.current) setIsFailureFlashing(false);
           }, 700);
           setScanFailure(reason || 'O registro não foi gravado na base local.');
+
+          recordScanAttempt(
+            classifyScanAttempt({
+              region: (scannerRef.current as unknown as { qrRegion?: unknown } | null)?.qrRegion ?? undefined,
+              mode: mode === ScannerMode.QRCODE ? 'QRCODE' : 'BARCODE',
+              profile: batterySaver ? 'saver' : 'performance',
+              decodeFps: batterySaver ? 8 : 10,
+              decoded: true
+            })
+          );
         } finally {
           isHandlingScanRef.current = false;
         }
       };
 
       const onScanFailure = () => {
-        // Ignora erros de leitura contínua
+        // Ignora erros de leitura contínua da câmara (o do scanner é o callback
+        // do html5-qrcode, que é chamado em cada quadro sem descodificação).
+        if (!isMounted.current) return;
+
+        recordScanAttempt(
+          classifyScanAttempt({
+            region: (scannerRef.current as unknown as { qrRegion?: unknown } | null)?.qrRegion ?? undefined,
+            mode: mode === ScannerMode.QRCODE ? 'QRCODE' : 'BARCODE',
+            profile: batterySaver ? 'saver' : 'performance',
+            decodeFps: batterySaver ? 8 : 10,
+            decoded: false
+          })
+        );
       };
 
       // Tenta iniciar com a câmera selecionada ou facingMode
