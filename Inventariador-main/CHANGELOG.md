@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — topologia do PAINEL DE CONTROLE congelada na governança
+
+- `topologiaPainelCongelada` (2 testes): o overlay contém **exatamente**
+estes botões — 15 na vista completa, 2 na do auditor. A decisão de produto
+(o que vive onde) vira portão automático no CI; controle negativo com
+botão intruso feito à mão antes do PR.
+
 ### Adicionado — guia «onde fica cada coisa» no PAINEL DE CONTROLE
 
 - Mini-mapa de 6 linhas no topo do overlay (Gestor → secção Base;
