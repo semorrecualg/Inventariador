@@ -2118,14 +2118,14 @@ useEffect(() => {
     const filtered = [];
     for (let i = 0; i < inventory.assets.length; i++) {
       const a = inventory.assets[i];
-      // Verifica filial (Prioridade), _unitid ou tenantid/GRUPO_EMPRESARIAL
+      // A unidade é a FILIAL (`filial`/`_unitid`). O `tenantid` é o CONTRATO e
+      // nunca identifica uma unidade: casá-lo com a unidade selecionada punha
+      // ativos de outra filial (ou sem filial) na lista desta.
       const assetFilial = normalizeKey(a.filial || '');
       const assetUnitId = normalizeKey(a._unitid || '');
-      const assetTenant = normalizeKey(a.tenantid || a.GRUPO_EMPRESARIAL || '');
       
       if (assetFilial === selKey || 
-          assetUnitId === selKey || 
-          assetTenant === selKey) {
+          assetUnitId === selKey) {
         const statusUpper = String(a.status || '').toUpperCase();
         const isBaixado = statusUpper.includes('BAIXA') || !!a.databaixa;
         // Registro Ativo: Não pode estar baixado
@@ -7885,7 +7885,7 @@ useEffect(() => {
   }, [inventory.assets, users]);
 
   const availableUnits = useMemo(() => {
-    const fromAssets = inventory.assets.map(a => a._unitid || a.tenantid).filter(Boolean);
+    const fromAssets = inventory.assets.map(a => a._unitid || a.filial).filter(Boolean);
     const fromCompanies = inventory.companies.map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
     const fromUsers = users.flatMap(u => {
       const t = [];

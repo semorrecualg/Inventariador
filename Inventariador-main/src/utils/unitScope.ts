@@ -35,24 +35,23 @@ export function isAuditorScope(user: UnitScopeUser | null | undefined): boolean 
 
 /**
  * Chaves normalizadas das unidades autorizadas ao perfil.
- * Lista vazia = perfil sem trava explícita (acesso ao contrato inteiro).
- * Espelha a regra histórica do modo nuvem: `user.units` e, na ausência dele,
- * o contrato do perfil (que nunca casa com nome de filial e por isso trava).
+ *
+ * Só `user.units`: o `tenantid` é o CONTRATO, não uma unidade. Um perfil sem
+ * unidades não ganha uma chave artificial com o nome do contrato — a trava
+ * dele é decidida em `isUnitInScope` e nunca casa com uma filial.
+ * Lista vazia = nenhuma unidade declarada.
  */
-export function getUnitScopeKeys(
-  user: UnitScopeUser | null | undefined,
-  tenantid?: string | null
-): string[] {
+export function getUnitScopeKeys(user: UnitScopeUser | null | undefined): string[] {
   if (!isAuditorScope(user)) return [];
   const listed = Array.isArray(user?.units) ? user.units : [];
-  const declared = listed.length > 0 ? listed : (tenantid ? [tenantid] : []);
-  return Array.from(new Set(declared.map((u) => normalizeKey(u)).filter(Boolean)));
+  return Array.from(new Set(listed.map((u) => normalizeKey(u)).filter(Boolean)));
 }
 
 /**
  * A filial está dentro do escopo do perfil? Vale igual na nuvem e na base local.
  * - perfil não-auditor → sempre liberado;
- * - auditor sem unidade declarada → sem trava explícita, liberado;
+ * - auditor sem unidade declarada e sem contrato → sem trava explícita, liberado;
+ * - auditor sem unidades mas preso a um contrato → nenhuma filial autorizada;
  * - auditor com unidades → somente as unidades dele.
  */
 export function isUnitInScope(
@@ -60,7 +59,10 @@ export function isUnitInScope(
   filial: string | null | undefined,
   tenantid?: string | null
 ): boolean {
-  const keys = getUnitScopeKeys(user, tenantid);
-  if (keys.length === 0) return true;
-  return keys.includes(normalizeKey(filial));
+  if (!isAuditorScope(user)) return true;
+  const keys = getUnitScopeKeys(user);
+  if (keys.length > 0) return keys.includes(normalizeKey(filial));
+  // O contrato não é uma unidade: mesmo uma filial chamada como o contrato
+  // não liberta o perfil. Sem contrato no perfil, não há trava explícita.
+  return !String(tenantid || '').trim();
 }

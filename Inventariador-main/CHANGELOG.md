@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o `tenantid` deixa de ser usado como unidade
+
+- `App` — `filteredAssetsByUnit` deixa de casar o `tenantid` do ativo com a
+  unidade selecionada (a lista fica só com `filial`/`_unitid`);
+  `availableUnits` deixa de propor o `tenantid` quando o ativo não tem
+  `_unitid` e usa a filial.
+- `Dashboard` — o rótulo da unidade deixa de cair no `tenantid` do perfil.
+- `utils/unitScope` — a trava do auditor sem `units` deixa de usar o contrato
+  como chave de unidade: o comportamento (preso ao contrato) mantém-se, mas
+  uma filial com o nome do contrato já não libera o perfil.
+- Provas: `unitScope` (3 casos: sem units, preso ao contrato e filial com o
+  nome do contrato) e `unidadeNaoEhTenant` (fontes de App, ficha, Dashboard e
+  unitScope).
+
 ### Corrigido — foto do ativo na ficha e estado de adoção externa
 
 - `AssetDetail`: o bloco **Evidência Fotográfica** passa a ter um botão

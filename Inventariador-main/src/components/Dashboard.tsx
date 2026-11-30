@@ -461,7 +461,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
           <BackButton 
             onClick={onBack} 
             label="Dashboard" 
-            subLabel={selectedUnit || localStorage.getItem('filial') || sessionStorage.getItem('filial') || user?.unitid || user?.tenantid || user?.tenantid || 'Sem Unidade'} 
+            subLabel={selectedUnit || localStorage.getItem('filial') || sessionStorage.getItem('filial') || user?.unitid || 'Sem Unidade'} 
           />
           {currentCampaignId && (
             <div className="flex items-center space-x-1 bg-accent/10 px-2 py-1 rounded-lg border border-accent/20">

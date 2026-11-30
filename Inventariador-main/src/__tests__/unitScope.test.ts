@@ -48,14 +48,19 @@ describe('isUnitInScope — restrição de unidades do perfil', () => {
 
   it('auditor sem unidade declarada não tem trava explícita (nada muda)', () => {
     const user = { role: 'AUDITOR', tenantid: '', units: [] };
-    expect(getUnitScopeKeys(user, '')).toEqual([]);
+    expect(getUnitScopeKeys(user)).toEqual([]);
     expect(isUnitInScope(user, '010102 CICOPAL MG', '')).toBe(true);
   });
 
   it('auditor preso ao contrato (sem units) não abre filiais do contrato', () => {
     const user = { role: 'AUDITOR', tenantid: 'CICOPAL', units: [] };
-    expect(getUnitScopeKeys(user, 'CICOPAL')).toEqual(['CICOPAL']);
+    expect(getUnitScopeKeys(user)).toEqual([]);
     expect(isUnitInScope(user, '010102 CICOPAL MG', 'CICOPAL')).toBe(false);
+  });
+
+  it('o contrato não é uma unidade: filial com o nome do contrato continua travada', () => {
+    const user = { role: 'AUDITOR', tenantid: 'CICOPAL', units: [] };
+    expect(isUnitInScope(user, 'CICOPAL', 'CICOPAL')).toBe(false);
   });
 
   it('perfil nulo/vazio não quebra a tela', () => {
