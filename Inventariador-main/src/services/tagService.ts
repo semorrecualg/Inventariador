@@ -327,13 +327,35 @@ export const resolvePersistedTag = (
   targetLocation: string,
   selectedUnit: string | null
 ): TagInventario => {
+  const calculated = determineAssetTag(asset, targetLocation, selectedUnit);
   const stored = asset.TAG_INVENTARIO as TagInventario | undefined;
   if (stored && DECISIVE_TAGS.includes(stored)) {
-    // «ADOTADO EXTERNO» gravado antes desta regra não sobrevive a uma
-    // conferência no próprio endereço da base.
-    if (stored !== TagInventario.ADOTADO_EXTERNO || !encontradoNoLocalDaBase(asset)) return stored;
+    // `ADOTADO EXTERNO` é dado legado: só sobrevive enquanto a regra ainda o
+    // produz. Um ativo no mesmo endereço da base deixa de ser externo e passa
+    // a CONFERIDO/PENDENTE — o ecrã e o valor gravado não podem divergir.
+    if (stored !== TagInventario.ADOTADO_EXTERNO || calculated === TagInventario.ADOTADO_EXTERNO) {
+      return stored;
+    }
   }
-  return determineAssetTag(asset, targetLocation, selectedUnit);
+  return calculated;
+};
+
+/**
+ * Tag que sai nos relatórios (exportação, BOOK PDF, fichas e impressão).
+ *
+ * Lê a tag gravada — a exportação é prova do que foi registado — e corrige
+ * apenas o legado `ADOTADO EXTERNO` que deixou de ser verdade: ativo
+ * encontrado no próprio endereço da base. Não depende da unidade em
+ * auditoria, por isso o mesmo valor sai em qualquer relatório.
+ */
+export const tagParaSaida = (asset: Asset): TagInventario => {
+  const stored = asset.TAG_INVENTARIO as TagInventario | undefined;
+  if (stored === TagInventario.ADOTADO_EXTERNO && encontradoNoLocalDaBase(asset)) {
+    // Sem unidade: a adoção externa está fora de causa (mesmo endereço), e a
+    // regra normal decide entre CONFERIDO/PENDENTE/BAIXADO/…
+    return determineAssetTag(asset, asset._localMaster || asset.endereco || '', null);
+  }
+  return stored || TagInventario.PENDENTE;
 };
 
 export const getTagMetadata = (tag: TagInventario | undefined): TagMetadata => {

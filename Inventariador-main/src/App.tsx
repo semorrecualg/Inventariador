@@ -170,7 +170,7 @@ import {
   type BiometricReason
 } from './utils/biometricPolicy';
 import { safeStringify } from './services/utils';
-import { determineAssetTag } from './services/tagService';
+import { determineAssetTag, tagParaSaida } from './services/tagService';
 
 import { requestPersistentStorage, localDb } from './services/localDbService';
 import { demoService } from './services/demoService';
@@ -6982,7 +6982,7 @@ useEffect(() => {
       const conferido = isConferido(a);
       res['AUDITOR_DE_PARA'] = rotuloDePara(a, conferido);
       res['AUDITOR_STATUS_CONFERENCIA'] = conferido ? 'SIM' : 'NAO';
-      res['AUDITOR_TAG_REGRA_OURO'] = (a.TAG_INVENTARIO as string | undefined) || 'PENDENTE';
+      res['AUDITOR_TAG_REGRA_OURO'] = tagParaSaida(a);
       // REGISTRO ADOTADO: rótulo rad_<UNIDADE>_<DISPOSITIVO>_<SEQUENCIA> do item
       // criado por cópia de outra unidade (vazio em tudo o que não é adotado).
       res['AUDITOR_RAD_RECNO'] = (a.rad_recno as string | undefined) || '';
@@ -8599,6 +8599,7 @@ useEffect(() => {
               uniqueEnderecos={allLocations} 
               uniqueCentrosDeCusto={uniqueCentrosDeCusto} 
               readOnly={isReadOnlyDetail}
+              unit={selectedUnit || undefined}
               protheusIntegrationEnabled={inventory.protheusIntegrationEnabled || false}
               protheusApiUrl={inventory.protheusApiUrl || ''}
               tenantid={resolveTenantId(user) || currentUnitConfig?.tenantid || readSessionTenantId() || ''}

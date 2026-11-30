@@ -18,9 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quando o ativo foi encontrado no **mesmo endereço da base**
   (`_localMaster` = `endereco`). A adoção externa pressupõe um «de → para»;
   no próprio endereço a regra normal decide (CONFERIDO/PENDENTE).
-- Provas: `tagService` (4: mesma empresa/endereço, outra filial no mesmo
-  endereço, outra filial noutro endereço, preservação da tag gravada) e
-  `assetDetailFoto` (2: foto em ecrã inteiro, «Adicionar foto» em consulta).
+- `AssetDetail` passa a receber a **unidade em auditoria** (prop `unit`, a
+  `selectedUnit` do `App`) em vez de entregar o `tenantid` do contrato ao
+  `determineAssetTag` — comparar contrato × filial marcava qualquer ativo
+  como `ADOTADO EXTERNO`. Sem a prop, vale a filial do próprio registo.
+- Ao «Salvar e Conferir» a ficha **grava** `TAG_INVENTARIO` (antes só mudava o
+  ecrã); a exportação (`App`/`Dashboard`), o BOOK PDF (`reportGenerator`) e a
+  impressão (`AssetPrintView`) leem a tag por `tagParaSaida`, que corrige o
+  legado `ADOTADO EXTERNO` no próprio endereço da base.
+- Provas: `tagService` (7: mesma empresa/endereço, outra filial no mesmo
+  endereço, outra filial noutro endereço, preservação da tag gravada,
+  `tagParaSaida` no endereço da base, noutro endereço e tags gravadas) e
+  `assetDetailFoto` (4: foto em ecrã inteiro, «Adicionar foto» em consulta,
+  unidade em vez de tenant com tag gravada, mesma filial noutro local).
 
 ### Testado — a guarda do selo na confirmação da troca de modo
 

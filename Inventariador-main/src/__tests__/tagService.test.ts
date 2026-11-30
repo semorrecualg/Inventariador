@@ -2,7 +2,7 @@
 // Regras de Ouro das TAGS de auditoria — conferência física (docs/TELA_INVENTARIO.md § 2.5).
 import { describe, it, expect } from 'vitest';
 import { Asset, TagInventario } from '../types';
-import { determineAssetTag, resolvePersistedTag, getTagMetadata } from '../services/tagService';
+import { determineAssetTag, resolvePersistedTag, getTagMetadata, tagParaSaida } from '../services/tagService';
 
 const asset = (patch: Partial<Asset> = {}): Asset => ({
   id: 'a1',
@@ -126,6 +126,32 @@ describe('resolvePersistedTag — tags de decisão são preservadas', () => {
       TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO
     });
     expect(resolvePersistedTag(legado, 'CORREDOR B', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
+  });
+});
+
+describe('tagParaSaida — exportação, BOOK e impressão', () => {
+  it('legado ADOTADO EXTERNO no endereço da base sai como CONFERIDO', () => {
+    const legado = asset({
+      _conferido: true,
+      _localMaster: 'CORREDOR A',
+      TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO
+    });
+    expect(tagParaSaida(legado)).toBe(TagInventario.CONFERIDO);
+  });
+
+  it('legado ADOTADO EXTERNO noutro endereço continua a sair como ADOTADO EXTERNO', () => {
+    const legado = asset({
+      _conferido: true,
+      _localMaster: 'CORREDOR B',
+      TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO
+    });
+    expect(tagParaSaida(legado)).toBe(TagInventario.ADOTADO_EXTERNO);
+  });
+
+  it('as restantes tags saem como foram gravadas', () => {
+    expect(tagParaSaida(asset({ TAG_INVENTARIO: TagInventario.BAIXADO }))).toBe(TagInventario.BAIXADO);
+    expect(tagParaSaida(asset({ TAG_INVENTARIO: TagInventario.FALTA_ETIQUETAR }))).toBe(TagInventario.FALTA_ETIQUETAR);
+    expect(tagParaSaida(asset())).toBe(TagInventario.PENDENTE);
   });
 });
 

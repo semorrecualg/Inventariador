@@ -46,7 +46,7 @@ import { addToSyncQueue, processDataSyncQueue } from '../services/syncService';
 import { saveLocalPhoto, deleteLocalPhoto, getLocalPhoto } from '../services/photoService';
 
 import { reverseGeocode } from '../services/geocodingService';
-import { determineAssetTag, getTagMetadata, normalizeString } from '../services/tagService';
+import { determineAssetTag, getTagMetadata, normalizeString, resolvePersistedTag } from '../services/tagService';
 import { resolveTenantId } from '../utils/tenantUtils';
 import { logger } from '../utils/logger';
 import { useSignedPhotoUrl } from '../hooks/useSignedPhotoUrl';
@@ -80,6 +80,8 @@ interface AssetDetailProps {
   protheusIntegrationEnabled?: boolean;
   protheusApiUrl?: string;
   tenantid?: string;
+  /** Unidade em auditoria (filial/código), não o `tenantid` do contrato. */
+  unit?: string;
   mandatoryPhotoOnDivergence?: boolean;
   mandatoryPhotoOnNewItem?: boolean;
   databaseMode: DatabaseMode;
@@ -101,6 +103,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   protheusIntegrationEnabled = false,
   protheusApiUrl = '',
   tenantid = '',
+  unit = '',
   mandatoryPhotoOnDivergence = false,
   mandatoryPhotoOnNewItem = false,
   databaseMode
@@ -126,6 +129,10 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   }, [assets, initialAssetId, tenantid, dexieAssets.length]);
   const isBatch = (assets?.length || 0) > 1;
   const [workingAsset, setWorkingAsset] = useState<Asset>(() => ({ ...assets?.[0] } as Asset));
+  // A comparação de unidade é com a FILIAL/código em auditoria — nunca com o
+  // `tenantid` do contrato (ex.: CICOPAL × 010101 CICOPAL GO), que fazia todo
+  // o ativo parecer de outra unidade. Sem a prop, vale a filial do registo.
+  const unidadeAuditada = unit || String(workingAsset.filial || workingAsset._unitid || '') || null;
   // Bucket privado: o registo guarda o caminho e a imagem usa uma URL assinada.
   const signedPhotoUrl = useSignedPhotoUrl(workingAsset._photoUrl);
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -383,8 +390,18 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
       finalAsset[canonicalKey(editingField)] = newValue;
     }
 
+    // A tag que o operador vê é a que fica gravada: a ficha salvava sem
+    // `TAG_INVENTARIO` e a exportação/PDF continuavam a ler a tag antiga
+    // (ex.: ADOTADO EXTERNO num ativo do próprio endereço da base).
+    const conferidoPatch = marcarConferido();
+    const tagFinal = resolvePersistedTag(
+      { ...finalAsset, ...conferidoPatch },
+      finalAsset._localMaster || finalAsset.endereco || '',
+      unidadeAuditada
+    );
+
     // Validação de foto obrigatória
-    const tag = finalAsset.TAG_INVENTARIO;
+    const tag = tagFinal;
     const isDivergence = tag === TagInventario.DIVERGENCIA;
     const isNew = tag === TagInventario.NOVO_ITEM;
 
@@ -412,7 +429,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
       onBulkUpdate(assets.map(a => String(a.id)), manualUpdates);
     } else {
-      onUpdate({ ...finalAsset, ...marcarConferido() });
+      onUpdate({ ...finalAsset, ...conferidoPatch, TAG_INVENTARIO: tagFinal });
     }
 
     // Limpa rascunho de memória volátil (Pilar 2 de Conectividade)
@@ -517,8 +534,8 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   };
 
   const visualStatus = useMemo(() => {
-    return determineAssetTag(workingAsset, workingAsset._localMaster || workingAsset.endereco || "", tenantid);
-  }, [workingAsset, tenantid]);
+    return determineAssetTag(workingAsset, workingAsset._localMaster || workingAsset.endereco || "", unidadeAuditada);
+  }, [workingAsset, unidadeAuditada]);
 
   const isBaixado = useMemo(() => {
     const statusUpper = String(workingAsset.status || '').toUpperCase();

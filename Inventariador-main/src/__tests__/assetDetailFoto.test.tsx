@@ -27,7 +27,7 @@ vi.mock('../services/syncService', async (importOriginal) => {
 
 import AssetDetail from '../components/AssetDetail';
 import { db } from '../services/sqliteService';
-import { DatabaseMode } from '../types';
+import { DatabaseMode, TagInventario } from '../types';
 import type { Asset } from '../types';
 
 const ativo = (over: Record<string, unknown> = {}): Asset =>
@@ -47,19 +47,23 @@ const ativo = (over: Record<string, unknown> = {}): Asset =>
     ...over
   }) as unknown as Asset;
 
-const ficha = (asset: Asset, readOnly = false) =>
+const ficha = (
+  asset: Asset,
+  opts: { readOnly?: boolean; unit?: string; onUpdate?: (a: Asset) => void } = {}
+) =>
   render(
     <AssetDetail
       assets={[asset]}
       initialAssetId={String(asset.id)}
       onBack={() => {}}
-      onUpdate={() => {}}
+      onUpdate={(a) => opts.onUpdate?.(a)}
       onBulkUpdate={() => {}}
       editableFields={[]}
       uniqueEnderecos={[]}
       uniqueCentrosDeCusto={[]}
       qrCodeFields={[]}
-      readOnly={readOnly}
+      readOnly={opts.readOnly ?? false}
+      unit={opts.unit}
       databaseMode={DatabaseMode.SUPABASE}
     />
   );
@@ -84,8 +88,56 @@ describe('AssetDetail — evidência fotográfica', () => {
   });
 
   it('oferece «Adicionar foto» mesmo na ficha em modo consulta', () => {
-    const { getByText } = ficha(ativo(), true);
+    const { getByText } = ficha(ativo(), { readOnly: true });
 
     expect(getByText('Adicionar foto')).toBeTruthy();
+  });
+});
+
+describe('AssetDetail — tag de auditoria da ficha', () => {
+  it('usa a unidade em auditoria, não o tenant, e grava CONFERIDO no endereço da base', () => {
+    const legado = ativo({
+      filial: '010101 CICOPAL GO',
+      tenantid: 'CICOPAL',
+      endereco: '152200 PREPARO CDC 70101',
+      _localMaster: '152200 PREPARO CDC 70101',
+      TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO,
+      _conferido: 1
+    });
+    const gravados: Asset[] = [];
+    const { container, getByText } = ficha(legado, {
+      unit: '010101 CICOPAL GO',
+      onUpdate: (a) => gravados.push(a)
+    });
+
+    expect(container.textContent).toContain('CONFERIDO');
+    expect(container.textContent).not.toContain('ADOTADO EXTERNO');
+
+    fireEvent.click(getByText('SALVAR E CONFERIR'));
+
+    expect(gravados.at(-1)?.TAG_INVENTARIO).toBe(TagInventario.CONFERIDO);
+  });
+
+  it('não confunde o tenant com a unidade: mesma filial noutro local é ADOTADO', () => {
+    const movido = ativo({
+      filial: '010101 CICOPAL GO',
+      tenantid: 'CICOPAL',
+      endereco: 'CORREDOR A',
+      _localMaster: 'CORREDOR B',
+      TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO,
+      _conferido: 1
+    });
+    const gravados: Asset[] = [];
+    const { container, getByText } = ficha(movido, {
+      unit: '010101 CICOPAL GO',
+      onUpdate: (a) => gravados.push(a)
+    });
+
+    expect(container.textContent).toContain('ADOTADO');
+    expect(container.textContent).not.toContain('ADOTADO EXTERNO');
+
+    fireEvent.click(getByText('SALVAR E CONFERIR'));
+
+    expect(gravados.at(-1)?.TAG_INVENTARIO).toBe(TagInventario.ADOTADO);
   });
 });
