@@ -153,7 +153,7 @@ import { saveInventory, loadInventory, clearInventory, clearMultipleInventories,
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
 import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, isSessaoDeEnvioEmMassa } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
-import { getPendingSyncItems, processSyncQueue } from './services/syncService';
+import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
 import {
   BIOMETRIC_FALLBACK_ACTION,
@@ -2952,6 +2952,24 @@ useEffect(() => {
         // pull sequer começar. Esgotado o tempo, o pull segue — é ele que
         // interessa ao operador.
         await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
+        // FILA REAL (v3.1.1): o `pushLocalChanges` só envia os ativos editados
+        // NESTA sessão (`dirtyAssetsRef`). Os pendentes que vieram da carga da
+        // planilha, de outro arranque ou de uma conferência antiga ficavam fora
+        // do botão «Enviar» do cartão — ele recomeçava o pull e não drenava
+        // nada, e o selo «N por enviar» nunca descia. `processDataSyncQueue`
+        // percorre o Dexie com os MESMOS portões do ciclo de fundo (Base
+        // Oficial, blindagem, sessão, selo de geração e recuo da outbox).
+        setSyncEtapa('A drenar a fila de ativos pendentes…');
+        const filaDeAtivos = await comTecto(
+          processDataSyncQueue(),
+          120_000,
+          'fila de ativos pendentes'
+        );
+        if (filaDeAtivos.error) {
+          logger.warn(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.error}`);
+        } else if (filaDeAtivos.processedCount > 0) {
+          logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
+        }
         await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
         logger.warn('[Sync] Falha ao enviar alterações locais antes do pull. Continuando pull para restaurar integridade...', pushErr);

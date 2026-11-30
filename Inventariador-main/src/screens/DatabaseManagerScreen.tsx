@@ -33,8 +33,9 @@ import { redactDiagnosticText } from '../utils/diagnosticRedaction';
 import { SRE_PROTOCOL_LINE, CLOUD_STATE_LABEL, formatBasesLine, type CloudBaseCount } from '../utils/sreProtocol';
 import { Database, Trash2, ArrowLeft, Terminal, AlertTriangle, FileSpreadsheet, UploadCloud, FolderOpen, Download, Copy, Check, Maximize2, Minimize2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { VOLTAR_SEM_HISTORICO } from '../utils/routingUtils';
-import { diagnosticarFilaEnvio } from '../services/syncService';
+import { diagnosticarFilaEnvio, relatorioPendentes } from '../services/syncService';
 import type { DiagnosticoFilaFormatado } from '../utils/filaEnvioDiagnostico';
+import { baixarCsvPendentes } from '../utils/pendentesRelatorio';
 
 export async function processAndInjectSpreadsheetData(file: File, onProgress: (p: number) => void): Promise<any[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const data = await DatabaseLoaderService.extrairDadosDaPlanilha(file);
@@ -828,6 +829,12 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   const [filaDiag, setFilaDiag] = useState<DiagnosticoFilaFormatado | null>(null);
   const [filaLines, setFilaLines] = useState<string[]>([]);
 
+  // ── Relatório CSV dos pendentes (`_is_synced = 0`, só leitura) ──
+  // O diagnóstico acima agrupa os motivos; este relatório dá a LISTA nominal
+  // (chave, filial, etiqueta, motivo, tentativas, recuo e se já está na nuvem)
+  // para cruzar com o Supabase e decidir o que destravar/reenviar.
+  const [relatorioRunning, setRelatorioRunning] = useState<boolean>(false);
+
   const recnoCounts = (() => {
     if (!recnoReport) return null;
     const linha = recnoReport.collisions.filter((c) => c.kind === 'LINHA_SEGUINTE');
@@ -880,6 +887,32 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       showRecoveryToast('Falha no diagnóstico da fila — nada foi alterado.', 'red');
     } finally {
       setFilaRunning(false);
+    }
+  };
+
+  const handleRelatorioPendentes = async () => {
+    if (relatorioRunning) return;
+    setRelatorioRunning(true);
+    addLog('[SRE_REL] Lendo a fila de envio para o relatório (somente leitura)...');
+    try {
+      const relatorio = await relatorioPendentes();
+      relatorio.linhasDeLog.forEach(addLog);
+      if (relatorio.naSessao === 0) {
+        showRecoveryToast('Nenhum ativo pendente nesta sessão — nada para exportar.', 'blue');
+        return;
+      }
+      const ficheiro = baixarCsvPendentes(relatorio.linhas);
+      addLog(`[SRE_REL] CSV gerado: ${ficheiro} (${relatorio.naSessao} linha(s)).`);
+      showRecoveryToast(
+        `Relatório: ${relatorio.naSessao} pendente(s) — ${ficheiro}`,
+        'blue'
+      );
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_REL ERROR] ${errMsg}`);
+      showRecoveryToast('Falha no relatório dos pendentes — nada foi alterado.', 'red');
+    } finally {
+      setRelatorioRunning(false);
     }
   };
 
@@ -1562,6 +1595,16 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           >
             <UploadCloud size={14} />
             <span>{filaRunning ? '...' : 'DIAGNOSTICAR FILA'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={relatorioRunning}
+            onClick={() => { void handleRelatorioPendentes(); }}
+            title="Lista nominal dos pendentes em CSV (só leitura)"
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-950/60 hover:bg-slate-900 disabled:bg-slate-900 disabled:text-slate-600 text-sky-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-800/60"
+          >
+            <Download size={14} />
+            <span>{relatorioRunning ? '...' : 'RELATÓRIO DOS PENDENTES (CSV)'}</span>
           </button>
           {filaDiag && (
             <div className="grid grid-cols-3 gap-2">

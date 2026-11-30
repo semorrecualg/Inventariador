@@ -117,6 +117,28 @@ botão intruso feito à mão antes do PR.
 - O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
   INTELIGENTE** (detalhe na entrada «cartão Mapa de Calor» abaixo).
 
+### Adicionado — relatório dos pendentes em CSV e «Enviar» a drenar a fila real
+
+- **O cartão «N ativos para a Base Oficial» agora envia a fila de verdade.** O
+  `syncFromCloud` só empurrava os ativos editados nesta sessão
+  (`dirtyAssetsRef`), por isso os pendentes vindos da carga da planilha, de
+  outro arranque ou de uma conferência antiga ficavam de fora do botão
+  «Enviar» — o botão recomeçava o pull e o selo nunca descia. Passa a chamar
+  `processDataSyncQueue` (com tecto de 120 s), que percorre o Dexie com os
+  mesmos portões do ciclo de fundo: Base Oficial, blindagem «Pronto para
+  Campo», sessão da nuvem, selo de geração da base e recuo da outbox.
+- **Gestor de Base → Fila de Envio → «RELATÓRIO DOS PENDENTES (CSV)».** Lista
+  nominal, só leitura, de cada `_is_synced = 0` da sessão: `primarykey`,
+  `filial`, `etiqueta`, `descricao`, `motivo` da recusa, `tentativas`,
+  `recuo_ate`, `ultima_falha` e `na_nuvem` (`SIM`/`NAO`/`?`, comparado por
+  `tenantid + primarykey` em lotes de 150). O CSV (`;`, BOM, CRLF) permite
+  separar «falta enviar» de «falta o selo local» antes de destravar ou
+  reimportar o que quer que seja.
+- A regra de sessão do relatório é a MESMA da fila (`matchUnitKeys`), e não a
+  igualdade estrita do contador do cartão: o CSV descreve exatamente o conjunto
+  que o envio vai tentar.
+
+
 ### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
 
 - **O cartão mudou de sítio.** O **Mapa de Calor** deixou o overlay PAINEL
@@ -519,6 +541,26 @@ botão intruso feito à mão antes do PR.
 - **Testes:** `sessaoNuvem` (7) fixa a classificação da sessão pelo access
   token, as três leituras do 42501 e o limite de 90 caracteres do motivo do
   cartão.
+
+### Corrigido — a descrição e a série digitadas na inclusão manual ficam no registo
+
+- **Etiqueta já registada:** o item incluído à mão porque não existe no
+  cadastro caía num registo da mesma etiqueta que já estava na base sem
+  descrição nem série. O envio recusava-o como «etiqueta duplicada», o
+  formulário fechava e o texto do auditor desaparecia — o cartão continuava
+  «SEM DESCRIÇÃO · S/N». A inclusão passa a **completar** esse registo em
+  branco (`utils/rascunhoInclusaoManual`): só na mesma unidade e no mesmo
+  endereço, e só quando a descrição **e** a série estão vazias. Um registo já
+  descrito nunca é tocado, para as plaquetas repetidas com itens distintos
+  continuarem a criar registos separados.
+- **Gravação sem resposta:** `saveManualEntry` chamava a gravação sem a
+  esperar, fechava o formulário e abria a ficha do item mesmo quando nada tinha
+  sido gravado (tenant/filial inválidos, falha da gravação local). Passa a
+  esperar, a manter os dados no formulário e a dizer o motivo da recusa; só
+  depois do sucesso é que fecha e limpa o formulário.
+- **Testes:** `rascunhoInclusaoManual` fixa o registo em branco completado, a
+  não-interferência com registos descritos e a barreira de unidade/endereço.
+
 
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
