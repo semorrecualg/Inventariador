@@ -594,7 +594,23 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Painel de Controle</h2>
                 <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] mt-1.5">Gestão da base · sincronização · integridade</p>
               </div>
-            
+              {/* Mini-mapa «ONDE FICA CADA COISA» (item 7): o utilizador antigo
+                  encontra cada destino sem perguntar — 30 segundos de leitura.
+                  Só na vista completa (admin): cada sítio citado existe no
+                  ecrã. Sem botões: só diz o sítio, nunca navega. */}
+              {canSeeSeccaoBase(user) && (
+              <div className="bg-white border border-accent/20 rounded-2xl px-4 py-3 shadow-sm text-left">
+                <p className="text-[9px] font-black text-ink uppercase tracking-[0.3em] mb-2">Onde fica cada coisa</p>
+                <ul className="space-y-1.5">
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Gestor de Base</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Filiais · Cargas · Licenças</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Campos · QR Code</span> <span className="text-ink-muted font-bold uppercase">→ secção Configuração · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Usuários</span> <span className="text-ink-muted font-bold uppercase">→ secção Acessos · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Mapa de Calor</span> <span className="text-ink-muted font-bold uppercase">→ hub Auditoria Inteligente · fora do painel</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Conciliação · Assinatura</span> <span className="text-ink-muted font-bold uppercase">→ hub Auditoria Inteligente</span></li>
+                </ul>
+              </div>
+              )}
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">
               {/* GESTÃO DA BASE em 5 secções só visuais (só ordem e cabeçalhos;
                   botões intocados, guardas na regra única
