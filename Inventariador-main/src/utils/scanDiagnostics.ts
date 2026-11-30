@@ -18,8 +18,9 @@
 //   storage (para não separar o histórico de qualquer limpeza).
 //
 // O que STAY-OUT, propositalmente:
-// - nenhum UI, `console` ou feedback visível para o operador (é observável, não
-//   um painel); o feedback de leitura continua no `Scanner.tsx`.
+// - nenhum UI nem `console` neste módulo: o `Scanner.tsx` é que lê
+//   `describeScanAttempt` para a linha do rodapé (A1a), e o feedback de leitura
+//   continua a ser dele.
 // - nenhuma dependência de `threadId`, posição da caixa azul, config do video,
 //   câmara escolhida ou texto do código descodificado.
 // - nenhum envio para rede, nada em localStorage/sessionStorage.
@@ -122,6 +123,29 @@ export const recordScanAttempt = (attempt: ScanAttempt): void => {
     _ring.shift();
   }
 
+};
+
+const OUTCOME_LABEL: Record<ScanOutcome, string> = {
+  // `decoded` só entra no ring quando a leitura foi confirmada e a gravação
+  // recusada — dizer só «lido» faria o operador achar que o ativo ficou gravado.
+  decoded: 'Lido, não gravado',
+  noRegion: 'Sem recorte',
+  regionTooSmall: 'Região pequena',
+  decodeFailed: 'Não descodificou'
+};
+
+/**
+ * A1a — o motivo da tentativa em português, para o rodapé do leitor. A tradução
+ * vive aqui, e não no componente, para a linha do Scanner e um futuro painel
+ * dizerem o mesmo. Só texto: nunca o `x/y` do recorte nem o código lido.
+ */
+export const describeScanAttempt = (attempt: ScanAttempt): string => {
+  const label = OUTCOME_LABEL[attempt.outcome];
+  const size =
+    attempt.outcome === 'regionTooSmall' && attempt.regionWidth !== null && attempt.regionHeight !== null
+      ? ` (${Math.round(attempt.regionWidth)}×${Math.round(attempt.regionHeight)} px)`
+      : '';
+  return `${label}${size} · ${attempt.profile} ${attempt.decodeFps} fps`;
 };
 
 export const recentScanAttempts = (): readonly ScanAttempt[] => [..._ring];

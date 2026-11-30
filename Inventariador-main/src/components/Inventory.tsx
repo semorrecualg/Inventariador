@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
 import Scanner from './Scanner';
+import { resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
@@ -214,6 +215,14 @@ const Inventory: React.FC<InventoryProps> = ({
       return () => clearTimeout(timer);
     }
   }, [sreNotification]);
+
+  // A2 — o diagnóstico de leitura é da sessão, não do aparelho: o ring (30
+  // tentativas, em memória) nasce limpo ao entrar no inventário, para a linha
+  // do rodapé do leitor (A1a) não mostrar um motivo do local anterior. Fica aqui
+  // e não no Scanner: fechar e abrir a câmara é a mesma sessão.
+  useEffect(() => {
+    resetScanDiagnostics();
+  }, []);
 
   // 3. ISOLAMENTO DE CONCORRÊNCIA E MEMÓRIA (MUTEX & MEMGUARD)
   // No evento de desmonte do componente (useEffect cleanup), invoque MemoryGuardService.releaseMassiveArray

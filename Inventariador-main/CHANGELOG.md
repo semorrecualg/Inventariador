@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — o diagnóstico de leitura passa a dizer porquê
+
+- `Scanner`: o rodapé do leitor mostra a última tentativa e o perfil
+  (`Última tentativa: Região pequena (40×20 px) · saver 8 fps`). O ring do A3
+  (`recentScanAttempts`) deixou de existir só para os testes: a linha lê o ring
+  ao montar e é atualizada a cada tentativa — sem painel, sem `console` e sem
+  storage (o texto lido continua a não entrar).
+- `utils/scanDiagnostics`: `describeScanAttempt` é a única tradução dos motivos
+  (`decoded` → «Lido, não gravado», `noRegion` → «Sem recorte»,
+  `regionTooSmall` → «Região pequena (W×H px)», `decodeFailed` → «Não
+  descodificou»), para a linha do leitor e um futuro painel dizerem o mesmo.
+- `Inventory`: o ring é **da sessão** — `resetScanDiagnostics()` corre ao montar
+  o inventário (A2), para a linha não mostrar um motivo do local anterior.
+  Fechar e abrir a câmara dentro da sessão não limpa nada.
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta o leitor e o reset de sessão; falha
+  de descodificação continua a não reiniciar a câmara.
+- Provas: `scannerLeitorDiagnostico` (7), `scanDiagnosticsDescricao` (6) e
+  `inventarioSessaoDiagnostico` (3 de fonte: reset no arranque da sessão, sem
+  reset no Scanner, Scanner a ler o ring).
+
 ### Corrigido — o Scanner retoma a câmara sozinho depois de uma falha
 
 - `Scanner`: uma falha de arranque da câmara (fonte ocupada por outra app, track
