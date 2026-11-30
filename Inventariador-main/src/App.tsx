@@ -9,7 +9,7 @@ import { Capacitor } from '@capacitor/core';
 import { startSecurityMonitor, checkRuntimeIntegrity } from './services/securityService';
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
-import { getAssetUnit, normalizeKey } from './utils/schema';
+import { getAssetUnit, pertenceAUnidade, normalizeKey } from './utils/schema';
 import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
@@ -2114,18 +2114,13 @@ useEffect(() => {
       return sqliteUnitAssets;
     }
 
-    const selKey = normalizeKey(selectedUnit);
     const filtered = [];
     for (let i = 0; i < inventory.assets.length; i++) {
       const a = inventory.assets[i];
-      // A unidade é a FILIAL (`filial`/`_unitid`). O `tenantid` é o CONTRATO e
-      // nunca identifica uma unidade: casá-lo com a unidade selecionada punha
-      // ativos de outra filial (ou sem filial) na lista desta.
-      const assetFilial = normalizeKey(a.filial || '');
-      const assetUnitId = normalizeKey(a._unitid || '');
-      
-      if (assetFilial === selKey || 
-          assetUnitId === selKey) {
+      // A pertença é decidida por `pertenceAUnidade` (a mesma unidade que
+      // `getAssetUnit` extrai: filial/_unitid; o `tenantid` é o contrato e
+      // nunca identifica uma unidade).
+      if (pertenceAUnidade(a, selectedUnit)) {
         const statusUpper = String(a.status || '').toUpperCase();
         const isBaixado = statusUpper.includes('BAIXA') || !!a.databaixa;
         // Registro Ativo: Não pode estar baixado
@@ -7885,7 +7880,9 @@ useEffect(() => {
   }, [inventory.assets, users]);
 
   const availableUnits = useMemo(() => {
-    const fromAssets = inventory.assets.map(a => a._unitid || a.filial).filter(Boolean);
+    const fromAssets = inventory.assets
+      .map(a => getAssetUnit(a))
+      .filter(u => u && u !== 'UNIT_UNDEFINED');
     const fromCompanies = inventory.companies.map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
     const fromUsers = users.flatMap(u => {
       const t = [];

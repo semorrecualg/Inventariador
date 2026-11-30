@@ -103,6 +103,10 @@ export function getAssetUnit(asset: Asset | Record<string, unknown>): string {
   
   if (rawObj.filial) {
     unitName = String(rawObj.filial).trim();
+  } else if (rawObj._unitid) {
+    unitName = String(rawObj._unitid).trim();
+  } else if (rawObj.unit_id) {
+    unitName = String(rawObj.unit_id).trim();
   } else if (rawObj.UNIDADE_OPERACIONAL) {
     unitName = String(rawObj.UNIDADE_OPERACIONAL).trim();
   } else if (rawObj.unidade_operacional) {
@@ -121,6 +125,25 @@ export function getAssetUnit(asset: Asset | Record<string, unknown>): string {
     return 'UNIT_UNDEFINED';
   }
   return upper;
+}
+
+/**
+ * O ativo pertence à unidade em auditoria?
+ *
+ * A unidade do ativo é a mesma que `getAssetUnit` extrai (filial/_unitid e as
+ * grafias UNIDADE*). O `tenantid` é o CONTRATO e fica de fora: um ativo de
+ * outra filial — ou sem filial — não pertence a esta unidade só por ser do
+ * mesmo contrato.
+ */
+export function pertenceAUnidade(
+  asset: Asset | Record<string, unknown>,
+  unidade: string | null | undefined
+): boolean {
+  const alvo = normalizeKey(unidade || '');
+  if (!alvo) return false;
+  const unidadeDoAtivo = getAssetUnit(asset);
+  if (unidadeDoAtivo === 'UNIT_UNDEFINED') return false;
+  return normalizeKey(unidadeDoAtivo) === alvo;
 }
 
 /**

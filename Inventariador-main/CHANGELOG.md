@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a tag das saídas e a unidade da App
+
+- `Signature` (termo de aceite) passa a ler a tag por `tagParaSaida`; era o
+  último PDF que lia `TAG_INVENTARIO` cru. O `Dashboard` usa a mesma regra
+  também nos contadores por tag.
+- `App`: a lista de unidades usa `getAssetUnit` e a pertença da unidade virou o
+  predicado testado `pertenceAUnidade` (`utils/schema`), assente em
+  filial/`_unitid` — nunca no `tenantid`. `getAssetUnit` passa também a ler
+  `_unitid`/`unit_id`.
+- Provas: `pertenceAUnidade` (6: filial, `_unitid`, grafias UNIDADE,
+  contrato ≠ unidade, outra filial, alvo vazio) e `tagNasSaidas` (3 de fonte:
+  termo, BOOK/impressão e exportações).
+
 ### Corrigido — o `tenantid` deixa de ser usado como unidade
 
 - `App` — `filteredAssetsByUnit` deixa de casar o `tenantid` do ativo com a

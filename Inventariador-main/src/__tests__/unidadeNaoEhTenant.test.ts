@@ -31,7 +31,8 @@ describe('a unidade é a filial — nunca o tenantid', () => {
     expect(app, 'a lista de unidades voltou a usar o tenantid como fallback').not.toContain(
       'a._unitid || a.tenantid'
     );
-    expect(app).toContain('a._unitid || a.filial');
+    expect(app).toContain('pertenceAUnidade(a, selectedUnit)');
+    expect(app).toContain('getAssetUnit(a)');
   });
 
   it('a ficha entrega a unidade (unit) e não o tenantid ao determineAssetTag', () => {
