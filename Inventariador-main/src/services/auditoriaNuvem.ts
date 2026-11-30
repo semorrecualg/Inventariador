@@ -19,6 +19,7 @@ import { mensagemDeRecusa42501 } from '../utils/sessaoNuvem';
 import { canPushToCloud } from './pushGate';
 import { db, type DexieAuditLog } from './sqliteService';
 import { getCurrentTenantid } from '../utils/tenantAtual';
+import { descreverErroNuvem } from '../utils/erroNuvem';
 import { logger } from '../utils/logger';
 
 /** Eventos por lote — o mesmo porte das cargas (`DatabaseLoaderService`). */
@@ -143,7 +144,10 @@ export const contarAuditoriaNuvem = async (
         .select('id', { count: 'exact', head: true })
         .eq('tenantid', tenant),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('AUDIT_COUNT_TIMEOUT')), TEMPO_LIMITE_ENVIO_MS)
+        setTimeout(
+          () => reject(new Error(`tempo esgotado ao contar a trilha (${Math.round(TEMPO_LIMITE_ENVIO_MS / 1000)} s)`)),
+          TEMPO_LIMITE_ENVIO_MS
+        )
       ),
     ]);
 
@@ -173,7 +177,7 @@ export const contarAuditoriaNuvem = async (
         estado: 'erro',
         tenantid: tenant,
         total: null,
-        message: detalhe || 'Falha ao contar a trilha na nuvem.'
+        message: descreverErroNuvem(erro) || detalhe || 'Falha ao contar a trilha na nuvem.'
       };
     }
     const total = (resposta as { count?: number | null }).count ?? 0;
@@ -183,7 +187,7 @@ export const contarAuditoriaNuvem = async (
       estado: 'erro',
       tenantid: tenant,
       total: null,
-      message: err instanceof Error ? err.message : String(err)
+      message: descreverErroNuvem(err)
     };
   }
 };
@@ -236,22 +240,24 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
     const tenantFallback = getCurrentTenantid() || null;
     const payload = pendentes.map((log) => mapearLogParaNuvem(log, tenantFallback));
 
+    // O erro é guardado inteiro: o PostgREST responde `{ code, message,
+    // details, hint }` e resumir a `message` perdia o código real (42501,
+    // PGRST205) no carimbo da fila e no log.
     // `ignoreDuplicates` = ON CONFLICT DO NOTHING: a trilha na nuvem é
     // append-only (as políticas de `audit_logs` só têm SELECT/INSERT), pelo que
     // um reenvio com `client_event_id` já arquivado é ignorado em vez de exigir
     // UPDATE — nada é reescrito e o evento continua confirmado.
     const resposta = await Promise.race([
       supabase.from('audit_logs').upsert(payload, { onConflict: 'client_event_id', ignoreDuplicates: true }),
-      new Promise<{ error: { message: string } }>((_, reject) =>
+      new Promise<{ error: unknown }>((_, reject) =>
+
         setTimeout(() => reject(new Error('AUDIT_PUSH_TIMEOUT')), TEMPO_LIMITE_ENVIO_MS)
       ),
-    ]).catch((err: unknown) => ({
-      error: { message: err instanceof Error ? err.message : String(err) }
-    }));
+    ]).catch((err: unknown) => ({ error: err }));
 
-    const erro = (resposta as { error?: { message?: string } | null }).error;
+    const erro = (resposta as { error?: unknown }).error;
     if (erro) {
-      const mensagem = erro.message || 'Falha ao enviar a trilha.';
+      const mensagem = descreverErroNuvem(erro);
       await marcarFalha(pendentes, mensagem);
       logger.warn(`>>> [Auditoria] ${pendentes.length} evento(s) ficaram na fila:`, mensagem);
       return { success: false, enviados: 0, falhados: pendentes.length, error: mensagem };
@@ -266,7 +272,7 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
       pendentes: await contarAuditoriaPendente()
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = descreverErroNuvem(err);
     logger.warn('>>> [Auditoria] Falha inesperada na fila da trilha:', msg);
     return { success: false, enviados: 0, falhados: 0, error: msg };
   }

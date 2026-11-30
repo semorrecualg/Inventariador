@@ -25,6 +25,7 @@ export const CLOUD_STATE_LABEL: Record<CloudBaseState, string> = {
   online: 'online · lido agora',
   offline: 'offline · sem conexão',
   internal: 'não configurado',
+  // BASE LOCAL é hermética: a nuvem não foi consultada — isto não é um erro.
   local: 'não consultada (base local)',
   'sem-sessao': 'sem sessão da nuvem',
   error: 'erro na leitura',

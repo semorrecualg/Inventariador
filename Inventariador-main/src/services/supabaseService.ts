@@ -10,6 +10,7 @@ import { sqliteService, db } from './sqliteService';
 import { compressImage } from '../utils/imageUtils';
 import { logger } from '../utils/logger';
 import { textoDoDetails } from '../utils/auditDetails';
+import { descreverErroNuvem } from '../utils/erroNuvem';
 import { recordPerf, recordPerfSample, startPerf } from '../utils/perfMetrics';
 import { resolveTenantId, readLocalTenantId, readSessionTenantId } from '../utils/tenantUtils';
 import { hasRealAnchor } from '../utils/gpsAnchors';
@@ -1216,7 +1217,7 @@ export const lerGeracaoNuvem = async (): Promise<BaseGeneration | null> => {
       BASE_GENERATION_READ_TIMEOUT_MS,
       'leitura do selo de geração'
     );
-    if (error) throw new Error(error.message || 'erro de esquema');
+    if (error) throw new Error(descreverErroNuvem(error));
     value = normalizarGeracao(data);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -2037,37 +2038,6 @@ export const syncAssetsToCloudAndMark = async (
 };
 
 /**
- * Texto de um erro do PostgREST. O `HEAD` usado nas contagens pode ser recusado
- * sem corpo (projeto pausado, gateway, RLS), e aí `error.message` vem vazio —
- * o log mostrava só «Erro de esquema.» e não dizia o que corrigir. O código e o
- * detalhe entram sempre que existam.
- */
-/**
- * A dica do PostgREST para um 42501 é «GRANT SELECT ON public.assets TO anon» —
- * exatamente o que o endurecimento de RLS proíbe (`docs/SESSAO-ANON-42501.md`).
- * Mostrá-la ao operador mandava-o reabrir a tabela a quem não tem sessão, em vez
- * de o mandar entrar. As restantes dicas (coluna em falta, etc.) continuam a
- * passar; só a que concede privilégios a `anon` é descartada.
- */
-const dicaSegura = (hint?: string | null): string => {
-  const texto = String(hint || '').trim();
-  if (!texto || /\banon\b/i.test(texto)) return '';
-  return `dica: ${texto}`;
-};
-
-export const descreverErroNuvem = (
-  error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined
-): string => {
-  if (!error) return '';
-  return [
-    String(error.message || '').trim(),
-    error.code ? `código ${error.code}` : '',
-    error.details ? `detalhe: ${error.details}` : '',
-    dicaSegura(error.hint)
-  ].filter(Boolean).join(' · ');
-};
-
-/**
  * Placar do SRE: quantos registos existem HOJE na Nuvem (Supabase) para o
  * contrato ativo. É só leitura (`head: true`, `count: exact`) — não envia, não
  * altera e não apaga nada. Sem contrato, conta a tabela inteira (dono global).
@@ -2085,7 +2055,12 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
   const { count, error } = await query;
   if (error) {
     let detalhe = descreverErroNuvem(error);
-    if (!detalhe) {
+    // O formatador nunca devolve vazio: a sonda só faz sentido quando o HEAD
+    // veio sem nenhum campo útil (o `{ message: '', code: '' }` do corpo vazio).
+    const semCamposNoHead = ![error.message, error.code, error.details, error.hint].some(
+      (campo) => String(campo ?? '').trim()
+    );
+    if (semCamposNoHead) {
       // Sem mensagem no HEAD, a mesma leitura por GET devolve o texto do erro
       // (é a diferença entre «Erro de esquema.» e a causa real no log).
       const sonda = tenant
@@ -2181,7 +2156,7 @@ export const downloadBaseToLocal = async (
       break;
     }
     if (dropMissingColumn(countErr.message || '')) continue;
-    throw new SupabaseNetworkException(`Falha ao consultar a base do tenant: ${countErr.message || 'Erro de esquema.'}`);
+    throw new SupabaseNetworkException(`Falha ao consultar a base do tenant: ${descreverErroNuvem(countErr)}`);
   }
   if (total === 0) {
     logger.warn(`>>> [Supabase] Base do tenant ${tenant} vazia na Nuvem.`);
@@ -2199,7 +2174,7 @@ export const downloadBaseToLocal = async (
       const { data, error } = await q;
       if (error) {
         if (dropMissingColumn(error.message || '')) continue;
-        throw new SupabaseNetworkException(`Falha ao baixar lote ${start}-${start + PAGE - 1}: ${error.message || 'Erro de esquema.'}`);
+        throw new SupabaseNetworkException(`Falha ao baixar lote ${start}-${start + PAGE - 1}: ${descreverErroNuvem(error)}`);
       }
       // A linha crua do Postgres não tem `_conferido`/`_auditor`/`_dataLeitura`:
       // a conversão comum (a mesma do pull) traz quem conferiu e quando.
@@ -3242,7 +3217,12 @@ const fetchFullInventoryImpl = async (
       
       if (assetsError) {
         logger.error(`[Supabase] Erro em fetchFullInventory (Paginação ${from}): ${assetsError.code} - ${assetsError.message}`, assetsError);
-        throw assetsError;
+        // O erro do PostgREST NÃO é uma instância de `Error`: lançá-lo cru fazia
+        // o chamador cair no ramo genérico («erro de tráfego»). Sobe já legível,
+        // com código, detalhe e dica.
+        throw new SupabaseNetworkException(
+          `Falha ao baixar a base da Nuvem (lote ${from}–${from + PAGE_SIZE - 1}): ${descreverErroNuvem(assetsError)}`
+        );
       }
 
       if (pageData && pageData.length > 0) {
@@ -3364,8 +3344,11 @@ const fetchFullInventoryImpl = async (
       config: mappedConfig
     };
   } catch (err) {
-    logger.error('Erro inesperado ao buscar inventário completo:', err);
-    return null;
+    // A recusa da nuvem não pode virar `null`: `null` significa «não há base» e
+    // o chamador anunciava «nenhum dado encontrado» quando o PostgREST tinha
+    // respondido 42501/tabela ausente/RLS. O motivo sobe para quem chamou.
+    logger.error(`Erro ao buscar o inventário na nuvem: ${descreverErroNuvem(err)}`, err);
+    throw err;
   }
 };
 

@@ -72,7 +72,7 @@ describe('contagem da nuvem — a causa chega ao operador', () => {
     respostaHead = { data: null, count: null, error: { message: '', code: 'PGRST301' } };
     respostaGet = { data: null, count: null, error: null };
 
-    await expect(countCloudAssets('CICOPAL')).rejects.toThrow(/código PGRST301/);
+    await expect(countCloudAssets('CICOPAL')).rejects.toThrow(/\[PGRST301\]/);
   });
 
   it('sem erro, devolve a contagem do contrato', async () => {

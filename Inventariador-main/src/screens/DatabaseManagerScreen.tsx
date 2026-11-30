@@ -17,6 +17,7 @@ import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clea
 import { syncAssetsToCloud, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
 import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
+import { descreverErroNuvem } from '../utils/erroNuvem';
 import { CloudPushPolicyError } from '../utils/cloudPushGuard';
 import { motivoDoBloqueioDoEnvioEmMassa } from '../utils/entradaNuvemEnvio';
 import { previewAssetDuplicateCleanup, formatDedupReport } from '../services/assetDedupService';
@@ -405,6 +406,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       setCloudBase({ state: 'internal', count: null, message: 'Supabase não configurado neste ambiente.' });
       return;
     }
+    // BASE LOCAL é hermética (decisão F1): mesma regra do contador da trilha.
+    // Antes, o placar pedia a contagem ao Supabase sempre que o build tinha
+    // credenciais e, num aparelho em BASE LOCAL, pintava «ERRO NA LEITURA» com
+    // o corpo vazio do servidor — ao lado do contador da trilha a dizer «nuvem
+    // não consultada (BASE LOCAL)».
     // BASE LOCAL e blindagem física não falam com a nuvem: sem esta guarda o
     // placar ficava eternamente em «CONSULTANDO» (a chamada pendurava sem rede
     // ou sem nuvem) enquanto o resto da tela dizia BASE LOCAL.
@@ -432,7 +438,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       setCloudBase({ state: 'online', count });
       addLog(`[SRE_BASES] Nuvem (Supabase) do contrato ${activeTenantid || 'GLOBAL'}: ${count} registo(s) na tabela assets (leitura online).`);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = descreverErroNuvem(err);
       // Sem token o pedido chega como `anon` e o PostgREST responde 42501: não é
       // erro da tabela, é este aparelho que não tem sessão. O placar diz isso e
       // não manda o operador abrir `assets` a `anon` (ver docs/SESSAO-ANON-42501).
@@ -516,7 +522,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         // modo. O operador entra e o envio segue de onde parou.
         abrirEntradaNaNuvem(errMsg);
       } else {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = descreverErroNuvem(err);
         addLog(`[SRE_CLOUD] Erro no espelhamento em massa: ${errMsg}`);
         console.error("[SRE_CLOUD] Erro no espelhamento em massa:", err);
       }
