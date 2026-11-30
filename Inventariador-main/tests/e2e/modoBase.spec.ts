@@ -55,7 +55,9 @@ const abrirGestaoDeBase = async (page: Page) => {
   });
   await page.waitForURL(/#\/contexto$/, { timeout: 15000 });
 
-  await page.getByRole('button', { name: /Painel completo/i }).click();
+  // O cartão do CONTRATO DE TRABALHO passou a chamar-se PAINEL DE CONTROLE
+  // (o mesmo nome do overlay que abre), em vez de «Painel completo».
+  await page.getByRole('button', { name: /PAINEL DE CONTROLE/i }).click();
   await expect(page.getByText('Gestão e Manutenção')).toBeVisible({ timeout: 15000 });
   await page.getByText('Gestão e Manutenção').click();
   await expect(page.getByText('Configuração e Ações do Utilizador')).toBeVisible({ timeout: 15000 });
