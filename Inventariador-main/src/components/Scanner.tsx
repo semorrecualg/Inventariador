@@ -15,7 +15,13 @@ import {
   isUsableQrRegion
 } from '../utils/cameraZoom';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
-import { classifyScanAttempt, recordScanAttempt } from '../utils/scanDiagnostics';
+import {
+  classifyScanAttempt,
+  describeScanAttempt,
+  recentScanAttempts,
+  recordScanAttempt,
+  ScanAttempt
+} from '../utils/scanDiagnostics';
 
 interface ScannerProps {
   mode: ScannerMode;
@@ -125,6 +131,12 @@ const Scanner: React.FC<ScannerProps> = ({
   // que o item NÃO foi gravado: sem isto, a câmara seguia em silêncio e o
   // registo ficava pendente sem ninguém notar.
   const [scanFailure, setScanFailure] = useState<string | null>(null);
+  // A1a — último motivo de tentativa, para o rodapé do leitor. Nasce do que já
+  // está no ring: o Scanner é remontado ao fechar/abrir a câmara dentro da
+  // mesma sessão de inventário, e o histórico dessa sessão tem de sobreviver.
+  const [lastScanAttempt, setLastScanAttempt] = useState<ScanAttempt | null>(
+    () => recentScanAttempts().slice(-1)[0] ?? null
+  );
   const [isFlashing, setIsFlashing] = useState(false);
   // Flash vermelho da falha de gravação: no armazém o cartão de aviso sozinho
   // passa despercebido, e o branco/verde do sucesso não pode ser reutilizado.
@@ -393,6 +405,24 @@ const Scanner: React.FC<ScannerProps> = ({
     return true;
   }, []);
 
+  // Uma só porta para o diagnóstico: classifica, guarda no ring e atualiza a
+  // linha do rodapé. As duas chamadas (leitura recusada pelo banco e quadro sem
+  // descodificação) passam por aqui, para a linha nunca ficar dessincronizada.
+  const recordAttempt = useCallback(
+    (decoded: boolean) => {
+      const attempt = classifyScanAttempt({
+        region: (scannerRef.current as unknown as { qrRegion?: unknown } | null)?.qrRegion ?? undefined,
+        mode: mode === ScannerMode.QRCODE ? 'QRCODE' : 'BARCODE',
+        profile: batterySaver ? 'saver' : 'performance',
+        decodeFps: batterySaver ? 8 : 10,
+        decoded
+      });
+      recordScanAttempt(attempt);
+      setLastScanAttempt(attempt);
+    },
+    [mode, batterySaver]
+  );
+
   const startScanner = useCallback(async () => {
     if (isStoppingRef.current) {
       // Se estiver parando, espera um pouco e tenta de novo
@@ -553,15 +583,7 @@ const Scanner: React.FC<ScannerProps> = ({
           }, 700);
           setScanFailure(reason || 'O registro não foi gravado na base local.');
 
-          recordScanAttempt(
-            classifyScanAttempt({
-              region: (scannerRef.current as unknown as { qrRegion?: unknown } | null)?.qrRegion ?? undefined,
-              mode: mode === ScannerMode.QRCODE ? 'QRCODE' : 'BARCODE',
-              profile: batterySaver ? 'saver' : 'performance',
-              decodeFps: batterySaver ? 8 : 10,
-              decoded: true
-            })
-          );
+          recordAttempt(true);
         } finally {
           isHandlingScanRef.current = false;
         }
@@ -572,15 +594,7 @@ const Scanner: React.FC<ScannerProps> = ({
         // do html5-qrcode, que é chamado em cada quadro sem descodificação).
         if (!isMounted.current) return;
 
-        recordScanAttempt(
-          classifyScanAttempt({
-            region: (scannerRef.current as unknown as { qrRegion?: unknown } | null)?.qrRegion ?? undefined,
-            mode: mode === ScannerMode.QRCODE ? 'QRCODE' : 'BARCODE',
-            profile: batterySaver ? 'saver' : 'performance',
-            decodeFps: batterySaver ? 8 : 10,
-            decoded: false
-          })
-        );
+        recordAttempt(false);
       };
 
       // Tenta iniciar com a câmera selecionada ou facingMode
@@ -727,7 +741,7 @@ const Scanner: React.FC<ScannerProps> = ({
     }
     // `onScan` de fora: lido por `onScanRef` dentro de `onScanSuccess`, para a
     // câmara não reiniciar quando o callback do inventário muda de identidade.
-  }, [mode, batterySaver, currentCameraIndex, availableCameras, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan]);
+  }, [mode, batterySaver, currentCameraIndex, availableCameras, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
 
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive) {
@@ -1101,6 +1115,20 @@ const Scanner: React.FC<ScannerProps> = ({
         >
           <p className="text-white text-xs font-bold uppercase tracking-tight">{error}</p>
           <button onClick={() => { rescanAttemptsRef.current = 0; setError(null); startScanner(); }} className="mt-2 text-white text-[10px] font-bold underline uppercase tracking-widest">Tentar Novamente</button>
+        </div>
+      )}
+
+      {/* A1a — leitor do ring de diagnóstico: o último motivo, em texto. É
+          discreto de propósito: o operador está a apontar a câmara, não a ler
+          telemetria. Sem tentativas não aparece nada. */}
+      {lastScanAttempt && !isPaused && (
+        <div
+          id="scanner-scan-diagnostic"
+          className="absolute bottom-1 left-0 right-0 z-[60] flex justify-center pointer-events-none"
+        >
+          <span className="text-[8px] font-bold uppercase tracking-widest text-white/50">
+            Última tentativa: {describeScanAttempt(lastScanAttempt)}
+          </span>
         </div>
       )}
 

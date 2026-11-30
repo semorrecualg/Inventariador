@@ -236,12 +236,22 @@ orçamento fixo (`RESCAN_MAX_ATTEMPTS = 3`, `RESCAN_DELAY_MS = 1500` ms, em
 | Instância que falhou | é libertada (`stop()` + `scannerRef = null`) antes da nova tentativa; sem isso a guarda de arranque devolvia cedo e nenhuma retomada corria |
 
 **Falha de descodificação não é rescan.** `noRegion`, `regionTooSmall` e
-`decodeFailed` (`utils/scanDiagnostics`, item A3, PR #268) são **só
-diagnóstico**: ficam num ring de 30 tentativas em memória, sem painel e sem
-consola para o operador, e **não** reiniciam a câmara nem rearmam a leitura.
-Reiniciar a cada quadro que não descodifica gastaria sensor e bateria sem
-ganho — o enquadramento é do operador. A única retomada automática é a de
-**arranque**, descrita acima.
+`decodeFailed` (`utils/scanDiagnostics`, item A3, PR #268) são **diagnóstico**:
+ficam num ring de 30 tentativas em memória, sem storage e sem o texto do código
+lido, e **não** reiniciam a câmara nem rearmam a leitura.
+
+Desde o A1a o ring tem leitor: o rodapé do leitor mostra a última tentativa e o
+perfil (`Última tentativa: Sem recorte · performance 10 fps`; `regionTooSmall`
+acrescenta as dimensões do recorte). É uma linha de texto, não um painel, e só
+aparece depois de haver tentativa.
+
+O ring é **da sessão**: o `Inventory` chama `resetScanDiagnostics()` ao montar
+(A2), para a linha não mostrar um motivo do local anterior. Fechar e abrir a
+câmara dentro da mesma sessão não limpa nada.
+
+Nada disto reinicia a câmara. Reiniciar a cada quadro que não descodifica
+gastaria sensor e bateria sem ganho — o enquadramento é do operador. A única
+retomada automática é a de **arranque**, descrita acima.
 
 ### 3.3 Checks de integridade do ativo
 
