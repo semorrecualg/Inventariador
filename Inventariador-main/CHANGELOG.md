@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Testado — a guarda do selo na confirmação da troca de modo
+
+- `guardaSeloTrocaModo` (2 testes): a confirmação de «Trocar para Base
+  Oficial?» reavalia o selo dentro do `onConfirm`, antes de gravar o modo —
+  com o aparelho blindado avisa e não troca. Controle negativo feito à mão:
+  sem a guarda, os dois testes falham.
+
 ### Adicionado — APK por etiqueta nos PRs de navegação
 
 - A etiqueta `apk` num pull request dispara o mesmo build do `/apk` (HEAD
