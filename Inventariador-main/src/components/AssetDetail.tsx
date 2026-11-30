@@ -36,7 +36,8 @@ import {
   Image as ImageIcon,
   Trash2,
   History,
-  RefreshCw
+  RefreshCw,
+  X
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { deleteAssetPhoto } from '../services/supabaseService';
@@ -135,6 +136,8 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isRetryingSync, setIsRetryingSync] = useState(false);
+  const [isPhotoViewerOpen, setIsPhotoViewerOpen] = useState(false);
+  const photoInputRef = React.useRef<HTMLInputElement>(null);
   const [isImpairmentModalOpen, setIsImpairmentModalOpen] = useState(false);
   const [isUnitizeModalOpen, setIsUnitizeModalOpen] = useState(false);
   const [unitizeCount, setUnitizeCount] = useState(2);
@@ -680,46 +683,71 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           </h2>
 
           {!isBatch && (
-            <div className="flex items-center space-x-4 mb-4">
-              <div className="relative group">
-                <div className="w-24 h-24 bg-white/20 rounded-2xl border border-white/30 backdrop-blur-md overflow-hidden flex items-center justify-center shadow-lg">
-                  {workingAsset._photoUrl && signedPhotoUrl ? (
-                    <img 
-                      src={signedPhotoUrl} 
-                      alt="Ativo" 
-                      className="w-full h-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <ImageIcon size={32} className="text-white/40" />
-                  )}
-                  {isUploadingPhoto && (
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                      <Loader2 size={24} className="text-white animate-spin" />
-                    </div>
-                  )}
-                </div>
-                {!readOnly && (
-                  <div className="absolute -bottom-2 -right-2 flex space-x-1">
-                    <label className="w-8 h-8 bg-white text-slate-900 rounded-lg flex items-center justify-center shadow-lg cursor-pointer active:scale-90 transition-all">
-                      <Camera size={16} />
-                      <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhotoUpload} />
-                    </label>
-                    {workingAsset._photoUrl && (
-                      <button onClick={removePhoto} className="w-8 h-8 bg-red-500 text-white rounded-lg flex items-center justify-center shadow-lg active:scale-90 transition-all">
-                        <Trash2 size={16} />
-                      </button>
-                    )}
+            <div className="flex items-start space-x-4 mb-4">
+              <button
+                type="button"
+                onClick={() => { if (signedPhotoUrl) setIsPhotoViewerOpen(true); }}
+                disabled={!signedPhotoUrl}
+                aria-label={signedPhotoUrl ? 'Ampliar foto do ativo' : 'Ativo sem foto'}
+                className={`relative shrink-0 w-24 h-24 bg-white/20 rounded-2xl border border-white/30 backdrop-blur-md overflow-hidden flex items-center justify-center shadow-lg ${signedPhotoUrl ? 'active:scale-95 transition-all' : 'cursor-default'}`}
+              >
+                {workingAsset._photoUrl && signedPhotoUrl ? (
+                  <img 
+                    src={signedPhotoUrl} 
+                    alt="Evidência fotográfica do ativo" 
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <ImageIcon size={32} className="text-white/40" />
+                )}
+                {signedPhotoUrl && (
+                  <span className="absolute bottom-0 inset-x-0 bg-black/55 py-1 text-[7px] font-black uppercase tracking-widest text-white text-center">
+                    Ampliar
+                  </span>
+                )}
+                {isUploadingPhoto && (
+                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                    <Loader2 size={24} className="text-white animate-spin" />
                   </div>
                 )}
-              </div>
-              <div className="flex-1">
+              </button>
+              <div className="flex-1 min-w-0">
                 <p className="text-[10px] font-bold text-white/70 uppercase tracking-widest mb-1">Evidência Fotográfica</p>
                 <p className="text-[11px] text-white/90 leading-tight">
                   {workingAsset._photoUrl 
-                    ? 'Foto registrada com sucesso. Clique para ampliar ou alterar.' 
-                    : 'Nenhuma foto registrada para este ativo. Capture uma agora para auditoria.'}
+                    ? 'Foto registrada. Toque na foto para ver em ecrã inteiro.' 
+                    : 'Nenhuma foto registrada para este ativo.'}
                 </p>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    disabled={isUploadingPhoto}
+                    className="px-3 py-2 bg-white text-slate-900 rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-lg active:scale-95 transition-all disabled:opacity-60 disabled:active:scale-100"
+                  >
+                    <Camera size={13} />
+                    <span>{workingAsset._photoUrl ? 'Trocar foto' : 'Adicionar foto'}</span>
+                  </button>
+                  {workingAsset._photoUrl && !readOnly && (
+                    <button
+                      type="button"
+                      onClick={removePhoto}
+                      className="px-3 py-2 bg-red-500 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-lg active:scale-95 transition-all"
+                    >
+                      <Trash2 size={13} />
+                      <span>Remover</span>
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={handlePhotoUpload}
+                />
               </div>
             </div>
           )}
@@ -1164,6 +1192,39 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
               <p className="bg-ink text-white w-full py-5 rounded-2xl text-3xl font-bold uppercase tracking-tighter font-mono shadow-xl">{workingAsset.etiqueta}</p>
             </div>
             <button onClick={() => setIsQrModalOpen(false)} className="mt-10 w-full py-5 bg-bg-main text-ink rounded-2xl font-bold uppercase text-[11px] tracking-[0.2em] active:scale-95 transition-all">Fechar</button>
+          </div>
+        </div>
+      )}
+
+      {isPhotoViewerOpen && signedPhotoUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto ampliada do ativo"
+          className="fixed inset-0 z-[600] flex flex-col bg-black/95 animate-fadeIn"
+          onClick={() => setIsPhotoViewerOpen(false)}
+        >
+          <div className="flex items-center justify-between px-5 pt-8 pb-3 shrink-0">
+            <div className="min-w-0">
+              <p className="text-[9px] font-black uppercase tracking-[0.2em] text-white/50">Evidência fotográfica</p>
+              <p className="text-sm font-bold text-white uppercase truncate">{workingAsset.etiqueta || 'SEM ETIQUETA'}</p>
+            </div>
+            <button
+              type="button"
+              aria-label="Fechar foto"
+              onClick={() => setIsPhotoViewerOpen(false)}
+              className="w-11 h-11 rounded-xl bg-white/10 border border-white/20 text-white flex items-center justify-center active:scale-90 transition-all"
+            >
+              <X size={22} />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center p-3 pb-8" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={signedPhotoUrl}
+              alt="Evidência fotográfica ampliada"
+              className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+              referrerPolicy="no-referrer"
+            />
           </div>
         </div>
       )}

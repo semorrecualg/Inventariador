@@ -121,6 +121,11 @@ Regras de cálculo (`determineAssetTag`, na ordem):
    a etiquetagem.
 4. `filial` diferente da unidade em auditoria → **ADOTADO EXTERNO** (só para
    dado legado; a UI não produz mais este caso — ver "não localizado" abaixo).
+   A tag exige um «de → para»: se o ativo foi encontrado no **mesmo endereço da
+   base** (`_localMaster` = `endereco`), não houve adoção e a regra normal
+   decide — **CONFERIDO** quando conferido, **PENDENTE** caso contrário. Um
+   `ADOTADO EXTERNO` gravado antes desta regra também deixa de ser preservado
+   nesse caso.
 5. `_isNew` / `TAG_INVENTARIO = NOVO ITEM` → **NOVO ITEM**.
 6. Etiqueta atual ≠ plaqueta mestre → **DIVERGÊNCIA**.
 7. Não conferido → **PENDENTE**.
@@ -243,7 +248,7 @@ registo é **aditivo**: as localidades que o ecrã já mostra são fixadas no
 
 | Regra | Onde |
 |---|---|
-| Foto obrigatória em divergência / novo item | `AssetDetail.tsx` (toggles do Painel de Controle → Evidência Fotográfica) |
+| Foto obrigatória em divergência / novo item | `AssetDetail.tsx` (bloco Evidência Fotográfica: «Adicionar foto»/«Trocar foto» e foto em ecrã inteiro ao toque) |
 | Campos editáveis da ficha e campos do QR | `AssetDetail.tsx` / `FieldConfigurator.tsx` (`editableFields`, `qrCodeFields`) |
 | Edição de endereço, conta, centro de custo, valor, fornecedor, NF | FICHA DO ATIVO (`AssetDetail`) |
 | Termo de aceite e assinatura | `Signature.tsx` |

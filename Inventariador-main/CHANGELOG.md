@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — foto do ativo na ficha e estado de adoção externa
+
+- `AssetDetail`: o bloco **Evidência Fotográfica** passa a ter um botão
+  explícito «Adicionar foto»/«Trocar foto» — visível também na ficha aberta
+  em modo consulta, onde só existia o ícone de câmara de 32 px (escondido no
+  modo leitura) e a promessa «Capture uma agora»; a foto gravada abre em ecrã
+  inteiro ao toque (antes a miniatura não tinha ação).
+- `tagService`: `ADOTADO EXTERNO` deixa de ser atribuído e de ser preservado
+  quando o ativo foi encontrado no **mesmo endereço da base**
+  (`_localMaster` = `endereco`). A adoção externa pressupõe um «de → para»;
+  no próprio endereço a regra normal decide (CONFERIDO/PENDENTE).
+- Provas: `tagService` (4: mesma empresa/endereço, outra filial no mesmo
+  endereço, outra filial noutro endereço, preservação da tag gravada) e
+  `assetDetailFoto` (2: foto em ecrã inteiro, «Adicionar foto» em consulta).
+
 ### Testado — a guarda do selo na confirmação da troca de modo
 
 - `guardaSeloTrocaModo` (2 testes): a confirmação de «Trocar para Base

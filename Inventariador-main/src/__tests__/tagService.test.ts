@@ -54,6 +54,18 @@ describe('determineAssetTag — Regras de Ouro', () => {
     expect(determineAssetTag(asset(), 'CORREDOR A', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
   });
 
+  it('registro de outra empresa no MESMO endereço da base não é ADOTADO EXTERNO', () => {
+    // Sem «de → para» não houve adoção: o bem está onde a base diz e a tag
+    // segue a regra normal — conferido no local é CONFERIDO (inventariado).
+    const noLocalDaBase = asset({ _conferido: true, _localMaster: 'CORREDOR A' });
+    expect(determineAssetTag(noLocalDaBase, 'CORREDOR A', 'FILIAL-2')).toBe(TagInventario.CONFERIDO);
+  });
+
+  it('registro de outra empresa noutro endereço continua ADOTADO EXTERNO', () => {
+    const movido = asset({ _conferido: true, _localMaster: 'CORREDOR B' });
+    expect(determineAssetTag(movido, 'CORREDOR B', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
+  });
+
   it('novo item permanece NOVO ITEM mesmo conferido', () => {
     expect(determineAssetTag(asset({ _isNew: true, _conferido: true }), 'CORREDOR A', 'MATRIZ')).toBe(TagInventario.NOVO_ITEM);
   });
@@ -96,6 +108,24 @@ describe('resolvePersistedTag — tags de decisão são preservadas', () => {
   it('recalcula quando a tag gravada não é uma decisão (ex.: CONFERIDO)', () => {
     const moved = asset({ _conferido: true, TAG_INVENTARIO: TagInventario.CONFERIDO });
     expect(resolvePersistedTag(moved, 'CORREDOR B', 'MATRIZ')).toBe(TagInventario.ADOTADO);
+  });
+
+  it('não preserva ADOTADO EXTERNO gravado quando o ativo está no endereço da base', () => {
+    const legado = asset({
+      _conferido: true,
+      _localMaster: 'CORREDOR A',
+      TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO
+    });
+    expect(resolvePersistedTag(legado, 'CORREDOR A', 'FILIAL-2')).toBe(TagInventario.CONFERIDO);
+  });
+
+  it('preserva ADOTADO EXTERNO gravado quando o ativo está noutro endereço', () => {
+    const legado = asset({
+      _conferido: true,
+      _localMaster: 'CORREDOR B',
+      TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO
+    });
+    expect(resolvePersistedTag(legado, 'CORREDOR B', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
   });
 });
 

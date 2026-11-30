@@ -224,6 +224,19 @@ export const isAssetBaixado = (asset: Asset): boolean => {
   return statusUpper.includes('BAIXA') || !!asset.databaixa;
 };
 
+/**
+ * O ativo foi encontrado no MESMO endereço da base?
+ *
+ * Compara o local auditado (`_localMaster`) com o endereço original, com a
+ * mesma tolerância de `normalizeString`. Só conta quando o local auditado
+ * existe: sem ele não há prova de que o bem esteja onde a base diz.
+ */
+const encontradoNoLocalDaBase = (asset: Asset): boolean => {
+  const base = normalizeString(asset.endereco || '');
+  const achado = normalizeString(asset._localMaster || '');
+  return base !== '' && base === achado;
+};
+
 export const determineAssetTag = (asset: Asset, targetLocation: string, selectedUnit: string | null): TagInventario => {
   const statusUpper = String(asset.status || '').toUpperCase();
   const isBaixado = isAssetBaixado(asset);
@@ -256,10 +269,15 @@ export const determineAssetTag = (asset: Asset, targetLocation: string, selected
   }
 
   // 2. ADOTADO EXTERNO (Empresa/Unidade diferente)
+  // A adoção externa pressupõe um «de → para»: o registo veio de outra unidade
+  // e está agora noutro local. Encontrado no MESMO endereço da base, o bem
+  // está onde a base diz — segue a regra normal (CONFERIDO/PENDENTE). Sem esta
+  // guarda, um registo legado de outra filial ficava «ADOTADO EXTERNO» mesmo
+  // conferido no próprio endereço.
   if (selectedUnit) {
     const assetCompKey = normalizeString(asset.filial || asset._unitid || asset.GRUPO_EMPRESARIAL || '');
     const currentCompKey = normalizeString(selectedUnit);
-    if (assetCompKey !== "" && assetCompKey !== currentCompKey) {
+    if (assetCompKey !== "" && assetCompKey !== currentCompKey && !encontradoNoLocalDaBase(asset)) {
       return TagInventario.ADOTADO_EXTERNO;
     }
   }
@@ -310,7 +328,11 @@ export const resolvePersistedTag = (
   selectedUnit: string | null
 ): TagInventario => {
   const stored = asset.TAG_INVENTARIO as TagInventario | undefined;
-  if (stored && DECISIVE_TAGS.includes(stored)) return stored;
+  if (stored && DECISIVE_TAGS.includes(stored)) {
+    // «ADOTADO EXTERNO» gravado antes desta regra não sobrevive a uma
+    // conferência no próprio endereço da base.
+    if (stored !== TagInventario.ADOTADO_EXTERNO || !encontradoNoLocalDaBase(asset)) return stored;
+  }
   return determineAssetTag(asset, targetLocation, selectedUnit);
 };
 
