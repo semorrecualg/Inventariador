@@ -542,6 +542,26 @@ botão intruso feito à mão antes do PR.
   token, as três leituras do 42501 e o limite de 90 caracteres do motivo do
   cartão.
 
+### Corrigido — a descrição e a série digitadas na inclusão manual ficam no registo
+
+- **Etiqueta já registada:** o item incluído à mão porque não existe no
+  cadastro caía num registo da mesma etiqueta que já estava na base sem
+  descrição nem série. O envio recusava-o como «etiqueta duplicada», o
+  formulário fechava e o texto do auditor desaparecia — o cartão continuava
+  «SEM DESCRIÇÃO · S/N». A inclusão passa a **completar** esse registo em
+  branco (`utils/rascunhoInclusaoManual`): só na mesma unidade e no mesmo
+  endereço, e só quando a descrição **e** a série estão vazias. Um registo já
+  descrito nunca é tocado, para as plaquetas repetidas com itens distintos
+  continuarem a criar registos separados.
+- **Gravação sem resposta:** `saveManualEntry` chamava a gravação sem a
+  esperar, fechava o formulário e abria a ficha do item mesmo quando nada tinha
+  sido gravado (tenant/filial inválidos, falha da gravação local). Passa a
+  esperar, a manter os dados no formulário e a dizer o motivo da recusa; só
+  depois do sucesso é que fecha e limpa o formulário.
+- **Testes:** `rascunhoInclusaoManual` fixa o registo em branco completado, a
+  não-interferência com registos descritos e a barreira de unidade/endereço.
+
+
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
 - `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto
@@ -840,6 +860,40 @@ botão intruso feito à mão antes do PR.
   aparelho (linha de base F0, pacote F7 com checksum por tabela,
   `navigator.storage.estimate()`, arranque Android × PWA, `save` com 1 e 300
   ativos) e preencher a coluna «Base» de §8. Sem alterações de código.
+
+### Adicionado — trilha de diretório no telemóvel
+
+- **O que era:** a pasta que o operador percorria para escolher a planilha da
+  base era descartada. Cada rotina gravava numa pasta fixa
+  (`GBR_KARDEK_DATA`), o vínculo antigo vivia em `sessionStorage` (morria ao
+  fechar a app) e o cartão «Vincular Pasta e Ver Planilhas» pedia uma segunda
+  navegação que nada acrescentava.
+- **Agora:** a pasta da planilha passa a ser a **Trilha de Diretório** — o
+  endereço físico do app no aparelho, gravado de forma persistente e mostrado
+  no Gestor de Base (com a origem e a data da captura). É por ela que o app
+  grava e procura: pacote de backup verificado, espelhos do inventário e
+  snapshot da carga.
+  Sem permissão na pasta escolhida, a gravação cai para Documentos e para o
+  armazenamento do app, sempre a devolver o caminho real usado.
+- **Cartão removido:** «PLANILHA DA PASTA — VINCULAR PASTA E VER PLANILHAS» saiu;
+  no telemóvel a barreira de pasta antes de abrir o Gestor também saiu (o
+  WebView não tem `showDirectoryPicker` e a trilha nasce dentro do Gestor).
+- **Testes:** `directoryTrailService` (9) cobre a conversão dos caminhos SAF
+  (`tree`/`document`), a persistência da trilha e a ordem de gravação
+  trilha → Documentos → app, incluindo leitura e o caso Web.
+
+### Corrigido — export do pacote de backup no telemóvel
+
+- **O que era:** no APK o «EXPORTAR PACOTE VERIFICADO» só disparava um
+  `<a download>` do WebView. O Android ignora esse download e o operador ficava
+  sem ficheiro nenhum — e sem saber onde procurá-lo.
+- **Agora:** no nativo o pacote é escrito pelo Filesystem em
+  `GBR_KARDEK_DATA/GBR_SECURITY_EXPORT_v<schema>_<data>.dat`, primeiro nos
+  Documentos e, sem permissão, no armazenamento do app. O nome é datado (um
+  export novo não apaga o pacote antigo que o restauro precisa) e o caminho
+  aparece no toast, no terminal e por baixo do botão. A Web continua a
+  descarregar `.json`/`.dat`.
+
 
 ### Adicionado — selo de geração da base
 
