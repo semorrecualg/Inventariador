@@ -245,6 +245,11 @@ perfil (`Última tentativa: Sem recorte · performance 10 fps`; `regionTooSmall`
 acrescenta as dimensões do recorte). É uma linha de texto, não um painel, e só
 aparece depois de haver tentativa.
 
+No **Gestor de Base** existe o painel do A1b: as últimas 30 tentativas
+agregadas por motivo, com contagem e fatia, a última tentativa e os botões
+«Atualizar» e «Limpar». O painel lê o mesmo ring — não guarda cópia própria e
+não envia nada para a rede.
+
 O ring é **da sessão**: o `Inventory` chama `resetScanDiagnostics()` ao montar
 (A2), para a linha não mostrar um motivo do local anterior. Fechar e abrir a
 câmara dentro da mesma sessão não limpa nada.

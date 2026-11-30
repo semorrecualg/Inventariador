@@ -1,0 +1,82 @@
+// src/components/ScanDiagnosticsPanel.tsx
+// A1b — painel do diagnóstico de leitura no Gestor de Base.
+//
+// Lê o ring que o Scanner alimenta (`recentScanAttempts`), agrega por motivo e
+// deixa o SRE limpar. O painel não guarda cópia própria do histórico: se o ring
+// é limpo (por aqui ou pelo arranque de uma sessão de inventário, A2), o painel
+// mostra o mesmo vazio.
+import React, { useCallback, useState } from 'react';
+import { Activity, RefreshCw, Trash2 } from 'lucide-react';
+import { recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
+import { formatScanDiagnosticsReport, summarizeScanAttempts } from '../utils/scanDiagnosticsReport';
+
+export const ScanDiagnosticsPanel: React.FC = () => {
+  const [report, setReport] = useState(() => summarizeScanAttempts(recentScanAttempts()));
+
+  // O Scanner corre noutro ecrã: sem um botão, o painel só veria o histórico do
+  // momento em que o Gestor abriu.
+  const refresh = useCallback(() => {
+    setReport(summarizeScanAttempts(recentScanAttempts()));
+  }, []);
+
+  const clear = useCallback(() => {
+    resetScanDiagnostics();
+    setReport(summarizeScanAttempts(recentScanAttempts()));
+  }, []);
+
+  const { headline, rows } = formatScanDiagnosticsReport(report);
+
+  return (
+    <div
+      id="scan-diagnostics-panel"
+      className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col space-y-3"
+    >
+      <div className="flex items-center space-x-3">
+        <div className="p-3 bg-sky-950/40 text-sky-400 rounded-full border border-sky-900/30">
+          <Activity className="w-6 h-6" />
+        </div>
+        <div className="flex-1">
+          <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Diagnóstico de Leitura (Scanner)</h3>
+          <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+            Últimas 30 tentativas desta sessão, por motivo. Fica no aparelho — nada é enviado.
+          </p>
+        </div>
+      </div>
+
+      <p id="scan-diagnostics-headline" className="text-[10px] font-mono font-black text-sky-300 break-words">
+        {headline}
+      </p>
+
+      {rows.length > 0 && (
+        <div className="space-y-1">
+          {rows.map(row => (
+            <p key={row} data-testid="scan-diagnostics-row" className="text-[9px] font-mono text-slate-300 break-words">
+              {row}
+            </p>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={refresh}
+          className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+        >
+          <RefreshCw size={14} />
+          <span>ATUALIZAR</span>
+        </button>
+        <button
+          type="button"
+          onClick={clear}
+          className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+        >
+          <Trash2 size={14} />
+          <span>LIMPAR</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default ScanDiagnosticsPanel;

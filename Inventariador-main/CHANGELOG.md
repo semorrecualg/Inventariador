@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — o diagnóstico de leitura agregado no Gestor de Base
+
+- **Gestor de Base** (`DatabaseManagerScreen`): painel «Diagnóstico de Leitura
+  (Scanner)» com as últimas 30 tentativas da sessão agregadas por motivo
+  (contagem e fatia), a última tentativa e os botões «Atualizar» e «Limpar».
+- `utils/scanDiagnosticsReport`: `summarizeScanAttempts` e
+  `formatScanDiagnosticsReport` são a única contagem — ordem fixa dos motivos,
+  percentagem inteira — e o painel só mostra. Nada em storage, nada para a rede.
+- `components/ScanDiagnosticsPanel`: lê o ring em `recentScanAttempts()`, por isso
+  o reset de sessão (A2) também esvazia o painel.
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta o painel.
+- Provas: `scanDiagnosticsRelatorio` (6), `scanDiagnosticsPainel` (5) e
+  `gestorPainelDiagnostico` (2 de fonte: painel montado no Gestor, sem storage
+  próprio).
+
 ### Adicionado — o diagnóstico de leitura passa a dizer porquê
 
 - `Scanner`: o rodapé do leitor mostra a última tentativa e o perfil

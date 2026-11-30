@@ -125,7 +125,7 @@ export const recordScanAttempt = (attempt: ScanAttempt): void => {
 
 };
 
-const OUTCOME_LABEL: Record<ScanOutcome, string> = {
+export const SCAN_OUTCOME_LABEL: Record<ScanOutcome, string> = {
   // `decoded` só entra no ring quando a leitura foi confirmada e a gravação
   // recusada — dizer só «lido» faria o operador achar que o ativo ficou gravado.
   decoded: 'Lido, não gravado',
@@ -140,7 +140,7 @@ const OUTCOME_LABEL: Record<ScanOutcome, string> = {
  * dizerem o mesmo. Só texto: nunca o `x/y` do recorte nem o código lido.
  */
 export const describeScanAttempt = (attempt: ScanAttempt): string => {
-  const label = OUTCOME_LABEL[attempt.outcome];
+  const label = SCAN_OUTCOME_LABEL[attempt.outcome];
   const size =
     attempt.outcome === 'regionTooSmall' && attempt.regionWidth !== null && attempt.regionHeight !== null
       ? ` (${Math.round(attempt.regionWidth)}×${Math.round(attempt.regionHeight)} px)`
