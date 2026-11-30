@@ -23,6 +23,16 @@ describe('descreverErroNuvem', () => {
     );
   });
 
+  it('dica que manda conceder privilégios a anon é descartada', () => {
+    expect(
+      descreverErroNuvem({
+        code: '42501',
+        message: 'permission denied for table assets',
+        hint: 'Grant the required privileges to the current role with: GRANT SELECT ON public.assets TO anon;'
+      })
+    ).toBe('[42501] permission denied for table assets');
+  });
+
   it('código sem mensagem não desaparece nem vira «Erro de esquema.»', () => {
     expect(descreverErroNuvem({ code: 'PGRST205', message: '  ' })).toBe(
       '[PGRST205] (sem mensagem do servidor)'

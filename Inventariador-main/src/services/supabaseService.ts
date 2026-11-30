@@ -25,7 +25,7 @@ import { isAdminEmail } from '../utils/authUtils';
 import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
 import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
-import { classificarSessao, MENSAGEM_SESSAO_AUSENTE, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
+import { classificarSessao, flagsDeAuthDoCliente, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { matchUnitKeys, normalizeKey } from '../utils/schema';
 import { advanceSyncCheckpoint, computeMaxUpdatedAt } from '../utils/syncCheckpoint';
 import { assetUuid } from './uuidV5';
@@ -481,15 +481,18 @@ function createSupabaseInterceptor(originalClient: any) {
 }
 
 // Blindagem de Instância (Failsafe Guard): Nunca exportamos nulo para evitar Cannot read properties of null (reading 'auth')
+//
+// As flags de autenticação NÃO dependem do modo de base: um cliente criado com
+// `persistSession: false` (o que acontecia ao arrancar em BASE LOCAL) guardava o
+// token da nuvem só em memória e o arranque/atualização seguinte ficava sem
+// sessão — os pedidos chegavam como `anon` (42501). Ver utils/sessaoNuvem.
+const authFlagsDoCliente = flagsDeAuthDoCliente({ temCredenciaisDoBuild: !isInternalMode });
+
 const rawSupabase = createClient(supabaseUrl, supabaseAnonKey, {
   db: {
     schema: supabaseSchema
   },
-  auth: {
-    autoRefreshToken: getDatabaseMode() !== 'INTERNAL',
-    persistSession: getDatabaseMode() !== 'INTERNAL',
-    detectSessionInUrl: getDatabaseMode() !== 'INTERNAL'
-  }
+  auth: authFlagsDoCliente
 });
 
 export const supabase = createSupabaseInterceptor(rawSupabase);
@@ -510,6 +513,44 @@ export const supabase = createSupabaseInterceptor(rawSupabase);
  * depender de uma resposta pendurada. Falha para `indeterminado`, nunca para
  * uma excepção.
  */
+/**
+ * SESSÃO ABERTA SÓ PARA O ENVIO EM MASSA (BASE LOCAL)
+ * ============================================================================
+ * O envio em massa do Gestor de Base abre a sessão no cliente partilhado
+ * (`estabelecerSessaoNuvem`). O supabase-js notifica todos os listeners com
+ * `SIGNED_IN` — inclusive o `onAuthStateChange` do App, que pode reprocessar o
+ * login, mudar o modo de base e disparar um pull.
+ *
+ * Enquanto esta marca estiver ativa, o App ignora os eventos de auth da nuvem.
+ * O Gestor liga-a antes de abrir a sessão e desliga-a depois de a encerrar.
+ */
+let sessaoDeEnvioEmMassaAtiva = false;
+
+export const marcarSessaoDeEnvioEmMassa = (ativa: boolean): void => {
+  sessaoDeEnvioEmMassaAtiva = ativa;
+};
+
+export const isSessaoDeEnvioEmMassa = (): boolean => sessaoDeEnvioEmMassaAtiva;
+
+/**
+ * Encerra a sessão aberta só para o envio em massa e limpa a marca sempre —
+ * mesmo se a saída da nuvem falhar ou ficar pendurada (tecto de 5 s).
+ */
+export const encerrarSessaoDeEnvioEmMassa = async (): Promise<void> => {
+  try {
+    const cliente = supabase as unknown as {
+      auth?: { signOut?: () => Promise<unknown> };
+    };
+    if (typeof cliente?.auth?.signOut === 'function') {
+      await comTecto(cliente.auth.signOut.call(cliente.auth), 5_000, 'saída da sessão do envio em massa');
+    }
+  } catch (err) {
+    logger.warn('>>> [Supabase] Não foi possível encerrar a sessão do envio em massa:', err);
+  } finally {
+    marcarSessaoDeEnvioEmMassa(false);
+  }
+};
+
 const SESSION_PROBE_TIMEOUT_MS = 2_000;
 
 export const estadoDaSessaoNuvem = async (): Promise<EstadoSessaoNuvem> => {
@@ -525,6 +566,9 @@ export const estadoDaSessaoNuvem = async (): Promise<EstadoSessaoNuvem> => {
       'sessão da nuvem'
     );
     return classificarSessao(resultado?.data?.session);
+    // Nota: com as flags de `utils/sessaoNuvem.flagsDeAuthDoCliente` a sessão é
+    // persistida mesmo em BASE LOCAL, por isso este resultado sobrevive ao
+    // reinício da app e ao `getSession()` do arranque.
   } catch {
     return 'indeterminado';
   }
@@ -2009,7 +2053,41 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
   if (tenant) query = query.eq('tenantid', tenant);
   const { count, error } = await query;
   if (error) {
-    throw new SupabaseNetworkException(`Falha ao contar a base da Nuvem: ${descreverErroNuvem(error)}`);
+    let detalhe = descreverErroNuvem(error);
+    // O formatador nunca devolve vazio: a sonda só faz sentido quando o HEAD
+    // veio sem nenhum campo útil (o `{ message: '', code: '' }` do corpo vazio).
+    const semCamposNoHead = ![error.message, error.code, error.details, error.hint].some(
+      (campo) => String(campo ?? '').trim()
+    );
+    if (semCamposNoHead) {
+      // Sem mensagem no HEAD, a mesma leitura por GET devolve o texto do erro
+      // (é a diferença entre «Erro de esquema.» e a causa real no log).
+      const sonda = tenant
+        ? await supabase.from('assets').select('id').eq('tenantid', tenant).limit(1)
+        : await supabase.from('assets').select('id').limit(1);
+      detalhe = descreverErroNuvem(sonda.error as typeof error);
+    }
+    // 42501 com o pedido a chegar como `anon` NÃO é falta de GRANT na nuvem: é
+    // este aparelho que não tem token (login local, biometria, Base Local). A
+    // leitura não acontece — mas a acção é entrar, nunca reabrir `assets` a
+    // `anon` (foi o erro do #236). Com sessão, o 42501 volta a ser uma recusa
+    // de privilégio da nuvem, e aí a dica do GRANT é a correcta.
+    const recusaDePrivilegio =
+      error.code === '42501' || /permission denied|row-level security/i.test(detalhe);
+    if (recusaDePrivilegio) {
+      const estado = await estadoDaSessaoNuvem();
+      if (estado === 'ausente') {
+        throw new SessaoNuvemAusenteError(
+          'Sem sessão da nuvem neste aparelho — o pedido chegou como anon. Entre com e-mail e senha para ler a Nuvem.'
+        );
+      }
+      throw new SupabaseNetworkException(
+        `Falha ao contar a base da Nuvem: ${mensagemDeRecusa42501(estado, detalhe)}`
+      );
+    }
+    throw new SupabaseNetworkException(
+      `Falha ao contar a base da Nuvem: ${detalhe || 'a nuvem recusou a leitura sem mensagem (verifique sessão, RLS da tabela assets e se o projeto Supabase está ativo).'}`
+    );
   }
   return count || 0;
 };

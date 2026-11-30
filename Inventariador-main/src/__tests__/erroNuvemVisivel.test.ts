@@ -21,12 +21,18 @@ type Resposta = {
 
 let countCloudAssets: typeof SupabaseService.countCloudAssets;
 let downloadBaseToLocal: typeof SupabaseService.downloadBaseToLocal;
-let supabaseStub: { from: (table: string) => unknown };
+let supabaseStub: { from: (table: string) => unknown; auth: { getSession: () => Promise<unknown> } };
 
-/** Builder mínimo do PostgREST: `from(...).select(...).eq(...)` é awaited. */
+/**
+ * Builder mínimo do PostgREST: `from(...).select(...).eq(...)` é awaited e a
+ * sonda GET do HEAD sem corpo chama `.limit(1)` no mesmo builder.
+ */
 function stubResposta(resposta: Resposta) {
+  const consulta = Object.assign(Promise.resolve(resposta), {
+    limit: vi.fn(async () => resposta)
+  });
   const builder = {
-    select: vi.fn(() => ({ eq: vi.fn(async () => resposta) }))
+    select: vi.fn(() => ({ eq: vi.fn(() => consulta) }))
   };
   return vi.spyOn(supabaseStub, 'from').mockImplementation(() => builder);
 }
@@ -52,7 +58,10 @@ describe('erros da nuvem visíveis nas leituras', () => {
     const mod = await import('../services/supabaseService');
     countCloudAssets = mod.countCloudAssets;
     downloadBaseToLocal = mod.downloadBaseToLocal;
-    supabaseStub = mod.supabase as unknown as { from: (table: string) => unknown };
+    supabaseStub = mod.supabase as unknown as {
+      from: (table: string) => unknown;
+      auth: { getSession: () => Promise<unknown> };
+    };
   });
 
   beforeEach(() => {
@@ -64,6 +73,12 @@ describe('erros da nuvem visíveis nas leituras', () => {
   });
 
   it('contagem da base: 42501 chega com código, detalhe e dica', async () => {
+    // Com sessão da nuvem, um 42501 é recusa de privilégio e o código, o
+    // detalhe e a dica continuam a chegar ao operador. Sem sessão, o pedido
+    // chegou como `anon` e o Gestor pede a entrada (ver sessaoNuvem.test.ts).
+    vi.spyOn(supabaseStub.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'token-valido' } }
+    });
     stubResposta({
       count: null,
       error: {

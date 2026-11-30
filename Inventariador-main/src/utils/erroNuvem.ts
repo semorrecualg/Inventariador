@@ -65,11 +65,17 @@ export const descreverErroNuvem = (err: unknown): string => {
   const principal = codigo
     ? `[${codigo}]${mensagem ? ` ${mensagem}` : ' (sem mensagem do servidor)'}`
     : (mensagem || '(sem mensagem do servidor)');
+  // A dica do PostgREST para um 42501 é «GRANT SELECT ON public.assets TO anon»
+  // — exactamente o que a RLS endurecida proíbe (`docs/SESSAO-ANON-42501.md`).
+  // Mostrá-la ao operador mandava-o reabrir a tabela a quem não tem sessão, em
+  // vez de o mandar entrar. As restantes dicas continuam a passar; só a que
+  // concede privilégios a `anon` é descartada.
+  const dicaSegura = /\banon\b/i.test(dica) ? '' : dica;
   const partes = [
     principal,
     estado ? `HTTP ${estado}` : '',
     detalhe ? `detalhe: ${detalhe}` : '',
-    dica ? `dica: ${dica}` : ''
+    dicaSegura ? `dica: ${dicaSegura}` : ''
   ].filter(Boolean);
 
   return `${nome}${partes.join(' · ')}`;

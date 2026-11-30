@@ -90,7 +90,15 @@ describe('mapa de calor — a regra é uma só em todo o ecrã', () => {
 
     expect(fonte).not.toContain('hasValidCoords');
     expect(fonte).toContain('filteredAssets.filter(hasMapCoords)');
-    expect(fonte).toContain('sourceAssets\n      .filter(hasMapCoords)');
+    // O calor é a mesma população do perímetro e do resumo: o corte por
+    // `participaDoInventario` (conferido OU com posição lida no campo) vem
+    // antes do ponto. Antes iam todos os ativos com GPS e a mancha desenhava
+    // também o que nunca foi auditado; com o corte só por `isConferido`, um
+    // inventário sem carimbo de conferência abria o mapa vazio.
+    expect(fonte).toContain('sourceAssets\n      .filter(participaDoInventario)\n      .filter(hasMapCoords)');
+    expect(fonte).toContain(
+      'const participaDoInventario = (asset: Asset): boolean =>\n  isConferido(asset) || hasMapCoords(asset);'
+    );
     // Coordenadas lidas pela ponte única (as duas grafias), não à mão.
     expect(fonte).toContain('mapPointOf(a)');
     expect(fonte).not.toContain('asFiniteCoord(a.latitude)');

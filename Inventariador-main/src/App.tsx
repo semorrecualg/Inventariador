@@ -9,7 +9,7 @@ import { startSecurityMonitor, checkRuntimeIntegrity } from './services/security
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
 import { getAssetUnit, normalizeKey } from './utils/schema';
-import { effectiveAssetAddress, rotuloDePara } from './utils/assetAddress';
+import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
@@ -33,7 +33,7 @@ import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
 import { isUnitInScope } from './utils/unitScope';
-import { MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
+import { limparLocalStoragePreservandoSessaoNuvem, MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
 import { useSyncStore } from './stores/syncStore';
 import { normalizeSearchFilters } from './utils/consultationFilters';
 import { isAdminUser, userHasPermission } from './services/rbacService';
@@ -76,7 +76,7 @@ import Labeling from './components/Labeling';
 import GPSComplianceGuard from './components/GPSComplianceGuard';
 import Signature from './components/Signature';
 import localforage from 'localforage';
-import { getCurrentLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { deveRastrearGpsContinuo, getCurrentLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
 import AddressSelector from './components/AddressSelector';
 const Dashboard = React.lazy(() => import('./components/Dashboard'));
 import UserManagement from './components/UserManagement';
@@ -125,6 +125,7 @@ import ThemePalette from './components/ThemePalette';
 import AssetPrintView from './components/AssetPrintView';
 import SyncManager from './components/SyncManager';
 import SyncBadge from './components/SyncBadge';
+import NuvemPendentesCard from './components/NuvemPendentesCard';
 import UnitConfigurator from './components/UnitConfigurator';
 import StressTestManager from './components/StressTestManager';
 
@@ -149,7 +150,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, isSessaoDeEnvioEmMassa } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -1375,16 +1376,25 @@ useEffect(() => {
   useBackgroundSyncTimer(user);
 
   // Rastreamento Autônomo v24.50
+  //
+  // O watch corre SÓ enquanto o ecrã aberto é de conferência — os que gravam
+  // `latitude`/`longitude` no ativo (ver `deveRastrearGpsContinuo`). Ligado o
+  // dia inteiro gastava bateria sem nada a carimbar.
+  //
+  // Antes disto o efeito estava invertido (`if (!isFieldMode) start()` com
+  // `else stop()`): o watch morria exactamente no Modo de Campo, quando o
+  // auditor está a inventariar. Sem posição em cache, cada conferência dependia
+  // de uma leitura fria do sensor, que em recinto fechado não fecha dentro dos
+  // 10 s nativo / 5 s web e devolvia `null` — o ativo era gravado sem
+  // `latitude`/`longitude`.
+  const inventariandoAgora = deveRastrearGpsContinuo(screen);
   useEffect(() => {
-    if (!isFieldMode) {
-      startAutonomousTracking();
-    } else {
-      stopAutonomousTracking();
-    }
+    if (!inventariandoAgora) return;
+    startAutonomousTracking();
     return () => {
       void stopAutonomousTracking();
     };
-  }, [isFieldMode]);
+  }, [inventariandoAgora]);
 
 
   // Monitor de Segurança e Integridade (Blindagem Técnica)
@@ -2695,7 +2705,7 @@ useEffect(() => {
       // filial acontece ANTES de existir unidade selecionada. Sem esta exceção
       // o guard devolvia o dono para a Unidade Operacional e a tela nunca abria.
       AppScreen.USER_MANAGEMENT,
-      // Telas de GOVERNAÇA abertas pelo PAINEL COMPLETO do hub: não leem
+      // Telas de GOVERNAÇA abertas pelo PAINEL DE CONTROLE do hub: não leem
       // `selectedUnit` e já são protegidas por RBAC na renderização. Sem a
       // exceção o guard rebatia o clique em "Configurar QR Code" (e nos
       // demais) para a Unidade Operacional — a tela nunca abria.
@@ -4792,7 +4802,7 @@ useEffect(() => {
   // pelo admin/master). Reavalia aqui porque o mapa de liberação pode ficar
   // completo só depois da carga da filial.
   const handleHubNavigate = useCallback((target: AppScreen, params?: NavigationParams) => {
-    // Atalho "Novo usuário" do PAINEL COMPLETO: abre o cadastro já no formulário.
+    // Atalho "Novo usuário" do PAINEL DE CONTROLE: abre o cadastro já no formulário.
     // Qualquer outra entrada em Acessos chega com o formulário fechado.
     if (target === AppScreen.USER_MANAGEMENT) setOpenAddUserOnEntry(!!params?.openAddUser);
     if (target === AppScreen.ADDRESS_SELECTION && selectedUnit) {
@@ -5184,6 +5194,14 @@ useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
       logger.info('[App] Evento de Autenticação Supabase:', event, session?.user?.email);
 
+      // Envio em massa da BASE LOCAL: a sessão aberta pelo Gestor serve só
+      // para subir a base. O login, o modo e o pull deste App não podem ser
+      // reprocessados por esses eventos (o Gestor encerra a sessão no fim).
+      if (isSessaoDeEnvioEmMassa()) {
+        logger.info('[Supabase Auth Listener] Evento da sessão de envio em massa ignorado:', event);
+        return;
+      }
+
       // PASSWORD_RECOVERY: o link do e-mail abriu uma sessão temporária. Login
       // suspenso até a senha nova ser definida no ecrã de recuperação.
       if (event === 'PASSWORD_RECOVERY') {
@@ -5447,12 +5465,15 @@ useEffect(() => {
         logger.info(`>>> [ModeSwitch] Nenhum dado local para ${mode}. Iniciando base limpa.`);
         const cleanState = getInitialInventoryState(mode);
         setInventory(cleanState);
-        
-        // Se mudou para modo nuvem e está vazio, tenta sincronizar (apenas se houver usuário)
-        if (mode.startsWith('SUPABASE') && user) {
-          logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. Iniciando sincronização automática...`);
-          await syncFromCloud(undefined, mode);
-        }
+      }
+
+      // TROCA PARA A OFICIAL SOBE SOZINHA: o pendente feito em Base Local vive
+      // nas mesmas tabelas do aparelho, por isso a troca dispara o envio sem o
+      // operador ter de adivinhar onde carregar. Se faltar rede, sessão ou
+      // filial, o `syncFromCloud` aborta e o cartão «Enviar» mostra o motivo.
+      if (mode.startsWith('SUPABASE') && user) {
+        logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. A enviar os pendentes da Base Local...`);
+        await syncFromCloud(undefined, mode);
       }
       
       setModalConfig({
@@ -5572,7 +5593,7 @@ useEffect(() => {
     setModalConfig({
       isOpen: true,
       title: `Trocar para ${destino}?`,
-      message: `As bases são independentes: o progresso da ${atual} fica salvo e não é enviado automaticamente para a ${destino}. ` +
+      message: `O trabalho da ${atual} fica guardado neste aparelho e sobe para a ${destino} ao sincronizar (cartão «Enviar» / sincronização automática). ` +
         (precisaAutenticar
           ? 'Na Base Oficial os dados vêm da nuvem e exigem sessão autenticada no Supabase — se ainda não autenticou, você verá a base vazia até fazer login. '
           : 'A Base Local mostra apenas os ativos gravados neste dispositivo. ') +
@@ -5807,6 +5828,17 @@ useEffect(() => {
     }
     updates._auditor = user?.name || user?.username || user?.email || 'SISTEMA';
     updates._origemTransacao = origin; // Aplica o código fixo
+
+    // O LOCAL DA CONFERÊNCIA NÃO PODE FICAR SÓ NO HISTÓRICO
+    // O `targetLoc` acima já alimentava a linha de auditoria; o registo ficava
+    // sem `_localMaster` quando a conferência chegava pela ficha do ativo (o
+    // inventário e o lote escrevem-no no próprio patch). Resultado: data,
+    // auditor e TAG preenchidos, «LOCAL ONDE FOI ENCONTRADO» vazio. Regra única
+    // em `localDaConferencia`, que nunca reescreve um local já registado.
+    if (isConferido(updates)) {
+      const localAuditado = localDaConferencia(updates, targetLoc);
+      if (localAuditado) updates._localMaster = localAuditado;
+    }
     
     // Garantir que tenant e unit estão definidos de forma dinâmica
     if (!updates.tenantid) {
@@ -7451,7 +7483,7 @@ useEffect(() => {
     return finalResult;
   }, [inventory.companies, inventory.assets, inventory.databaseMode, user, currentTenantid, campaigns, activeCampaignUnits, recordedCampaignUnits, unitConfigs, isImportingBatchState, databaseMode, sqliteOperationalUnits, cloudUnitNames, cloudUnitNamesScope]);
 
-  // DIAGNÓSTICO DE ACESSO (PAINEL COMPLETO): tudo o que o ecrã mostra é decidido
+  // DIAGNÓSTICO DE ACESSO (PAINEL DE CONTROLE): tudo o que o ecrã mostra é decidido
   // em `utils/accessDiagnostics.ts`; aqui só se recolhem os sinais que o App já
   // tem em memória — e a chave de sessão do aparelho, que revela se recarregar
   // volta ao login.
@@ -7759,8 +7791,14 @@ useEffect(() => {
               logger.info(">>> [SRE Failsafe] Forçando expurgo físico emergencial por travamento de boot...");
               try {
                 // 1. Limpa todas as instâncias de fallback e chaves do localforage/localStorage/sessionStorage
+                //    A sessão da nuvem (`sb-*-auth-token`) fica: a purga é de
+                //    cache, não de conta. Sem isso, reiniciar depois de uma
+                //    atualização obrigava a entrar outra vez na nuvem.
                 await localforage.clear().catch(() => {});
-                localStorage.clear();
+                const sessaoPreservada = limparLocalStoragePreservandoSessaoNuvem();
+                if (sessaoPreservada.length) {
+                  logger.info(`>>> [SRE Failsafe] Sessão da nuvem preservada na purga: ${sessaoPreservada.join(', ')}`);
+                }
                 sessionStorage.clear();
                 
                 // 2. Executa a purga física do banco de dados Dexie de forma limpa
@@ -7898,6 +7936,22 @@ useEffect(() => {
               Base Local — nada sai deste aparelho. Desinstalar ou limpar os dados apaga a base, a trilha de auditoria e as fotos pendentes.
             </p>
           </div>
+        )}
+
+        {/* CARTÃO GLOBAL DE PENDENTES: em todos os ecrãs e para todos os níveis
+            de acesso, diz quantos ativos ainda não estão na Base Oficial e envia
+            num toque (em Base Local, explica e oferece o modo oficial). */}
+        {user && screen !== AppScreen.LOGIN && (
+          <NuvemPendentesCard
+            databaseMode={databaseMode}
+            hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
+            isSyncing={isSyncing}
+            syncError={syncError}
+            onSync={() => { void syncFromCloud(); }}
+            onReautenticar={reautenticarNaNuvem}
+            onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}
+            onAbrirGestor={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
+          />
         )}
         
         <div className="flex-1 w-full flex flex-col relative overflow-y-auto z-[500] no-scrollbar min-h-0">
@@ -8064,7 +8118,7 @@ useEffect(() => {
             accessDiagnostic={accessDiagnostic}
           />} />
           {/* «Voltar» do GESTOR DE BASE: recua no histórico e devolve o hub
-              (`MAIN_MENU`), que reabre o PAINEL COMPLETO de onde se veio; sem
+              (`MAIN_MENU`), que reabre o PAINEL DE CONTROLE de onde se veio; sem
               histórico ancora no CONTRATO DE TRABALHO. Nunca em `/modules`. */}
           <Route path="/db-manager" element={<DatabaseManagerScreen
             onBack={popScreen}
@@ -8425,7 +8479,13 @@ useEffect(() => {
               assets={selectedUnit ? filteredAssetsByUnit : inventory.assets} 
               onBack={popScreen} 
               databaseMode={databaseMode} 
-              onSelectLocation={(loc) => {
+              initialMode={screenParams?.mapMode}
+              readOnly={screenParams?.mapReadOnly === true}
+              tenantid={currentTenantid || user?.tenantid}
+              filial={selectedUnit || undefined}
+              filiaisConhecidas={inventory.companies}
+              // Em modo só leitura (hub) a saída para o inventário nem é oferecida.
+              onSelectLocation={screenParams?.mapReadOnly ? undefined : (loc) => {
                 setInventoryLocation(loc);
                 pushScreen(AppScreen.INVENTORY);
               }}

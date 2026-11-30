@@ -164,7 +164,7 @@ interface InventoryProps {
   onSyncFromCloud: () => Promise<void>;
   user: User | null;
   currentCampaignId?: string;
-  /** Campos escolhidos em PAINEL COMPLETO → Configurar QR Code. */
+  /** Campos escolhidos em PAINEL DE CONTROLE → Configurar QR Code. */
   qrCodeFields?: string[];
 }
 
