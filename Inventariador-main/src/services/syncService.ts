@@ -32,6 +32,10 @@ import {
   type EntradaDaOutbox,
   type PendenteDaFila
 } from '../utils/filaEnvioDiagnostico';
+import {
+  classificarPendentes,
+  type PendentesClassificados
+} from '../utils/pendentesRelatorio';
 
 /**
  * Marca UM registo como sincronizado nos três stores locais, logo depois de o
@@ -647,7 +651,9 @@ export const photoSyncManager = {
         try {
           const fileExt = 'jpg';
           const tenantidClean = String(rawTenant).trim();
-          const filePath = `${tenantidClean}/${item.assetId}/${item.id}.${fileExt}`;
+          // A política do bucket privado só aceita `photos/{tenantid}/...`:
+          // o caminho antigo (`{tenantid}/...`, sem o prefixo) é recusado.
+          const filePath = `photos/${tenantidClean}/${item.assetId}/${item.id}.${fileExt}`;
 
           const { error: uploadError } = await supabase.storage
             .from('asset-photos')
@@ -658,10 +664,9 @@ export const photoSyncManager = {
 
           if (uploadError) throw uploadError;
 
-          const { data: { publicUrl } } = supabase.storage
-            .from('asset-photos')
-            .getPublicUrl(filePath);
-
+          // O bucket é privado: guarda-se o CAMINHO. A URL assinada é gerada
+          // quando a foto é mostrada (`getSignedPhotoUrl`), não aqui.
+          //
           // Atualização nas tabelas oficiais via Dexie (IndexedDB) sem usar SQL puro.
           // Chave composta [tenantid+primarykey] (v6): flags são aplicadas por
           // primarykey via índice (todas as linhas da chave, qualquer contrato).
@@ -669,7 +674,7 @@ export const photoSyncManager = {
           // `_is_synced = 1` e do `_photoUrl`, apaga o carimbo de recusa — um
           // registo igual à nuvem não pode ficar com selo vermelho agarrado.
           const assetKey = String(item.assetId).trim();
-          await sqliteService.markAssetsSynced([assetKey], { _photoUrl: publicUrl });
+          await sqliteService.markAssetsSynced([assetKey], { _photoUrl: filePath });
 
           await photoQueueStore.removeItem(key);
           uploadCount++;
@@ -1280,12 +1285,20 @@ export const processDataSyncQueue = async (): Promise<SyncResult> => {
  */
 const CHAVES_POR_LOTE_DIAGNOSTICO = 150;
 
-const contarChavesNaNuvem = async (
+/**
+ * Chaves da sessão que já têm linha na nuvem, em lotes de 150 (o `.in` do
+ * PostgREST não gosta de listas longas). `null` = não comparado (sem sessão,
+ * sem cliente ou leitura falhou) — quem chama não pode concluir «ausente».
+ *
+ * Devolve o CONJUNTO e não só a contagem porque o relatório dos pendentes
+ * precisa de responder registo a registo («este já lá está?»), enquanto o
+ * diagnóstico `[SRE_FILA]` só precisa do número.
+ */
+const chavesPresentesNaNuvem = async (
   tenantid: string,
   chaves: readonly string[]
-): Promise<number | null> => {
+): Promise<Set<string> | null> => {
   if (!supabase) return null;
-  if (chaves.length === 0) return 0;
   try {
     const encontradas = new Set<string>();
     for (let inicio = 0; inicio < chaves.length; inicio += CHAVES_POR_LOTE_DIAGNOSTICO) {
@@ -1300,11 +1313,20 @@ const contarChavesNaNuvem = async (
         encontradas.add(sanitizeAssetKey(linha.primarykey));
       }
     }
-    return encontradas.size;
+    return encontradas;
   } catch (err) {
     logger.warn('>>> [SRE_FILA] Comparação com a nuvem indisponível (classificação local mantida):', err);
     return null;
   }
+};
+
+const contarChavesNaNuvem = async (
+  tenantid: string,
+  chaves: readonly string[]
+): Promise<number | null> => {
+  if (chaves.length === 0) return 0;
+  const presentes = await chavesPresentesNaNuvem(tenantid, chaves);
+  return presentes ? presentes.size : null;
 };
 
 export const diagnosticarFilaEnvio = async (): Promise<DiagnosticoFilaFormatado> => {
@@ -1346,6 +1368,101 @@ export const diagnosticarFilaEnvio = async (): Promise<DiagnosticoFilaFormatado>
 /**
  * Retorna o número de ativos aguardando sincronização com a nuvem via Dexie API
  */
+/**
+ * RELATÓRIO DOS PENDENTES (CSV) — a lista nominal que o selo não dá
+ * ============================================================================
+ * O cartão conta, o `[SRE_FILA]` agrupa, mas nenhum dos dois diz QUAIS são os
+ * registos. Este relatório lê a fila inteira (sem filtro), classifica-a com a
+ * mesma regra da fila e, quando há sessão, pergunta à nuvem quais das chaves já
+ * têm linha — é isso que separa «falta enviar» de «falta o selo local».
+ *
+ * SÓ LÊ: não envia, não apaga, não marca `_is_synced` e não mexe na outbox.
+ * O CSV é escrito pelo ecrã (`utils/pendentesRelatorio.baixarCsvPendentes`),
+ * para o serviço continuar testável sem `document`.
+ */
+export interface RelatorioPendentesResultado extends PendentesClassificados {
+  /** Quantas linhas da sessão já têm linha na nuvem; `null` = não comparado. */
+  naNuvem: number | null;
+  /** Linhas da sessão ausentes da nuvem; `null` = não comparado. */
+  ausentesNaNuvem: number | null;
+  /** Linhas prontas para o log do Gestor de Base. */
+  linhasDeLog: string[];
+}
+
+export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  const sessao = {
+    tenantid: String(rawTenant ?? '').trim().toUpperCase(),
+    filial: String(rawFilial ?? '').trim()
+  };
+
+  const pendentes = (await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .toArray()) as unknown as PendenteDaFila[];
+  const outbox = (await db.sync_outbox.toArray()) as unknown as EntradaDaOutbox[];
+
+  const classificado = classificarPendentes({ pendentes, outbox, sessao });
+
+  let naNuvem: number | null = null;
+  if (sessao.tenantid && classificado.linhas.length > 0) {
+    // Sem sessão a consulta chegaria como `anon` e voltaria vazia (42501): o
+    // relatório diria «ausente» sem ser verdade. Nesse caso não compara.
+    const estado = await estadoDaSessaoNuvem().catch(() => 'indeterminado' as const);
+    if (estado !== 'ausente') {
+      const presentes = await chavesPresentesNaNuvem(
+        sessao.tenantid,
+        classificado.linhas.map((linha) => linha.primarykey)
+      );
+      if (presentes) {
+        for (const linha of classificado.linhas) {
+          linha.naNuvem = presentes.has(linha.primarykey);
+        }
+        naNuvem = classificado.linhas.filter((linha) => linha.naNuvem).length;
+      }
+    }
+  }
+
+  const ausentesNaNuvem = naNuvem === null
+    ? null
+    : Math.max(0, classificado.naSessao - naNuvem);
+
+  const linhasDeLog: string[] = [];
+  linhasDeLog.push(
+    `[SRE_REL] ${classificado.total.toLocaleString('pt-BR')} pendente(s) no aparelho · `
+    + `${classificado.naSessao.toLocaleString('pt-BR')} nesta sessão · `
+    + `${classificado.foraDaSessao.toLocaleString('pt-BR')} de outro contrato/filial`
+  );
+  if (classificado.semSessao) {
+    linhasDeLog.push('[SRE_REL] Sem contrato/filial resolvidos: a lista inclui tudo o que está pendente neste aparelho.');
+  }
+  if (classificado.semChave > 0) {
+    linhasDeLog.push(`[SRE_REL] ${classificado.semChave} sem chave (primarykey) — não podem ser enviados.`);
+  }
+  linhasDeLog.push(
+    `[SRE_REL] ${classificado.recusados.toLocaleString('pt-BR')} com recusa carimbada · `
+    + `${classificado.emRecuo.toLocaleString('pt-BR')} em recuo na outbox`
+  );
+  if (naNuvem === null) {
+    linhasDeLog.push('[SRE_REL] Nuvem não comparada (sem sessão ou leitura falhou) — a coluna na_nuvem sai como "?".');
+  } else {
+    linhasDeLog.push(
+      `[SRE_REL] Nuvem: ${naNuvem.toLocaleString('pt-BR')} de ${classificado.naSessao.toLocaleString('pt-BR')} já têm linha · `
+      + `${(ausentesNaNuvem ?? 0).toLocaleString('pt-BR')} continuam ausentes lá.`
+    );
+  }
+  linhasDeLog.push('[SRE_REL] Nada foi alterado: o relatório é só leitura.');
+
+  return {
+    ...classificado,
+    naNuvem,
+    ausentesNaNuvem,
+    linhasDeLog
+  };
+};
+
 export const getUnsyncedAssetsCount = async (): Promise<number> => {
    try {
      const user = getUserFromLocalStorage();

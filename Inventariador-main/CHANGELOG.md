@@ -117,6 +117,28 @@ botão intruso feito à mão antes do PR.
 - O **MAPA DE CALOR** sai da GESTÃO DA BASE e vive só no hub **AUDITORIA
   INTELIGENTE** (detalhe na entrada «cartão Mapa de Calor» abaixo).
 
+### Adicionado — relatório dos pendentes em CSV e «Enviar» a drenar a fila real
+
+- **O cartão «N ativos para a Base Oficial» agora envia a fila de verdade.** O
+  `syncFromCloud` só empurrava os ativos editados nesta sessão
+  (`dirtyAssetsRef`), por isso os pendentes vindos da carga da planilha, de
+  outro arranque ou de uma conferência antiga ficavam de fora do botão
+  «Enviar» — o botão recomeçava o pull e o selo nunca descia. Passa a chamar
+  `processDataSyncQueue` (com tecto de 120 s), que percorre o Dexie com os
+  mesmos portões do ciclo de fundo: Base Oficial, blindagem «Pronto para
+  Campo», sessão da nuvem, selo de geração da base e recuo da outbox.
+- **Gestor de Base → Fila de Envio → «RELATÓRIO DOS PENDENTES (CSV)».** Lista
+  nominal, só leitura, de cada `_is_synced = 0` da sessão: `primarykey`,
+  `filial`, `etiqueta`, `descricao`, `motivo` da recusa, `tentativas`,
+  `recuo_ate`, `ultima_falha` e `na_nuvem` (`SIM`/`NAO`/`?`, comparado por
+  `tenantid + primarykey` em lotes de 150). O CSV (`;`, BOM, CRLF) permite
+  separar «falta enviar» de «falta o selo local» antes de destravar ou
+  reimportar o que quer que seja.
+- A regra de sessão do relatório é a MESMA da fila (`matchUnitKeys`), e não a
+  igualdade estrita do contador do cartão: o CSV descreve exatamente o conjunto
+  que o envio vai tentar.
+
+
 ### Alterado — cartão Mapa de Calor no hub AUDITORIA INTELIGENTE, com a filial aplicada
 
 - **O cartão mudou de sítio.** O **Mapa de Calor** deixou o overlay PAINEL
@@ -593,6 +615,26 @@ botão intruso feito à mão antes do PR.
   token, as três leituras do 42501 e o limite de 90 caracteres do motivo do
   cartão.
 
+### Corrigido — a descrição e a série digitadas na inclusão manual ficam no registo
+
+- **Etiqueta já registada:** o item incluído à mão porque não existe no
+  cadastro caía num registo da mesma etiqueta que já estava na base sem
+  descrição nem série. O envio recusava-o como «etiqueta duplicada», o
+  formulário fechava e o texto do auditor desaparecia — o cartão continuava
+  «SEM DESCRIÇÃO · S/N». A inclusão passa a **completar** esse registo em
+  branco (`utils/rascunhoInclusaoManual`): só na mesma unidade e no mesmo
+  endereço, e só quando a descrição **e** a série estão vazias. Um registo já
+  descrito nunca é tocado, para as plaquetas repetidas com itens distintos
+  continuarem a criar registos separados.
+- **Gravação sem resposta:** `saveManualEntry` chamava a gravação sem a
+  esperar, fechava o formulário e abria a ficha do item mesmo quando nada tinha
+  sido gravado (tenant/filial inválidos, falha da gravação local). Passa a
+  esperar, a manter os dados no formulário e a dizer o motivo da recusa; só
+  depois do sucesso é que fecha e limpa o formulário.
+- **Testes:** `rascunhoInclusaoManual` fixa o registo em branco completado, a
+  não-interferência com registos descritos e a barreira de unidade/endereço.
+
+
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
 - `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto
@@ -891,6 +933,210 @@ botão intruso feito à mão antes do PR.
   aparelho (linha de base F0, pacote F7 com checksum por tabela,
   `navigator.storage.estimate()`, arranque Android × PWA, `save` com 1 e 300
   ativos) e preencher a coluna «Base» de §8. Sem alterações de código.
+
+### Adicionado — trilha de diretório no telemóvel
+
+- **O que era:** a pasta que o operador percorria para escolher a planilha da
+  base era descartada. Cada rotina gravava numa pasta fixa
+  (`GBR_KARDEK_DATA`), o vínculo antigo vivia em `sessionStorage` (morria ao
+  fechar a app) e o cartão «Vincular Pasta e Ver Planilhas» pedia uma segunda
+  navegação que nada acrescentava.
+- **Agora:** a pasta da planilha passa a ser a **Trilha de Diretório** — o
+  endereço físico do app no aparelho, gravado de forma persistente e mostrado
+  no Gestor de Base (com a origem e a data da captura). É por ela que o app
+  grava e procura: pacote de backup verificado, espelhos do inventário e
+  snapshot da carga.
+  Sem permissão na pasta escolhida, a gravação cai para Documentos e para o
+  armazenamento do app, sempre a devolver o caminho real usado.
+- **Cartão removido:** «PLANILHA DA PASTA — VINCULAR PASTA E VER PLANILHAS» saiu;
+  no telemóvel a barreira de pasta antes de abrir o Gestor também saiu (o
+  WebView não tem `showDirectoryPicker` e a trilha nasce dentro do Gestor).
+- **Testes:** `directoryTrailService` (9) cobre a conversão dos caminhos SAF
+  (`tree`/`document`), a persistência da trilha e a ordem de gravação
+  trilha → Documentos → app, incluindo leitura e o caso Web.
+
+### Corrigido — export do pacote de backup no telemóvel
+
+- **O que era:** no APK o «EXPORTAR PACOTE VERIFICADO» só disparava um
+  `<a download>` do WebView. O Android ignora esse download e o operador ficava
+  sem ficheiro nenhum — e sem saber onde procurá-lo.
+- **Agora:** no nativo o pacote é escrito pelo Filesystem em
+  `GBR_KARDEK_DATA/GBR_SECURITY_EXPORT_v<schema>_<data>.dat`, primeiro nos
+  Documentos e, sem permissão, no armazenamento do app. O nome é datado (um
+  export novo não apaga o pacote antigo que o restauro precisa) e o caminho
+  aparece no toast, no terminal e por baixo do botão. A Web continua a
+  descarregar `.json`/`.dat`.
+
+### Segurança — tabelas legadas e de controlo patrimonial
+
+- **O que era:** nenhum script cobria `tenants`, `filial`, `camposAlterados`,
+  `unit_gps_data` nem o módulo patrimonial (`chart_of_accounts`,
+  `asset_groups`, `ncm_classifiers`, `asset_movements`,
+  `asset_depreciation_history`, `log_inventario_termico`). Se essas tabelas
+  existirem na base, mantinham o `p_all` original — legíveis e escrevíveis com
+  a anon key.
+- **Agora:** `docs/supabase_rls_tabelas_legadas.sql` executa em três passos:
+  (1) dois `REVOKE` que fecham o `anon` em **todas** as tabelas/views e
+  sequências de `public`, sempre válidos; (2) uma consulta **geradora** (só
+  leitura) que devolve o DDL exacto para as tabelas que a base tem, condicionado
+  à existência da tabela e da coluna `tenantid`; (3) o DDL gerado, para revisão
+  antes de executar. `tenants`/`filial`/`camposAlterados` ficam com RLS e sem
+  política (nega tudo — o app só as menciona na validação do interceptor);
+  `unit_gps_data` e as cinco do módulo patrimonial ficam com `p_tenant_all` por
+  `tenant_visible`; a telemetria `log_inventario_termico` (sem contrato) só
+  aceita INSERT autenticado, sem SELECT. Sem blocos `DO`, para que um fragmento
+  enviado pelo editor não apanhe um `IF` solto (42601 já observado).
+- **Rede de segurança:** `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon` e
+  `... ALL SEQUENCES ...` — mesmo uma tabela que nenhum script conheça deixa de
+  ser alcançável pelo anon (views incluídas, que são "tables" para GRANT).
+- **Views:** o script não altera views às cegas; o bloco AUDITORIA lista-as com
+  `security_invoker` e gera o `ALTER VIEW ... SET (security_invoker = true);`
+  de cada uma, mais matviews, grants e funções executáveis por `anon`.
+- **Testes:** `rlsTabelasLegadas` fixa o fecho condicional, a ausência de
+  `p_all`, as políticas por contrato, o INSERT-only da telemetria e a auditoria.
+
+### Segurança — RLS das tabelas de operação
+
+- **O que era:** `inventory_config`, `unit_configs`, `audit_logs`, `locations`,
+  `campaigns`, `campaign_snapshots`, `asset_logs` e `base_generation` ainda
+  tinham `p_all` para `anon`: a anon key lia (e apagava) a âncora GPS de todas
+  as filiais, a config/âncora de cada unidade, a trilha de auditoria completa,
+  as campanhas e os laudos fechados, o histórico por ativo e as localidades de
+  qualquer contrato.
+- **Agora:** `docs/supabase_rls_tabelas_restantes.sql` (e a secção 7-C do
+  bootstrap) troca o `p_all` por políticas só para `authenticated`, limitadas
+  ao contrato do perfil por `tenant_visible()` — `role = 'MASTER'` continua a
+  atravessar contratos e um perfil ainda sem contrato só alcança linhas sem
+  contrato. `anon` perde o privilégio de tabela nas sete.
+- **Append-only:** `audit_logs`, `asset_logs` e `campaign_snapshots` só têm
+  SELECT e INSERT — sem política de UPDATE/DELETE, o PostgREST não reescreve
+  nem apaga a trilha nem o laudo. A grafia legada `tenant_id` (triggers criados
+  fora do repositório) é copiada para `tenantid` por um trigger `BEFORE INSERT`
+  que a lê via `to_jsonb(NEW)`: as políticas não a referenciam, porque numa base
+  sem essa coluna o script rebentava com 42703. A fila de auditoria passa a
+  `ignoreDuplicates` (`ON CONFLICT DO NOTHING`), para o reenvio idempotente não
+  exigir UPDATE. `base_generation` fica só de leitura; a escrita continua no
+  SQL de reset.
+- **Aplicação:** o ficheiro é autónomo (recria as funções de que precisa) e cada
+  instrução está completa numa só linha, para o SQL Editor do Supabase e para
+  editores que executam por linhas/trechos. As políticas não referenciam
+  `tenant_id`; a grafia legada é copiada para `tenantid` por um trigger
+  `BEFORE INSERT` que a lê via `to_jsonb(NEW)` (sem 42703 onde a coluna não
+  existe).
+- **Cobertura:** com `unit_configs` incluído, não fica nenhuma tabela do app
+  com `p_all` para `anon`. `tenants`/`filial`, se existirem na base, são fora do
+  app e devem ser revistas à parte.
+- **Testes:** `rlsTabelasRestantes` fixa a ausência de políticas para `anon`, a
+  regra de contrato, a trilha append-only, o `ignoreDuplicates` da fila e a
+  paridade com o bootstrap.
+
+### Segurança — RLS de assets e user_permissions
+
+- **O que era:** `public.assets` e `public.user_permissions` continuavam com
+  `p_all` para `anon`: a base de qualquer contrato era legível e apagável sem
+  sessão, e ainda se liam os e-mails, papéis, contratos e filiais de todos os
+  utilizadores.
+- **Agora:** `docs/supabase_rls_assets_permissoes.sql` (e a secção 7/7-A do
+  bootstrap) troca o `p_all` de `assets` por `p_tenant_all`, só para
+  `authenticated` e limitada ao contrato do perfil; `role = 'MASTER'` (dono
+  global) mantém a visão entre contratos. Em `user_permissions`, `anon` perde o
+  privilégio de tabela e o login por username passa pela RPC
+  `email_by_username(text)` — devolve só o e-mail, por igualdade exata. Cada
+  utilizador lê e corrige a própria linha (o app sincroniza o `id` com o Auth);
+  uma guarda `BEFORE INSERT OR UPDATE` impede que se torne ADMIN, mude de
+  contrato ou entre noutro tenant, e um ADMIN só gere os utilizadores do seu
+  contrato.
+- **Auto-registo:** o trigger `handle_new_user()` deixou de ler `role`,
+  `is_admin`, `tenantid`, `filial` e `units` do `raw_user_meta_data` (escrito
+  pelo cliente do signUp, portanto forjável com a anon key) — era assim que o
+  ecrã de registo entrava como ADMIN no contrato de outra pessoa. O perfil nasce
+  sempre AUDITOR, sem contrato e sem `is_admin`; só username e nome vêm do
+  metadata. O vínculo ao contrato passa a ser dado por um administrador, já com
+  a conta criada. O ecrã de registo diz isso mesmo.
+- **Testes:** `rlsAssetsPermissoes` fixa a ausência de políticas para `anon`, a
+  RPC, a guarda de colunas, o trigger de auto-registo e a paridade com o
+  bootstrap.
+
+### Segurança — bucket de fotos privado e Kardex fechado
+
+- **O que era:** o bucket `asset-photos` era público e o app gravava em
+  `_photoUrl` o URL `/object/public/...`: quem tivesse o link lia a evidência
+  fotográfica de qualquer contrato. A tabela `asset-photos` tinha `p_all` para
+  `anon` e o Kardex aceitava `?d=` — o ativo inteiro (descrição, série, valores,
+  endereço) em base64 no URL — e consultava a nuvem por etiqueta **sem**
+  tenantid quando não havia sessão.
+- **Agora:** `docs/supabase_privacidade_storage.sql` (e a secção 7-B do
+  bootstrap) fecha o bucket, cria quatro políticas em `storage.objects` que só
+  dão acesso à pasta do tenant do utilizador autenticado
+  (`photos/{tenantid}/...`), troca o `p_all` de `asset-photos` por
+  `p_tenant_all` e move os backups automáticos legados para dentro dessa pasta.
+  O app guarda o **caminho** no bucket e assina a URL (`createSignedUrl`, 1 h)
+  na altura de mostrar (ficha e impressão); o upload devolve caminho, o delete
+  aceita caminho ou URL antigo e o backup passa a gravar em
+  `photos/{tenantid}/backups/...`. O `?d=` foi removido (o URL é limpo) e o
+  `?etq=` só consulta a nuvem com o tenant do utilizador.
+- **Testes:** `photoStoragePrivado` fixa a extração do caminho nos três
+  formatos de URL, o TTL, o SQL e a ausência de `getPublicUrl`/`?d=`.
+- **Revisão pós-commit:** o backup automático normaliza o tenant (o perfil pode
+  trazer uma lista — `photos/A,B/...` violava a política) e a fila de fotos
+  passou a gravar em `photos/{tenantid}/...`; o SQL move também as fotos antigas
+  guardadas fora dessa pasta.
+
+### Adicionado — selo global de base e sincronização
+
+- **O que era:** o modo ativo só era legível em duas telas (cartão «Modo de
+  Base» e barra amarela do Gestor). Fora delas, nada dizia se o aparelho
+  operava em Base Local ou na Base Oficial, nem se havia fila por subir.
+- **Agora:** um selo fixo e discreto no canto inferior esquerdo acompanha todas
+  as telas do shell: a primeira luz diz **Base Local** (vermelha, nada sai do
+  aparelho) ou **Supabase** (verde). A segunda é a da sincronização — verde
+  quando está tudo enviado, âmbar a piscar enquanto sincroniza ou com fila
+  pendente, vermelha sem rede ou com o envio parado, e cinza em Base Local (a
+  nuvem está desligada por desenho, não é falha). Não intercepta toques.
+- **Testes:** `baseModeBeacon` (10) fixa a regra da luz e o selo nos cinco
+  estados.
+
+### Alterado — «Modo de Base» guiado, offline-first e cartões passivos
+
+- **O que era:** com a blindagem física («Pronto para Campo», `PROTEGIDO`), o
+  botão «VALIDAR SOBERANIA» gravava `is_system_locked` e o arranque forçava
+  BASE LOCAL. Ao escolher Base Oficial, o diálogo anunciava «MODO NUVEM»; no
+  reload, todas as telas voltavam a dizer BASE LOCAL — a troca nunca valia.
+- **Base Oficial, sem adivinhação:** build sem chaves do Supabase recusa a
+  troca; **sem internet a troca é recusada de imediato** («Você está sem
+  internet. Conecte-se a uma rede de dados ou Wi-Fi para acessar a Base
+  Oficial») sem alterar a blindagem nem o modo atual. Online e blindado, **um
+  único modal** explica que a blindagem local será pausada; ao confirmar, o app
+  remove `is_system_locked` e a chave de integridade, registra «Blindagem física
+  removida automaticamente na troca para Base Oficial», avisa as telas abertas e
+  ativa a Base Oficial na sequência — sem segundo modal.
+- **Base Local, resiliente:** a troca funciona online e offline, encerra o modo
+  oficial e **sela o aparelho nos bastidores** (`is_system_locked` + chave de
+  integridade, auditoria «Blindagem física aplicada automaticamente na troca
+  para Base Local»), sem cliques extra. Na reconexão, o pendente é tratado em
+  segundo plano (fila da nuvem quando aplicável; gravação física em Base Local),
+  com log e sem interromper o operador.
+- **Fecho determinístico:** o fim do fluxo guiado já não depende de um
+  `setTimeout(350)`. A auditoria do desbloqueio e a da troca são aguardadas
+  (com teto de 2 s para o utilizador nunca ficar preso se o IndexedDB bloquear),
+  o diálogo fecha com commit síncrono no DOM e só então a app reinicia — o
+  evento de auditoria deixa de se perder no reload.
+- **Cartões 100% passivos:** saíram «VALIDAR SOBERANIA» e «Desbloquear
+  blindagem». Os cartões «Status de Blindagem» e «Vínculo de Diretório» só
+  refletem o estado real (PROTEGIDO/MONITORANDO, ONLINE/OFFLINE/SINCRONIZANDO);
+  o selo global continua a mostrar base e sincronização em todas as telas.
+- **Invariantes:** nunca se sela com a Base Oficial ativa e nunca se inicia a
+  troca para a nuvem sem rede ou sem chaves do Supabase.
+- **Placar do Gestor:** em BASE LOCAL ou com blindagem ativa o cartão do
+  protocolo SRE já não dispara uma leitura à nuvem que ficava eternamente em
+  «CONSULTANDO»; mostra `SUPABASE n/d · não consultada (base local)` e regista
+  no terminal que nenhuma chamada foi feita.
+- **Testes:** `sreProtocol` (5) cobre o estado de Base Local no placar;
+  `baseModeTransition` (6) fixa a decisão do seletor, `sovereignty` (4) o
+  selo/remoção e o evento, `baseModeRestart` (4) a ordem auditoria → fecho →
+  reinício, `cartoesStatusPassivos` (2) a ausência de botões, e o E2E `modoBase`
+  cobre offline, o modal único, o selo automático e os cartões passivos.
+
 
 ### Adicionado — selo de geração da base
 

@@ -26,8 +26,10 @@ create_junction.bat
 # para a suíte ser hermética em qualquer clone/CI. Ver docs/GOVERNANCA.md § 6.
 !Inventariador-main/.env.test
 
-# Node dependencies — never commit
-node_modules/
+# Node dependencies — never commit. Sem a barra final o padrão apanha também o
+# link (symlink) node_modules criado nas worktrees; com `node_modules/` só o
+# diretório era ignorado e o link entrava num commit.
+node_modules
 
 # Artefactos locais de desenvolvimento — nunca versionar
 .tools/

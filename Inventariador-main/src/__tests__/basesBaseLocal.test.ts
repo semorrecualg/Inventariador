@@ -18,12 +18,14 @@ describe('placar das bases em BASE LOCAL', () => {
     expect(formatBasesLine(12636, { state: 'local', count: null })).toBe(
       'LOCAL 12636 · SUPABASE — · BASE LOCAL'
     );
-    expect(CLOUD_STATE_LABEL.local).toContain('BASE LOCAL');
+    // O rótulo é o da `main` («não consultada (base local)»).
+    expect(CLOUD_STATE_LABEL.local).toContain('base local');
   });
 
   it('o Gestor decide pelo modo antes de chamar a nuvem', () => {
     const ecra = ler('screens/DatabaseManagerScreen.tsx');
-    const portao = ecra.indexOf('if (!isOnlineDatabaseMode(getDatabaseMode()))');
+    // O portão da `main` também cobre a blindagem física (`|| blindado`).
+    const portao = ecra.indexOf('if (!isOnlineDatabaseMode(getDatabaseMode()) || blindado)');
     const chamada = ecra.indexOf('await countCloudAssets(');
 
     expect(portao).toBeGreaterThan(0);

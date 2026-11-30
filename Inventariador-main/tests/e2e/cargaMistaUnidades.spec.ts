@@ -137,9 +137,19 @@ const carregarPlanilha = async (page: Page) => {
     page.getByText(new RegExp(`${TOTAL_DE_LINHAS} ativos injetados com sucesso`))
   ).toBeVisible({ timeout: 60000 });
 
-  // Aviso de mudança para BASE LOCAL (só aparece quando o modo muda) — o
-  // botão chama-se «Confirmar» nesta versão.
-  await fecharAvisos(page);
+  // Aviso de mudança para BASE LOCAL (só aparece quando o modo muda). O botão
+  // já foi «OK» e hoje é «Confirmar». Espera-o aparecer — decidir num instante
+  // deixava a camada modal aberta e o toque seguinte ficava bloqueado.
+  await fecharAvisoBaseLocal(page);
+};
+
+/** Fecha o aviso «Operando na Base Local», esperando que ele monte/feche. */
+const fecharAvisoBaseLocal = async (page: Page) => {
+  const aviso = page.getByRole('heading', { name: /Operando na Base Local/i });
+  await aviso.waitFor({ state: 'visible', timeout: 10000 }).catch(() => undefined);
+  if (!(await aviso.isVisible().catch(() => false))) return;
+  await page.getByRole('button', { name: /^(OK|Confirmar)$/ }).first().click();
+  await aviso.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => undefined);
 };
 
 /** Abre o CONTRATO DE TRABALHO e confere filiais, contagens e total. */
