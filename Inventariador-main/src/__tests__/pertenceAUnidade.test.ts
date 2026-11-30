@@ -24,8 +24,11 @@ describe('pertenceAUnidade — a unidade é a filial, nunca o contrato', () => {
     expect(pertenceAUnidade(ativo({ filial: '010101_CICOPAL_GO' }), '010101 CICOPAL GO')).toBe(true);
   });
 
-  it('reconhece o ativo que só traz `_unitid`', () => {
-    expect(pertenceAUnidade(ativo({ filial: '', _unitid: '010101 CICOPAL GO' }), '010101 CICOPAL GO')).toBe(true);
+  it('só emite `UNIT_UNDEFINED` — nunca reconhece um ativo só pelo `_unitid`', () => {
+    // Depois do PR #265, `getAssetUnit` não lê `_unitid`: um ativo sem filial/
+    // UNIDADE* só tem o contrato, e o contrato não identifica uma unidade.
+    expect(pertenceAUnidade(ativo({ filial: '', _unitid: '010101 CICOPAL GO' }), '010101 CICOPAL GO')).toBe(false);
+    expect(pertenceAUnidade(ativo({ filial: '', unit_id: '010101 CICOPAL GO' }), '010101 CICOPAL GO')).toBe(false);
   });
 
   it('reconhece as grafias UNIDADE/UNIDADE_OPERACIONAL', () => {

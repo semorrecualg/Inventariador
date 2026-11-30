@@ -94,19 +94,22 @@ export function getAssetValueByPriority(asset: Asset | Record<string, unknown>, 
 }
 
 /**
- * Helper para extrair a unidade operacional de um ativo de forma soberana
+ * Extrai a unidade operacional de um ativo.
+ *
+ * Fonte canónica de unidade para todo o repo (PR #265):
+ *   - filial, UNIDADE_OPERACIONAL, UNIDADE e as grafias UNIDADE* — nunca o
+ *     `tenantid`, que é o CONTRATO e não identifica uma unidade.
+ *
+ * O `_unitid`/`unit_id` não entra: um ativo que só traz o contrato não
+ * pertence a qualquer unidade só por citar o contrato.
  */
 export function getAssetUnit(asset: Asset | Record<string, unknown>): string {
   if (!asset) return 'UNIT_UNDEFINED';
   const rawObj = asset as Record<string, unknown>;
   let unitName = '';
-  
+
   if (rawObj.filial) {
     unitName = String(rawObj.filial).trim();
-  } else if (rawObj._unitid) {
-    unitName = String(rawObj._unitid).trim();
-  } else if (rawObj.unit_id) {
-    unitName = String(rawObj.unit_id).trim();
   } else if (rawObj.UNIDADE_OPERACIONAL) {
     unitName = String(rawObj.UNIDADE_OPERACIONAL).trim();
   } else if (rawObj.unidade_operacional) {
@@ -128,12 +131,19 @@ export function getAssetUnit(asset: Asset | Record<string, unknown>): string {
 }
 
 /**
- * O ativo pertence à unidade em auditoria?
+ * A unidade operacional deste ativo.
  *
- * A unidade do ativo é a mesma que `getAssetUnit` extrai (filial/_unitid e as
- * grafias UNIDADE*). O `tenantid` é o CONTRATO e fica de fora: um ativo de
- * outra filial — ou sem filial — não pertence a esta unidade só por ser do
- * mesmo contrato.
+ * Canónica: a unidade é o que `getAssetUnit` extrai — filial, UNIDADE_* e as
+ * grafias de unidade. O `tenantid` é o CONTRATO e não entra na extração.
+ *
+ * Principio geral (repo todo):
+ *   - unidade ← `getAssetUnit(asset)`, nunca o `tenantid`;
+ *   - contrato ← `tenantid` / `GRUPO_EMPRESARIAL` — mesmo que `_unitid` estiver vazio;
+ *   - comparar unidade com unidade → `pertenceAUnidade`, nunca com `tenantid`.
+ *
+ * O `tenantid` é o CONTRATO — ex.: CICOPAL, GRUPOCISCO — e nunca identifica
+ * uma unidade. Um ativo com `tenantid: 'CICOPAL'` e `filial: '010101 CICOPAL GO'`
+ * é um registro do CONTRATO `CICOPAL` / UNIDADE `010101 CICOPAL GO` (PR #265).
  */
 export function pertenceAUnidade(
   asset: Asset | Record<string, unknown>,
@@ -148,6 +158,12 @@ export function pertenceAUnidade(
 
 /**
  * Normaliza um objeto ativo para o contrato unificado de campos GBR v2.6.
+ *
+ * O `tenantid` é SEMPRE o contrato — ex.: CICOPAL, GRUPOCISCO — e nunca uma
+ * unidade. A unidade (`filial`) é o que `getAssetUnit` / `pertenceAUnidade`
+ * extraem; o `_unitid` de um ativo não coincide com a unidade em
+ * comparações de unidade.
+ *
  * Mapeamentos prioritários:
  * - GRUPO_EMPRESARIAL, tenant_id, group_id -> tenantId
  * - filial, _unitid, unit_id, filial_id -> filial
