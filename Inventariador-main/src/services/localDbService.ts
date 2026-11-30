@@ -3,6 +3,7 @@ import { getCurrentTenantid } from '../utils/tenantAtual';
 import { isAdminEmail } from '../utils/authUtils';
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { pickAssetAddress } from '../utils/assetAddress';
+import { reporPontoMaisRecente } from '../utils/assetGps';
 import { isConferido, type MarcaDeConferencia } from '../utils/conferencia';
 import { normalizeFlag } from '../utils/normalize';
 import { Asset, UnitConfig, AuditLogEntry, User, InventoryCampaign, CampaignStatus } from '../types';
@@ -273,7 +274,28 @@ export const localDb = {
       await db.transaction('rw', [db.ativos, db.local_assets, db.audit_logs], async () => {
         // Bulk insert real dentro da transação única: um `bulkPut` por tabela em
         // vez de 3 `put` por item (antes eram 30 operações para um flush de 10).
-        const dexieAssets = bufferCopy.map(item => toDexieAsset(item.asset));
+        //
+        // O snapshot do buffer pode ser de minutos antes do flush, e o GPS é
+        // gravado FORA dele (`sqliteService.patchAsset`) assim que o sensor
+        // responde. Um `bulkPut` do snapshot reescrevia a linha inteira e
+        // apagava a coordenada que tinha acabado de ser lida — a ficha voltava
+        // a `LATITUDE ---` ao ser reaberta. Cada linha é lida antes do put e o
+        // ponto mais recente fica (`reporPontoMaisRecente`).
+        const dexieAssets: DexieAsset[] = [];
+        for (const item of bufferCopy) {
+          const snapshot = toDexieAsset(item.asset);
+          const chave = String(snapshot.primarykey || '');
+          const atual = chave && snapshot.tenantid !== undefined && snapshot.tenantid !== null
+            ? await db.ativos.get([String(snapshot.tenantid), chave])
+            : undefined;
+          if (!atual) {
+            dexieAssets.push(snapshot);
+            continue;
+          }
+          const linha = { ...atual, ...snapshot } as unknown as Record<string, unknown>;
+          Object.assign(linha, reporPontoMaisRecente(atual, snapshot));
+          dexieAssets.push(linha as unknown as DexieAsset);
+        }
         await db.ativos.bulkPut(dexieAssets);
         await db.local_assets.bulkPut(dexieAssets);
 

@@ -23,6 +23,8 @@ import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
 import { isAdminEmail } from '../utils/authUtils';
 import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
+import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
+import { classificarSessao, flagsDeAuthDoCliente, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { matchUnitKeys, normalizeKey } from '../utils/schema';
 import { advanceSyncCheckpoint, computeMaxUpdatedAt } from '../utils/syncCheckpoint';
 import { assetUuid } from './uuidV5';
@@ -67,6 +69,18 @@ export class SupabaseAuthException extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SupabaseAuthException';
+  }
+}
+
+/**
+ * O envio foi recusado porque este aparelho não tem sessão do Supabase. Sem
+ * token, o pedido chegaria como `anon` e o RLS responderia `42501 permission
+ * denied for table assets` — um erro que parecia falta de GRANT.
+ */
+export class SessaoNuvemAusenteError extends Error {
+  constructor(message: string = MENSAGEM_SESSAO_AUSENTE) {
+    super(message);
+    this.name = 'SessaoNuvemAusenteError';
   }
 }
 
@@ -466,20 +480,202 @@ function createSupabaseInterceptor(originalClient: any) {
 }
 
 // Blindagem de Instância (Failsafe Guard): Nunca exportamos nulo para evitar Cannot read properties of null (reading 'auth')
+//
+// As flags de autenticação NÃO dependem do modo de base: um cliente criado com
+// `persistSession: false` (o que acontecia ao arrancar em BASE LOCAL) guardava o
+// token da nuvem só em memória e o arranque/atualização seguinte ficava sem
+// sessão — os pedidos chegavam como `anon` (42501). Ver utils/sessaoNuvem.
+const authFlagsDoCliente = flagsDeAuthDoCliente({ temCredenciaisDoBuild: !isInternalMode });
+
 const rawSupabase = createClient(supabaseUrl, supabaseAnonKey, {
   db: {
     schema: supabaseSchema
   },
-  auth: {
-    autoRefreshToken: getDatabaseMode() !== 'INTERNAL',
-    persistSession: getDatabaseMode() !== 'INTERNAL',
-    detectSessionInUrl: getDatabaseMode() !== 'INTERNAL'
-  }
+  auth: authFlagsDoCliente
 });
 
 export const supabase = createSupabaseInterceptor(rawSupabase);
 
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+/**
+ * SESSÃO DA NUVEM — há um token do Supabase neste aparelho?
+ * ============================================================================
+ * O app aceita sessões sem token (login pelo Dexie/Barreira Local, biometria e
+ * os «fail-safe» de arranque que mantêm o utilizador na app quando a nuvem não
+ * responde). Nesse estado o supabase-js envia só a `apikey`, o PostgREST trata
+ * o pedido como `anon` e, com o RLS endurecido, `assets` responde
+ * `42501 permission denied` — que era lido como falta de GRANT.
+ *
+ * A leitura é local (o `getSession` lê o storage) e tem tecto: a fila chama
+ * isto uma vez por ciclo, no primeiro 42501, e nunca deixa a mensagem do cartão
+ * depender de uma resposta pendurada. Falha para `indeterminado`, nunca para
+ * uma excepção.
+ */
+/**
+ * SESSÃO ABERTA SÓ PARA O ENVIO EM MASSA (BASE LOCAL)
+ * ============================================================================
+ * O envio em massa do Gestor de Base abre a sessão no cliente partilhado
+ * (`estabelecerSessaoNuvem`). O supabase-js notifica todos os listeners com
+ * `SIGNED_IN` — inclusive o `onAuthStateChange` do App, que pode reprocessar o
+ * login, mudar o modo de base e disparar um pull.
+ *
+ * Enquanto esta marca estiver ativa, o App ignora os eventos de auth da nuvem.
+ * O Gestor liga-a antes de abrir a sessão e desliga-a depois de a encerrar.
+ */
+let sessaoDeEnvioEmMassaAtiva = false;
+
+export const marcarSessaoDeEnvioEmMassa = (ativa: boolean): void => {
+  sessaoDeEnvioEmMassaAtiva = ativa;
+};
+
+export const isSessaoDeEnvioEmMassa = (): boolean => sessaoDeEnvioEmMassaAtiva;
+
+/**
+ * Encerra a sessão aberta só para o envio em massa e limpa a marca sempre —
+ * mesmo se a saída da nuvem falhar ou ficar pendurada (tecto de 5 s).
+ */
+export const encerrarSessaoDeEnvioEmMassa = async (): Promise<void> => {
+  try {
+    const cliente = supabase as unknown as {
+      auth?: { signOut?: () => Promise<unknown> };
+    };
+    if (typeof cliente?.auth?.signOut === 'function') {
+      await comTecto(cliente.auth.signOut.call(cliente.auth), 5_000, 'saída da sessão do envio em massa');
+    }
+  } catch (err) {
+    logger.warn('>>> [Supabase] Não foi possível encerrar a sessão do envio em massa:', err);
+  } finally {
+    marcarSessaoDeEnvioEmMassa(false);
+  }
+};
+
+const SESSION_PROBE_TIMEOUT_MS = 2_000;
+
+export const estadoDaSessaoNuvem = async (): Promise<EstadoSessaoNuvem> => {
+  try {
+    const cliente = supabase as unknown as {
+      auth?: { getSession?: () => Promise<{ data?: { session?: { access_token?: string | null } | null } }> };
+    };
+    const getSession = cliente?.auth?.getSession;
+    if (typeof getSession !== 'function') return 'indeterminado';
+    const resultado = await comTecto(
+      getSession.call(cliente.auth),
+      SESSION_PROBE_TIMEOUT_MS,
+      'sessão da nuvem'
+    );
+    return classificarSessao(resultado?.data?.session);
+    // Nota: com as flags de `utils/sessaoNuvem.flagsDeAuthDoCliente` a sessão é
+    // persistida mesmo em BASE LOCAL, por isso este resultado sobrevive ao
+    // reinício da app e ao `getSession()` do arranque.
+  } catch {
+    return 'indeterminado';
+  }
+};
+
+/**
+ * ABRIR A SESSÃO DA NUVEM NO LOGIN LOCAL (Base Oficial, com rede)
+ * ============================================================================
+ * O login por credencial local (Dexie, «Barreira Local») autenticava sem token:
+ * todos os pedidos seguintes chegavam ao PostgREST como `anon`. Em Base Oficial
+ * com rede, a mesma credencial tem de abrir também a sessão do Supabase.
+ *
+ * Devolve `true` quando há sessão para o e-mail pedido no fim (já existente ou
+ * acabada de criar). Falha para `false` sem lançar: o login local continua a
+ * entrar (offline-first) e é o envio que recusa, com a ação certa
+ * (`garantirSessaoNuvemParaEnvio`).
+ */
+const LOGIN_SESSION_TIMEOUT_MS = 15_000;
+
+export const estabelecerSessaoNuvem = async (
+  email: string,
+  password?: string
+): Promise<boolean> => {
+  if (isInternalMode || !supabase) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  const alvo = String(email || '').trim().toLowerCase();
+  if (!alvo) return false;
+
+  const cliente = supabase as unknown as {
+    auth?: {
+      getSession?: () => Promise<{ data?: { session?: { access_token?: string | null; user?: { email?: string | null } | null } | null } }>;
+      signInWithPassword?: (credenciais: { email: string; password: string }) => Promise<{
+        data?: { session?: { access_token?: string | null } | null };
+        error?: { message?: string } | null;
+      }>;
+    };
+  };
+
+  const authClient = cliente?.auth;
+  const getSession = authClient?.getSession;
+  const signInWithPassword = authClient?.signInWithPassword;
+  if (!authClient || typeof getSession !== 'function') return false;
+
+  try {
+    // Já há sessão deste utilizador? Não vale a pena pedir outra ao GoTrue (e
+    // um login repetido invalida refresh tokens de outro separador).
+    const atual = await comTecto(
+      getSession.call(authClient),
+      3_000,
+      'sessão actual'
+    );
+    const sessaoAtual = atual?.data?.session;
+    if (
+      sessaoAtual?.access_token &&
+      String(sessaoAtual.user?.email || '').trim().toLowerCase() === alvo
+    ) {
+      return true;
+    }
+
+    if (!password || typeof signInWithPassword !== 'function') return false;
+    const entrada = await comTecto(
+      signInWithPassword.call(authClient, { email: alvo, password }),
+      LOGIN_SESSION_TIMEOUT_MS,
+      'entrada na nuvem'
+    );
+    if (entrada?.error) {
+      logger.warn(
+        `>>> [Supabase] Login local sem sessão da nuvem para ${alvo}: ${entrada.error.message || 'credencial recusada'}`
+      );
+      return false;
+    }
+    return Boolean(entrada?.data?.session?.access_token);
+  } catch (err) {
+    logger.warn('>>> [Supabase] Não foi possível abrir a sessão da nuvem no login local:', err);
+    return false;
+  }
+};
+
+/** Aviso único por episódio de sessão ausente (o ciclo tenta a cada 60 s). */
+let lastSessaoAusenteNotice: string | null = null;
+
+/**
+ * PORTÃO DE SESSÃO DO ENVIO
+ * ============================================================================
+ * Recusa o envio quando o pedido iria chegar como `anon`, com o texto que diz o
+ * que fazer. `indeterminado` (cliente stub, leitura sem resposta) deixa passar:
+ * o portão não pode bloquear o envio por não conseguir perguntar.
+ *
+ * Sem isto, cada ativo do ciclo recebia um 42501 e o operador lia «permission
+ * denied» como falta de permissão na nuvem (foi assim que o #236 abriu `assets`
+ * a `anon`).
+ */
+const announceSessaoAusenteOnce = (): void => {
+  if (lastSessaoAusenteNotice === MENSAGEM_SESSAO_AUSENTE) return;
+  lastSessaoAusenteNotice = MENSAGEM_SESSAO_AUSENTE;
+  logger.warn(`>>> [Supabase] ${MENSAGEM_SESSAO_AUSENTE}`);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gbr_cloud_push_blocked', {
+      detail: { message: MENSAGEM_SESSAO_AUSENTE }
+    }));
+  }
+};
+
+export const garantirSessaoNuvemParaEnvio = async (): Promise<void> => {
+  if (await estadoDaSessaoNuvem() !== 'ausente') return;
+  announceSessaoAusenteOnce();
+  throw new SessaoNuvemAusenteError();
+};
 
 /**
  * Realiza o logout completo do sistema, limpando sessões locais e da nuvem
@@ -991,19 +1187,6 @@ const BASE_GENERATION_TTL_MS = 60_000;
 // awaited antes do primeiro upsert). Esgotar o tempo é falha aberta.
 const BASE_GENERATION_READ_TIMEOUT_MS = 4_000;
 
-const comTecto = async <T>(promise: PromiseLike<T>, ms: number): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('tempo esgotado a ler o selo')), ms);
-      })
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-};
 let baseGenerationCache: { at: number; value: BaseGeneration | null } | null = null;
 let lastBaseGenerationReadWarn = '';
 let lastBaseGenerationNoticeKey: string | null = null;
@@ -1029,7 +1212,8 @@ export const lerGeracaoNuvem = async (): Promise<BaseGeneration | null> => {
         .select('generation, seq')
         .eq('id', 1)
         .maybeSingle() as unknown as PromiseLike<{ data: unknown; error: { message?: string } | null }>,
-      BASE_GENERATION_READ_TIMEOUT_MS
+      BASE_GENERATION_READ_TIMEOUT_MS,
+      'leitura do selo de geração'
     );
     if (error) throw new Error(error.message || 'erro de esquema');
     value = normalizarGeracao(data);
@@ -1445,6 +1629,11 @@ export const syncAssetsToCloud = async (
     return [];
   }
 
+  // SESSÃO DA NUVEM: sem token o pedido chega como `anon` e o RLS responde
+  // 42501 (ver utils/sessaoNuvem). Recusar aqui, com a ação certa, em vez de
+  // deixar o upsert falhar ativo a ativo com um erro que parecia GRANT.
+  await garantirSessaoNuvemParaEnvio();
+
   // SELO DE GERAÇÃO: sem isto, um aparelho com a base antiga repovoava a nuvem
   // reiniciada no primeiro sync. Falha aberta quando a nuvem não tem selo.
   await exigirGeracaoBaseCorrente();
@@ -1813,6 +2002,7 @@ export const syncAssetsToCloud = async (
 
   // Envio aceito: o episódio de bloqueio fecha e o próximo volta a avisar.
   lastCloudPushBlockedNoticeKey = null;
+  lastSessaoAusenteNotice = null;
   return successfullySyncedIds;
 };
 
@@ -1846,6 +2036,37 @@ export const syncAssetsToCloudAndMark = async (
 };
 
 /**
+ * Texto de um erro do PostgREST. O `HEAD` usado nas contagens pode ser recusado
+ * sem corpo (projeto pausado, gateway, RLS), e aí `error.message` vem vazio —
+ * o log mostrava só «Erro de esquema.» e não dizia o que corrigir. O código e o
+ * detalhe entram sempre que existam.
+ */
+/**
+ * A dica do PostgREST para um 42501 é «GRANT SELECT ON public.assets TO anon» —
+ * exatamente o que o endurecimento de RLS proíbe (`docs/SESSAO-ANON-42501.md`).
+ * Mostrá-la ao operador mandava-o reabrir a tabela a quem não tem sessão, em vez
+ * de o mandar entrar. As restantes dicas (coluna em falta, etc.) continuam a
+ * passar; só a que concede privilégios a `anon` é descartada.
+ */
+const dicaSegura = (hint?: string | null): string => {
+  const texto = String(hint || '').trim();
+  if (!texto || /\banon\b/i.test(texto)) return '';
+  return `dica: ${texto}`;
+};
+
+export const descreverErroNuvem = (
+  error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined
+): string => {
+  if (!error) return '';
+  return [
+    String(error.message || '').trim(),
+    error.code ? `código ${error.code}` : '',
+    error.details ? `detalhe: ${error.details}` : '',
+    dicaSegura(error.hint)
+  ].filter(Boolean).join(' · ');
+};
+
+/**
  * Placar do SRE: quantos registos existem HOJE na Nuvem (Supabase) para o
  * contrato ativo. É só leitura (`head: true`, `count: exact`) — não envia, não
  * altera e não apaga nada. Sem contrato, conta a tabela inteira (dono global).
@@ -1862,7 +2083,36 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
   if (tenant) query = query.eq('tenantid', tenant);
   const { count, error } = await query;
   if (error) {
-    throw new SupabaseNetworkException(`Falha ao contar a base da Nuvem: ${error.message || 'Erro de esquema.'}`);
+    let detalhe = descreverErroNuvem(error);
+    if (!detalhe) {
+      // Sem mensagem no HEAD, a mesma leitura por GET devolve o texto do erro
+      // (é a diferença entre «Erro de esquema.» e a causa real no log).
+      const sonda = tenant
+        ? await supabase.from('assets').select('id').eq('tenantid', tenant).limit(1)
+        : await supabase.from('assets').select('id').limit(1);
+      detalhe = descreverErroNuvem(sonda.error as typeof error);
+    }
+    // 42501 com o pedido a chegar como `anon` NÃO é falta de GRANT na nuvem: é
+    // este aparelho que não tem token (login local, biometria, Base Local). A
+    // leitura não acontece — mas a acção é entrar, nunca reabrir `assets` a
+    // `anon` (foi o erro do #236). Com sessão, o 42501 volta a ser uma recusa
+    // de privilégio da nuvem, e aí a dica do GRANT é a correcta.
+    const recusaDePrivilegio =
+      error.code === '42501' || /permission denied|row-level security/i.test(detalhe);
+    if (recusaDePrivilegio) {
+      const estado = await estadoDaSessaoNuvem();
+      if (estado === 'ausente') {
+        throw new SessaoNuvemAusenteError(
+          'Sem sessão da nuvem neste aparelho — o pedido chegou como anon. Entre com e-mail e senha para ler a Nuvem.'
+        );
+      }
+      throw new SupabaseNetworkException(
+        `Falha ao contar a base da Nuvem: ${mensagemDeRecusa42501(estado, detalhe)}`
+      );
+    }
+    throw new SupabaseNetworkException(
+      `Falha ao contar a base da Nuvem: ${detalhe || 'a nuvem recusou a leitura sem mensagem (verifique sessão, RLS da tabela assets e se o projeto Supabase está ativo).'}`
+    );
   }
   return count || 0;
 };
@@ -2671,6 +2921,41 @@ export interface FetchInventoryOptions {
  */
 const pendingPulls = new Map<string, Promise<{ assets: Asset[]; config: Partial<InventoryState> } | null>>();
 
+/**
+ * Tecto de um pull completo/delta de [contrato|filial].
+ *
+ * A paginação fala com a nuvem sem limite de tempo. Um pedido pendurado prendia
+ * quem o espera (o ecrã «SINCRONIZANDO BASE» ficava a rodar sem fim) e, pior,
+ * ficava no mapa de dedup: todos os pulls seguintes para o mesmo
+ * [contrato|filial] herdavam a mesma promessa morta. Com o tecto a promessa
+ * rejeita e sai do mapa — o chamador avisa o operador e pode tentar de novo.
+ * Um pull de 12.636 linhas a 1.000/página são 13 idas à rede; 2 minutos é
+ * folgado para uma filial e curto que baste para não parecer travado.
+ */
+const PULL_TOTAL_TIMEOUT_MS = 120_000;
+
+/**
+ * Tecto de UMA página do pull — e, ao contrário do tecto total, com abort REAL.
+ *
+ * O tecto do pull inteiro liberta quem espera, mas deixa o `fetch` da página
+ * pendurado no WebView: o socket fica aberto e o pedido seguinte herda a mesma
+ * ligação morta. Aqui o `AbortController` mata o pedido — a página que não
+ * responde em 25 s é abandonada, o pull rejeita com `TempoEsgotadoError` e o
+ * ecrã devolve o controlo ao operador.
+ */
+const PULL_PAGE_TIMEOUT_MS = 25_000;
+
+/**
+ * Tecto de páginas de um pull (200 × 1.000 = 200.000 linhas).
+ *
+ * Existe para o caso em que o servidor devolve sempre a mesma página (proxy ou
+ * pooler que ignora o `Range`, `max-rows` diferente do esperado): aí
+ * `pageData.length === PAGE_SIZE` para sempre e o `while` nunca terminava —
+ * o ecrã ficava a «baixar dados da nuvem» indefinidamente e a memória crescia
+ * sem fim.
+ */
+const PULL_MAX_PAGES = 200;
+
 export const fetchFullInventory = async (
   tenantid?: string | string[], 
   unitid?: string,
@@ -2688,7 +2973,13 @@ export const fetchFullInventory = async (
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user?.email) {
-        const profile = await ensureUserProfile(session.user.email, undefined, session.user.id);
+        // Resolver o perfil é uma ida à rede ANTES do tecto do pull: sem
+        // limite, uma sessão pendurada prendia o ecrã antes de começar.
+        const profile = await comTecto(
+          ensureUserProfile(session.user.email, undefined, session.user.id),
+          15_000,
+          'perfil do usuário (resolução do contrato)'
+        );
         if (profile) {
           resolvedTenantid = profile.tenantid || undefined;
           logger.info(`>>> [Supabase Param resolved] tenantid sanitizado de undefined para perfil real: ${JSON.stringify(resolvedTenantid)}`);
@@ -2717,7 +3008,11 @@ export const fetchFullInventory = async (
     return inFlight;
   }
 
-  const promise = fetchFullInventoryImpl(resolvedTenantid, unitid, onProgress, onComplete, options);
+  const promise = comTecto(
+    fetchFullInventoryImpl(resolvedTenantid, unitid, onProgress, onComplete, options),
+    PULL_TOTAL_TIMEOUT_MS,
+    'pull do contrato'
+  );
   pendingPulls.set(pullKey, promise);
   void promise
     .finally(() => {
@@ -2887,6 +3182,8 @@ const fetchFullInventoryImpl = async (
     const PAGE_SIZE = 1000;
     let from = 0;
     let hasMore = true;
+    let paginas = 0;
+    let primeiroIdAnterior: string | null = null;
 
     logger.info(`>>> [Supabase] Iniciando busca paginada de ativos...`);
 
@@ -2913,7 +3210,25 @@ const fetchFullInventoryImpl = async (
         q = q.gt('updated_at', options.since);
       }
 
-      const { data: pageData, error: assetsError } = await q;
+      // UMA PÁGINA COM TECTO E ABORT: página que não responde em
+      // `PULL_PAGE_TIMEOUT_MS` é abortada (o socket morre) e o pull rejeita —
+      // não fica nenhum pedido pendurado a segurar o ecrã.
+      const controladorPagina = new AbortController();
+      const timerPagina = setTimeout(() => controladorPagina.abort(), PULL_PAGE_TIMEOUT_MS);
+      let pageData: Record<string, unknown>[] | null = null;
+      let assetsError: { code?: string; message?: string } | null = null;
+      try {
+        const resposta = await q.abortSignal(controladorPagina.signal);
+        pageData = (resposta.data as Record<string, unknown>[] | null) ?? null;
+        assetsError = (resposta.error as { code?: string; message?: string } | null) ?? null;
+      } catch (erroPagina) {
+        if (controladorPagina.signal.aborted) {
+          throw new TempoEsgotadoError(`pull do contrato (página ${paginas + 1})`, PULL_PAGE_TIMEOUT_MS);
+        }
+        throw erroPagina;
+      } finally {
+        clearTimeout(timerPagina);
+      }
       
       if (assetsError) {
         logger.error(`[Supabase] Erro em fetchFullInventory (Paginação ${from}): ${assetsError.code} - ${assetsError.message}`, assetsError);
@@ -2921,6 +3236,19 @@ const fetchFullInventoryImpl = async (
       }
 
       if (pageData && pageData.length > 0) {
+        paginas += 1;
+        const primeiroId = String((pageData[0] as Record<string, unknown>).id ?? '');
+        // GUARDA DE PAGINAÇÃO: a mesma página duas vezes seguidas significa que
+        // o servidor ignorou o `Range` — sem esta paragem o `while` repetia a
+        // mesma descida para sempre.
+        if (primeiroId !== '' && primeiroId === primeiroIdAnterior) {
+          logger.error(`>>> [Supabase] Página repetida no pull (primeiro id ${primeiroId}). A encerrar a paginação para não repetir a mesma descida sem fim.`);
+          hasMore = false;
+        } else if (paginas >= PULL_MAX_PAGES) {
+          logger.error(`>>> [Supabase] Pull atingiu o tecto de ${PULL_MAX_PAGES} páginas (${assets.length} ativos). A encerrar a paginação; o que desceu fica gravado.`);
+          hasMore = false;
+        }
+        primeiroIdAnterior = primeiroId || primeiroIdAnterior;
         const mappedPage = pageData.map((a: Record<string, unknown>) => mapCloudAssetRow(a));
         
         assets = [...assets, ...mappedPage];

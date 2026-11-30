@@ -223,20 +223,23 @@ MAIN_MENU · MainMenu.tsx            ← entrada após a seleção de unidade (t
 retirada. A contagem de ativos por filial, a geocerca, a carga de base e a
 sincronização passaram para o `WorkContextSelector.tsx` (`/contexto`), que é a
 única porta de escolha da filial. A tool grid **AJUSTES · PAINEL** que vivia
-naquela tela deixou de existir; o **Painel Completo** continua a ser aberto
+naquela tela deixou de existir; o **Painel de Controle** continua a ser aberto
 pelo hub (`MAIN_MENU`).
 
-**Painel Completo como hub único (2026-11-20):** os antigos botões **DADOS** e
+**Guia «onde fica cada coisa» (item 7):** o overlay abre com um mini-mapa
+de 6 linhas (Gestor → secção Base; Filiais/Cargas/Licenças → Base; Campos/QR
+→ Configuração; Usuários → Acessos; Mapa → hub Auditoria Inteligente;
+Conciliação/Assinatura → hub). Só diz o sítio, sem botões; só na vista
+completa (admin). Travado em `src/__tests__/guiaOndeFica.test.tsx`.
+
+**Painel de Controle como hub único (2026-11-20):** os antigos botões **DADOS** e
 **AUDITORIA** saíram da tool grid. Os painéis **Gestão e Manutenção**
 (`isDataMenuOpen`, ADMIN) e **Auditoria e Concordância** (`isAuditMenuOpen`, TRILHA B)
-são abertos por dentro do **Painel Completo** (`isAdminMenuOpen`) e o «Voltar» de cada
+são abertos por dentro do **Painel de Controle** (`isAdminMenuOpen`) e o «Voltar» de cada
 um devolve ao hub. O botão PAINEL aparece para ADMIN e AUDITOR; os itens
 administrativos do hub ficam ocultos para quem não é administrador.
 
-**Uma porta para o Gestor de Base (2026-11-23):** o cartão **Banco de Dados** do
-hub é o caminho do menu para o `DATABASE_MANAGER`; dentro da **Gestão e
-Manutenção** o botão «ABRIR O GESTOR DE BASE» é um atalho para o mesmo ecrã, e
-não uma segunda implementação. Os contadores (base local, nuvem, espelhos,
+**Uma porta para o Gestor de Base (2026-11-23, direta desde 2026-11-29):** o botão **«ABRIR O GESTOR DE BASE»** é porta direta da GESTÃO DA BASE para o `DATABASE_MANAGER` (sem aninhar dentro da Gestão e Manutenção), e não uma segunda implementação. Os contadores (base local, nuvem, espelhos,
 `audit_logs`) existem só no Gestor; a Gestão e Manutenção trata de configuração e
 acções do utilizador.
 

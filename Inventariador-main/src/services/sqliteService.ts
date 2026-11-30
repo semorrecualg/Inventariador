@@ -8,11 +8,12 @@ import { NORMALIZE_ON_UPGRADE } from '../utils/normalize';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
-import { assetGpsPair } from '../utils/assetGps';
+import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
+import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -488,6 +489,10 @@ class InventoryDexieDatabase extends Dexie {
     // remoção da store. O par vive em `migrationEspelhoAssets` para o teste
     // exercitar a MESMA função que este upgrade corre.
     registarResgateEExtincaoDoEspelho(this);
+    // v12 — reparação ÚNICA da fila da conta 131105001: os ativos que a antiga
+    // regra fiscal carimbou como sincronizados sem envio voltam a pendentes,
+    // para subirem no ciclo seguinte sem nova carga da base.
+    registarReparacaoDaFilaContaFiscal(this);
   }
 }
 
@@ -1889,7 +1894,14 @@ export class SqliteService {
           id: primaryKeyVal,
           ...marcarAlteracaoLocal()
         } as DexieAsset;
-        
+
+        // O snapshot do campo é anterior ao flush; o GPS (patch directo, logo
+        // que o sensor responde) pode ter chegado depois. Escrever o snapshot
+        // inteiro apagava a coordenada — o ponto mais recente da linha fica.
+        if (existing) {
+          Object.assign(updatedItem, reporPontoMaisRecente(existing, asset));
+        }
+
         await db.ativos.put(updatedItem);
         await db.local_assets.put(updatedItem);
 

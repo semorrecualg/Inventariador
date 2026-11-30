@@ -17,6 +17,7 @@ import { marcarConferido } from '../utils/conferencia';
 import { reportRecnoConflictForAsset } from './recnoGuardService';
 import { entradaOutbox } from './syncOutbox';
 import type { RecnoCandidate } from '../utils/recnoGuard';
+import { limparLocalStoragePreservandoSessaoNuvem } from '../utils/sessaoNuvem';
 
 // Chaves base para o armazenamento
 const BASE_ASSETS_KEY = 'inventory_assets_v24';
@@ -685,7 +686,13 @@ export const saveInventory = async (data: InventoryState, dirtyAssets?: Asset[],
 const descartarCachesIlegiveis = async (tipo: 'config' | 'ativos'): Promise<null> => {
   logger.error(`>>> [Criptografia/Failsafe] Chave inválida ou dados corrompidos na decriptografia de ${tipo}. Limpando cache e forçando re-sync...`);
   try {
-    localStorage.clear();
+    // Purga de cache, não de conta: a sessão da nuvem (`sb-*-auth-token`)
+    // sobrevive — perdê-la aqui fazia o envio voltar como `anon` (42501) a
+    // seguir a uma atualização.
+    const preservadas = limparLocalStoragePreservandoSessaoNuvem();
+    if (preservadas.length) {
+      logger.info(`>>> [Criptografia/Failsafe] Sessão da nuvem preservada na purga: ${preservadas.join(', ')}`);
+    }
     sessionStorage.clear();
     await localforage.clear();
   } catch (clearErr) {

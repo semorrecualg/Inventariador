@@ -9,7 +9,7 @@ import { startSecurityMonitor, checkRuntimeIntegrity } from './services/security
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
 import { getAssetUnit, normalizeKey } from './utils/schema';
-import { effectiveAssetAddress, rotuloDePara } from './utils/assetAddress';
+import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
@@ -28,9 +28,12 @@ import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/confere
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
 import { preservarGpsMaisRecente } from './utils/assetGps';
+import { comTecto, TempoEsgotadoError } from './utils/comTecto';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
 import { isUnitInScope } from './utils/unitScope';
+import { limparLocalStoragePreservandoSessaoNuvem, MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
+import { useSyncStore } from './stores/syncStore';
 import { normalizeSearchFilters } from './utils/consultationFilters';
 import { isAdminUser, userHasPermission } from './services/rbacService';
 import { contarAuditoriaPendente } from './services/auditoriaNuvem';
@@ -72,7 +75,7 @@ import Labeling from './components/Labeling';
 import GPSComplianceGuard from './components/GPSComplianceGuard';
 import Signature from './components/Signature';
 import localforage from 'localforage';
-import { getCurrentLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { deveRastrearGpsContinuo, getCurrentLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
 import AddressSelector from './components/AddressSelector';
 const Dashboard = React.lazy(() => import('./components/Dashboard'));
 import UserManagement from './components/UserManagement';
@@ -121,6 +124,7 @@ import ThemePalette from './components/ThemePalette';
 import AssetPrintView from './components/AssetPrintView';
 import SyncManager from './components/SyncManager';
 import SyncBadge from './components/SyncBadge';
+import NuvemPendentesCard from './components/NuvemPendentesCard';
 import UnitConfigurator from './components/UnitConfigurator';
 import StressTestManager from './components/StressTestManager';
 
@@ -145,7 +149,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, isSessaoDeEnvioEmMassa } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -926,10 +930,20 @@ useEffect(() => {
   const [unitConfigs, setUnitConfigs] = useState<UnitConfig[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const isSyncingRef = useRef(false);
+  // ETAPA VISÍVEL DA SINCRONIZAÇÃO: o ecrã de «SINCRONIZANDO BASE» dizia
+  // sempre a mesma frase, mesmo com o sync parado numa página da nuvem. Estes
+  // estados dizem em que passo está, há quanto tempo e quantos ativos já
+  // desceram — a foto do ecrã passa a diagnosticar em vez de só tapar.
+  const [syncEtapa, setSyncEtapa] = useState<string>('');
+  const [syncIniciadoEm, setSyncIniciadoEm] = useState<number | null>(null);
+  const [syncAtivosBaixados, setSyncAtivosBaixados] = useState<number>(0);
+  const [syncDecorridoS, setSyncDecorridoS] = useState<number>(0);
   const [isCloudUpdatePending, setIsCloudUpdatePending] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [lastLocalSave, setLastLocalSave] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  // Os cartões pendentes leem daqui se o aparelho está sem sessão da nuvem.
+  const setSessaoNuvemAusente = useSyncStore((estado) => estado.setSessaoNuvemAusente);
   const [lastQueryLog, setLastQueryLog] = useState<string | null>(null);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [sqliteOperationalUnits, setSqliteOperationalUnits] = useState<Array<{ filial: string; displayName: string; total: number; checked: number; tenantid: string }>>([]);
@@ -1354,16 +1368,25 @@ useEffect(() => {
   useBackgroundSyncTimer(user);
 
   // Rastreamento Autônomo v24.50
+  //
+  // O watch corre SÓ enquanto o ecrã aberto é de conferência — os que gravam
+  // `latitude`/`longitude` no ativo (ver `deveRastrearGpsContinuo`). Ligado o
+  // dia inteiro gastava bateria sem nada a carimbar.
+  //
+  // Antes disto o efeito estava invertido (`if (!isFieldMode) start()` com
+  // `else stop()`): o watch morria exactamente no Modo de Campo, quando o
+  // auditor está a inventariar. Sem posição em cache, cada conferência dependia
+  // de uma leitura fria do sensor, que em recinto fechado não fecha dentro dos
+  // 10 s nativo / 5 s web e devolvia `null` — o ativo era gravado sem
+  // `latitude`/`longitude`.
+  const inventariandoAgora = deveRastrearGpsContinuo(screen);
   useEffect(() => {
-    if (!isFieldMode) {
-      startAutonomousTracking();
-    } else {
-      stopAutonomousTracking();
-    }
+    if (!inventariandoAgora) return;
+    startAutonomousTracking();
     return () => {
       void stopAutonomousTracking();
     };
-  }, [isFieldMode]);
+  }, [inventariandoAgora]);
 
 
   // Monitor de Segurança e Integridade (Blindagem Técnica)
@@ -1878,10 +1901,13 @@ useEffect(() => {
       const message = detail?.message || 'Envio à nuvem bloqueado: a base local tem cópias repetidas.';
       // Mesmo aviso repetido não volta a mexer no estado.
       setSyncError(prev => (prev === message ? prev : message));
+      // Sem sessão da nuvem os pendentes passam a «à espera de sessão» nos
+      // cartões (utils/sessaoNuvem). Outros bloqueios não mexem neste estado.
+      if (message === MENSAGEM_SESSAO_AUSENTE) setSessaoNuvemAusente(true);
     };
     window.addEventListener('gbr_cloud_push_blocked', handleCloudPushBlocked);
     return () => window.removeEventListener('gbr_cloud_push_blocked', handleCloudPushBlocked);
-  }, []);
+  }, [setSessaoNuvemAusente]);
 
   // SELO DE GERAÇÃO (utils/baseGeneration): a nuvem foi reiniciada e este
   // aparelho ainda tem a base antiga. O envio é recusado antes de qualquer
@@ -1904,6 +1930,30 @@ useEffect(() => {
     window.addEventListener('gbr_base_generation_adopted', handleBaseGenerationAdopted);
     return () => window.removeEventListener('gbr_base_generation_adopted', handleBaseGenerationAdopted);
   }, []);
+
+  // A espera de sessão termina quando deixa de haver erro de sincronização
+  // (login novo que abriu sessão, ciclo aceite): o cartão volta ao selo normal.
+  useEffect(() => {
+    if (!syncError) setSessaoNuvemAusente(false);
+  }, [syncError, setSessaoNuvemAusente]);
+
+  // REENTRADA NA NUVEM a partir do aviso da barra de sincronização: fecha a
+  // sessão (se existir), limpa o contexto local e devolve o operador ao
+  // formulário de entrada — o login volta a abrir a sessão do Supabase.
+  const reautenticarNaNuvem = useCallback(async () => {
+    try {
+      if (supabase) await supabase.auth.signOut();
+    } catch (err) {
+      logger.warn('[App] Reautenticação: falha ao fechar a sessão da nuvem:', err);
+    }
+    sessionStorage.removeItem('app_current_user');
+    clearPersistedSession();
+    clearTenantContext();
+    setSyncError(null);
+    setSessaoNuvemAusente(false);
+    setUser(null);
+    setHistory([AppScreen.LOGIN]);
+  }, [setHistory, setSessaoNuvemAusente]);
 
   useEffect(() => {
     // Check inicial
@@ -2647,7 +2697,7 @@ useEffect(() => {
       // filial acontece ANTES de existir unidade selecionada. Sem esta exceção
       // o guard devolvia o dono para a Unidade Operacional e a tela nunca abria.
       AppScreen.USER_MANAGEMENT,
-      // Telas de GOVERNAÇA abertas pelo PAINEL COMPLETO do hub: não leem
+      // Telas de GOVERNAÇA abertas pelo PAINEL DE CONTROLE do hub: não leem
       // `selectedUnit` e já são protegidas por RBAC na renderização. Sem a
       // exceção o guard rebatia o clique em "Configurar QR Code" (e nos
       // demais) para a Unidade Operacional — a tela nunca abria.
@@ -2782,35 +2832,46 @@ useEffect(() => {
     if (isSyncing || isSyncingRef.current) return;
     isSyncingRef.current = true;
 
+    // SELO DE REENTRÂNCIA: TODA a saída tem de o devolver. Antes, os `return`
+    // antecipados (sistema blindado, modo interno, offline, login, sem sessão,
+    // escopo sem filial) deixavam o selo em `true` para o resto da sessão: a
+    // partir daí NENHUMA sincronização voltava a correr — e o ecrã podia ficar
+    // em «SINCRONIZANDO BASE» sem nada estar a decorrer. `abortarSync` é a
+    // única porta de saída antecipada.
+    const abortarSync = (motivo: string) => {
+      logger.info(motivo);
+      isSyncingRef.current = false;
+    };
+
     const mode = explicitMode || databaseMode;
     const isDbLocked = isSystemLocked();
 
     if (isDbLocked) {
-      logger.info('>>> [Sync] Sincronização abortada: O sistema está no modo de Blindagem Física (is_system_locked: true). Nenhuma sincronização na rede ocorrerá.');
+      abortarSync('>>> [Sync] Sincronização abortada: O sistema está no modo de Blindagem Física (is_system_locked: true). Nenhuma sincronização na rede ocorrerá.');
       return;
     }
     
     // BLINDAGEM TOTAL: Se o modo for INTERNAL ou isInternalMode for true, não permite nenhuma chamada de rede
     if (mode === DatabaseMode.INTERNAL || isInternalMode) {
-      logger.info('>>> [Sync] Sincronização abortada: Modo INTERNO (Mobile Puro) ativo.');
+      abortarSync('>>> [Sync] Sincronização abortada: Modo INTERNO (Mobile Puro) ativo.');
       return;
     }
 
     // GUARD: Check if online
     if (!navigator.onLine) {
-      logger.info('Sincronização ignorada: Dispositivo offline.');
+      abortarSync('Sincronização ignorada: Dispositivo offline.');
       return;
     }
 
     // GUARD: Check if on login screen (unless explicitTenantid is provided)
     if (screen === AppScreen.LOGIN && !explicitTenantid) {
-      logger.info('Sincronização ignorada: Usuário na tela de login.');
+      abortarSync('Sincronização ignorada: Usuário na tela de login.');
       return;
     }
 
     // GUARD: Check if user is logged in (unless explicitTenantid is provided, which happens during login/auth check)
     if (!user && !explicitTenantid) {
-      logger.info('Sincronização ignorada: Usuário não autenticado.');
+      abortarSync('Sincronização ignorada: Usuário não autenticado.');
       return;
     }
     
@@ -2842,6 +2903,9 @@ useEffect(() => {
       } finally {
         setIsSyncing(false);
       }
+      // Esta saída também é antecipada: sem devolver o selo, o perfil
+      // MOBILE_SINGLE ficava sem nenhuma sincronização no resto da sessão.
+      isSyncingRef.current = false;
       return;
     }
     
@@ -2862,25 +2926,33 @@ useEffect(() => {
       lastCtx: readLastWorkContext()
     });
     if (escopoPull.type === 'blocked') {
-      logger.warn('>>> [Sync] Contrato sem filial resolvida: o contrato inteiro NÃO é baixado. A filial é escolhida no CONTRATO DE TRABALHO.');
+      abortarSync('>>> [Sync] Contrato sem filial resolvida: o contrato inteiro NÃO é baixado. A filial é escolhida no CONTRATO DE TRABALHO.');
       return;
     }
     const unitDoPull = escopoPull.type === 'unit' ? escopoPull.unit : explicitUnitId;
 
     setIsSyncing(true);
     setIsCloudUpdatePending(false); // Reset pending flag immediately
+    setSyncIniciadoEm(Date.now());
+    setSyncAtivosBaixados(0);
+    setSyncEtapa('A preparar a sincronização…');
     try {
       // 1. REGRA DE OURO: SINCRONISMO DE SAÍDA PRIMEIRO (AUDITOR -> SERVIDOR)
       // Tentamos enviar as alterações locais, mas não bloqueamos o pull se falhar
       // Isso resolve casos de RLS ou conflitos que impedem o push mas permitem o pull
       try {
-        await pushLocalChanges(true); 
-        await processSyncQueue();
+        setSyncEtapa('A enviar as alterações deste aparelho…');
+        // O envio e a fila de fotos falam com a nuvem e com o nativo: sem tecto,
+        // um pedido pendurado prendia o ecrã «SINCRONIZANDO BASE» antes de o
+        // pull sequer começar. Esgotado o tempo, o pull segue — é ele que
+        // interessa ao operador.
+        await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
+        await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
         logger.warn('[Sync] Falha ao enviar alterações locais antes do pull. Continuando pull para restaurar integridade...', pushErr);
       }
       
-      const pendingItems = await getPendingSyncItems();
+      const pendingItems = await comTecto(getPendingSyncItems(), 15_000, 'fila de fotos').catch(() => []);
       setPendingPhotosCount(pendingItems.length);
 
       // 2. SINCRONISMO DE ENTRADA (SERVIDOR -> AUDITOR)
@@ -2930,10 +3002,15 @@ useEffect(() => {
       if (incremental) {
         logger.info(`>>> [Sync] Delta ativo para ${ckKey} (checkpoint ${String(since)}). Baixando apenas o que mudou desde o último pull (Etapa 5b).`);
       }
-      const cloudData = await fetchFullInventory(tenantid, unitDoPull, undefined, undefined, {
-        since,
-        trackCheckpoint: true
-      });
+      setSyncEtapa(`A ler a nuvem${unitDoPull ? ` (filial ${unitDoPull})` : ''}…`);
+      const cloudData = await fetchFullInventory(
+        tenantid,
+        unitDoPull,
+        baixados => setSyncAtivosBaixados(baixados),
+        undefined,
+        { since, trackCheckpoint: true }
+      );
+      setSyncEtapa('A gravar a base no aparelho…');
       const syncTimestamp = new Date().toISOString();
 
       logger.info(`>>> [Sync] Dados recebidos da nuvem: ${cloudData?.assets?.length || 0} ativos.`);
@@ -3006,8 +3083,15 @@ useEffect(() => {
               lastUpdated: syncTimestamp
             };
             saveInventory(newState, undefined, false, true).catch(e => logger.error('Erro ao salvar inventário sincronizado:', e));
-            // As linhas dos espelhos já estão gravadas pelo download; só a
-            // decisão local precisa de uma escrita (e é um punhado de linhas).
+            // O pull só lê: as linhas do delta têm de ser gravadas aqui, com o
+            // selo do download. Sem isto o checkpoint avançava e elas não
+            // voltavam nunca (o delta seguinte já as considerava vistas).
+            if (cloudAssets.length > 0) {
+              sqliteService.persistAssetsBatch(cloudAssets as unknown as Record<string, unknown>[])
+                .catch(e => logger.error('Erro ao gravar o delta do pull:', e));
+            }
+            // A decisão local precisa de uma escrita própria (é um punhado de
+            // linhas), por cima das que acabaram de ser gravadas.
             if (decisaoLocal.length > 0) {
               sqliteService.persistAssetsBatch(decisaoLocal as unknown as Record<string, unknown>[])
                 .catch(e => logger.error('Erro ao regravar a decisão local do delta:', e));
@@ -3139,6 +3223,12 @@ useEffect(() => {
               }
             })
             .catch(e => logger.error('Erro ao salvar inventário sincronizado:', e));
+          // O pull só lê: a base que desceu grava-se aqui, uma vez, com o selo
+          // que `mapCloudAssetRow` não produz (`_is_synced: 1`).
+          if (cloudAssets.length > 0) {
+            sqliteService.persistAssetsBatch(cloudAssets as unknown as Record<string, unknown>[])
+              .catch(e => logger.error('Erro ao gravar a base do pull:', e));
+          }
           // Uma escrita só, e só das linhas com decisão local.
           if (decisaoLocal.length > 0) {
             sqliteService.persistAssetsBatch(decisaoLocal as unknown as Record<string, unknown>[])
@@ -3184,6 +3274,20 @@ useEffect(() => {
         }
       }
     } catch (error) {
+      // TECTO ESGOTADO: a nuvem não respondeu no tempo previsto. Não é uma
+      // falha de dados e NÃO se troca de modo por isto: a base que está no
+      // aparelho mantém-se intacta e o operador pode tentar de novo.
+      if (error instanceof TempoEsgotadoError) {
+        logger.error(`>>> [Sync] ${error.message}. Base local preservada; nada foi apagado.`);
+        setSyncError('A nuvem não respondeu a tempo. A base local mantém-se — toque em SINCRONIZAR para tentar novamente.');
+        setModalConfig({
+          isOpen: true,
+          title: 'Sincronização sem resposta',
+          message: 'A nuvem não respondeu dentro do tempo previsto. Nada foi apagado: a base que já está no aparelho continua disponível. Verifique a ligação e toque em SINCRONIZAR para tentar novamente.',
+          type: 'warning'
+        });
+        return;
+      }
       const err = error as Record<string, unknown>;
       logger.error('>>> [Sync] Erro ao sincronizar da nuvem:', error);
       const errMsg = String(err?.message || error || '').toLowerCase();
@@ -3231,8 +3335,69 @@ useEffect(() => {
     } finally {
       isSyncingRef.current = false;
       setIsSyncing(false);
+      setSyncIniciadoEm(null);
+      setSyncEtapa('');
     }
   }, [databaseMode, screen, isSyncing, pushLocalChanges, user]);
+
+  // VIGIA DO ECRÃ DE SINCRONIZAÇÃO — a última linha de defesa.
+  // Os passos que falam com a nuvem têm tecto de tempo (`comTecto`), mas o
+  // overlay não pode depender de cada um deles: se algo ficar pendurado, o
+  // operador fica com o ecrã tapado e sem saber porquê. Ao fim de 3 minutos o
+  // ecrã liberta-se, diz o que aconteceu e a base local fica como está.
+  useEffect(() => {
+    if (!isSyncing) return;
+    const VIGIA_MS = 3 * 60_000;
+    const vigia = setTimeout(() => {
+      logger.warn('>>> [Sync] Vigia: 3 minutos com o ecrã de sincronização aberto. Liberando o ecrã; a base local mantém-se.');
+      isSyncingRef.current = false;
+      setIsSyncing(false);
+      setSyncIniciadoEm(null);
+      setSyncEtapa('');
+      setSyncError('A sincronização excedeu 3 minutos e foi interrompida. A base local mantém-se.');
+      setModalConfig({
+        isOpen: true,
+        title: 'Sincronização interrompida',
+        message: 'A sincronização demorou mais de 3 minutos e foi interrompida para devolver o controlo. Nada foi apagado: a base que já está no aparelho continua disponível. Verifique a ligação e tente SINCRONIZAR novamente.',
+        type: 'warning'
+      });
+    }, VIGIA_MS);
+    return () => clearTimeout(vigia);
+  }, [isSyncing]);
+
+  // RELÓGIO DO ECRÃ DE SINCRONIZAÇÃO — o operador vê o tempo a passar e o
+  // passo em que o sync está. Sem isto, «BAIXANDO DADOS DA NUVEM» era
+  // indistinguível de um ecrã parado.
+  useEffect(() => {
+    if (!isSyncing || !syncIniciadoEm) {
+      setSyncDecorridoS(0);
+      return;
+    }
+    const decorrido = () => Math.max(0, Math.floor((Date.now() - syncIniciadoEm) / 1000));
+    setSyncDecorridoS(decorrido());
+    const tique = setInterval(() => setSyncDecorridoS(decorrido()), 1000);
+    return () => clearInterval(tique);
+  }, [isSyncing, syncIniciadoEm]);
+
+  // SAÍDA À MÃO DO ECRÃ DE SINCRONIZAÇÃO — a rede pode ser pior do que
+  // qualquer tecto prevê. Ao fim de alguns segundos o operador tem um botão
+  // real: a descarga é adiada, NADA é apagado e o Inventário abre com a base
+  // que já está gravada no aparelho. O pull que ficou a correr continua e, se
+  // chegar ao fim, os dados entram na mesma.
+  const handleContinuarSemNuvem = useCallback(() => {
+    logger.warn('>>> [Sync] Operador escolheu continuar com a base do aparelho com o ecrã de sincronização aberto.');
+    isSyncingRef.current = false;
+    setIsSyncing(false);
+    setSyncIniciadoEm(null);
+    setSyncEtapa('');
+    setSyncError('Descarga da nuvem adiada. A base do aparelho mantém-se.');
+    setModalConfig({
+      isOpen: true,
+      title: 'A continuar com a base do aparelho',
+      message: 'Nada foi apagado. A descarga da nuvem foi adiada e o Inventário abre com a base que já está gravada neste aparelho. Quando a ligação estiver melhor, toque em SINCRONIZAR para voltar a tentar.',
+      type: 'warning'
+    });
+  }, []);
 
   // Contrato ativo dos canais de tempo real: só muda quando muda o contrato,
   // para o canal não ser desligado e religado a cada sincronização.
@@ -3762,18 +3927,21 @@ useEffect(() => {
             // ETAPA 5a: marca o filtro EFETIVO (perfil ou última escolha) para o
             // dedup casar exatamente com o que foi baixado.
             markPullCompleted(user?.tenantid, bootFilial);
+            // O PULL SÓ LÊ: `fetchFullInventory` não escreve no Dexie. Quem
+            // grava a base no aparelho é este passo, com o selo do download —
+            // a premissa antiga («o download já gravou») deixava as linhas só
+            // em memória, e o blob só entra quando o cache está vazio.
+            const baixados = (cloudData.assets as Asset[]).map(a => ({ ...a, _is_synced: 1 }));
+            await sqliteService.persistAssetsBatch(baixados as unknown as Record<string, unknown>[]);
             const newState: InventoryState = {
               ...inventoryRef.current,
               ...cloudData.config,
-              assets: cloudData.assets,
+              assets: baixados,
               status: DatabaseStatus.LOADED,
               lastUpdated: new Date().toISOString()
             };
             setInventory(newState);
-            // SÓ CONFIGURAÇÃO: `fetchFullInventory` já gravou estas linhas com
-            // `markSynced: true`. Regravá-las aqui (sem lista) devolvia o selo
-            // `_is_synced` a 0, porque `mapCloudAssetRow` não o produz e o
-            // `mapAssetToDexie` só o mantém quando a linha o traz.
+            // SÓ CONFIGURAÇÃO: as linhas foram gravadas acima, com o selo.
             await saveInventory(newState, undefined, false, true);
             savedInventory = newState;
             setLastSyncTime(new Date().toISOString());
@@ -3841,16 +4009,18 @@ useEffect(() => {
 
                 if (isLocalEmptySec && cloudData.assets && cloudData.assets.length > 0 && !justClearedSec) {
                   logger.info('Base local vazia detectada em verificação secundária. Sincronizando com a nuvem...');
+                  const baixados = (cloudData.assets as Asset[]).map(a => ({ ...a, _is_synced: 1 }));
                   const newState: InventoryState = {
                     ...inventoryRef.current,
                     ...cloudData.config,
-                    assets: cloudData.assets,
+                    assets: baixados,
                     status: DatabaseStatus.LOADED,
                     lastUpdated: new Date().toISOString()
                   };
+                  // Mesmo caso do arranque principal: o pull só lê, por isso as
+                  // linhas são gravadas antes do save, com o selo do download.
+                  await sqliteService.persistAssetsBatch(baixados as unknown as Record<string, unknown>[]);
                   setInventory(newState);
-                  // Mesmo caso do arranque principal: o download já gravou a
-                  // base com o selo; aqui só falta a configuração.
                   await saveInventory(newState, undefined, false, true);
                   setLastSyncTime(new Date().toISOString());
                   setRecoverySource('CLOUD');
@@ -4615,7 +4785,7 @@ useEffect(() => {
   // pelo admin/master). Reavalia aqui porque o mapa de liberação pode ficar
   // completo só depois da carga da filial.
   const handleHubNavigate = useCallback((target: AppScreen, params?: NavigationParams) => {
-    // Atalho "Novo usuário" do PAINEL COMPLETO: abre o cadastro já no formulário.
+    // Atalho "Novo usuário" do PAINEL DE CONTROLE: abre o cadastro já no formulário.
     // Qualquer outra entrada em Acessos chega com o formulário fechado.
     if (target === AppScreen.USER_MANAGEMENT) setOpenAddUserOnEntry(!!params?.openAddUser);
     if (target === AppScreen.ADDRESS_SELECTION && selectedUnit) {
@@ -5007,6 +5177,14 @@ useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
       logger.info('[App] Evento de Autenticação Supabase:', event, session?.user?.email);
 
+      // Envio em massa da BASE LOCAL: a sessão aberta pelo Gestor serve só
+      // para subir a base. O login, o modo e o pull deste App não podem ser
+      // reprocessados por esses eventos (o Gestor encerra a sessão no fim).
+      if (isSessaoDeEnvioEmMassa()) {
+        logger.info('[Supabase Auth Listener] Evento da sessão de envio em massa ignorado:', event);
+        return;
+      }
+
       // PASSWORD_RECOVERY: o link do e-mail abriu uma sessão temporária. Login
       // suspenso até a senha nova ser definida no ecrã de recuperação.
       if (event === 'PASSWORD_RECOVERY') {
@@ -5270,12 +5448,15 @@ useEffect(() => {
         logger.info(`>>> [ModeSwitch] Nenhum dado local para ${mode}. Iniciando base limpa.`);
         const cleanState = getInitialInventoryState(mode);
         setInventory(cleanState);
-        
-        // Se mudou para modo nuvem e está vazio, tenta sincronizar (apenas se houver usuário)
-        if (mode.startsWith('SUPABASE') && user) {
-          logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. Iniciando sincronização automática...`);
-          await syncFromCloud(undefined, mode);
-        }
+      }
+
+      // TROCA PARA A OFICIAL SOBE SOZINHA: o pendente feito em Base Local vive
+      // nas mesmas tabelas do aparelho, por isso a troca dispara o envio sem o
+      // operador ter de adivinhar onde carregar. Se faltar rede, sessão ou
+      // filial, o `syncFromCloud` aborta e o cartão «Enviar» mostra o motivo.
+      if (mode.startsWith('SUPABASE') && user) {
+        logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. A enviar os pendentes da Base Local...`);
+        await syncFromCloud(undefined, mode);
       }
       
       setModalConfig({
@@ -5395,7 +5576,7 @@ useEffect(() => {
     setModalConfig({
       isOpen: true,
       title: `Trocar para ${destino}?`,
-      message: `As bases são independentes: o progresso da ${atual} fica salvo e não é enviado automaticamente para a ${destino}. ` +
+      message: `O trabalho da ${atual} fica guardado neste aparelho e sobe para a ${destino} ao sincronizar (cartão «Enviar» / sincronização automática). ` +
         (precisaAutenticar
           ? 'Na Base Oficial os dados vêm da nuvem e exigem sessão autenticada no Supabase — se ainda não autenticou, você verá a base vazia até fazer login. '
           : 'A Base Local mostra apenas os ativos gravados neste dispositivo. ') +
@@ -5630,6 +5811,17 @@ useEffect(() => {
     }
     updates._auditor = user?.name || user?.username || user?.email || 'SISTEMA';
     updates._origemTransacao = origin; // Aplica o código fixo
+
+    // O LOCAL DA CONFERÊNCIA NÃO PODE FICAR SÓ NO HISTÓRICO
+    // O `targetLoc` acima já alimentava a linha de auditoria; o registo ficava
+    // sem `_localMaster` quando a conferência chegava pela ficha do ativo (o
+    // inventário e o lote escrevem-no no próprio patch). Resultado: data,
+    // auditor e TAG preenchidos, «LOCAL ONDE FOI ENCONTRADO» vazio. Regra única
+    // em `localDaConferencia`, que nunca reescreve um local já registado.
+    if (isConferido(updates)) {
+      const localAuditado = localDaConferencia(updates, targetLoc);
+      if (localAuditado) updates._localMaster = localAuditado;
+    }
     
     // Garantir que tenant e unit estão definidos de forma dinâmica
     if (!updates.tenantid) {
@@ -7273,7 +7465,7 @@ useEffect(() => {
     return finalResult;
   }, [inventory.companies, inventory.assets, inventory.databaseMode, user, currentTenantid, campaigns, activeCampaignUnits, recordedCampaignUnits, unitConfigs, isImportingBatchState, databaseMode, sqliteOperationalUnits, cloudUnitNames, cloudUnitNamesScope]);
 
-  // DIAGNÓSTICO DE ACESSO (PAINEL COMPLETO): tudo o que o ecrã mostra é decidido
+  // DIAGNÓSTICO DE ACESSO (PAINEL DE CONTROLE): tudo o que o ecrã mostra é decidido
   // em `utils/accessDiagnostics.ts`; aqui só se recolhem os sinais que o App já
   // tem em memória — e a chave de sessão do aparelho, que revela se recarregar
   // volta ao login.
@@ -7581,8 +7773,14 @@ useEffect(() => {
               logger.info(">>> [SRE Failsafe] Forçando expurgo físico emergencial por travamento de boot...");
               try {
                 // 1. Limpa todas as instâncias de fallback e chaves do localforage/localStorage/sessionStorage
+                //    A sessão da nuvem (`sb-*-auth-token`) fica: a purga é de
+                //    cache, não de conta. Sem isso, reiniciar depois de uma
+                //    atualização obrigava a entrar outra vez na nuvem.
                 await localforage.clear().catch(() => {});
-                localStorage.clear();
+                const sessaoPreservada = limparLocalStoragePreservandoSessaoNuvem();
+                if (sessaoPreservada.length) {
+                  logger.info(`>>> [SRE Failsafe] Sessão da nuvem preservada na purga: ${sessaoPreservada.join(', ')}`);
+                }
                 sessionStorage.clear();
                 
                 // 2. Executa a purga física do banco de dados Dexie de forma limpa
@@ -7720,6 +7918,22 @@ useEffect(() => {
               Base Local — nada sai deste aparelho. Desinstalar ou limpar os dados apaga a base, a trilha de auditoria e as fotos pendentes.
             </p>
           </div>
+        )}
+
+        {/* CARTÃO GLOBAL DE PENDENTES: em todos os ecrãs e para todos os níveis
+            de acesso, diz quantos ativos ainda não estão na Base Oficial e envia
+            num toque (em Base Local, explica e oferece o modo oficial). */}
+        {user && screen !== AppScreen.LOGIN && (
+          <NuvemPendentesCard
+            databaseMode={databaseMode}
+            hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
+            isSyncing={isSyncing}
+            syncError={syncError}
+            onSync={() => { void syncFromCloud(); }}
+            onReautenticar={reautenticarNaNuvem}
+            onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}
+            onAbrirGestor={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
+          />
         )}
         
         <div className="flex-1 w-full flex flex-col relative overflow-y-auto z-[500] no-scrollbar min-h-0">
@@ -7864,6 +8078,7 @@ useEffect(() => {
             isSyncing={isSyncing}
             lastSyncTime={lastSyncTime}
             syncError={syncError}
+            onReautenticar={reautenticarNaNuvem}
             hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
             pendingPhotosCount={pendingPhotosCount}
             syncQueueLength={syncQueueLength}
@@ -7885,7 +8100,7 @@ useEffect(() => {
             accessDiagnostic={accessDiagnostic}
           />} />
           {/* «Voltar» do GESTOR DE BASE: recua no histórico e devolve o hub
-              (`MAIN_MENU`), que reabre o PAINEL COMPLETO de onde se veio; sem
+              (`MAIN_MENU`), que reabre o PAINEL DE CONTROLE de onde se veio; sem
               histórico ancora no CONTRATO DE TRABALHO. Nunca em `/modules`. */}
           <Route path="/db-manager" element={<DatabaseManagerScreen
             onBack={popScreen}
@@ -8246,7 +8461,13 @@ useEffect(() => {
               assets={selectedUnit ? filteredAssetsByUnit : inventory.assets} 
               onBack={popScreen} 
               databaseMode={databaseMode} 
-              onSelectLocation={(loc) => {
+              initialMode={screenParams?.mapMode}
+              readOnly={screenParams?.mapReadOnly === true}
+              tenantid={currentTenantid || user?.tenantid}
+              filial={selectedUnit || undefined}
+              filiaisConhecidas={inventory.companies}
+              // Em modo só leitura (hub) a saída para o inventário nem é oferecida.
+              onSelectLocation={screenParams?.mapReadOnly ? undefined : (loc) => {
                 setInventoryLocation(loc);
                 pushScreen(AppScreen.INVENTORY);
               }}
@@ -8558,7 +8779,7 @@ useEffect(() => {
       />
 
       {isSyncing && (
-        <div className="fixed inset-0 z-[10000] bg-white/80 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn">
+        <div className="fixed inset-0 z-[10000] bg-white/80 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn px-8 text-center">
           <div className="relative w-24 h-24 mb-6">
             <div className="absolute inset-0 border-4 border-accent/10 rounded-full"></div>
             <div className="absolute inset-0 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
@@ -8572,6 +8793,30 @@ useEffect(() => {
           <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest animate-pulse">
             {databaseMode === DatabaseMode.INTERNAL ? 'Aguarde, alternando modo de dados...' : 'Aguarde, baixando dados da nuvem...'}
           </p>
+          {/* PASSO + RELÓGIO: o ecrã diz o que está a acontecer e há quanto
+              tempo. Depois de alguns segundos dá ao operador uma saída real. */}
+          <div className="mt-4 w-full max-w-xs">
+            <p className="text-[10px] font-bold text-ink uppercase tracking-wider">
+              {syncEtapa || 'A preparar…'}
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-ink-muted">
+              {syncDecorridoS}s{syncAtivosBaixados > 0 ? ` · ${syncAtivosBaixados} ativos já baixados` : ''}
+            </p>
+            {syncDecorridoS >= 12 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleContinuarSemNuvem}
+                  className="mt-5 w-full py-3 bg-ink text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all"
+                >
+                  Continuar com a base do aparelho
+                </button>
+                <p className="mt-2 text-[9px] font-medium text-ink-muted leading-snug">
+                  Nada é apagado. O Inventário abre com o que já está gravado; a descarga continua a correr e entra assim que concluir.
+                </p>
+              </>
+            )}
+          </div>
         </div>
       )}
 
