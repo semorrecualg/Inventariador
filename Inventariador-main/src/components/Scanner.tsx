@@ -69,6 +69,18 @@ const SCAN_PROFILES = {
  */
 const REPEAT_SCAN_GUARD_MS = 2000;
 
+/**
+ * A9 — retomada depois de uma falha de arranque. Uma fonte de vídeo ocupada
+ * (outra app, o sistema a recuperar a câmara, a WebView a voltar do segundo
+ * plano) deixava o ecrã num erro que só o botão «Tentar Novamente» resolvia:
+ * em campo o operador ficava sem leitor até reparar no aviso, e o inventário
+ * parava. O arranque passa a ser retomado sozinho, com um teto fixo de
+ * tentativas — nunca um ciclo. Permissão negada não é retomada: exige o
+ * utilizador.
+ */
+const RESCAN_MAX_ATTEMPTS = 3;
+const RESCAN_DELAY_MS = 1500;
+
 const Scanner: React.FC<ScannerProps> = ({ 
   mode, 
   onScan, 
@@ -131,10 +143,21 @@ const Scanner: React.FC<ScannerProps> = ({
   const resetInactivityTimeoutRef = useRef<() => void>(() => {});
   const stopScannerRef = useRef<() => Promise<void>>(async () => {});
   const isInactiveRef = useRef(false);
+  // Retomada automática do arranque (A9): tentativas feitas desde a última
+  // câmara viva, o temporizador pendente e o arranque mais recente — o
+  // temporizador não pode chamar uma versão antiga do callback.
+  const rescanAttemptsRef = useRef(0);
+  const rescanTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const startScannerRef = useRef<() => Promise<void>>(async () => {});
+  const isPausedRef = useRef(isPaused);
+  const isTabHiddenRef = useRef(isTabHidden);
   useEffect(() => {
     resetInactivityTimeoutRef.current = resetInactivityTimeout;
     stopScannerRef.current = stopScanner;
     isInactiveRef.current = isInactive;
+    isPausedRef.current = isPaused;
+    isTabHiddenRef.current = isTabHidden;
+    startScannerRef.current = startScanner;
     torchRef.current = torch;
     onScanRef.current = onScan;
   });
@@ -165,6 +188,7 @@ const Scanner: React.FC<ScannerProps> = ({
       document.removeEventListener("visibilitychange", handleEvents);
       window.removeEventListener("focus", handleEvents);
       if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
+      if (rescanTimerRef.current) clearTimeout(rescanTimerRef.current);
       // Garantir que o track pare ao desmontar para economizar bateria
       stopScannerRef.current();
       if (trackRef.current) {
@@ -339,6 +363,34 @@ const Scanner: React.FC<ScannerProps> = ({
         logger.info(">>> [Scanner] Câmera parada.");
       }
     }
+  }, []);
+
+  /**
+   * A9 — agenda uma retomada do arranque. Devolve `false` quando já não há
+   * tentativa possível: o ecrã fica com o erro real e o botão manual.
+   */
+  const scheduleRescan = useCallback((detail?: string): boolean => {
+    if (rescanTimerRef.current) return true;
+    if (rescanAttemptsRef.current >= RESCAN_MAX_ATTEMPTS) return false;
+
+    // Aviso imediato: o operador vê que o leitor vai voltar sozinho.
+    setError(
+      detail ? `${detail} · a retomar automaticamente…` : 'Câmera indisponível — a retomar automaticamente…'
+    );
+
+    rescanTimerRef.current = setTimeout(() => {
+      rescanTimerRef.current = null;
+      // Pausado, em segundo plano ou parado por inatividade: a retomada é
+      // cancelada, não adiada — e não gasta orçamento, porque a tentativa só
+      // é contada quando chega mesmo a arrancar.
+      if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
+
+      rescanAttemptsRef.current += 1;
+      logger.warn(`>>> [Scanner] Câmara indisponível; a retomar (tentativa ${rescanAttemptsRef.current}/${RESCAN_MAX_ATTEMPTS})`);
+      void startScannerRef.current();
+    }, RESCAN_DELAY_MS);
+
+    return true;
   }, []);
 
   const startScanner = useCallback(async () => {
@@ -568,6 +620,14 @@ const Scanner: React.FC<ScannerProps> = ({
       setIsLoading(false);
       isStartingRef.current = false;
 
+      // Câmara viva: a contagem de retomadas volta a zero (A9).
+      rescanAttemptsRef.current = 0;
+      if (rescanTimerRef.current) {
+        clearTimeout(rescanTimerRef.current);
+        rescanTimerRef.current = null;
+      }
+      setError(null);
+
       if (!isMounted.current) {
         await html5QrCode.stop().catch(() => {});
         return;
@@ -609,6 +669,20 @@ const Scanner: React.FC<ScannerProps> = ({
 
     } catch (err) {
       isStartingRef.current = false;
+
+      // A instância que falhou fica meio-aberta: `scannerRef` já apontava para
+      // ela e a guarda de arranque devolvia cedo em qualquer nova tentativa,
+      // por isso a retomada automática (A9) nunca chegaria a correr.
+      const failedScanner = scannerRef.current;
+      scannerRef.current = null;
+      if (failedScanner) {
+        await failedScanner.stop().catch(() => {});
+      }
+      if (trackRef.current) {
+        trackRef.current.stop();
+        trackRef.current = null;
+      }
+
       if (isMounted.current) {
         logger.error("Scanner start error", err);
         // A lib rejeita ora com Error, ora com string ("NotAllowedError: ...");
@@ -617,6 +691,19 @@ const Scanner: React.FC<ScannerProps> = ({
         const errLower = errMsg.toLowerCase();
         const isPermissionDenied = errLower.includes("permission") || errLower.includes("not allowed") || errLower.includes("denied");
         const isMissingCamera = errLower.includes("not found") || errLower.includes("no camera") || errLower.includes("devices not found") || errLower.includes("overconstrained");
+        // Nem tudo o que falha no arranque melhora a repetir: API ausente,
+        // contexto inseguro (HTTP) ou falha de enumeração não ficam verdes por
+        // insistência. Gastar aqui as 3 retomadas é ruído no ecrã e bateria
+        // sem retorno — fica o erro real e o botão manual.
+        const isUnsupportedEnvironment =
+          errLower.includes("not supported") ||
+          errLower.includes("notsupported") ||
+          errLower.includes("insecure") ||
+          errLower.includes("not secure") ||
+          errLower.includes("securityerror") ||
+          errLower.includes("enumerationerror") ||
+          errLower.includes("não suporta acesso à câmera") ||
+          errLower.includes("conexão não segura");
         if (isPermissionDenied) {
           setError("Câmera bloqueada. Autorize o acesso nas permissões do navegador/aparelho e tente novamente.");
         } else if (isMissingCamera) {
@@ -625,11 +712,22 @@ const Scanner: React.FC<ScannerProps> = ({
           setError(errMsg || "Erro ao acessar câmera. Verifique as permissões de hardware.");
         }
         setIsLoading(false);
+        // Permissão negada, aparelho sem câmara e ambiente sem suporte não se
+        // resolvem sozinhos: esses erros exigem o utilizador e não são
+        // retomados (A9).
+        if (!isPermissionDenied && !isMissingCamera && !isUnsupportedEnvironment) {
+          scheduleRescan(errMsg || 'Erro ao acessar câmera.');
+        } else {
+          // Erro permanente: orçamento reposto para que um «Tentar Novamente»
+          // depois de o utilizador corrigir (permissão, HTTPS, câmara ligada)
+          // volte a ter as 3 tentativas.
+          rescanAttemptsRef.current = 0;
+        }
       }
     }
     // `onScan` de fora: lido por `onScanRef` dentro de `onScanSuccess`, para a
     // câmara não reiniciar quando o callback do inventário muda de identidade.
-  }, [mode, batterySaver, currentCameraIndex, availableCameras, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch]);
+  }, [mode, batterySaver, currentCameraIndex, availableCameras, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan]);
 
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive) {
@@ -1002,7 +1100,7 @@ const Scanner: React.FC<ScannerProps> = ({
           style={isInline ? undefined : { top: 'calc(var(--ion-safe-area-top, 0px) + 9rem)' }}
         >
           <p className="text-white text-xs font-bold uppercase tracking-tight">{error}</p>
-          <button onClick={() => { setError(null); startScanner(); }} className="mt-2 text-white text-[10px] font-bold underline uppercase tracking-widest">Tentar Novamente</button>
+          <button onClick={() => { rescanAttemptsRef.current = 0; setError(null); startScanner(); }} className="mt-2 text-white text-[10px] font-bold underline uppercase tracking-widest">Tentar Novamente</button>
         </div>
       )}
 

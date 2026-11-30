@@ -220,6 +220,29 @@ registo é **aditivo**: as localidades que o ecrã já mostra são fixadas no
 | 9 | Inatividade | 30 s sem leitura → standby térmico (toque retoma) |
 | 10 | Lanterna | auto-off em 15 s |
 
+#### Regra da retomada do leitor (A9 — rescan-after-failure)
+
+Um erro de arranque da câmara não deixa o leitor parado à espera de que o
+operador repare no aviso: o arranque é **retomado automaticamente**, com
+orçamento fixo (`RESCAN_MAX_ATTEMPTS = 3`, `RESCAN_DELAY_MS = 1500` ms, em
+`Scanner.tsx`).
+
+| Situação | Comportamento |
+|---|---|
+| Falha transitória (fonte ocupada por outra app, `NotReadableError`, track reclamado, WebView a voltar do segundo plano) | retoma sozinho até 3 tentativas; o aviso mostra o motivo real e «a retomar automaticamente…» |
+| Erro **permanente**: permissão negada, aparelho sem câmara, contexto inseguro (HTTP), API ausente ou falha de enumeração | **não** retoma — repetir não muda o resultado. Fica o erro real e o botão «Tentar Novamente», que repõe o orçamento a zero |
+| Pausa, segundo plano, inatividade | a retomada pendente é cancelada (não adiada) e **não consome tentativa**: a tentativa só conta quando chega mesmo a arrancar |
+| Câmara viva | o orçamento volta a zero e o aviso é limpo |
+| Instância que falhou | é libertada (`stop()` + `scannerRef = null`) antes da nova tentativa; sem isso a guarda de arranque devolvia cedo e nenhuma retomada corria |
+
+**Falha de descodificação não é rescan.** `noRegion`, `regionTooSmall` e
+`decodeFailed` (`utils/scanDiagnostics`, item A3, PR #268) são **só
+diagnóstico**: ficam num ring de 30 tentativas em memória, sem painel e sem
+consola para o operador, e **não** reiniciam a câmara nem rearmam a leitura.
+Reiniciar a cada quadro que não descodifica gastaria sensor e bateria sem
+ganho — o enquadramento é do operador. A única retomada automática é a de
+**arranque**, descrita acima.
+
 ### 3.3 Checks de integridade do ativo
 
 | # | Check | Comportamento |

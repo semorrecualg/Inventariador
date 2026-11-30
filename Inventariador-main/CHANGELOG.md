@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o Scanner retoma a câmara sozinho depois de uma falha
+
+- `Scanner`: uma falha de arranque da câmara (fonte ocupada por outra app, track
+  reclamado pelo sistema, WebView a voltar do segundo plano) deixava o ecrã num
+  erro que só o botão «Tentar Novamente» resolvia — em campo o operador ficava
+  sem leitor até reparar no aviso, e o inventário parava. O arranque passa a ser
+  retomado automaticamente, com teto de 3 tentativas e 1,5 s entre elas.
+- A instância que falhou é libertada antes da nova tentativa: `scannerRef`
+  continuava a apontar para ela, e a guarda de arranque (`scannerRef.current &&
+  currentModeRef === mode`) devolvia cedo — a retomada nunca chegava a correr.
+- Erros **permanentes** não gastam o orçamento: permissão negada, aparelho sem
+  câmara, contexto inseguro (HTTP), API ausente e falha de enumeração ficam com
+  o erro real e o botão «Tentar Novamente» — que repõe o orçamento a zero.
+- A tentativa só é contada quando a retomada **chega a arrancar**: pausa,
+  segundo plano e inatividade cancelam a retomada sem consumir orçamento (antes
+  o contador subia ao agendar).
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta a regra e fixa que falha de
+  descodificação (`noRegion`/`regionTooSmall`/`decodeFailed`, item A3) é **só
+  diagnóstico** — não reinicia câmara nem rearma a leitura.
+- Provas: `scannerRescanAposFalha` (5: retoma sozinho e limpa o aviso, teto de
+  tentativas sem ciclo, erro permanente de ambiente não insiste, botão manual
+  repõe o orçamento, permissão negada não insiste).
+
 ### Corrigido — a tag das saídas e a unidade da App
 
 - `Signature` (termo de aceite) passa a ler a tag por `tagParaSaida`; era o
