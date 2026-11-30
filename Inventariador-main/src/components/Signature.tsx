@@ -10,6 +10,7 @@ import { generateInventoryBook, generateKardexFichas } from '../utils/reportGene
 import { Loader2, BookOpen, CreditCard } from 'lucide-react';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
+import { tagParaSaida } from '../services/tagService';
 
 interface SignatureProps {
   assets: Asset[];
@@ -61,7 +62,7 @@ const Signature: React.FC<SignatureProps> = ({ assets, onBack, onConfirm, unitNa
       a.descricaodoativo || 'S/D',
       a.endereco || 'S/L',
       isConferido(a) ? 'SIM' : 'NÃO',
-      a.TAG_INVENTARIO || '---'
+      tagParaSaida(a)
     ]);
 
     // @ts-expect-error - jspdf-autotable adds autoTable to jsPDF instance

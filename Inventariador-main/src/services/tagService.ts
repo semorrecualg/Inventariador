@@ -224,6 +224,19 @@ export const isAssetBaixado = (asset: Asset): boolean => {
   return statusUpper.includes('BAIXA') || !!asset.databaixa;
 };
 
+/**
+ * O ativo foi encontrado no MESMO endereço da base?
+ *
+ * Compara o local auditado (`_localMaster`) com o endereço original, com a
+ * mesma tolerância de `normalizeString`. Só conta quando o local auditado
+ * existe: sem ele não há prova de que o bem esteja onde a base diz.
+ */
+const encontradoNoLocalDaBase = (asset: Asset): boolean => {
+  const base = normalizeString(asset.endereco || '');
+  const achado = normalizeString(asset._localMaster || '');
+  return base !== '' && base === achado;
+};
+
 export const determineAssetTag = (asset: Asset, targetLocation: string, selectedUnit: string | null): TagInventario => {
   const statusUpper = String(asset.status || '').toUpperCase();
   const isBaixado = isAssetBaixado(asset);
@@ -256,10 +269,15 @@ export const determineAssetTag = (asset: Asset, targetLocation: string, selected
   }
 
   // 2. ADOTADO EXTERNO (Empresa/Unidade diferente)
+  // A adoção externa pressupõe um «de → para»: o registo veio de outra unidade
+  // e está agora noutro local. Encontrado no MESMO endereço da base, o bem
+  // está onde a base diz — segue a regra normal (CONFERIDO/PENDENTE). Sem esta
+  // guarda, um registo legado de outra filial ficava «ADOTADO EXTERNO» mesmo
+  // conferido no próprio endereço.
   if (selectedUnit) {
     const assetCompKey = normalizeString(asset.filial || asset._unitid || asset.GRUPO_EMPRESARIAL || '');
     const currentCompKey = normalizeString(selectedUnit);
-    if (assetCompKey !== "" && assetCompKey !== currentCompKey) {
+    if (assetCompKey !== "" && assetCompKey !== currentCompKey && !encontradoNoLocalDaBase(asset)) {
       return TagInventario.ADOTADO_EXTERNO;
     }
   }
@@ -309,9 +327,35 @@ export const resolvePersistedTag = (
   targetLocation: string,
   selectedUnit: string | null
 ): TagInventario => {
+  const calculated = determineAssetTag(asset, targetLocation, selectedUnit);
   const stored = asset.TAG_INVENTARIO as TagInventario | undefined;
-  if (stored && DECISIVE_TAGS.includes(stored)) return stored;
-  return determineAssetTag(asset, targetLocation, selectedUnit);
+  if (stored && DECISIVE_TAGS.includes(stored)) {
+    // `ADOTADO EXTERNO` é dado legado: só sobrevive enquanto a regra ainda o
+    // produz. Um ativo no mesmo endereço da base deixa de ser externo e passa
+    // a CONFERIDO/PENDENTE — o ecrã e o valor gravado não podem divergir.
+    if (stored !== TagInventario.ADOTADO_EXTERNO || calculated === TagInventario.ADOTADO_EXTERNO) {
+      return stored;
+    }
+  }
+  return calculated;
+};
+
+/**
+ * Tag que sai nos relatórios (exportação, BOOK PDF, fichas e impressão).
+ *
+ * Lê a tag gravada — a exportação é prova do que foi registado — e corrige
+ * apenas o legado `ADOTADO EXTERNO` que deixou de ser verdade: ativo
+ * encontrado no próprio endereço da base. Não depende da unidade em
+ * auditoria, por isso o mesmo valor sai em qualquer relatório.
+ */
+export const tagParaSaida = (asset: Asset): TagInventario => {
+  const stored = asset.TAG_INVENTARIO as TagInventario | undefined;
+  if (stored === TagInventario.ADOTADO_EXTERNO && encontradoNoLocalDaBase(asset)) {
+    // Sem unidade: a adoção externa está fora de causa (mesmo endereço), e a
+    // regra normal decide entre CONFERIDO/PENDENTE/BAIXADO/…
+    return determineAssetTag(asset, asset._localMaster || asset.endereco || '', null);
+  }
+  return stored || TagInventario.PENDENTE;
 };
 
 export const getTagMetadata = (tag: TagInventario | undefined): TagMetadata => {

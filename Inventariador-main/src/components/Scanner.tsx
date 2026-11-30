@@ -58,7 +58,7 @@ const getTrackCapabilities = (track: MediaStreamTrack): ExtendedCameraCapabiliti
  */
 const SCAN_PROFILES = {
   performance: { decodeFps: 10, captureFps: 15, width: 1280, height: 720 },
-  saver: { decodeFps: 6, captureFps: 10, width: 1280, height: 720 }
+  saver: { decodeFps: 8, captureFps: 12, width: 1280, height: 720 }
 } as const;
 
 /**
@@ -287,11 +287,16 @@ const Scanner: React.FC<ScannerProps> = ({
     }
 
     setZoomRange({ min: SOFTWARE_ZOOM_MIN, max: SOFTWARE_ZOOM_MAX, step: SOFTWARE_ZOOM_STEP });
-    const factor = savedFactor === null ? SOFTWARE_ZOOM_MIN : clampSoftwareZoom(savedFactor);
+    const factor = savedFactor === null
+      ? (mode === ScannerMode.BARCODE ? clampSoftwareZoom(1.5) : SOFTWARE_ZOOM_MIN)
+      : clampSoftwareZoom(savedFactor);
     setZoomLevel(factor);
-    // Sem região de leitura não há zoom digital honesto: o controlo fica
-    // desactivado em vez de ampliar a imagem sem ampliar a leitura.
-    setZoomMode(applySoftwareZoom(factor) ? 'software' : null);
+          // Sem região de leitura não há zoom digital honesto: o controlo fica
+      // desactivado em vez de ampliar a imagem sem ampliar a leitura.
+      // Nos barras o default é 1.5x para ler etiquetas a 18–25 cm; se a
+      // região não existir, o leitor volta a NÃO ter zoom digital — o zoom
+      // inicial do modo continua a ser o que `setZoomLevel` já fixou.
+      setZoomMode(applySoftwareZoom(factor) ? 'software' : null);
   }, [applySoftwareZoom, mode]);
 
   const applyTorch = useCallback(async (enabled: boolean): Promise<boolean> => {
@@ -397,8 +402,8 @@ const Scanner: React.FC<ScannerProps> = ({
       // nunca descodifica nada, sem erro visível. A caixa azul do ecrã continua
       // a marcar a zona onde o código deve ficar.
       qrbox: isBarcode
-        ? { width: 350, height: 150 }
-        : { width: 280, height: 280 },
+        ? { width: 280, height: 95 }
+        : { width: 250, height: 250 },
       aspectRatio: window.innerHeight > window.innerWidth ? 0.5625 : 1.7777778,
       // Não gasta metade dos quadros a testar a imagem espelhada: a câmara é
       // sempre a traseira (facingMode environment).
@@ -797,8 +802,8 @@ const Scanner: React.FC<ScannerProps> = ({
         {/* Bounding Box Simulation */}
         <div className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
           mode === ScannerMode.BARCODE
-            ? (isInline ? 'w-[240px] h-[100px]' : 'w-[88vw] max-w-[520px] h-[150px]')
-            : (isInline ? 'w-[200px] h-[200px]' : 'w-[70vw] max-w-[280px] h-[70vw] max-h-[280px]')
+            ? (isInline ? 'w-[240px] h-[85px]' : 'w-[76vw] max-w-[300px] h-[96px]')
+            : (isInline ? 'w-[200px] h-[200px]' : 'w-[68vw] max-w-[260px] h-[68vw] max-h-[260px]')
         }`}>
           {/* Scanner Line — a animação corre em `transform` (só composição);
               animar `top` obrigava a layout + pintura a cada frame por cima do
@@ -808,8 +813,8 @@ const Scanner: React.FC<ScannerProps> = ({
               className="absolute left-0 right-0 top-0 h-0.5 bg-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.8)] animate-scanLine"
               style={{
                 '--scan-travel': isInline
-                  ? (mode === ScannerMode.BARCODE ? '98px' : '198px')
-                  : (mode === ScannerMode.BARCODE ? '148px' : '278px')
+                  ? (mode === ScannerMode.BARCODE ? '83px' : '198px')
+                  : (mode === ScannerMode.BARCODE ? '94px' : '278px')
               } as React.CSSProperties}
             />
           )}

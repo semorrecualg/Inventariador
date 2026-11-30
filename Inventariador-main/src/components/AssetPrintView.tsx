@@ -4,6 +4,7 @@ import { Asset, InventoryCampaign, CampaignStatus } from '../types';
 import { ArrowLeft, Printer, ShieldCheck, AlertCircle } from 'lucide-react';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
+import { tagParaSaida } from '../services/tagService';
 import { useSignedPhotoUrl } from '../hooks/useSignedPhotoUrl';
 
 interface AssetPrintViewProps {
@@ -180,7 +181,7 @@ const AssetPrintView: React.FC<AssetPrintViewProps> = ({
                       <p className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full inline-block ${
                           isConferido(asset) ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
                       }`}>
-                          {asset.TAG_INVENTARIO || 'PENDENTE'}
+                          {tagParaSaida(asset)}
                       </p>
                     </div>
 

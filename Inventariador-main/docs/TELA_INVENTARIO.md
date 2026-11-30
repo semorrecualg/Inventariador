@@ -121,6 +121,11 @@ Regras de cálculo (`determineAssetTag`, na ordem):
    a etiquetagem.
 4. `filial` diferente da unidade em auditoria → **ADOTADO EXTERNO** (só para
    dado legado; a UI não produz mais este caso — ver "não localizado" abaixo).
+   A tag exige um «de → para»: se o ativo foi encontrado no **mesmo endereço da
+   base** (`_localMaster` = `endereco`), não houve adoção e a regra normal
+   decide — **CONFERIDO** quando conferido, **PENDENTE** caso contrário. Um
+   `ADOTADO EXTERNO` gravado antes desta regra também deixa de ser preservado
+   nesse caso.
 5. `_isNew` / `TAG_INVENTARIO = NOVO ITEM` → **NOVO ITEM**.
 6. Etiqueta atual ≠ plaqueta mestre → **DIVERGÊNCIA**.
 7. Não conferido → **PENDENTE**.
@@ -134,10 +139,14 @@ Regras de cálculo (`determineAssetTag`, na ordem):
 - Tags de decisão explícita (`ADOTADO EXTERNO`, `NOVO ITEM`, `RE-ADOTADO`) são
   preservadas por `resolvePersistedTag` em vez de recalculadas.
 - A conferência de um baixado **não** sobrescreve `status` com `CONFERIDO`.
+- A ficha (`AssetDetail`) grava `TAG_INVENTARIO` ao «Salvar e Conferir»,
+  calculada com a **unidade em auditoria** (prop `unit` — nunca o `tenantid`
+  do contrato, que fazia todo o ativo parecer de outra unidade).
 - Coluna do arquivo de retorno: `AUDITOR_TAG_REGRA_OURO`
-  (`App.tsx` e `Dashboard.tsx`) — lê exatamente `TAG_INVENTARIO`; o PDF do BOOK
-  (`reportGenerator.ts`), o termo (`Signature.tsx`) e a impressão
-  (`AssetPrintView.tsx`) também exibem a coluna.
+  (`App.tsx` e `Dashboard.tsx`), o PDF do BOOK (`reportGenerator.ts`) e a
+  impressão (`AssetPrintView.tsx`) leem a tag por `tagParaSaida`: o valor
+  gravado, com correção do legado `ADOTADO EXTERNO` quando o ativo está no
+  próprio endereço da base.
 - **NÃO LOCALIZADO (regra de unidade):** o inventário acontece **sempre** dentro
   da unidade selecionada e autorizada. Quando a plaqueta lida/digitada não existe
   nela, a tela diz que o bem não foi localizado e oferece duas saídas:
@@ -243,7 +252,7 @@ registo é **aditivo**: as localidades que o ecrã já mostra são fixadas no
 
 | Regra | Onde |
 |---|---|
-| Foto obrigatória em divergência / novo item | `AssetDetail.tsx` (toggles do Painel de Controle → Evidência Fotográfica) |
+| Foto obrigatória em divergência / novo item | `AssetDetail.tsx` (bloco Evidência Fotográfica: «Adicionar foto»/«Trocar foto» e foto em ecrã inteiro ao toque) |
 | Campos editáveis da ficha e campos do QR | `AssetDetail.tsx` / `FieldConfigurator.tsx` (`editableFields`, `qrCodeFields`) |
 | Edição de endereço, conta, centro de custo, valor, fornecedor, NF | FICHA DO ATIVO (`AssetDetail`) |
 | Termo de aceite e assinatura | `Signature.tsx` |

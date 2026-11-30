@@ -9,7 +9,7 @@ import { Capacitor } from '@capacitor/core';
 import { startSecurityMonitor, checkRuntimeIntegrity } from './services/securityService';
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
-import { getAssetUnit, normalizeKey } from './utils/schema';
+import { getAssetUnit, pertenceAUnidade, normalizeKey } from './utils/schema';
 import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
@@ -170,7 +170,7 @@ import {
   type BiometricReason
 } from './utils/biometricPolicy';
 import { safeStringify } from './services/utils';
-import { determineAssetTag } from './services/tagService';
+import { determineAssetTag, tagParaSaida } from './services/tagService';
 
 import { requestPersistentStorage, localDb } from './services/localDbService';
 import { demoService } from './services/demoService';
@@ -2114,18 +2114,13 @@ useEffect(() => {
       return sqliteUnitAssets;
     }
 
-    const selKey = normalizeKey(selectedUnit);
     const filtered = [];
     for (let i = 0; i < inventory.assets.length; i++) {
       const a = inventory.assets[i];
-      // Verifica filial (Prioridade), _unitid ou tenantid/GRUPO_EMPRESARIAL
-      const assetFilial = normalizeKey(a.filial || '');
-      const assetUnitId = normalizeKey(a._unitid || '');
-      const assetTenant = normalizeKey(a.tenantid || a.GRUPO_EMPRESARIAL || '');
-      
-      if (assetFilial === selKey || 
-          assetUnitId === selKey || 
-          assetTenant === selKey) {
+      // A pertença é decidida por `pertenceAUnidade` (a mesma unidade que
+      // `getAssetUnit` extrai: filial/_unitid; o `tenantid` é o contrato e
+      // nunca identifica uma unidade).
+      if (pertenceAUnidade(a, selectedUnit)) {
         const statusUpper = String(a.status || '').toUpperCase();
         const isBaixado = statusUpper.includes('BAIXA') || !!a.databaixa;
         // Registro Ativo: Não pode estar baixado
@@ -6982,7 +6977,7 @@ useEffect(() => {
       const conferido = isConferido(a);
       res['AUDITOR_DE_PARA'] = rotuloDePara(a, conferido);
       res['AUDITOR_STATUS_CONFERENCIA'] = conferido ? 'SIM' : 'NAO';
-      res['AUDITOR_TAG_REGRA_OURO'] = (a.TAG_INVENTARIO as string | undefined) || 'PENDENTE';
+      res['AUDITOR_TAG_REGRA_OURO'] = tagParaSaida(a);
       // REGISTRO ADOTADO: rótulo rad_<UNIDADE>_<DISPOSITIVO>_<SEQUENCIA> do item
       // criado por cópia de outra unidade (vazio em tudo o que não é adotado).
       res['AUDITOR_RAD_RECNO'] = (a.rad_recno as string | undefined) || '';
@@ -7885,7 +7880,9 @@ useEffect(() => {
   }, [inventory.assets, users]);
 
   const availableUnits = useMemo(() => {
-    const fromAssets = inventory.assets.map(a => a._unitid || a.tenantid).filter(Boolean);
+    const fromAssets = inventory.assets
+      .map(a => getAssetUnit(a))
+      .filter(u => u && u !== 'UNIT_UNDEFINED');
     const fromCompanies = inventory.companies.map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
     const fromUsers = users.flatMap(u => {
       const t = [];
@@ -8599,6 +8596,7 @@ useEffect(() => {
               uniqueEnderecos={allLocations} 
               uniqueCentrosDeCusto={uniqueCentrosDeCusto} 
               readOnly={isReadOnlyDetail}
+              unit={selectedUnit || undefined}
               protheusIntegrationEnabled={inventory.protheusIntegrationEnabled || false}
               protheusApiUrl={inventory.protheusApiUrl || ''}
               tenantid={resolveTenantId(user) || currentUnitConfig?.tenantid || readSessionTenantId() || ''}

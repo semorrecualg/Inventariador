@@ -7,6 +7,7 @@ import { logger } from '../utils/logger';
 import { normalizeFlag } from '../utils/normalize';
 import { isConferido } from '../utils/conferencia';
 import { rotuloDePara } from '../utils/assetAddress';
+import { tagParaSaida } from '../services/tagService';
 import { readSessionTenantId } from '../utils/tenantUtils';
 import BackButton from './BackButton';
 import { 
@@ -250,7 +251,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
       const statusUpper = String(a.status || a.SITUACAO || '').toUpperCase();
       const isBaixado = statusUpper.includes('BAIXADO');
       const conferido = isConferido(a);
-      const tag = a.TAG_INVENTARIO || TagInventario.PENDENTE;
+      const tag = tagParaSaida(a);
       const etq = String(a.etiqueta || '').toUpperCase().trim();
       const plaquetaMaster = String(a._plaquetaMaster || '').toUpperCase().trim();
       const unit = a.filial || a._unitid || 'SEM UNIDADE';
@@ -432,7 +433,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
         const conferido = isConferido(a);
         res['AUDITOR_DE_PARA'] = rotuloDePara(a, conferido);
         res['AUDITOR_STATUS_CONFERENCIA'] = conferido ? 'SIM' : 'NAO';
-        res['AUDITOR_TAG_REGRA_OURO'] = (a.TAG_INVENTARIO as string | undefined) || 'PENDENTE';
+        res['AUDITOR_TAG_REGRA_OURO'] = tagParaSaida(a);
         // REGISTRO ADOTADO: rótulo rad_<UNIDADE>_<DISPOSITIVO>_<SEQUENCIA> do item
         // criado por cópia de outra unidade (vazio em tudo o que não é adotado).
         res['AUDITOR_RAD_RECNO'] = (a.rad_recno as string | undefined) || '';
@@ -460,7 +461,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
           <BackButton 
             onClick={onBack} 
             label="Dashboard" 
-            subLabel={selectedUnit || localStorage.getItem('filial') || sessionStorage.getItem('filial') || user?.unitid || user?.tenantid || user?.tenantid || 'Sem Unidade'} 
+            subLabel={selectedUnit || localStorage.getItem('filial') || sessionStorage.getItem('filial') || user?.unitid || 'Sem Unidade'} 
           />
           {currentCampaignId && (
             <div className="flex items-center space-x-1 bg-accent/10 px-2 py-1 rounded-lg border border-accent/20">

@@ -3,6 +3,7 @@ import 'jspdf-autotable';
 import { Asset } from '../types';
 import { getLocalPhoto } from '../services/photoService';
 import { auditoriaDoAtivo, isConferido } from './conferencia';
+import { tagParaSaida } from '../services/tagService';
 
 /**
  * Converte um Blob em uma string DataURL (Base64)
@@ -47,7 +48,7 @@ export const generateInventoryBook = async (assets: Asset[], unitName: string): 
     a.descricaodoativo || 'S/D',
     a.endereco || 'S/L',
     isConferido(a) ? 'CONFERIDO' : 'PENDENTE',
-    a.TAG_INVENTARIO || '---'
+    tagParaSaida(a)
   ]);
 
   // @ts-expect-error - jspdf-autotable

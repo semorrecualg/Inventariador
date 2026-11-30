@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a tag das saídas e a unidade da App
+
+- `Signature` (termo de aceite) passa a ler a tag por `tagParaSaida`; era o
+  último PDF que lia `TAG_INVENTARIO` cru. O `Dashboard` usa a mesma regra
+  também nos contadores por tag.
+- `App`: a lista de unidades usa `getAssetUnit` e a pertença da unidade virou o
+  predicado testado `pertenceAUnidade` (`utils/schema`), assente em
+  filial/`_unitid` — nunca no `tenantid`. `getAssetUnit` passa também a ler
+  `_unitid`/`unit_id`.
+- Provas: `pertenceAUnidade` (6: filial, `_unitid`, grafias UNIDADE,
+  contrato ≠ unidade, outra filial, alvo vazio) e `tagNasSaidas` (3 de fonte:
+  termo, BOOK/impressão e exportações).
+
+### Corrigido — o `tenantid` deixa de ser usado como unidade
+
+- `App` — `filteredAssetsByUnit` deixa de casar o `tenantid` do ativo com a
+  unidade selecionada (a lista fica só com `filial`/`_unitid`);
+  `availableUnits` deixa de propor o `tenantid` quando o ativo não tem
+  `_unitid` e usa a filial.
+- `Dashboard` — o rótulo da unidade deixa de cair no `tenantid` do perfil.
+- `utils/unitScope` — a trava do auditor sem `units` deixa de usar o contrato
+  como chave de unidade: o comportamento (preso ao contrato) mantém-se, mas
+  uma filial com o nome do contrato já não libera o perfil.
+- Provas: `unitScope` (3 casos: sem units, preso ao contrato e filial com o
+  nome do contrato) e `unidadeNaoEhTenant` (fontes de App, ficha, Dashboard e
+  unitScope).
+
+### Corrigido — foto do ativo na ficha e estado de adoção externa
+
+- `AssetDetail`: o bloco **Evidência Fotográfica** passa a ter um botão
+  explícito «Adicionar foto»/«Trocar foto» — visível também na ficha aberta
+  em modo consulta, onde só existia o ícone de câmara de 32 px (escondido no
+  modo leitura) e a promessa «Capture uma agora»; a foto gravada abre em ecrã
+  inteiro ao toque (antes a miniatura não tinha ação).
+- `tagService`: `ADOTADO EXTERNO` deixa de ser atribuído e de ser preservado
+  quando o ativo foi encontrado no **mesmo endereço da base**
+  (`_localMaster` = `endereco`). A adoção externa pressupõe um «de → para»;
+  no próprio endereço a regra normal decide (CONFERIDO/PENDENTE).
+- `AssetDetail` passa a receber a **unidade em auditoria** (prop `unit`, a
+  `selectedUnit` do `App`) em vez de entregar o `tenantid` do contrato ao
+  `determineAssetTag` — comparar contrato × filial marcava qualquer ativo
+  como `ADOTADO EXTERNO`. Sem a prop, vale a filial do próprio registo.
+- Ao «Salvar e Conferir» a ficha **grava** `TAG_INVENTARIO` (antes só mudava o
+  ecrã); a exportação (`App`/`Dashboard`), o BOOK PDF (`reportGenerator`) e a
+  impressão (`AssetPrintView`) leem a tag por `tagParaSaida`, que corrige o
+  legado `ADOTADO EXTERNO` no próprio endereço da base.
+- Provas: `tagService` (7: mesma empresa/endereço, outra filial no mesmo
+  endereço, outra filial noutro endereço, preservação da tag gravada,
+  `tagParaSaida` no endereço da base, noutro endereço e tags gravadas) e
+  `assetDetailFoto` (4: foto em ecrã inteiro, «Adicionar foto» em consulta,
+  unidade em vez de tenant com tag gravada, mesma filial noutro local).
+
 ### Testado — a guarda do selo na confirmação da troca de modo
 
 - `guardaSeloTrocaModo` (2 testes): a confirmação de «Trocar para Base

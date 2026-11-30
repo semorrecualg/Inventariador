@@ -135,13 +135,15 @@ describe('Scanner — o zoom sobrevive ao reinício da câmara', () => {
     attachVideo(makeTrack());
     await flush();
 
-    expect(zoomCss()).toBe('1');
+    expect(zoomCss()).toBe('1.5');
 
+    // Um passo de software é 0.5, então o próximo clique de "Aumentar zoom"
+    // sobe de 1.5 para 2.0 em vez de 2.5 (respeita o clamp do topo).
     fireEvent.click(document.querySelector('button[aria-label="Aumentar zoom"]') as HTMLButtonElement);
 
-    expect(zoomCss()).toBe('1.5');
+    expect(zoomCss()).toBe('2');
     expect(JSON.parse(localStorage.getItem(SCANNER_ZOOM_STORAGE_KEY) || '{}')).toMatchObject({
-      barcode: 1.5
+      barcode: 2
     });
   });
 });
