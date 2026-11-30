@@ -238,7 +238,8 @@ orçamento fixo (`RESCAN_MAX_ATTEMPTS = 3`, `RESCAN_DELAY_MS = 1500` ms, em
 **Falha de descodificação não é rescan.** `noRegion`, `regionTooSmall` e
 `decodeFailed` (`utils/scanDiagnostics`, item A3, PR #268) são **diagnóstico**:
 ficam num ring de 30 tentativas em memória, sem storage e sem o texto do código
-lido, e **não** reiniciam a câmara nem rearmam a leitura.
+lido. A única acção que desencadeiam é o rearme por `noRegion` (A9b, abaixo) —
+`decodeFailed` e `regionTooSmall` não reiniciam nada.
 
 Desde o A1a o ring tem leitor: o rodapé do leitor mostra a última tentativa e o
 perfil (`Última tentativa: Sem recorte · performance 10 fps`; `regionTooSmall`
@@ -254,9 +255,18 @@ O ring é **da sessão**: o `Inventory` chama `resetScanDiagnostics()` ao montar
 (A2), para a linha não mostrar um motivo do local anterior. Fechar e abrir a
 câmara dentro da mesma sessão não limpa nada.
 
-Nada disto reinicia a câmara. Reiniciar a cada quadro que não descodifica
-gastaria sensor e bateria sem ganho — o enquadramento é do operador. A única
-retomada automática é a de **arranque**, descrita acima.
+**Excepção — `noRegion` (A9b).** Recorte ausente não é enquadramento: o pipeline
+está sem região e o ZXing não recebe imagem, por isso apontar melhor não
+resolve. Ao terceiro quadro **seguido** sem recorte o Scanner rearma a câmara
+**uma vez** (`NO_REGION_REARM_THRESHOLD = 3`). Uma série longa não entra em
+ciclo; uma leitura confirmada repõe a contagem, para que uma série nova possa
+voltar a rearmar. Pausa, segundo plano e inatividade não consomem o rearme —
+ficam à espera da próxima tentativa.
+
+`decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
+recorte, e aí o problema é do operador. Reiniciar a cada quadro não
+descodificado gastaria sensor e bateria sem ganho. As recuperações automáticas
+são, portanto, duas: a de **arranque** (A9) e a de `noRegion` (A9b).
 
 ### 3.3 Checks de integridade do ativo
 
