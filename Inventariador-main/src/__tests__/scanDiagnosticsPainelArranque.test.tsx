@@ -55,7 +55,11 @@ describe('ScanDiagnosticsPanel — arranque da câmara', () => {
     recordCameraRescan();
     fireEvent.click(screen.getByRole('button', { name: /atualizar/i }));
 
-    expect(screen.getByText(/Arranque da câmara: 1 retomadas automáticas/)).toBeTruthy();
+    // Um só conta, e a frase concorda com ele: «1 retomadas» fazia duvidar do
+    // resto do relatório.
+    expect(
+      screen.getByText(/Arranque da câmara: 1 retomada automática \(A9\) · 0 «Tentar Novamente»/)
+    ).toBeTruthy();
   });
 
   it('«Limpar» repõe os dois contadores', () => {

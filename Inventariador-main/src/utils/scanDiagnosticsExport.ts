@@ -21,6 +21,7 @@ import {
   recentScanAttempts
 } from './scanDiagnostics';
 import {
+  formatCameraStartLine,
   formatReadLatency,
   formatScanDiagnosticsReport,
   summarizeScanAttempts,
@@ -56,7 +57,7 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     headline,
     ...rows,
     `Rearmes por falta de recorte: ${snapshot.rearms} (resolveram: ${snapshot.resolved}) · limiar ${NO_REGION_REARM_THRESHOLD}`,
-    `Arranque da câmara: ${snapshot.rescans} retomadas automáticas (A9) · ${snapshot.manualRetries} «Tentar Novamente»`,
+    formatCameraStartLine(snapshot.rescans, snapshot.manualRetries),
     formatReadLatency(snapshot.latency.samples, snapshot.latency.median)
   ].join('\n');
 };

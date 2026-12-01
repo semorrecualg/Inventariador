@@ -19,6 +19,7 @@ import {
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
 import {
+  formatCameraStartLine,
   formatReadLatency,
   formatScanDiagnosticsReport,
   summarizeScanAttempts
@@ -104,8 +105,7 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           retomadas, 0 toques» diz que o leitor volta sozinho; «0 retomadas, 3
           toques» diz que só o operador o traz de volta. */}
       <p id="scan-diagnostics-camera" className="text-[9px] font-mono text-slate-400 break-words">
-        Arranque da câmara: {state.retomadas} retomadas automáticas (A9) · {state.manuais}{' '}
-        «Tentar Novamente»
+        {formatCameraStartLine(state.retomadas, state.manuais)}
       </p>
 
       {/* Captura 2 — quanto tempo passa entre o primeiro quadro legível-mas-não-

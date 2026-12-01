@@ -15,6 +15,7 @@ import {
 } from '../utils/scanDiagnosticsExport';
 import {
   classifyScanAttempt,
+  recordCameraRescan,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -79,6 +80,20 @@ describe('formato do relatório exportável', () => {
 
     expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3');
     expect(text).toContain('Mediana até ler: 700 ms · n=3');
+  });
+
+  it('a linha do arranque concorda com o número, também no export', () => {
+    recordCameraRescan();
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Arranque da câmara: 1 retomada automática (A9) · 0 «Tentar Novamente»'
+    );
+
+    recordCameraRescan();
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Arranque da câmara: 2 retomadas automáticas (A9) · 0 «Tentar Novamente»'
+    );
   });
 
   it('não leva nenhum dado do ativo nem do código lido', () => {
