@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — o diagnóstico sai do telemóvel como texto
+
+- `utils/scanDiagnosticsExport`: `readScanDiagnosticsSnapshot()`,
+  `formatScanDiagnosticsExport()` / `buildScanDiagnosticsExport()` e
+  `copyScanDiagnosticsToClipboard()` — o mesmo agregado do painel, o par de
+  rearmes com o limiar e a mediana até ler, numa linha por facto.
+- Painel do Gestor de Base: botão «COPIAR DIAGNÓSTICO» que lê o ring no momento
+  do clique e mostra o texto por baixo; com a cópia recusada diz «NÃO COPIÁVEL»
+  e o texto fica seleccionável.
+- Sem código lido, sem dados do ativo, sem storage e sem rede: o relatório pode
+  ir por mensagem.
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta o formato e o caso da cópia recusada.
+- Provas: 6 testes no formato (linhas por motivo, rearmes com limiar, mediana com
+  `n`, sessão vazia, nenhum dado do ativo, determinismo, reset) e 4 no painel
+  (copia o texto completo, sem clipboard mostra-o, escrita recusada não se
+  anuncia como copiada, lê o ring no clique e não no arranque).
+
 ### Adicionado — o tempo até ler entra no diagnóstico
 
 - `utils/scanDiagnostics`: `recordReadLatency()` / `readLatencySamples()` /

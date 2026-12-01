@@ -273,6 +273,14 @@ sair; rearmes que resolvem quase todos dizem que o limiar pode subir. O número
 da frase vem de `NO_REGION_REARM_THRESHOLD`: afinar o limiar muda a constante e
 o texto ao mesmo tempo, nunca um sem o outro.
 
+**Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
+transferência um bloco de texto com o agregado das tentativas, o par de rearmes
+com o limiar e a mediana até ler (formato em `utils/scanDiagnosticsExport`). O
+texto é lido **no momento do clique** e mostrado por baixo do botão, para se
+poder seleccionar à mão quando o navegador recusa a cópia — nesse caso o botão
+diz «NÃO COPIÁVEL», não finge que copiou. Não leva o código lido nem dados do
+ativo: pode ir por mensagem ou email sem expor inventário.
+
 **Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
 tempo passou desde o primeiro quadro com recorte válido que o ZXing não
 descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
