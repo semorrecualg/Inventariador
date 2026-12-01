@@ -329,6 +329,16 @@ nem «Lido!», na leitura directa como em «Repetir gravação» (na repetição
 texto fica retido e o aviso diz que não chegou a ser tentada). Rejeitar continua
 a significar lido-mas-recusado, que é o cartão de aviso.
 
+**As outras saídas do `handleScan` também não confirmam.** A ficha de
+confirmação (auto-confirmação desligada) e o ativo divergente leem o código e
+não gravam nada: a primeira fica à espera do toque em «Confirmar», o segundo
+grava só o log de divergência e abre a resolução global. O `handleScan` devolve
+`'pending-confirmation'` / `'divergent'` e o leitor mostra «Sem gravação» com o
+passo que falta, em âmbar — sem som, sem flash verde e sem «Lido!», porque nada
+foi gravado. Como o `Inventory` abre a ficha ou a resolução por cima, é essa a
+superfície que o operador vê; o aviso do leitor serve as leituras sem essa
+superfície (o mesmo contrato, outro consumidor).
+
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não
 descodificado gastaria sensor e bateria sem ganho. As recuperações automáticas

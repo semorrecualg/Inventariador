@@ -13,7 +13,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
-import Scanner from './Scanner';
+import Scanner, { type ScanOutcome } from './Scanner';
 import { resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
@@ -571,10 +571,15 @@ const Inventory: React.FC<InventoryProps> = ({
     setTimeout(() => searchInputRef.current?.focus(), 100);
   }, [onUpdateSearchMode]);
 
-  const handleScan = useCallback(async (result: string): Promise<boolean | void> => {
+  const handleScan = useCallback(async (result: string): Promise<boolean | ScanOutcome | void> => {
     // `false` (captura 3) = leitura descartada SEM gravar. O leitor só confirma
     // «Lido!» quando a gravação acontece mesmo; uma promessa resolvida não é
     // uma gravação. Os três descartes abaixo são silenciosos de propósito.
+    //
+    // `ScanOutcome` = lida e seguida aqui, mas SEM gravação: a ficha de
+    // confirmação (auto-confirmação desligada) e o ativo divergente. Também
+    // não confirmam — o leitor mostra «Sem gravação» — porque a sua promessa
+    // resolvida só dizia «o fluxo avançou», nunca «ficou gravado».
     if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
@@ -628,7 +633,9 @@ const Inventory: React.FC<InventoryProps> = ({
         if (!autoConfirmOnScanRef.current) {
           setIsHierarchyLoading(false);
           setScannedAsset(foundAsset);
-          return;
+          // A gravação fica para o toque em «Confirmar» da ficha: até lá o item
+          // continua por conferir e o leitor não pode dizer «Lido!».
+          return 'pending-confirmation';
         }
 
         // 2. REGRAS DE VALIDAÇÃO E ATUALIZAÇÃO SRE & 3. ISOLAMENTO DE CONCORRÊNCIA (DEXIE)
@@ -715,6 +722,9 @@ const Inventory: React.FC<InventoryProps> = ({
 
       // Abre opções de busca global ou cadastro de divergência
       setShowGlobalSearchResolution(extractedEtiqueta);
+      // Só o log de divergência foi gravado: nenhum ativo foi conferido, logo
+      // não há gravação a confirmar no leitor.
+      return 'divergent';
 
     } catch (err) {
       logger.error(">>> [Inventory SRE] Erro físico ou de consulta Dexie:", err);
