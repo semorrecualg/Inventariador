@@ -176,8 +176,35 @@ export const recordNoRegionRearmResolved = (): void => {
 
 export const noRegionRearmResolvedCount = (): number => _noRegionRearmsResolved;
 
+// Captura 2 — amostras do tempo até ler (ms), por leitura confirmada depois de
+// um quadro com recorte válido que o ZXing não descodificou. A mediana é o que
+// distingue «demorou mas leu» de «não lê», sem guardar nada do código lido.
+export const SCAN_LATENCY_SAMPLES = 30;
+
+let _readLatencies: number[] = [];
+
+export const recordReadLatency = (ms: number): void => {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  _readLatencies.push(Math.round(ms));
+  while (_readLatencies.length > SCAN_LATENCY_SAMPLES) {
+    _readLatencies.shift();
+  }
+};
+
+export const readLatencySamples = (): readonly number[] => [..._readLatencies];
+
+export const readLatencyMedian = (): number | null => {
+  if (_readLatencies.length === 0) return null;
+  const sorted = [..._readLatencies].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+};
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
   _noRegionRearmsResolved = 0;
+  _readLatencies = [];
 };

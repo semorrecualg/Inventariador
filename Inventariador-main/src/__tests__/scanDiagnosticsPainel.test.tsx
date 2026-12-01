@@ -16,6 +16,7 @@ import {
   recentScanAttempts,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
+  recordReadLatency,
   recordScanAttempt,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
@@ -111,6 +112,22 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
     render(<ScanDiagnosticsPanel />);
 
     expect(screen.getByText(/Rearmes por falta de recorte: 3 \(resolveram: 1\)/)).toBeTruthy();
+  });
+
+  it('mostra a mediana do tempo até ler', () => {
+    recordReadLatency(900);
+    recordReadLatency(300);
+    recordReadLatency(600);
+
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Mediana até ler: 600 ms · n=3/)).toBeTruthy();
+  });
+
+  it('sem leituras medidas diz «sem amostra»', () => {
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Mediana até ler: sem amostra/)).toBeTruthy();
   });
 
   it('«Limpar» também repõe o contador de rearmes', () => {

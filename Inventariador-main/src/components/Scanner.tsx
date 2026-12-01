@@ -22,6 +22,7 @@ import {
   recentScanAttempts,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
+  recordReadLatency,
   recordScanAttempt,
   ScanAttempt
 } from '../utils/scanDiagnostics';
@@ -170,6 +171,9 @@ const Scanner: React.FC<ScannerProps> = ({
   // A9b — há um rearme à espera de veredicto: a próxima leitura conta como
   // «resolveu». Só uma leitura o fecha; mais quadros sem recorte não o fecham.
   const noRegionRearmPendingRef = useRef(false);
+  // Captura 2 — relógio da espera: abre no primeiro quadro com recorte válido
+  // que o ZXing não descodificou e fecha na leitura confirmada.
+  const firstUndecodedAtRef = useRef<number | null>(null);
   const isPausedRef = useRef(isPaused);
   const isTabHiddenRef = useRef(isTabHidden);
   useEffect(() => {
@@ -429,6 +433,13 @@ const Scanner: React.FC<ScannerProps> = ({
       recordScanAttempt(attempt);
       setLastScanAttempt(attempt);
 
+      // Captura 2 — recorte válido e o ZXing sem texto: aqui começa a espera que
+      // a próxima leitura vai medir. `regionTooSmall` e `noRegion` ficam de fora:
+      // aí o problema é de zoom/pipeline, não de o código não se deixar ler.
+      if (attempt.outcome === 'decodeFailed' && firstUndecodedAtRef.current === null) {
+        firstUndecodedAtRef.current = Date.now();
+      }
+
       // `decodeFailed` e `regionTooSmall` têm recorte: o problema é
       // enquadramento ou zoom, do operador — não se reinicia a câmara.
       if (attempt.outcome !== 'noRegion') {
@@ -451,6 +462,9 @@ const Scanner: React.FC<ScannerProps> = ({
       // total e resolvidos, para o par ter veredicto.
       recordNoRegionRearm();
       noRegionRearmPendingRef.current = true;
+      // O rearme reinicia o pipeline: a espera medida recomeça do zero, senão o
+      // tempo do arranque entrava na conta como se fosse o operador a demorar.
+      firstUndecodedAtRef.current = null;
       logger.warn(
         `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
       );
@@ -592,6 +606,11 @@ const Scanner: React.FC<ScannerProps> = ({
         if (noRegionRearmPendingRef.current) {
           noRegionRearmPendingRef.current = false;
           recordNoRegionRearmResolved();
+        }
+        // Captura 2 — a espera terminou: guarda quanto tempo o operador levou.
+        if (firstUndecodedAtRef.current !== null) {
+          recordReadLatency(Date.now() - firstUndecodedAtRef.current);
+          firstUndecodedAtRef.current = null;
         }
 
         resetInactivityTimeout();
