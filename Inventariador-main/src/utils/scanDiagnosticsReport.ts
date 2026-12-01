@@ -61,6 +61,15 @@ export const summarizeScanAttempts = (attempts: readonly ScanAttempt[]): ScanDia
   };
 };
 
+/**
+ * Captura 2 — a mediana do tempo até ler, em texto. Sem amostras diz-se que
+ * não há, em vez de mostrar «0 ms», que se leria como leitura instantânea.
+ */
+export const formatReadLatency = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Mediana até ler: sem amostra'
+    : `Mediana até ler: ${median} ms · n=${samples.length}`;
+
 /** Cabeçalho e uma linha por motivo, prontos a mostrar. */
 export const formatScanDiagnosticsReport = (
   report: ScanDiagnosticsReport

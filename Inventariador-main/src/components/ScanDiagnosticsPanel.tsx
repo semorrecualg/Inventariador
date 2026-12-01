@@ -11,16 +11,23 @@ import {
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
+  readLatencyMedian,
+  readLatencySamples,
   recentScanAttempts,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
-import { formatScanDiagnosticsReport, summarizeScanAttempts } from '../utils/scanDiagnosticsReport';
+import {
+  formatReadLatency,
+  formatScanDiagnosticsReport,
+  summarizeScanAttempts
+} from '../utils/scanDiagnosticsReport';
 
 /** O que o painel mostra do ring: agregado das tentativas e rearmes da sessão. */
 const lerDiagnostico = () => ({
   report: summarizeScanAttempts(recentScanAttempts()),
   rearms: noRegionRearmCount(),
-  resolvidos: noRegionRearmResolvedCount()
+  resolvidos: noRegionRearmResolvedCount(),
+  latencia: formatReadLatency(readLatencySamples(), readLatencyMedian())
 });
 
 export const ScanDiagnosticsPanel: React.FC = () => {
@@ -65,6 +72,12 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-rearms" className="text-[9px] font-mono text-slate-400 break-words">
         Rearmes por falta de recorte: {state.rearms} (resolveram: {state.resolvidos}) · dispara ao{' '}
         {NO_REGION_REARM_THRESHOLD}.º quadro seguido sem recorte
+      </p>
+
+      {/* Captura 2 — quanto tempo passa entre o primeiro quadro legível-mas-não-
+          -lido e a leitura. É o número que separa «demorou» de «não lê». */}
+      <p id="scan-diagnostics-latency" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.latencia}
       </p>
 
       {rows.length > 0 && (

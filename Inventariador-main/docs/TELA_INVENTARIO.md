@@ -273,6 +273,14 @@ sair; rearmes que resolvem quase todos dizem que o limiar pode subir. O número
 da frase vem de `NO_REGION_REARM_THRESHOLD`: afinar o limiar muda a constante e
 o texto ao mesmo tempo, nunca um sem o outro.
 
+**Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
+tempo passou desde o primeiro quadro com recorte válido que o ZXing não
+descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
+840 ms · n=5», ou «sem amostra» quando ainda não há. `regionTooSmall` e
+`noRegion` **não** abrem o relógio (aí o problema é zoom/pipeline, e já tem
+contador próprio), e um rearme reinicia-o: o tempo de arranque não pode entrar
+na conta como se fosse o operador a demorar.
+
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não
 descodificado gastaria sensor e bateria sem ganho. As recuperações automáticas

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — o tempo até ler entra no diagnóstico
+
+- `utils/scanDiagnostics`: `recordReadLatency()` / `readLatencySamples()` /
+  `readLatencyMedian()` — últimas 30 esperas (ms) por leitura confirmada,
+  limpas pelo `resetScanDiagnostics()`. Sem o texto lido, sem storage.
+- `Scanner`: o relógio abre no primeiro quadro com recorte válido que o ZXing
+  não descodificou e fecha na leitura seguinte. `regionTooSmall`/`noRegion` não
+  o abrem, e um rearme reinicia-o (o arranque da câmara não é demora do
+  operador).
+- Painel do Gestor de Base: «Mediana até ler: N ms · n=M», ou «sem amostra» —
+  separa «demorou mas leu» de «não lê».
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta a medida e as suas exclusões.
+- Provas: 6 testes no módulo (mediana, par/ímpar, teto de amostras, cópia
+  defensiva, reset), 5 no Scanner (só `decodeFailed` abre o relógio, mede do
+  primeiro, cada leitura fecha a sua, `regionTooSmall` fora, reset limpa) e 2 no
+  painel (mediana e «sem amostra»).
+
 ### Adicionado — o rearme passa a ter veredicto
 
 - `utils/scanDiagnostics`: `recordNoRegionRearmResolved()` e
