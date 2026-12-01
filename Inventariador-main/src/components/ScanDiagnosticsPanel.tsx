@@ -6,7 +6,7 @@
 // é limpo (por aqui ou pelo arranque de uma sessão de inventário, A2), o painel
 // mostra o mesmo vazio.
 import React, { useCallback, useState } from 'react';
-import { Activity, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
@@ -21,6 +21,10 @@ import {
   formatScanDiagnosticsReport,
   summarizeScanAttempts
 } from '../utils/scanDiagnosticsReport';
+import {
+  buildScanDiagnosticsExport,
+  copyScanDiagnosticsToClipboard
+} from '../utils/scanDiagnosticsExport';
 
 /** O que o painel mostra do ring: agregado das tentativas e rearmes da sessão. */
 const lerDiagnostico = () => ({
@@ -32,6 +36,10 @@ const lerDiagnostico = () => ({
 
 export const ScanDiagnosticsPanel: React.FC = () => {
   const [state, setState] = useState(lerDiagnostico);
+  // Captura 4 — o texto exportado só existe depois do clique, e `copied` diz a
+  // verdade: `null` enquanto não se tentou, `false` quando o navegador recusou.
+  const [exportText, setExportText] = useState<string | null>(null);
+  const [copied, setCopied] = useState<boolean | null>(null);
 
   // O Scanner corre noutro ecrã: sem um botão, o painel só veria o histórico do
   // momento em que o Gestor abriu.
@@ -42,6 +50,16 @@ export const ScanDiagnosticsPanel: React.FC = () => {
   const clear = useCallback(() => {
     resetScanDiagnostics();
     setState(lerDiagnostico());
+    setExportText(null);
+    setCopied(null);
+  }, []);
+
+  // Lê o ring no momento do clique: um relatório do momento em que o Gestor
+  // abriu diria ao suporte o contrário do que o operador está a ver.
+  const exportar = useCallback(async () => {
+    const text = buildScanDiagnosticsExport();
+    setExportText(text);
+    setCopied(await copyScanDiagnosticsToClipboard(text));
   }, []);
 
   const { headline, rows } = formatScanDiagnosticsReport(state.report);
@@ -108,6 +126,28 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           <span>LIMPAR</span>
         </button>
       </div>
+
+      {/* Captura 4 — o relatório em texto, para o suporte. Copiar pode ser
+          recusado (contexto não seguro, WebView antiga): nesse caso o texto
+          fica visível para se seleccionar à mão, e o botão diz que não copiou. */}
+      <button
+        type="button"
+        onClick={exportar}
+        className="flex items-center justify-center space-x-2 px-4 py-3 bg-sky-950/40 hover:bg-sky-900/40 text-sky-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-900/40"
+      >
+        {copied === true ? <Check size={14} /> : <Copy size={14} />}
+        <span>{copied === true ? 'COPIADO' : copied === false ? 'NÃO COPIÁVEL' : 'COPIAR DIAGNÓSTICO'}</span>
+      </button>
+
+      {exportText !== null && (
+        <pre
+          id="scan-diagnostics-export"
+          data-testid="scan-diagnostics-export"
+          className="p-3 bg-slate-950/60 border border-slate-800/60 rounded-xl text-[9px] font-mono text-slate-300 whitespace-pre-wrap break-words select-all"
+        >
+          {exportText}
+        </pre>
+      )}
     </div>
   );
 };

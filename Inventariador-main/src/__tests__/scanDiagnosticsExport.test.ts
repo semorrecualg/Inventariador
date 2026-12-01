@@ -1,0 +1,109 @@
+// ============================================================================
+// scanDiagnosticsExport.test.ts — captura 4: o diagnóstico sai do telemóvel.
+//
+// O painel responde no aparelho, mas o suporte precisa do texto. Aqui fixa-se o
+// formato: cabeçalho, agregado por motivo, o par de rearmes com o limiar e a
+// mediana até ler — tudo em linhas que se colam num email. Nada do ativo, nada
+// do código lido, nada de storage.
+// ============================================================================
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  buildScanDiagnosticsExport,
+  formatScanDiagnosticsExport,
+  readScanDiagnosticsSnapshot,
+  SCAN_EXPORT_TITLE
+} from '../utils/scanDiagnosticsExport';
+import {
+  classifyScanAttempt,
+  recordNoRegionRearm,
+  recordNoRegionRearmResolved,
+  recordReadLatency,
+  recordScanAttempt,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
+import type { ScanAttemptInput } from '../utils/scanDiagnostics';
+
+const REGION_OK = { x: 0, y: 0, width: 280, height: 95 };
+const REGION_SMALL = { x: 0, y: 0, width: 40, height: 20 };
+
+const attempt = (over: Partial<ScanAttemptInput>): ScanAttemptInput => ({
+  region: REGION_OK,
+  mode: 'BARCODE',
+  profile: 'performance',
+  decodeFps: 15,
+  decoded: false,
+  ...over
+});
+
+beforeEach(() => {
+  resetScanDiagnostics();
+});
+
+describe('formato do relatório exportável', () => {
+  it('sem tentativas ainda diz o resto: rearmes e mediana não são tentativas', () => {
+    const text = formatScanDiagnosticsExport(readScanDiagnosticsSnapshot());
+
+    expect(text.split('\n')).toEqual([
+      SCAN_EXPORT_TITLE,
+      'Sem tentativas nesta sessão',
+      'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
+      'Mediana até ler: sem amostra'
+    ]);
+  });
+
+  it('põe cada motivo numa linha, com contagem e percentagem', () => {
+    for (let i = 0; i < 3; i += 1) recordScanAttempt(classifyScanAttempt(attempt({})));
+    recordScanAttempt(classifyScanAttempt(attempt({ region: null })));
+    recordScanAttempt(classifyScanAttempt(attempt({ region: REGION_SMALL })));
+
+    const lines = buildScanDiagnosticsExport().split('\n');
+
+    expect(lines[0]).toBe(SCAN_EXPORT_TITLE);
+    expect(lines[1]).toBe('Tentativas: 5 · última: Região pequena (40×20 px) · performance 15 fps');
+    expect(lines).toContain('Sem recorte · 1 (20%)');
+    expect(lines).toContain('Região pequena · 1 (20%)');
+    expect(lines).toContain('Não descodificou · 3 (60%)');
+  });
+
+  it('leva o par de rearmes com o limiar e a mediana com o n', () => {
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+    recordNoRegionRearmResolved();
+    recordReadLatency(900);
+    recordReadLatency(500);
+    recordReadLatency(700);
+
+    const text = buildScanDiagnosticsExport();
+
+    expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3');
+    expect(text).toContain('Mediana até ler: 700 ms · n=3');
+  });
+
+  it('não leva nenhum dado do ativo nem do código lido', () => {
+    recordScanAttempt(classifyScanAttempt(attempt({ decoded: true })));
+
+    const text = buildScanDiagnosticsExport();
+
+    expect(text).not.toMatch(/789|EAN|serial|ativo|descrição/i);
+    expect(text).toContain('Lido, não gravado · 1 (100%)');
+  });
+
+  it('a mesma sessão exportada duas vezes dá o mesmo texto', () => {
+    recordScanAttempt(classifyScanAttempt(attempt({ region: null })));
+    recordReadLatency(1200);
+
+    expect(buildScanDiagnosticsExport()).toBe(buildScanDiagnosticsExport());
+  });
+
+  it('o reset da sessão esvazia o relatório', () => {
+    recordScanAttempt(classifyScanAttempt(attempt({ region: null })));
+    recordReadLatency(1200);
+    resetScanDiagnostics();
+
+    const text = buildScanDiagnosticsExport();
+
+    expect(text).toContain('Sem tentativas nesta sessão');
+    expect(text).toContain('Mediana até ler: sem amostra');
+  });
+});
