@@ -22,6 +22,8 @@ import {
   recentScanAttempts,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
+  recordCameraRescan,
+  recordManualCameraRetry,
   recordReadLatency,
   recordScanAttempt,
   ScanAttempt
@@ -464,6 +466,10 @@ const Scanner: React.FC<ScannerProps> = ({
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
 
       rescanAttemptsRef.current += 1;
+      // Captura 5 — conta aqui, e não quando a retomada é agendada: uma
+      // retomada cancelada por pausa/segundo plano não gastou orçamento nem
+      // aconteceu, e o painel não deve dizer que aconteceu.
+      recordCameraRescan();
       logger.warn(`>>> [Scanner] Câmara indisponível; a retomar (tentativa ${rescanAttemptsRef.current}/${RESCAN_MAX_ATTEMPTS})`);
       void startScannerRef.current();
     }, RESCAN_DELAY_MS);
@@ -1329,7 +1335,7 @@ const Scanner: React.FC<ScannerProps> = ({
           style={isInline ? undefined : { top: 'calc(var(--ion-safe-area-top, 0px) + 9rem)' }}
         >
           <p className="text-white text-xs font-bold uppercase tracking-tight">{error}</p>
-          <button onClick={() => { rescanAttemptsRef.current = 0; setError(null); startScanner(); }} className="mt-2 text-white text-[10px] font-bold underline uppercase tracking-widest">Tentar Novamente</button>
+          <button onClick={() => { recordManualCameraRetry(); rescanAttemptsRef.current = 0; setError(null); startScanner(); }} className="mt-2 text-white text-[10px] font-bold underline uppercase tracking-widest">Tentar Novamente</button>
         </div>
       )}
 

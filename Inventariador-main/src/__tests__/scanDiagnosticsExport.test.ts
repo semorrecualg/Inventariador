@@ -47,6 +47,7 @@ describe('formato do relatório exportável', () => {
       SCAN_EXPORT_TITLE,
       'Sem tentativas nesta sessão',
       'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
+      'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
       'Mediana até ler: sem amostra'
     ]);
   });

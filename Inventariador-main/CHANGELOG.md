@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — as recuperações do arranque no painel
+
+- `utils/scanDiagnostics`: `recordCameraRescan()` / `cameraRescanCount()` e
+  `recordManualCameraRetry()` / `manualCameraRetryCount()` — contadores **da
+  sessão** das duas recuperações do arranque que faltavam (limpos com o ring).
+- `Scanner`: a retomada automática do A9 conta quando chega a arrancar — não
+  quando é agendada, e não se for cancelada por pausa, segundo plano ou
+  inatividade —, e o «Tentar Novamente» conta no contador dos toques manuais,
+  separado das retomadas.
+- Painel do Gestor de Base: «Arranque da câmara: N retomadas automáticas (A9) ·
+  M «Tentar Novamente»», com a mesma linha no texto exportado. Antes o painel
+  contava uma de três recuperações — podia dizer «Rearmes: 0» sobre um ecrã onde
+  o operador já tinha tocado três vezes no botão.
+- Provas: `src/__tests__/scanDiagnosticsArranque.test.ts` (6),
+  `src/__tests__/scanDiagnosticsPainelArranque.test.tsx` (6) e
+  `src/__tests__/scannerArranqueContado.test.tsx` (3) — escritos antes da
+  implementação, 15 falhas por a API não existir.
+
 ### Corrigido — «Lido!» só quando a gravação acontece de facto
 
 - `Scanner` + `Inventory`: uma promessa resolvida não é uma gravação. O

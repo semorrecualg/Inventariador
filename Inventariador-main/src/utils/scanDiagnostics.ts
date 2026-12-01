@@ -176,6 +176,28 @@ export const recordNoRegionRearmResolved = (): void => {
 
 export const noRegionRearmResolvedCount = (): number => _noRegionRearmsResolved;
 
+// Captura 5 — as recuperações do arranque, contadas em par. O A9 retoma a
+// câmara sozinho (até 3 tentativas); esgotado o orçamento, o leitor fica com o
+// botão «Tentar Novamente». Contar só o rearme do A9b deixava o painel a dizer
+// «0» sobre um ecrã onde o operador já tinha tocado três vezes: estes dois
+// números mostram se o leitor volta sozinho ou se continua a precisar de
+// resgate manual — e é isso que diz se o A9 serve.
+let _cameraRescans = 0;
+
+export const recordCameraRescan = (): void => {
+  _cameraRescans += 1;
+};
+
+export const cameraRescanCount = (): number => _cameraRescans;
+
+let _manualCameraRetries = 0;
+
+export const recordManualCameraRetry = (): void => {
+  _manualCameraRetries += 1;
+};
+
+export const manualCameraRetryCount = (): number => _manualCameraRetries;
+
 // Captura 2 — amostras do tempo até ler (ms), por leitura confirmada depois de
 // um quadro com recorte válido que o ZXing não descodificou. A mediana é o que
 // distingue «demorou mas leu» de «não lê», sem guardar nada do código lido.
@@ -206,5 +228,7 @@ export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
   _noRegionRearmsResolved = 0;
+  _cameraRescans = 0;
+  _manualCameraRetries = 0;
   _readLatencies = [];
 };
