@@ -31,19 +31,60 @@ const getAudioContext = (AudioContextClass: typeof AudioContext): AudioContext |
 };
 
 /**
- * Feedback de leitura do scanner: bip curto (880 Hz) e/ou vibração.
+ * O desfecho que o estímulo representa. `read` é a leitura confirmada; os dois
+ * falhanços têm padrões próprios porque pedem gestos opostos: `decodeFailed` é
+ * pontaria (aproximar, mudar de ângulo) e `noRegion` é o pipeline sem imagem
+ * (parar de insistir no mesmo sítio).
+ */
+export type ScanFeedbackKind = 'read' | 'noRegion' | 'decodeFailed';
+
+type FeedbackPattern = {
+  frequency: number;
+  toneSeconds: number;
+  gain: number;
+  vibration: number | number[];
+};
+
+/**
+ * Um padrão por desfecho, num só sítio: o timbre e o toque distinguem-se sem
+ * olhar para o ecrã. `read` mantém o que já existia (880 Hz, 100 ms, uma
+ * vibração); os falhanços são mais curtos e mais graves, para não se
+ * confundirem com a confirmação.
+ */
+const FEEDBACK_PATTERNS: Record<ScanFeedbackKind, FeedbackPattern> = {
+  read: { frequency: 880, toneSeconds: 0.1, gain: 0.1, vibration: 100 },
+  decodeFailed: { frequency: 620, toneSeconds: 0.06, gain: 0.07, vibration: 25 },
+  noRegion: { frequency: 300, toneSeconds: 0.18, gain: 0.08, vibration: [40, 70, 40] }
+};
+
+/** Em economia de bateria o estímulo encurta para metade, mas mantém o formato. */
+const vibrationPattern = (
+  pattern: FeedbackPattern['vibration'],
+  batterySaver: boolean
+): number | number[] => {
+  if (!batterySaver) return pattern;
+  // `navigator.vibrate` conta milissegundos inteiros: 25/2 é 13, não 12,5.
+  return typeof pattern === 'number'
+    ? Math.round(pattern / 2)
+    : pattern.map((v) => Math.round(v / 2));
+};
+
+/**
+ * Feedback de leitura do scanner: bip curto e/ou vibração, por desfecho.
  *
  * Centralizado aqui para que o leitor e o painel de ajustes (botão "Testar")
- * produzam exatamente o mesmo estímulo. Em economia de bateria a vibração é
- * reduzida pela metade.
+ * produzam exatamente o mesmo estímulo. Em economia de bateria o estímulo é
+ * reduzido. O `kind` é opcional para os chamadores que só querem o «lido».
  */
 export const playScanFeedback = (
   mode: ScanFeedbackMode = ScanFeedbackMode.BOTH,
-  batterySaver = false
+  batterySaver = false,
+  kind: ScanFeedbackKind = 'read'
 ): void => {
   try {
     if (mode === ScanFeedbackMode.NONE) return;
 
+    const pattern = FEEDBACK_PATTERNS[kind];
     const shouldSound = mode === ScanFeedbackMode.SOUND || mode === ScanFeedbackMode.BOTH;
     const shouldVibrate = mode === ScanFeedbackMode.VIBRATE || mode === ScanFeedbackMode.BOTH;
 
@@ -61,8 +102,8 @@ export const playScanFeedback = (
         gainNode.connect(audioCtx.destination);
 
         oscillator.type = 'sine';
-        oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); // A5
-        gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        oscillator.frequency.setValueAtTime(pattern.frequency, audioCtx.currentTime);
+        gainNode.gain.setValueAtTime(pattern.gain, audioCtx.currentTime);
 
         oscillator.onended = () => {
           if (audioCtx.state === 'running') {
@@ -71,12 +112,12 @@ export const playScanFeedback = (
         };
 
         oscillator.start();
-        oscillator.stop(audioCtx.currentTime + 0.1);
+        oscillator.stop(audioCtx.currentTime + pattern.toneSeconds);
       }
     }
 
     if (shouldVibrate && navigator.vibrate) {
-      navigator.vibrate(batterySaver ? 50 : 100);
+      navigator.vibrate(vibrationPattern(pattern.vibration, batterySaver));
     }
   } catch (e) {
     logger.error('Feedback failed', e);

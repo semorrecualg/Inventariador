@@ -96,6 +96,15 @@ const SCAN_PROFILES = {
 const REPEAT_SCAN_GUARD_MS = 2000;
 
 /**
+ * Captura 11 — dois quadros seguidos com o mesmo motivo para o estímulo de
+ * falha, e nunca dois estímulos em menos de 2,5 s. A 10 fps, um estímulo por
+ * quadro seria uma vibração contínua; um ecrã a oscilar de motivo (recorte /
+ * sem recorte) não pode virar uma metralhadora de bips.
+ */
+const MISS_FEEDBACK_FRAMES = 2;
+const MISS_FEEDBACK_COOLDOWN_MS = 2500;
+
+/**
  * A9 — retomada depois de uma falha de arranque. Uma fonte de vídeo ocupada
  * (outra app, o sistema a recuperar a câmara, a WebView a voltar do segundo
  * plano) deixava o ecrã num erro que só o botão «Tentar Novamente» resolvia:
@@ -210,6 +219,10 @@ const Scanner: React.FC<ScannerProps> = ({
   // A9b — série de quadros sem recorte e a trava de «já rearmou nesta série».
   const noRegionStreakRef = useRef(0);
   const noRegionRearmedRef = useRef(false);
+  // Captura 11 — quantos quadros seguidos têm o mesmo motivo de falha e quando
+  // foi o último estímulo, para o som/vibração seguir o motivo e não o quadro.
+  const missFeedbackRef = useRef<{ kind: 'noRegion' | 'decodeFailed'; frames: number } | null>(null);
+  const lastMissFeedbackAtRef = useRef(0);
   // A9b — há um rearme à espera de veredicto: a próxima leitura conta como
   // «resolveu». Só uma leitura o fecha; mais quadros sem recorte não o fecham.
   const noRegionRearmPendingRef = useRef(false);
@@ -492,6 +505,29 @@ const Scanner: React.FC<ScannerProps> = ({
       recordScanAttempt(attempt);
       setLastScanAttempt(attempt);
 
+      // Captura 11 — o operador aponta e não lê o rodapé: o desfecho passa a
+      // ter estímulo próprio. Só ao segundo quadro seguido com o mesmo motivo
+      // (no arranque o primeiro quadro ainda não tem recorte e apitar era
+      // ruído) e só fora do cooldown — uma série longa avisa uma vez.
+      const motivo =
+        attempt.outcome === 'noRegion' || attempt.outcome === 'decodeFailed' ? attempt.outcome : null;
+      if (motivo === null) {
+        // `decoded` (e `regionTooSmall`, que é do zoom) fecham a série.
+        missFeedbackRef.current = null;
+      } else {
+        const frames =
+          missFeedbackRef.current?.kind === motivo ? missFeedbackRef.current.frames + 1 : 1;
+        missFeedbackRef.current = { kind: motivo, frames };
+        const agora = Date.now();
+        if (
+          frames === MISS_FEEDBACK_FRAMES &&
+          agora - lastMissFeedbackAtRef.current >= MISS_FEEDBACK_COOLDOWN_MS
+        ) {
+          lastMissFeedbackAtRef.current = agora;
+          playScanFeedback(scanFeedbackMode, batterySaver, motivo);
+        }
+      }
+
       // Captura 2 — recorte válido e o ZXing sem texto: aqui começa a espera que
       // a próxima leitura vai medir. `regionTooSmall` e `noRegion` ficam de fora:
       // aí o problema é de zoom/pipeline, não de o código não se deixar ler.
@@ -529,7 +565,7 @@ const Scanner: React.FC<ScannerProps> = ({
       );
       void stopScannerRef.current().then(() => startScannerRef.current());
     },
-    [mode, batterySaver]
+    [mode, batterySaver, scanFeedbackMode]
   );
 
   const startScanner = useCallback(async () => {

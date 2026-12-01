@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — feedback distinto para «sem recorte»
+
+- `utils/scanFeedback`: `playScanFeedback` recebe o desfecho (`'read'`,
+  `'decodeFailed'`, `'noRegion'`). «Lido» mantém o bip de 880 Hz e a vibração de
+  100 ms; «não descodificou» dá um toque curto e agudo (25 ms); «sem recorte» dá
+  três toques graves (`[40, 70, 40]`) — o gesto é parar de insistir, não
+  aproximar. O modo «Silencioso» continua a calar tudo e a economia de bateria
+  encurta o padrão para metade.
+- `Scanner`: o estímulo segue o motivo e não o quadro — só ao segundo quadro
+  **seguido** com o mesmo motivo (o primeiro quadro do arranque ainda não tem
+  recorte e não apita) e nunca duas vezes em menos de 2,5 s. Uma série longa
+  avisa uma vez; mudar de motivo volta a avisar. `regionTooSmall` fica sem
+  estímulo próprio (continua no rodapé).
+- Provas: `src/__tests__/scanFeedbackPadroes.test.ts` (5) e
+  `src/__tests__/scannerFeedbackFalha.test.tsx` (6) — escritos antes da
+  implementação, 7 falhas por a API não existir.
+
 ### Adicionado — as recuperações do arranque no painel
 
 - `utils/scanDiagnostics`: `recordCameraRescan()` / `cameraRescanCount()` e
