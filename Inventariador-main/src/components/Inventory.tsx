@@ -2242,13 +2242,17 @@ const Inventory: React.FC<InventoryProps> = ({
 
       {/* Modal de Inclusão Manual removido daqui pois estava duplicado */}
 
-      {/* Scanner Full-Screen */}
+      {/* Scanner Full-Screen.
+          `scanContext` (captura 3) diz onde as leituras serão gravadas: com uma
+          gravação recusada à espera, mudar de unidade ou local torna o texto
+          retido não repetível — repeti-lo gravaria no sítio errado. */}
       {isScannerOpen && (
         <Scanner 
           mode={scannerMode}
           onModeChange={onUpdateScannerMode}
           onScan={handleScan}
           onClose={closeScannerForTyping}
+          scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
           // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
           // câmara a cada leitura e obrigava a um ciclo completo de
           // stop/start (libertação + reabertura do sensor) por item — caro em

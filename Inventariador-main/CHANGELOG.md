@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — repetir a gravação sem re-apontar
+
+- `Scanner`: uma leitura descodificada que o banco recusou fica **retida em
+  memória** (nunca em storage) e o cartão «Código lido — NÃO gravado» passa a
+  oferecer **«Repetir gravação»**. A repetição chama o mesmo `onScan`, sem passar
+  pela câmara, e só confirma (som, flash e «Lido!») se o banco aceitar; outra
+  recusa mantém o texto retido para uma nova tentativa.
+- O texto retido morre com o leitor — é estado do componente, não sobrevive a
+  fechar e reabrir — e morre quando o contexto de gravação muda: o `Inventory`
+  passa `scanContext` (`unidade|local`), porque repetir noutro contexto gravaria
+  o item no inventário errado.
+- Provas: `src/__tests__/scannerRepetirGravacao.test.tsx` — repetir grava o mesmo
+  texto e mostra «Lido!»; fechar e reabrir não deixa nada pendente; mudar de
+  unidade faz a oferta desaparecer; uma repetição falhada mantém o texto.
+
 ### Corrigido — o leitor fica aberto quando a câmara é listada
 
 - `Scanner`: a lista de câmaras do `Html5Qrcode.getCameras()` deixou de fazer

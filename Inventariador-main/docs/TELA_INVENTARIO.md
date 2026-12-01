@@ -312,6 +312,15 @@ descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
 contador próprio), e um rearme reinicia-o: o tempo de arranque não pode entrar
 na conta como se fosse o operador a demorar.
 
+**Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
+já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código
+lido — NÃO gravado» oferece «Repetir gravação»: a repetição segue o mesmo caminho
+de gravação, sem passar pela câmara, e só confirma com som, flash e «Lido!» se o
+banco aceitar. Uma repetição que falha mantém o texto, para se tentar outra vez.
+O texto morre com o leitor — fechar e reabrir não deixa gravação pendente — e
+morre também quando o contexto muda: o `Inventory` passa `scanContext` (unidade
+e local), porque repetir noutro sítio gravaria o item no inventário errado.
+
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não
 descodificado gastaria sensor e bateria sem ganho. As recuperações automáticas

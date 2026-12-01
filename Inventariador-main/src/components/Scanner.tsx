@@ -40,6 +40,12 @@ interface ScannerProps {
   batterySaver?: boolean;
   torch?: 'on' | 'off';
   onTorchToggle?: () => void;
+  /**
+   * Identidade do contexto onde as leituras serão gravadas (ex.: unidade +
+   * local). Muda → o texto retido de uma gravação recusada morre: repeti-lo
+   * gravaria o item no inventário errado.
+   */
+  scanContext?: string;
 }
 
 /**
@@ -103,7 +109,8 @@ const Scanner: React.FC<ScannerProps> = ({
   scanFeedbackMode = ScanFeedbackMode.BOTH,
   batterySaver = false,
   torch = 'off',
-  onTorchToggle
+  onTorchToggle,
+  scanContext = ''
 }) => {
   const isMounted = useRef(true);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -117,6 +124,10 @@ const Scanner: React.FC<ScannerProps> = ({
   // e reabria a câmara. A ref mantém a câmara viva: só reinicia quando muda a
   // câmara, o modo ou o perfil de consumo.
   const onScanRef = useRef(onScan);
+  // O contexto da gravação é lido pelo arranque e pela repetição, nunca pelas
+  // dependências de `startScanner`: mudar de unidade não pode reiniciar a
+  // câmara (é a lição da captura 6b, outra vez).
+  const scanContextRef = useRef(scanContext);
   const isStoppingRef = useRef(false);
   const isStartingRef = useRef(false);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -147,6 +158,10 @@ const Scanner: React.FC<ScannerProps> = ({
   // que o item NÃO foi gravado: sem isto, a câmara seguia em silêncio e o
   // registo ficava pendente sem ninguém notar.
   const [scanFailure, setScanFailure] = useState<string | null>(null);
+  // Captura 3 — leitura descodificada que o banco recusou, retida em memória
+  // (nunca em storage) para se repetir a gravação sem voltar a apontar. Leva o
+  // contexto em que foi lida: fora dele o item seria gravado no sítio errado.
+  const [retainedRead, setRetainedRead] = useState<{ text: string; context: string } | null>(null);
   // A1a — último motivo de tentativa, para o rodapé do leitor. Nasce do que já
   // está no ring: o Scanner é remontado ao fechar/abrir a câmara dentro da
   // mesma sessão de inventário, e o histórico dessa sessão tem de sobreviver.
@@ -197,6 +212,7 @@ const Scanner: React.FC<ScannerProps> = ({
     startScannerRef.current = startScanner;
     torchRef.current = torch;
     onScanRef.current = onScan;
+    scanContextRef.current = scanContext;
   });
 
   useEffect(() => {
@@ -605,7 +621,10 @@ const Scanner: React.FC<ScannerProps> = ({
       document.getElementById('reader')?.style.removeProperty('--scanner-zoom');
       setZoomMode(null);
       setZoomLevel(1);
+      // Um arranque novo abre uma sessão de leitura nova: o aviso E o texto
+      // retido morrem juntos, senão ficava uma gravação pendente invisível.
       setScanFailure(null);
+      setRetainedRead(null);
 
       // `formatsToSupport` pertence ao construtor do Html5Qrcode: passado ao
       // `start()` era simplesmente ignorado. Ficamos no descodificador ZXing, o
@@ -649,6 +668,7 @@ const Scanner: React.FC<ScannerProps> = ({
 
         // PESIMISMO SAUDÁVEL: Só apita e brilha se o banco aceitar
         setScanFailure(null);
+        setRetainedRead(null);
         setIsFailureFlashing(false);
         try {
           await onScanRef.current(decodedText);
@@ -678,6 +698,9 @@ const Scanner: React.FC<ScannerProps> = ({
             if (isMounted.current) setIsFailureFlashing(false);
           }, 700);
           setScanFailure(reason || 'O registro não foi gravado na base local.');
+          // O texto está descodificado e em memória neste instante: retê-lo é o
+          // que poupa ao operador voltar a apontar para o mesmo código.
+          setRetainedRead({ text: decodedText, context: scanContextRef.current });
 
           recordAttempt(true);
         } finally {
@@ -894,6 +917,16 @@ const Scanner: React.FC<ScannerProps> = ({
     return () => { cancelled = true; };
   }, [torch, isLoading, currentCameraIndex, getVideoTrack]);
 
+  // Captura 3 — o contexto onde a leitura seria gravada mudou (outra unidade ou
+  // outro local): o texto retido descreve um sítio que já não é o actual, e
+  // repetir ali gravaria o item no inventário errado. Morre com o aviso.
+  useEffect(() => {
+    if (retainedRead && retainedRead.context !== scanContext) {
+      setRetainedRead(null);
+      setScanFailure(null);
+    }
+  }, [scanContext, retainedRead]);
+
   // A troca de câmara repete o que o efeito fazia quando o índice estava nas
   // dependências do arranque — mas só quando o operador a pede, e pela ordem
   // certa: primeiro fecha, depois abre.
@@ -908,6 +941,49 @@ const Scanner: React.FC<ScannerProps> = ({
     setIsLoading(true);
     await stopScanner();
     await startScannerRef.current();
+  };
+
+  /**
+   * Captura 3 — repetir a gravação do texto retido, sem câmara pelo meio. O
+   * caminho é o mesmo `onScan` da leitura directa: a confirmação (som, flash e
+   * «Lido!») só acontece se o banco aceitar, e uma nova recusa mantém o texto
+   * retido para outra tentativa.
+   */
+  const retryScan = async () => {
+    const retained = retainedRead;
+    if (!retained) return;
+    // Defesa em profundidade: o efeito acima já limpa isto, mas uma repetição
+    // nunca pode correr com o contexto trocado.
+    if (retained.context !== scanContextRef.current) {
+      setRetainedRead(null);
+      setScanFailure(null);
+      return;
+    }
+
+    setScanFailure(null);
+    try {
+      await onScanRef.current(retained.text);
+
+      playBeep();
+      setIsFlashing(true);
+      setShowSuccess(true);
+      setRetainedRead(null);
+      setTimeout(() => {
+        if (isMounted.current) {
+          setIsFlashing(false);
+          setTimeout(() => setShowSuccess(false), 1000);
+        }
+      }, 150);
+    } catch (err) {
+      logger.error('>>> [SCAN] Falha na repetição da gravação:', err);
+      if (!isMounted.current) return;
+      const reason = err instanceof Error ? err.message : String(err ?? '').trim();
+      setIsFailureFlashing(true);
+      setTimeout(() => {
+        if (isMounted.current) setIsFailureFlashing(false);
+      }, 700);
+      setScanFailure(reason || 'O registro não foi gravado na base local.');
+    }
   };
 
   const applyZoom = useCallback(async (nextZoom: number) => {
@@ -1207,8 +1283,17 @@ const Scanner: React.FC<ScannerProps> = ({
           <p className="text-amber-100 text-[9px] font-bold uppercase tracking-wider break-words">
             {scanFailure}
           </p>
+          {retainedRead && retainedRead.context === scanContext && (
+            <button
+              onClick={() => void retryScan()}
+              className="mt-2 px-4 py-2 bg-white text-black rounded-xl font-black uppercase tracking-widest text-[9px] active:scale-95 transition-all pointer-events-auto"
+              title="Repetir gravação"
+            >
+              Repetir gravação
+            </button>
+          )}
           <p className="text-white/70 text-[8px] font-bold uppercase tracking-widest mt-1">
-            Aponte novamente para repetir a gravação
+            {retainedRead ? 'Ou aponte novamente para reler' : 'Aponte novamente para repetir a gravação'}
           </p>
         </div>
       )}
