@@ -273,6 +273,16 @@ sair; rearmes que resolvem quase todos dizem que o limiar pode subir. O número
 da frase vem de `NO_REGION_REARM_THRESHOLD`: afinar o limiar muda a constante e
 o texto ao mesmo tempo, nunca um sem o outro.
 
+**Simetria do arranque (captura 5).** O painel conta as **três** recuperações
+que existem, não só o rearme do A9b: «Arranque da câmara: N retomadas
+automáticas (A9) · M «Tentar Novamente»». A retomada do A9 conta quando chega a
+arrancar — uma retomada agendada e cancelada por pausa, segundo plano ou
+inatividade não gasta orçamento nem entra no número —, e o toque manual tem
+contador próprio, para o par ter leitura: «3 retomadas, 0 toques» diz que o
+leitor volta sozinho; «0 retomadas, 3 toques» diz que só o operador o traz de
+volta. Os dois contadores são da sessão e o «Limpar» repõe-nos, como o ring; a
+mesma linha segue no texto exportado (`utils/scanDiagnosticsExport`).
+
 **Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
 transferência um bloco de texto com o agregado das tentativas, o par de rearmes
 com o limiar e a mediana até ler (formato em `utils/scanDiagnosticsExport`). O

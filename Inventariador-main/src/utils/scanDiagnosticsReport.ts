@@ -14,6 +14,17 @@ import { ScanAttempt, ScanOutcome, SCAN_OUTCOME_LABEL, describeScanAttempt } fro
 
 export const SCAN_REPORT_EMPTY_HEADLINE = 'Sem tentativas nesta sessão';
 
+/**
+ * Linha do arranque da câmara (captura 5), igual no painel e no export.
+ *
+ * O número vai antes do nome, por isso a concordância muda com ele: «1 retomada
+ * automática», «3 retomadas automáticas». Um único contador já vale a pena — é
+ * o caso que o suporte vê depois de um arranque que só precisou de uma
+ * tentativa, e «1 retomadas» faz duvidar do resto do relatório.
+ */
+export const formatCameraStartLine = (rescans: number, manualRetries: number): string =>
+  `Arranque da câmara: ${rescans} ${rescans === 1 ? 'retomada automática' : 'retomadas automáticas'} (A9) · ${manualRetries} «Tentar Novamente»`;
+
 const OUTCOME_ORDER: readonly ScanOutcome[] = ['noRegion', 'regionTooSmall', 'decodeFailed', 'decoded'];
 
 export type ScanDiagnosticsSlice = {

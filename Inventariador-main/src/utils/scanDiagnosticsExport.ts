@@ -6,10 +6,13 @@
 // texto vem do mesmo módulo que alimenta o painel, portanto não pode divergir
 // dele.
 //
-// O que entra: agregado por motivo, par de rearmes com o limiar e mediana até
-// ler. O que NÃO entra: texto do código lido, dados do ativo, câmara escolhida,
-// coordenadas do recorte. Colar isto num ticket não revela inventário.
+// O que entra: agregado por motivo, par de rearmes com o limiar, mediana até ler
+// e as recuperações do arranque (retomadas do A9 e toques manuais). O que NÃO
+// entra: texto do código lido, dados do ativo, câmara escolhida, coordenadas do
+// recorte. Colar isto num ticket não revela inventário.
 import {
+  cameraRescanCount,
+  manualCameraRetryCount,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
@@ -18,6 +21,7 @@ import {
   recentScanAttempts
 } from './scanDiagnostics';
 import {
+  formatCameraStartLine,
   formatReadLatency,
   formatScanDiagnosticsReport,
   summarizeScanAttempts,
@@ -30,6 +34,8 @@ export type ScanDiagnosticsSnapshot = {
   report: ScanDiagnosticsReport;
   rearms: number;
   resolved: number;
+  rescans: number;
+  manualRetries: number;
   latency: { samples: readonly number[]; median: number | null };
 };
 
@@ -38,6 +44,8 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
   report: summarizeScanAttempts(recentScanAttempts()),
   rearms: noRegionRearmCount(),
   resolved: noRegionRearmResolvedCount(),
+  rescans: cameraRescanCount(),
+  manualRetries: manualCameraRetryCount(),
   latency: { samples: readLatencySamples(), median: readLatencyMedian() }
 });
 
@@ -49,6 +57,7 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     headline,
     ...rows,
     `Rearmes por falta de recorte: ${snapshot.rearms} (resolveram: ${snapshot.resolved}) · limiar ${NO_REGION_REARM_THRESHOLD}`,
+    formatCameraStartLine(snapshot.rescans, snapshot.manualRetries),
     formatReadLatency(snapshot.latency.samples, snapshot.latency.median)
   ].join('\n');
 };

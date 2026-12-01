@@ -8,6 +8,8 @@
 import React, { useCallback, useState } from 'react';
 import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
+  cameraRescanCount,
+  manualCameraRetryCount,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
@@ -17,6 +19,7 @@ import {
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
 import {
+  formatCameraStartLine,
   formatReadLatency,
   formatScanDiagnosticsReport,
   summarizeScanAttempts
@@ -26,11 +29,16 @@ import {
   copyScanDiagnosticsToClipboard
 } from '../utils/scanDiagnosticsExport';
 
-/** O que o painel mostra do ring: agregado das tentativas e rearmes da sessão. */
+/**
+ * O que o painel mostra do ring: agregado das tentativas, o par de rearmes do
+ * A9b e as recuperações do arranque (retomadas do A9 e toques manuais).
+ */
 const lerDiagnostico = () => ({
   report: summarizeScanAttempts(recentScanAttempts()),
   rearms: noRegionRearmCount(),
   resolvidos: noRegionRearmResolvedCount(),
+  retomadas: cameraRescanCount(),
+  manuais: manualCameraRetryCount(),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian())
 });
 
@@ -90,6 +98,14 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-rearms" className="text-[9px] font-mono text-slate-400 break-words">
         Rearmes por falta de recorte: {state.rearms} (resolveram: {state.resolvidos}) · dispara ao{' '}
         {NO_REGION_REARM_THRESHOLD}.º quadro seguido sem recorte
+      </p>
+
+      {/* Captura 5 — simetria do arranque: além do rearme do A9b contam-se a
+          retomada automática do A9 e o toque em «Tentar Novamente». «3
+          retomadas, 0 toques» diz que o leitor volta sozinho; «0 retomadas, 3
+          toques» diz que só o operador o traz de volta. */}
+      <p id="scan-diagnostics-camera" className="text-[9px] font-mono text-slate-400 break-words">
+        {formatCameraStartLine(state.retomadas, state.manuais)}
       </p>
 
       {/* Captura 2 — quanto tempo passa entre o primeiro quadro legível-mas-não-
