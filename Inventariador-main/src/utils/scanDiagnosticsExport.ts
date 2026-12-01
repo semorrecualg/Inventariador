@@ -24,9 +24,11 @@ import {
   formatCameraStartLine,
   formatReadLatency,
   formatScanDiagnosticsReport,
+  formatThermalBudget,
   summarizeScanAttempts,
   type ScanDiagnosticsReport
 } from './scanDiagnosticsReport';
+import { thermalBudgetMedian, thermalBudgetSamples } from './thermalBudget';
 
 export const SCAN_EXPORT_TITLE = 'Diagnóstico de Leitura — Scanner';
 
@@ -37,6 +39,8 @@ export type ScanDiagnosticsSnapshot = {
   rescans: number;
   manualRetries: number;
   latency: { samples: readonly number[]; median: number | null };
+  /** Captura 7a — tempo de leitor até aos 48 °C; decide o degrau de fps (7b). */
+  thermal: { samples: readonly number[]; median: number | null };
 };
 
 /** O estado actual do diagnóstico, sem tocar em storage nem em rede. */
@@ -46,7 +50,8 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
   resolved: noRegionRearmResolvedCount(),
   rescans: cameraRescanCount(),
   manualRetries: manualCameraRetryCount(),
-  latency: { samples: readLatencySamples(), median: readLatencyMedian() }
+  latency: { samples: readLatencySamples(), median: readLatencyMedian() },
+  thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() }
 });
 
 /** Uma linha por facto: cola-se em email, e compara-se entre duas sessões. */
@@ -58,7 +63,8 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     ...rows,
     `Rearmes por falta de recorte: ${snapshot.rearms} (resolveram: ${snapshot.resolved}) · limiar ${NO_REGION_REARM_THRESHOLD}`,
     formatCameraStartLine(snapshot.rescans, snapshot.manualRetries),
-    formatReadLatency(snapshot.latency.samples, snapshot.latency.median)
+    formatReadLatency(snapshot.latency.samples, snapshot.latency.median),
+    formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median)
   ].join('\n');
 };
 

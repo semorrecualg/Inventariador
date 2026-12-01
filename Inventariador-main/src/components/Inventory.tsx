@@ -15,6 +15,7 @@ import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
 import Scanner from './Scanner';
 import { resetScanDiagnostics } from '../utils/scanDiagnostics';
+import { pauseThermalClock, recordThermalBlock, startThermalClock } from '../utils/thermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
@@ -418,6 +419,10 @@ const Inventory: React.FC<InventoryProps> = ({
   useEffect(() => {
     if (deviceMetrics.temp > 48) {
       setIsThermalBlocked(true);
+      // Captura 7a — mede o tempo de leitor que este bloqueio levou. O degrau
+      // de fps (7b) sai destes números, e não da intuição: sem eles, baixar
+      // fps pode só tornar o leitor mais lento sem adiar os 48 °C.
+      recordThermalBlock();
     } else if (deviceMetrics.temp < 45) {
       setIsThermalBlocked(false);
     }
@@ -473,6 +478,17 @@ const Inventory: React.FC<InventoryProps> = ({
   // desta unidade/endereço. ADOTADO EXTERNO deixa de ser criado por padrão.
   const [fichaPreview, setFichaPreview] = useState<Asset | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+
+  // Captura 7a — o relógio do orçamento térmico só anda com o leitor aberto e
+  // a correr. Em standby, em pausa ou já bloqueado a câmara está parada: o
+  // tempo de ecrã aberto não aquece o sensor e não serve para decidir fps.
+  useEffect(() => {
+    if (isScannerOpen && !isScannerPaused && !isThermalBlocked) {
+      startThermalClock();
+    } else {
+      pauseThermalClock();
+    }
+  }, [isScannerOpen, isScannerPaused, isThermalBlocked]);
   const [duplicateAsset, setDuplicateAsset] = useState<Asset | null>(null);
 
   // Conferência em lote disparada pelo clique no item (plaqueta repetida).

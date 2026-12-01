@@ -215,14 +215,17 @@ export const recordReadLatency = (ms: number): void => {
 
 export const readLatencySamples = (): readonly number[] => [..._readLatencies];
 
-export const readLatencyMedian = (): number | null => {
-  if (_readLatencies.length === 0) return null;
-  const sorted = [..._readLatencies].sort((a, b) => a - b);
+/** A mediana de amostras em ms — a mesma conta para a leitura e o térmico. */
+export const medianOf = (values: readonly number[]): number | null => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1
     ? sorted[middle]
     : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 };
+
+export const readLatencyMedian = (): number | null => medianOf(_readLatencies);
 
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;

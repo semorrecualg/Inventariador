@@ -19,9 +19,15 @@ import {
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
 import {
+  resetThermalBudget,
+  thermalBudgetMedian,
+  thermalBudgetSamples
+} from '../utils/thermalBudget';
+import {
   formatCameraStartLine,
   formatReadLatency,
   formatScanDiagnosticsReport,
+  formatThermalBudget,
   summarizeScanAttempts
 } from '../utils/scanDiagnosticsReport';
 import {
@@ -39,7 +45,8 @@ const lerDiagnostico = () => ({
   resolvidos: noRegionRearmResolvedCount(),
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
-  latencia: formatReadLatency(readLatencySamples(), readLatencyMedian())
+  latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
+  termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian())
 });
 
 export const ScanDiagnosticsPanel: React.FC = () => {
@@ -57,6 +64,7 @@ export const ScanDiagnosticsPanel: React.FC = () => {
 
   const clear = useCallback(() => {
     resetScanDiagnostics();
+    resetThermalBudget();
     setState(lerDiagnostico());
     setExportText(null);
     setCopied(null);
@@ -112,6 +120,13 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           -lido e a leitura. É o número que separa «demorou» de «não lê». */}
       <p id="scan-diagnostics-latency" className="text-[9px] font-mono text-slate-400 break-words">
         {state.latencia}
+      </p>
+
+      {/* Captura 7a — o orçamento térmico: quanto tempo de leitor até aos
+          48 °C. É este número que decide o degrau de fps (7b); até haver
+          amostras, diz que não há, para ninguém o ler como bloqueio imediato. */}
+      <p id="scan-diagnostics-thermal" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.termico}
       </p>
 
       {rows.length > 0 && (
