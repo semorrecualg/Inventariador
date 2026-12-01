@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o leitor fica aberto quando a câmara é listada
+
+- `Scanner`: a lista de câmaras do `Html5Qrcode.getCameras()` deixou de fazer
+  parte da identidade de `startScanner`. Estava em estado e nas dependências do
+  arranque, por isso o efeito que abre a câmara desmontava-a assim que a
+  enumeração chegava — e o rearranque devolvia cedo, com a instância anterior
+  ainda a fechar. O vídeo morria sem erro e o leitor ficava parado em «Scanner
+  paused»: o defeito que a captura 6 encontrou e contornou ao usar `facingMode`.
+- O arranque espera por uma paragem em curso (`stopPromiseRef`) antes de decidir
+  se a câmara já está viva; uma segunda paragem recebe a promessa da primeira.
+- A troca de câmara reinicia o leitor de forma explícita (fecha e abre), em vez
+  de depender da mudança de estado do índice.
+- Provas: `src/__tests__/scannerCamaraListada.test.tsx` — a câmara listada abre
+  e fica aberta (um arranque, zero paragens ao longo de 5 s) e trocar de câmara
+  faz uma paragem e um arranque com a câmara seguinte.
+
 ### Adicionado — a leitura real, provada com câmara sintética
 
 - `tests/e2e/provaLeitura.spec.ts` (novo): o Playwright alimenta o leitor com um
