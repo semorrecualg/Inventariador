@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Lido!» só quando a gravação acontece de facto
+
+- `Scanner` + `Inventory`: uma promessa resolvida não é uma gravação. O
+  `handleScan` devolve cedo — sem gravar e sem erro — na janela de guarda de 2 s,
+  no cooldown, no standby térmico e com um modal aberto; o leitor apitava,
+  piscava e mostrava «Lido!» sobre um registo que nunca entrou na base. O
+  `onScan` passa a devolver **`false`** quando descarta a leitura, e o leitor só
+  confirma quando o valor não é `false` — na leitura directa e em «Repetir
+  gravação». Numa repetição descartada o texto fica retido e o aviso diz «não
+  chegou a ser tentada».
+- A invalidação por contexto do texto retido passou a ter **uma regra só**
+  (`retainedForContext`): o efeito, a repetição e o botão deixaram de repetir a
+  comparação cada um à sua maneira.
+- A mesma regra chegou às restantes saídas do `handleScan`: a **ficha de
+  confirmação** (auto-confirmação desligada) e o **ativo divergente** também
+  liam o código sem gravar nada e confirmavam na mesma. Passam a devolver
+  `false`, como o descarte: sem som, sem flash verde e sem «Lido!». Nessas duas
+  o passo que falta é dito pela ficha ou pela resolução, que abrem por cima do
+  leitor e o pausam — um aviso do próprio leitor nasceria debaixo do modal.
+  Rejeitar continua a ser o cartão de aviso.
+- Provas: `src/__tests__/scannerRepetirGravacao.test.tsx` — a repetição
+  descartada não mostra «Lido!» nem apita, mantém o texto e só confirma na
+  tentativa seguinte; uma leitura descartada também não confirma.
+
+### Adicionado — repetir a gravação sem re-apontar
+
+- `Scanner`: uma leitura descodificada que o banco recusou fica **retida em
+  memória** (nunca em storage) e o cartão «Código lido — NÃO gravado» passa a
+  oferecer **«Repetir gravação»**. A repetição chama o mesmo `onScan`, sem passar
+  pela câmara, e só confirma (som, flash e «Lido!») se o banco aceitar; outra
+  recusa mantém o texto retido para uma nova tentativa.
+- O texto retido morre com o leitor — é estado do componente, não sobrevive a
+  fechar e reabrir — e morre quando o contexto de gravação muda: o `Inventory`
+  passa `scanContext` (`unidade|local`), porque repetir noutro contexto gravaria
+  o item no inventário errado.
+- Provas: `src/__tests__/scannerRepetirGravacao.test.tsx` — repetir grava o mesmo
+  texto e mostra «Lido!»; fechar e reabrir não deixa nada pendente; mudar de
+  unidade faz a oferta desaparecer; uma repetição falhada mantém o texto.
+
 ### Corrigido — o leitor fica aberto quando a câmara é listada
 
 - `Scanner`: a lista de câmaras do `Html5Qrcode.getCameras()` deixou de fazer

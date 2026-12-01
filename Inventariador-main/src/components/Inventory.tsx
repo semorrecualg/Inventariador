@@ -571,16 +571,22 @@ const Inventory: React.FC<InventoryProps> = ({
     setTimeout(() => searchInputRef.current?.focus(), 100);
   }, [onUpdateSearchMode]);
 
-  const handleScan = useCallback(async (result: string) => {
-    // Se estiver em cooldown térmico, bloqueado ou persistindo uma leitura anterior, ignora
-    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return;
+  const handleScan = useCallback(async (result: string): Promise<boolean | void> => {
+    // `false` (captura 3) = não houve gravação. O leitor só confirma «Lido!»
+    // quando a gravação acontece mesmo; uma promessa resolvida não é uma
+    // gravação. Silenciosos são os descartes abaixo e também as duas saídas
+    // que seguem o fluxo sem gravar: a ficha de confirmação (auto-confirmação
+    // desligada, à espera do toque) e o ativo divergente (só o log é gravado).
+    // Nessas duas, quem mostra ao operador o que falta é a superfície que abre
+    // por cima do leitor — que fica pausado e não tem onde dizer nada.
+    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
-    if (isModalOpenRef.current) return;
+    if (isModalOpenRef.current) return false;
 
     // Debounce para evitar múltiplas leituras do mesmo código em sequência rápida (2 segundos)
     const now = Date.now();
-    if (result === lastScanResult.current && now - lastScanTime.current < 2000) return;
+    if (result === lastScanResult.current && now - lastScanTime.current < 2000) return false;
     
     lastScanTime.current = now;
     lastScanResult.current = result;
@@ -626,7 +632,10 @@ const Inventory: React.FC<InventoryProps> = ({
         if (!autoConfirmOnScanRef.current) {
           setIsHierarchyLoading(false);
           setScannedAsset(foundAsset);
-          return;
+          // A gravação fica para o toque em «Confirmar» da ficha: até lá o item
+          // continua por conferir e o leitor não pode dizer «Lido!». A ficha
+          // pausa o leitor, por isso o desfecho é tão mudo como um descarte.
+          return false;
         }
 
         // 2. REGRAS DE VALIDAÇÃO E ATUALIZAÇÃO SRE & 3. ISOLAMENTO DE CONCORRÊNCIA (DEXIE)
@@ -713,6 +722,9 @@ const Inventory: React.FC<InventoryProps> = ({
 
       // Abre opções de busca global ou cadastro de divergência
       setShowGlobalSearchResolution(extractedEtiqueta);
+      // Só o log de divergência foi gravado: nenhum ativo foi conferido, logo
+      // não há gravação a confirmar no leitor (que a resolução pausa).
+      return false;
 
     } catch (err) {
       logger.error(">>> [Inventory SRE] Erro físico ou de consulta Dexie:", err);
@@ -2242,13 +2254,17 @@ const Inventory: React.FC<InventoryProps> = ({
 
       {/* Modal de Inclusão Manual removido daqui pois estava duplicado */}
 
-      {/* Scanner Full-Screen */}
+      {/* Scanner Full-Screen.
+          `scanContext` (captura 3) diz onde as leituras serão gravadas: com uma
+          gravação recusada à espera, mudar de unidade ou local torna o texto
+          retido não repetível — repeti-lo gravaria no sítio errado. */}
       {isScannerOpen && (
         <Scanner 
           mode={scannerMode}
           onModeChange={onUpdateScannerMode}
           onScan={handleScan}
           onClose={closeScannerForTyping}
+          scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
           // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
           // câmara a cada leitura e obrigava a um ciclo completo de
           // stop/start (libertação + reabertura do sensor) por item — caro em
