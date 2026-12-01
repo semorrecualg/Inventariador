@@ -129,6 +129,18 @@ const Scanner: React.FC<ScannerProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [availableCameras, setAvailableCameras] = useState<{ id: string, label: string }[]>([]);
   const [currentCameraIndex, setCurrentCameraIndex] = useState(0);
+  // A lista de câmaras descoberta no arranque é informação para a UI, não uma
+  // entrada do arranque. Com ela nas dependências de `startScanner`, o efeito
+  // que abre a câmara desmontava-a assim que a enumeração chegava (e o
+  // rearranque devolvia cedo, com a instância anterior ainda a fechar): o vídeo
+  // morria sem erro e o leitor parava. O arranque lê estas refs; a troca de
+  // câmara reinicia explicitamente.
+  const availableCamerasRef = useRef<{ id: string; label: string }[]>([]);
+  const currentCameraIndexRef = useRef(0);
+  // Paragem em curso: o arranque espera por ela antes de decidir se a câmara já
+  // está viva, e quem pede uma paragem (troca de câmara) espera pela mesma
+  // promessa em vez de correr para um arranque sobre uma instância a morrer.
+  const stopPromiseRef = useRef<Promise<void> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   // Leitura descodificada que o banco recusou. Só existe para o operador saber
@@ -359,35 +371,47 @@ const Scanner: React.FC<ScannerProps> = ({
     return true;
   }, [getVideoTrack]);
 
-  const stopScanner = useCallback(async () => {
-    if (isStoppingRef.current) return;
+  const stopScanner = useCallback(() => {
+    // Duas paragens não podem correr em paralelo sobre a mesma instância: a
+    // segunda recebe a promessa da primeira, para que quem espera saiba quando
+    // a câmara ficou mesmo livre.
+    if (stopPromiseRef.current) return stopPromiseRef.current;
 
-    // Se estiver iniciando, espera um pouco para não interromper o play()
-    if (isStartingRef.current) {
-      await new Promise(resolve => setTimeout(resolve, 800));
-    }
-
-    if (scannerRef.current) {
-      isStoppingRef.current = true;
-      try {
-        logger.info(">>> [Scanner] Parando câmera...");
-        await scannerRef.current.stop();
-        scannerRef.current = null;
-        
-        if (trackRef.current) {
-          trackRef.current.stop();
-          trackRef.current = null;
-        }
-        // Pequeno delay para o hardware liberar a câmera
-        await new Promise(resolve => setTimeout(resolve, 300));
-      } catch (err) {
-        logger.warn("Scanner stop error (might already be stopped)", err);
-        scannerRef.current = null;
-      } finally {
-        isStoppingRef.current = false;
-        logger.info(">>> [Scanner] Câmera parada.");
+    const paragem = (async () => {
+      // Se estiver iniciando, espera um pouco para não interromper o play()
+      if (isStartingRef.current) {
+        await new Promise(resolve => setTimeout(resolve, 800));
       }
-    }
+
+      if (scannerRef.current) {
+        isStoppingRef.current = true;
+        try {
+          logger.info(">>> [Scanner] Parando câmera...");
+          await scannerRef.current.stop();
+          scannerRef.current = null;
+
+          if (trackRef.current) {
+            trackRef.current.stop();
+            trackRef.current = null;
+          }
+          // Pequeno delay para o hardware liberar a câmera
+          await new Promise(resolve => setTimeout(resolve, 300));
+        } catch (err) {
+          logger.warn("Scanner stop error (might already be stopped)", err);
+          scannerRef.current = null;
+        } finally {
+          isStoppingRef.current = false;
+          logger.info(">>> [Scanner] Câmera parada.");
+        }
+      }
+    })();
+
+    stopPromiseRef.current = paragem;
+    const limpar = () => {
+      stopPromiseRef.current = null;
+    };
+    void paragem.then(limpar, limpar);
+    return paragem;
   }, []);
 
   /**
@@ -478,6 +502,14 @@ const Scanner: React.FC<ScannerProps> = ({
       // Se estiver parando, espera um pouco e tenta de novo
       setTimeout(startScanner, 100);
       return;
+    }
+
+    // Uma paragem em curso só liberta `scannerRef` a meio do caminho. Decidir
+    // agora que «já está a correr» deixaria a câmara fechada sem ninguém a
+    // reabrir — o efeito de arranque não volta a correr sozinho. Espera-se o
+    // desfecho e decide-se com o estado real.
+    if (stopPromiseRef.current) {
+      await stopPromiseRef.current;
     }
 
     // Se já estiver rodando no mesmo modo, não faz nada
@@ -664,9 +696,11 @@ const Scanner: React.FC<ScannerProps> = ({
       // Tenta iniciar com a câmera selecionada ou facingMode
       try {
         // Se já temos câmeras listadas, usamos o index
-        if (availableCameras.length > 0 && currentCameraIndex !== -1 && availableCameras[currentCameraIndex]) {
+        const camarasConhecidas = availableCamerasRef.current;
+        const indiceActual = currentCameraIndexRef.current;
+        if (camarasConhecidas.length > 0 && indiceActual !== -1 && camarasConhecidas[indiceActual]) {
           await html5QrCode.start(
-            availableCameras[currentCameraIndex].id,
+            camarasConhecidas[indiceActual].id,
             config,
             onScanSuccess,
             onScanFailure
@@ -675,9 +709,13 @@ const Scanner: React.FC<ScannerProps> = ({
           // Caso contrário, tenta o padrão ou busca câmeras
           const cameras = await Html5Qrcode.getCameras().catch(() => []);
           if (isMounted.current && cameras.length > 0) {
-            setAvailableCameras(cameras);
-            // Inicia com a última câmera (geralmente a traseira principal)
+            // Inicia com a última câmera (geralmente a traseira principal). A
+            // ref é a fonte do arranque; o estado só informa a UI (e o botão de
+            // troca passa a existir).
             const lastIndex = cameras.length - 1;
+            availableCamerasRef.current = cameras;
+            currentCameraIndexRef.current = lastIndex;
+            setAvailableCameras(cameras);
             setCurrentCameraIndex(lastIndex);
             await html5QrCode.start(cameras[lastIndex].id, config, onScanSuccess, onScanFailure);
           } else {
@@ -805,7 +843,7 @@ const Scanner: React.FC<ScannerProps> = ({
     }
     // `onScan` de fora: lido por `onScanRef` dentro de `onScanSuccess`, para a
     // câmara não reiniciar quando o callback do inventário muda de identidade.
-  }, [mode, batterySaver, currentCameraIndex, availableCameras, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
+  }, [mode, batterySaver, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
 
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive) {
@@ -856,14 +894,20 @@ const Scanner: React.FC<ScannerProps> = ({
     return () => { cancelled = true; };
   }, [torch, isLoading, currentCameraIndex, getVideoTrack]);
 
+  // A troca de câmara repete o que o efeito fazia quando o índice estava nas
+  // dependências do arranque — mas só quando o operador a pede, e pela ordem
+  // certa: primeiro fecha, depois abre.
   const switchCamera = async () => {
-    if (availableCameras.length < 2) return;
-    
-    const nextIndex = (currentCameraIndex + 1) % availableCameras.length;
+    const cameras = availableCamerasRef.current;
+    if (cameras.length < 2) return;
+
+    const nextIndex = (currentCameraIndexRef.current + 1) % cameras.length;
+    currentCameraIndexRef.current = nextIndex;
     setCurrentCameraIndex(nextIndex);
-    
+
     setIsLoading(true);
-    // O useEffect cuidará de parar e reiniciar o scanner pois currentCameraIndex mudou
+    await stopScanner();
+    await startScannerRef.current();
   };
 
   const applyZoom = useCallback(async (nextZoom: number) => {

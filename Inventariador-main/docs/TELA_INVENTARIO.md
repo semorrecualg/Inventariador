@@ -290,6 +290,14 @@ o artefacto que vai para o telemóvel não a leva. Não substitui a prova num
 aparelho: prova que o pipeline descodifica, não que lê numa etiqueta suja, torta
 e mal iluminada.
 
+**Câmara listada (captura 6b).** Quando o `Html5Qrcode.getCameras()` devolve
+câmaras, o leitor abre pela última (a traseira principal) e **fica aberto**: a
+lista é informação para a UI — é ela que faz aparecer o botão de troca —, não
+uma entrada do arranque. Só a troca de câmara fecha e reabre o leitor. Antes
+desta correção a lista entrava em estado, mudava a identidade do arranque e o
+efeito desmontava a câmara acabada de abrir: o vídeo parava em «Scanner paused»
+sem erro visível e sem segunda tentativa.
+
 **Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
 tempo passou desde o primeiro quadro com recorte válido que o ZXing não
 descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
