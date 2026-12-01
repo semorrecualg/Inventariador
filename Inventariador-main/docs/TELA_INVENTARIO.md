@@ -264,11 +264,14 @@ voltar a rearmar. Pausa, segundo plano e inatividade não consomem o rearme —
 ficam à espera da próxima tentativa.
 
 Cada rearme incrementa um contador **da sessão** (`noRegionRearmCount`, limpo com
-o ring). O painel do Gestor de Base mostra-o — «Rearmes por falta de recorte: N
-· dispara ao 3.º quadro seguido sem recorte» — e o «Limpar» do painel repõe-no,
-para o limiar de 3 poder ser afinado com números de campo e não por intuição. O
-número da frase vem de `NO_REGION_REARM_THRESHOLD`: afinar o limiar muda a
-constante e o texto ao mesmo tempo, nunca um sem o outro.
+o ring) e, se a leitura chegar depois do rearme, também o par
+`noRegionRearmResolvedCount`. O painel do Gestor de Base mostra os dois —
+«Rearmes por falta de recorte: N (resolveram: M) · dispara ao 3.º quadro seguido
+sem recorte» — e o «Limpar» repõe ambos. É este par que dá **veredicto** ao
+limiar: 3 rearmes com 0 leituras significam que o A9b não resolve nada e deve
+sair; rearmes que resolvem quase todos dizem que o limiar pode subir. O número
+da frase vem de `NO_REGION_REARM_THRESHOLD`: afinar o limiar muda a constante e
+o texto ao mesmo tempo, nunca um sem o outro.
 
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não

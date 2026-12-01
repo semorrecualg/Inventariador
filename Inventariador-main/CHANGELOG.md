@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — o rearme passa a ter veredicto
+
+- `utils/scanDiagnostics`: `recordNoRegionRearmResolved()` e
+  `noRegionRearmResolvedCount()` — dos rearmes da sessão, quantos foram seguidos
+  de leitura. Limpo pelo `resetScanDiagnostics()`, como o ring e o total.
+- `Scanner`: o rearme deixa um veredicto pendente; a primeira leitura a seguir
+  fecha-o. Mais quadros sem recorte **não** fecham — continuar sem ler não é
+  resolver.
+- Painel do Gestor de Base: «Rearmes por falta de recorte: N (resolveram: M)»,
+  o par que decide se o A9b continua a existir ou se o limiar sobe.
+- `docs/TELA_INVENTARIO.md` § 3.2 documenta o par e o que cada resultado significa.
+- Provas: 6 testes novos — 2 no módulo (total e resolvidos independentes, reset
+  zera ambos), 3 no Scanner (rearme seguido de leitura resolve; rearme seguido
+  de mais quadros sem recorte não resolve; leitura sem rearme não conta) e 1 no
+  painel (mostra o par).
+
 ### Alterado — o limiar do A9b num sítio só
 
 - `NO_REGION_REARM_THRESHOLD` deixou de ser uma constante privada do `Scanner` e
