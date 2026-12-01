@@ -163,8 +163,12 @@ jobs:
           VITE_ADMIN_EMAIL: ${{ vars.VITE_ADMIN_EMAIL || 'semorr@gmail.com' }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Captura 6: a prova de leitura precisa da página do harness no
+          # `dist`. Sem esta flag o build não a inclui (e o artefacto normal
+          # continua sem página de teste).
+          VITE_PROVA_LEITURA: '1'
 
-      - name: E2E de login (Chromium)
+      - name: E2E (Chromium)
         run: |
           npx playwright test --project=chromium \
             tests/e2e/login.spec.ts \
@@ -173,7 +177,8 @@ jobs:
             tests/e2e/dashboard.spec.ts \
             tests/e2e/cargaMistaUnidades.spec.ts \
             tests/e2e/contextoUnidade.spec.ts \
-            tests/e2e/modoBase.spec.ts
+            tests/e2e/modoBase.spec.ts \
+            tests/e2e/provaLeitura.spec.ts
 
       - name: Guardar relatório em caso de falha
         if: failure()

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — a leitura real, provada com câmara sintética
+
+- `tests/e2e/provaLeitura.spec.ts` (novo): o Playwright alimenta o leitor com um
+  `MediaStream` que sai de um `<canvas>` com um QR de texto conhecido e exige que
+  o caminho real (html5-qrcode + ZXing) devolva esse texto. É a primeira prova de
+  que o pipeline **descodifica**: todos os outros testes usam o leitor simulado.
+- `prova-leitura.html` + `src/__prova__/provaLeitura.tsx` (novo): harness que
+  monta o `Scanner` sem login nem base e troca `getUserMedia`/`enumerateDevices`
+  pelo feed sintético. Só entra no build com `VITE_PROVA_LEITURA=1` — o artefacto
+  normal não leva página de teste.
+- CI: o job de E2E constrói com essa flag e corre a spec.
+- A página mostra o diagnóstico exportado (captura 4), para a prova atravessar o
+  mesmo módulo que o painel lê.
+- Limites: só Chromium (`canvas.captureStream()`) e não substitui a prova num
+  aparelho — prova que o pipeline descodifica, não que lê numa etiqueta suja.
+
 ### Adicionado — o diagnóstico sai do telemóvel como texto
 
 - `utils/scanDiagnosticsExport`: `readScanDiagnosticsSnapshot()`,

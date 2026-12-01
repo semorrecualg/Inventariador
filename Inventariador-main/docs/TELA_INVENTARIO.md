@@ -281,6 +281,15 @@ poder seleccionar à mão quando o navegador recusa a cópia — nesse caso o bo
 diz «NÃO COPIÁVEL», não finge que copiou. Não leva o código lido nem dados do
 ativo: pode ir por mensagem ou email sem expor inventário.
 
+**Prova de leitura (captura 6).** A descodificação real é provada fora do jsdom:
+`tests/e2e/provaLeitura.spec.ts` abre `/prova-leitura.html`, monta o `Scanner` e
+troca a câmara por um `MediaStream` gerado num `<canvas>` com um QR de texto
+conhecido — o mesmo caminho html5-qrcode + ZXing que corre no aparelho. A página
+só entra no build com `VITE_PROVA_LEITURA=1` (é o job de E2E do CI que a pede);
+o artefacto que vai para o telemóvel não a leva. Não substitui a prova num
+aparelho: prova que o pipeline descodifica, não que lê numa etiqueta suja, torta
+e mal iluminada.
+
 **Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
 tempo passou desde o primeiro quadro com recorte válido que o ZXing não
 descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:

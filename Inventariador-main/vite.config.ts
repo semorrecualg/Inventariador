@@ -119,5 +119,12 @@ export default defineConfig({
     sourcemap: false,
     minify: 'esbuild',
     chunkSizeWarningLimit: 1600,
+    // Captura 6 — a página da prova de leitura (câmara sintética) é uma segunda
+    // entrada do build, mas só quando o job de E2E a pede. O artefacto normal
+    // não a leva: o que vai para o aparelho não tem página de teste.
+    rollupOptions:
+      process.env.VITE_PROVA_LEITURA === '1'
+        ? { input: { main: 'index.html', 'prova-leitura': 'prova-leitura.html' } }
+        : undefined,
   }
 });
