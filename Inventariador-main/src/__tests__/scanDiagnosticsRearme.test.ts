@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   classifyScanAttempt,
+  NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
   recentScanAttempts,
   recordNoRegionRearm,
@@ -21,6 +22,12 @@ beforeEach(() => {
 });
 
 describe('contador de rearmes por falta de recorte', () => {
+  it('o limiar do A9b vive no diagnóstico, num sítio só', () => {
+    // O texto do painel também o lê: se este número mudar, a frase do painel
+    // acompanha em vez de mentir.
+    expect(NO_REGION_REARM_THRESHOLD).toBe(3);
+  });
+
   it('conta cada rearme', () => {
     expect(noRegionRearmCount()).toBe(0);
 

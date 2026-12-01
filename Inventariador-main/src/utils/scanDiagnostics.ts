@@ -65,6 +65,10 @@ const isUsableRegion = (r: unknown): r is { width: number; height: number } => {
 
 export const MIN_USABLE_DECODE_PX = 64;
 export const SCAN_DIAGNOSTICS_RING = 30;
+// A9b — quadros seguidos SEM recorte que justificam rearmar a câmara uma vez.
+// Vive aqui, e não no `Scanner.tsx`, porque o texto do painel também o cita: se
+// o limiar for afinado, a frase do painel acompanha em vez de mentir.
+export const NO_REGION_REARM_THRESHOLD = 3;
 
 const _ring: StoredAttempt[] = [];
 

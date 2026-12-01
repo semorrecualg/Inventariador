@@ -22,6 +22,19 @@ describe('o Gestor de Base mostra o diagnóstico de leitura do Scanner', () => {
     expect(gestor).toContain('<ScanDiagnosticsPanel />');
   });
 
+  it('o texto do painel usa o limiar exportado, em vez de um literal', () => {
+    const painel = fonte('components/ScanDiagnosticsPanel.tsx');
+    const scanner = fonte('components/Scanner.tsx');
+
+    expect(painel).toContain('NO_REGION_REARM_THRESHOLD');
+    expect(painel, 'o painel voltou a escrever o número do limiar à mão').not.toMatch(/\d+\.º quadro/);
+    expect(scanner).toContain('NO_REGION_REARM_THRESHOLD');
+    expect(
+      scanner,
+      'o limiar voltou a ser declarado no Scanner em vez do módulo de diagnóstico'
+    ).not.toMatch(/const NO_REGION_REARM_THRESHOLD/);
+  });
+
   it('o painel lê o ring e não guarda cópia própria do histórico', () => {
     const painel = fonte('components/ScanDiagnosticsPanel.tsx');
 

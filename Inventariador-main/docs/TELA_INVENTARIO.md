@@ -266,7 +266,9 @@ ficam à espera da próxima tentativa.
 Cada rearme incrementa um contador **da sessão** (`noRegionRearmCount`, limpo com
 o ring). O painel do Gestor de Base mostra-o — «Rearmes por falta de recorte: N
 · dispara ao 3.º quadro seguido sem recorte» — e o «Limpar» do painel repõe-no,
-para o limiar de 3 poder ser afinado com números de campo e não por intuição.
+para o limiar de 3 poder ser afinado com números de campo e não por intuição. O
+número da frase vem de `NO_REGION_REARM_THRESHOLD`: afinar o limiar muda a
+constante e o texto ao mesmo tempo, nunca um sem o outro.
 
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não

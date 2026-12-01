@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o limiar do A9b num sítio só
+
+- `NO_REGION_REARM_THRESHOLD` deixou de ser uma constante privada do `Scanner` e
+  passou para `utils/scanDiagnostics`, onde o painel também a pode ler: afinar o
+  limiar passa a mudar o comportamento e o texto do painel ao mesmo tempo.
+- Painel do Gestor de Base: «dispara ao N.º quadro seguido sem recorte» interpola
+  a constante — o «3.º» escrito à mão podia divergir na primeira afinação.
+- `docs/TELA_INVENTARIO.md` § 3.2 diz de onde vem o número.
+- Provas: `scanDiagnosticsRearme` (o limiar é exportado do diagnóstico),
+  `scanDiagnosticsPainel` (o texto interpola a constante) e
+  `gestorPainelDiagnostico` (gate de fonte: o painel não escreve o número à mão
+  e o Scanner não redeclara o limiar).
+
 ### Adicionado — contador de rearmes por falta de recorte
 
 - `utils/scanDiagnostics`: `recordNoRegionRearm()` e `noRegionRearmCount()` —

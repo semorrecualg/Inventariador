@@ -7,7 +7,12 @@
 // mostra o mesmo vazio.
 import React, { useCallback, useState } from 'react';
 import { Activity, RefreshCw, Trash2 } from 'lucide-react';
-import { noRegionRearmCount, recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
+import {
+  NO_REGION_REARM_THRESHOLD,
+  noRegionRearmCount,
+  recentScanAttempts,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
 import { formatScanDiagnosticsReport, summarizeScanAttempts } from '../utils/scanDiagnosticsReport';
 
 /** O que o painel mostra do ring: agregado das tentativas e rearmes da sessão. */
@@ -56,7 +61,8 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       {/* A9b — o limiar de 3 só se afina com números: quantos rearmes a sessão
           já gastou. «Limpar» repõe este contador, como o ring. */}
       <p id="scan-diagnostics-rearms" className="text-[9px] font-mono text-slate-400 break-words">
-        Rearmes por falta de recorte: {state.rearms} · dispara ao 3.º quadro seguido sem recorte
+        Rearmes por falta de recorte: {state.rearms} · dispara ao {NO_REGION_REARM_THRESHOLD}.º quadro
+        seguido sem recorte
       </p>
 
       {rows.length > 0 && (
