@@ -283,6 +283,21 @@ leitor volta sozinho; «0 retomadas, 3 toques» diz que só o operador o traz de
 volta. Os dois contadores são da sessão e o «Limpar» repõe-nos, como o ring; a
 mesma linha segue no texto exportado (`utils/scanDiagnosticsExport`).
 
+**Feedback por motivo (captura 11).** O rodapé diz o motivo a quem olha; o som
+e a vibração dizem-no a quem aponta. `playScanFeedback` passou a receber o
+desfecho: «lido» mantém o bip de 880 Hz e a vibração de 100 ms; `decodeFailed`
+dá um toque curto e agudo (25 ms); `noRegion` dá **três toques graves** — o gesto
+é parar de insistir no mesmo sítio, não aproximar. O estímulo só dispara ao
+segundo quadro **seguido** com o mesmo motivo (no arranque o primeiro quadro
+ainda não tem recorte e não apita) e nunca duas vezes em menos de 2,5 s: a
+10 fps, um bip por quadro seria uma vibração contínua e um ecrã a oscilar de
+motivo não pode virar uma metralhadora de bips. `regionTooSmall` fica **sem**
+estímulo próprio — continua no rodapé, e o zoom é uma decisão do operador. O
+modo «Silencioso» e a economia de bateria continuam a mandar (o padrão encurta
+para metade). O que só um aparelho valida: o timbre e o padrão táctil
+distinguirem-se com o telemóvel na mão; no jsdom provam-se as chamadas, não o
+estímulo.
+
 **Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
 transferência um bloco de texto com o agregado das tentativas, o par de rearmes
 com o limiar e a mediana até ler (formato em `utils/scanDiagnosticsExport`). O
