@@ -571,16 +571,18 @@ const Inventory: React.FC<InventoryProps> = ({
     setTimeout(() => searchInputRef.current?.focus(), 100);
   }, [onUpdateSearchMode]);
 
-  const handleScan = useCallback(async (result: string) => {
-    // Se estiver em cooldown térmico, bloqueado ou persistindo uma leitura anterior, ignora
-    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return;
+  const handleScan = useCallback(async (result: string): Promise<boolean | void> => {
+    // `false` (captura 3) = leitura descartada SEM gravar. O leitor só confirma
+    // «Lido!» quando a gravação acontece mesmo; uma promessa resolvida não é
+    // uma gravação. Os três descartes abaixo são silenciosos de propósito.
+    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
-    if (isModalOpenRef.current) return;
+    if (isModalOpenRef.current) return false;
 
     // Debounce para evitar múltiplas leituras do mesmo código em sequência rápida (2 segundos)
     const now = Date.now();
-    if (result === lastScanResult.current && now - lastScanTime.current < 2000) return;
+    if (result === lastScanResult.current && now - lastScanTime.current < 2000) return false;
     
     lastScanTime.current = now;
     lastScanResult.current = result;

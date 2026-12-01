@@ -22,6 +22,7 @@ import React from 'react';
 import { render, act, screen, fireEvent } from '@testing-library/react';
 import Scanner from '../components/Scanner';
 import { ScannerMode } from '../types';
+import { playScanFeedback } from '../utils/scanFeedback';
 
 const fake = vi.hoisted(() => ({
   callbacks: [] as ((text: string) => Promise<void> | void)[]
@@ -83,6 +84,7 @@ const repetir = async () => {
 
 beforeEach(() => {
   fake.callbacks.length = 0;
+  vi.clearAllMocks();
   vi.useFakeTimers();
   Object.defineProperty(navigator, 'mediaDevices', {
     value: { getUserMedia: vi.fn() },
@@ -206,5 +208,53 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
 
     await repetir();
     expect(onScan).toHaveBeenCalledTimes(3);
+  });
+
+  it('não confirma a repetição quando o inventário devolve cedo sem gravar', async () => {
+    // A janela de guarda de 2 s, o cooldown de 500 ms e o «modal aberto» fazem
+    // o `handleScan` do Inventory devolver cedo: nada foi gravado. Resolver a
+    // promessa não é gravar, e confirmar aqui seria a mesma mentira do
+    // «Lido!» sobre um registo que não entrou na base.
+    const onScan = vi
+      .fn<(result: string) => Promise<boolean | void>>()
+      .mockRejectedValueOnce(new Error('base ocupada'))
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    render(
+      <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
+    );
+    await flush();
+
+    await scan(CODIGO);
+    await repetir();
+
+    expect(onScan).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Lido!')).toBeNull();
+    expect(playScanFeedback).not.toHaveBeenCalled();
+    // O aviso diz o que se passou e o texto continua repetível.
+    expect(screen.getByText(/não chegou a ser tentada/)).toBeTruthy();
+    expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
+
+    // E quando a gravação acontece mesmo, a confirmação aparece.
+    await repetir();
+    expect(onScan).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Lido!')).toBeTruthy();
+    expect(playScanFeedback).toHaveBeenCalledTimes(1);
+  });
+
+  it('não confirma uma leitura que o inventário descartou', async () => {
+    const onScan = vi.fn<(result: string) => Promise<boolean | void>>().mockResolvedValue(false);
+
+    render(
+      <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
+    );
+    await flush();
+
+    await scan(CODIGO);
+
+    expect(onScan).toHaveBeenCalledWith(CODIGO);
+    expect(screen.queryByText('Lido!')).toBeNull();
+    expect(playScanFeedback).not.toHaveBeenCalled();
   });
 });

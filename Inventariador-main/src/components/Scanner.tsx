@@ -29,7 +29,13 @@ import {
 
 interface ScannerProps {
   mode: ScannerMode;
-  onScan: (result: string) => void;
+  /**
+   * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
+   * mostra o cartão de aviso). **`false`** = descartada sem gravar (janela de
+   * guarda, cooldown, modal aberto): não há gravação a confirmar. Qualquer
+   * outro valor conta como gravado.
+   */
+  onScan: (result: string) => void | boolean | Promise<void | boolean>;
   onClose: () => void;
   onModeChange?: (mode: ScannerMode) => void;
   onManualInput?: () => void;
@@ -162,6 +168,11 @@ const Scanner: React.FC<ScannerProps> = ({
   // (nunca em storage) para se repetir a gravação sem voltar a apontar. Leva o
   // contexto em que foi lida: fora dele o item seria gravado no sítio errado.
   const [retainedRead, setRetainedRead] = useState<{ text: string; context: string } | null>(null);
+  // Captura 3 — **a regra única** da invalidação por contexto: o texto retido
+  // só é repetível no contexto em que foi lido. O efeito abaixo, `retryScan` e
+  // o botão usam este valor; nenhum deles repete a comparação.
+  const retainedForContext =
+    retainedRead && retainedRead.context === scanContext ? retainedRead : null;
   // A1a — último motivo de tentativa, para o rodapé do leitor. Nasce do que já
   // está no ring: o Scanner é remontado ao fechar/abrir a câmara dentro da
   // mesma sessão de inventário, e o histórico dessa sessão tem de sobreviver.
@@ -671,7 +682,14 @@ const Scanner: React.FC<ScannerProps> = ({
         setRetainedRead(null);
         setIsFailureFlashing(false);
         try {
-          await onScanRef.current(decodedText);
+          const gravado = await onScanRef.current(decodedText);
+          if (gravado === false) {
+            // O consumidor descartou a leitura sem gravar (janela de guarda,
+            // cooldown, modal aberto). Confirmar aqui seria dizer «Lido!» sobre
+            // um registo que não entrou na base — a mesma mentira que o cartão
+            // de aviso existe para evitar.
+            return;
+          }
 
           // FEEDBACK CONFIRMADO PELO BANCO
           playBeep();
@@ -921,11 +939,11 @@ const Scanner: React.FC<ScannerProps> = ({
   // outro local): o texto retido descreve um sítio que já não é o actual, e
   // repetir ali gravaria o item no inventário errado. Morre com o aviso.
   useEffect(() => {
-    if (retainedRead && retainedRead.context !== scanContext) {
+    if (retainedRead && !retainedForContext) {
       setRetainedRead(null);
       setScanFailure(null);
     }
-  }, [scanContext, retainedRead]);
+  }, [retainedRead, retainedForContext]);
 
   // A troca de câmara repete o que o efeito fazia quando o índice estava nas
   // dependências do arranque — mas só quando o operador a pede, e pela ordem
@@ -950,19 +968,21 @@ const Scanner: React.FC<ScannerProps> = ({
    * retido para outra tentativa.
    */
   const retryScan = async () => {
-    const retained = retainedRead;
+    // `retainedForContext` é a regra única: fora do contexto da leitura não há
+    // nada a repetir (e o botão nem chega a existir).
+    const retained = retainedForContext;
     if (!retained) return;
-    // Defesa em profundidade: o efeito acima já limpa isto, mas uma repetição
-    // nunca pode correr com o contexto trocado.
-    if (retained.context !== scanContextRef.current) {
-      setRetainedRead(null);
-      setScanFailure(null);
-      return;
-    }
 
     setScanFailure(null);
     try {
-      await onScanRef.current(retained.text);
+      const gravado = await onScanRef.current(retained.text);
+      if (gravado === false) {
+        // O consumidor devolveu cedo (janela de guarda, cooldown, modal
+        // aberto): nada foi gravado, logo nada a confirmar. O texto continua
+        // retido e o aviso diz porque não houve confirmação.
+        setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
+        return;
+      }
 
       playBeep();
       setIsFlashing(true);
@@ -1283,7 +1303,7 @@ const Scanner: React.FC<ScannerProps> = ({
           <p className="text-amber-100 text-[9px] font-bold uppercase tracking-wider break-words">
             {scanFailure}
           </p>
-          {retainedRead && retainedRead.context === scanContext && (
+          {retainedForContext && (
             <button
               onClick={() => void retryScan()}
               className="mt-2 px-4 py-2 bg-white text-black rounded-xl font-black uppercase tracking-widest text-[9px] active:scale-95 transition-all pointer-events-auto"
@@ -1293,7 +1313,7 @@ const Scanner: React.FC<ScannerProps> = ({
             </button>
           )}
           <p className="text-white/70 text-[8px] font-bold uppercase tracking-widest mt-1">
-            {retainedRead ? 'Ou aponte novamente para reler' : 'Aponte novamente para repetir a gravação'}
+            {retainedForContext ? 'Ou aponte novamente para reler' : 'Aponte novamente para repetir a gravação'}
           </p>
         </div>
       )}

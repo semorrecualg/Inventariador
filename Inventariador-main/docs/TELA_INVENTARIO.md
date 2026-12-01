@@ -319,7 +319,15 @@ de gravação, sem passar pela câmara, e só confirma com som, flash e «Lido!�
 banco aceitar. Uma repetição que falha mantém o texto, para se tentar outra vez.
 O texto morre com o leitor — fechar e reabrir não deixa gravação pendente — e
 morre também quando o contexto muda: o `Inventory` passa `scanContext` (unidade
-e local), porque repetir noutro sítio gravaria o item no inventário errado.
+e local), porque repetir noutro sítio gravaria o item no inventário errado; essa
+validação tem uma regra só, no leitor.
+
+«Aceitar» é literal: **resolver a promessa não é gravar**. O `handleScan`
+devolve `false` quando descarta a leitura sem gravar — janela de guarda de 2 s,
+cooldown de 500 ms, standby térmico ou modal aberto —, e nesse caso não há som
+nem «Lido!», na leitura directa como em «Repetir gravação» (na repetição o
+texto fica retido e o aviso diz que não chegou a ser tentada). Rejeitar continua
+a significar lido-mas-recusado, que é o cartão de aviso.
 
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não

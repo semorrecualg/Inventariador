@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Lido!» só quando a gravação acontece de facto
+
+- `Scanner` + `Inventory`: uma promessa resolvida não é uma gravação. O
+  `handleScan` devolve cedo — sem gravar e sem erro — na janela de guarda de 2 s,
+  no cooldown, no standby térmico e com um modal aberto; o leitor apitava,
+  piscava e mostrava «Lido!» sobre um registo que nunca entrou na base. O
+  `onScan` passa a devolver **`false`** quando descarta a leitura, e o leitor só
+  confirma quando o valor não é `false` — na leitura directa e em «Repetir
+  gravação». Numa repetição descartada o texto fica retido e o aviso diz «não
+  chegou a ser tentada».
+- A invalidação por contexto do texto retido passou a ter **uma regra só**
+  (`retainedForContext`): o efeito, a repetição e o botão deixaram de repetir a
+  comparação cada um à sua maneira.
+- Provas: `src/__tests__/scannerRepetirGravacao.test.tsx` — a repetição
+  descartada não mostra «Lido!» nem apita, mantém o texto e só confirma na
+  tentativa seguinte; uma leitura descartada também não confirma.
+
 ### Adicionado — repetir a gravação sem re-apontar
 
 - `Scanner`: uma leitura descodificada que o banco recusou fica **retida em
