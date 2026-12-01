@@ -15,7 +15,7 @@ import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
 import Scanner from './Scanner';
 import { resetScanDiagnostics } from '../utils/scanDiagnostics';
-import { pauseThermalClock, recordThermalBlock, startThermalClock } from '../utils/thermalBudget';
+import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
@@ -409,24 +409,15 @@ const Inventory: React.FC<InventoryProps> = ({
   // alimenta o cabeçalho. Aqui só interessa a regra térmica.
   const deviceMetrics = useDeviceMetrics();
   const [torch, setTorch] = useState<'on' | 'off'>('off');
-  const [isThermalBlocked, setIsThermalBlocked] = useState(false);
   const [lastActivityTime, setLastActivityTime] = useState(Date.now());
   const [isScannerPaused, setIsScannerPaused] = useState(false);
   const [isCoolingDown, setIsCoolingDown] = useState(false);
   const [isPersistingScan, setIsPersistingScan] = useState(false);
 
-  // Regra Contábil (CPC 27): Bloquear leituras se a temperatura exceder 48°C
-  useEffect(() => {
-    if (deviceMetrics.temp > 48) {
-      setIsThermalBlocked(true);
-      // Captura 7a — mede o tempo de leitor que este bloqueio levou. O degrau
-      // de fps (7b) sai destes números, e não da intuição: sem eles, baixar
-      // fps pode só tornar o leitor mais lento sem adiar os 48 °C.
-      recordThermalBlock();
-    } else if (deviceMetrics.temp < 45) {
-      setIsThermalBlocked(false);
-    }
-  }, [deviceMetrics.temp]);
+  // Regra Contábil (CPC 27) e captura 7a vivem juntas no `useThermalBudget`
+  // (abaixo, depois de `isScannerOpen`): bloqueio aos 48 °C, libertação aos
+  // 45 °C e o relógio do orçamento térmico que vai decidir o degrau de fps
+  // (7b). Separados, a regra que pára as leituras e a medição podiam divergir.
 
   // Standby Automático (30s de inatividade)
   useEffect(() => {
@@ -479,16 +470,14 @@ const Inventory: React.FC<InventoryProps> = ({
   const [fichaPreview, setFichaPreview] = useState<Asset | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
 
-  // Captura 7a — o relógio do orçamento térmico só anda com o leitor aberto e
-  // a correr. Em standby, em pausa ou já bloqueado a câmara está parada: o
-  // tempo de ecrã aberto não aquece o sensor e não serve para decidir fps.
-  useEffect(() => {
-    if (isScannerOpen && !isScannerPaused && !isThermalBlocked) {
-      startThermalClock();
-    } else {
-      pauseThermalClock();
-    }
-  }, [isScannerOpen, isScannerPaused, isThermalBlocked]);
+  // Captura 7a — os três sinais que já mandavam no ecrã mandam também no
+  // relógio: a temperatura do poller, o leitor aberto e o standby. O relógio só
+  // anda com o leitor a correr (standby, pausa e bloqueio são tempo fora).
+  const isThermalBlocked = useThermalBudget({
+    tempC: deviceMetrics.temp,
+    scannerOpen: isScannerOpen,
+    paused: isScannerPaused
+  });
   const [duplicateAsset, setDuplicateAsset] = useState<Asset | null>(null);
 
   // Conferência em lote disparada pelo clique no item (plaqueta repetida).

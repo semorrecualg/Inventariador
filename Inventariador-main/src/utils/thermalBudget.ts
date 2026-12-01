@@ -16,7 +16,7 @@
 // - nada em storage e nada em rede: as amostras são desta sessão, em memória;
 // - nenhum limiar de degrau aqui: este módulo mede, não decide fps;
 // - nenhum dado do ativo, do código lido, da câmara escolhida ou do recorte.
-import { medianOf } from './scanDiagnostics';
+import { medianOf } from './median';
 
 /** Quantas amostras o anel guarda, como o ring do diagnóstico (30). */
 export const THERMAL_BUDGET_SAMPLES = 10;

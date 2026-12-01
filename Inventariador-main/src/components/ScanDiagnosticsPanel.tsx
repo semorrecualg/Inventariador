@@ -18,11 +18,7 @@ import {
   recentScanAttempts,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
-import {
-  resetThermalBudget,
-  thermalBudgetMedian,
-  thermalBudgetSamples
-} from '../utils/thermalBudget';
+import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
   formatCameraStartLine,
   formatReadLatency,
@@ -63,8 +59,10 @@ export const ScanDiagnosticsPanel: React.FC = () => {
   }, []);
 
   const clear = useCallback(() => {
+    // Um só reset para a sessão inteira: o `resetScanDiagnostics` repõe também o
+    // orçamento térmico (captura 7a), como o arranque do inventário. A «Limpar»
+    // nunca pode limpar menos do que a entrada na sessão.
     resetScanDiagnostics();
-    resetThermalBudget();
     setState(lerDiagnostico());
     setExportText(null);
     setCopied(null);

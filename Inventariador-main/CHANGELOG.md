@@ -15,12 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   volta a ver 49 °C e não conta duas vezes), ignorando episódios abaixo de 1 s
   (leitor aberto já em bloqueio). Anel de 10 amostras em memória; `medianOf`
   (partilhada com a mediana até ler) é a mediana que vai decidir o degrau de fps.
-- `Inventory`: o relógio anda só com o leitor aberto, sem standby e sem bloqueio;
-  o efeito dos 48 °C fecha a amostra.
-- Painel e export do diagnóstico mostram «Leitor até 48 °C: … (n=…)»; «Limpar»
-  repõe o anel e o relógio. Nada em storage.
-- Provas: `src/__tests__/thermalBudget.test.ts` (10) — escritas antes da
-  implementação, falharam por o módulo não existir.
+- `hooks/useThermalBudget`: a regra CPC 27 (bloqueia > 48 °C, liberta < 45 °C)
+  e o relógio passam a viver juntos, alimentados pelos três sinais que o ecrã já
+  tem (`tempC: deviceMetrics.temp`, `scannerOpen: isScannerOpen`,
+  `paused: isScannerPaused`) — a regra que pára as leituras e a medição que
+  decide o degrau não podem divergir. O relógio anda só com o leitor a correr.
+- Painel e export do diagnóstico mostram «Leitor até 48 °C: … (n=…)». `medianOf`
+  saiu para `utils/median.ts` para o reset da sessão poder repor o orçamento
+  térmico: `resetScanDiagnostics()` limpa o anel e o relógio, e tanto o arranque
+  do inventário como o «Limpar» do painel passam por ele (um reset, não dois).
+  Nada em storage.
+- Provas: `src/__tests__/thermalBudget.test.ts` (11) — escritas antes da
+  implementação, falharam por o módulo não existir; `inventarioOrcamentoTermico.test.tsx`
+  (3) prova a ligação com um palco mínimo (standby não conta, um episódio = uma
+  amostra, abaixo de 45 °C recomeça); `inventarioOrcamentoTermicoFonte.test.ts`
+  (3) fecha a costura no `Inventory` e o reset único.
 
 ### Adicionado — feedback distinto para «sem recorte»
 

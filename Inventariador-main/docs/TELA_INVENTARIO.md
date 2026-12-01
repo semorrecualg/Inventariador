@@ -307,10 +307,14 @@ parada e conta como tempo fora —, uma amostra por episódio (o poller de 5 s v
 a ver 49 °C e não conta duas vezes), e um episódio abaixo de 1 s não é amostra (o
 leitor abriu já a 48 °C). O anel guarda as últimas 10 e o painel mostra a
 mediana («Leitor até 48 °C: 12,4 min (n=1)»): é a mediana, e não o pior caso,
-que decide o degrau. Nada em storage — «Limpar» repõe o anel e o relógio. O
-degrau de fps (7b) fica para depois de haver números; o que só um aparelho
-valida é se o degrau adia mesmo os 48 °C e se o tempo medido corresponde a
-calor (armazém quente ≠ sala fria).
+que decide o degrau. A regra CPC 27 e o relógio vivem juntos em
+`hooks/useThermalBudget`, alimentado pelos três sinais que o ecrã já tem —
+temperatura do poller, leitor aberto, standby —, para a regra que pára as
+leituras e a medição que decide o degrau não poderem divergir. Nada em storage:
+o reset da sessão (entrada no inventário) e o «Limpar» do painel são o mesmo
+reset e repõem o anel e o relógio. O degrau de fps (7b) fica para depois de
+haver números; o que só um aparelho valida é se o degrau adia mesmo os 48 °C e
+se o tempo medido corresponde a calor (armazém quente ≠ sala fria).
 
 **Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
 transferência um bloco de texto com o agregado das tentativas, o par de rearmes

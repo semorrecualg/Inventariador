@@ -33,6 +33,7 @@ import {
   THERMAL_BUDGET_SAMPLES
 } from '../utils/thermalBudget';
 import { formatThermalBudget } from '../utils/scanDiagnosticsReport';
+import { resetScanDiagnostics } from '../utils/scanDiagnostics';
 
 beforeEach(() => {
   resetThermalBudget();
@@ -97,6 +98,18 @@ describe('thermalBudget — tempo de leitor até aos 48 °C (captura 7a)', () =>
     expect(samples).toHaveLength(THERMAL_BUDGET_SAMPLES);
     // A primeira (1 s) saiu; a segunda (2 s) passou a ser a mais antiga.
     expect(samples[0]).toBe(2000);
+  });
+
+  it('o reset da sessão repõe o orçamento térmico — sessão e painel alinham', () => {
+    startThermalClock(0);
+    recordThermalBlock(60000);
+    expect(thermalBudgetSamples()).toHaveLength(1);
+
+    // É este o reset que o arranque do inventário e o «Limpar» do painel chamam.
+    resetScanDiagnostics();
+
+    expect(thermalBudgetSamples()).toEqual([]);
+    expect(thermalBudgetMedian()).toBeNull();
   });
 
   it('«Limpar» repõe as amostras e o relógio', () => {
