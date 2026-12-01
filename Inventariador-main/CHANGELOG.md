@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o rótulo «CPC 27» saiu da regra térmica
+
+- A regra que bloqueia as leituras acima de 48 °C chamava-se «CPC 27» nos
+  comentários e na documentação, o que é falso: **CPC 27 / NBC TG 27 (IAS 16)
+  é a norma do ativo imobilizado** — depreciação, reavaliação, divulgação —, e
+  o *impairment* é o CPC 01. No repositório o CPC 27 vive onde é contabilidade:
+  `depreciationService`, `createCampaignSnapshot` (laudo imutável), `AssetLedger`
+  e o laudo impresso. A regra dos 48 °C passa a ser «regra térmica» — é limite
+  de hardware, não regra contábil.
+- `resetThermalBudget` com o relógio **a andar** (reset da sessão a meio de uma
+  medição) recomeça o episódio agora em vez de parar o relógio: parar calava a
+  medição até uma mudança de leitor, standby ou bloqueio. Provado em dois testes
+  novos.
+
+### Adicionado — orçamento térmico medido antes do degrau (captura 7a)
+
+- `utils/thermalBudget`: `startThermalClock` / `pauseThermalClock` contam só o
+  tempo com a câmara a correr — standby, pausa e bloqueio são tempo fora — e
+  `recordThermalBlock` dá **uma amostra por episódio** de 48 °C (o poller de 5 s
+  volta a ver 49 °C e não conta duas vezes), ignorando episódios abaixo de 1 s
+  (leitor aberto já em bloqueio). Anel de 10 amostras em memória; `medianOf`
+  (partilhada com a mediana até ler) é a mediana que vai decidir o degrau de fps.
+- `hooks/useThermalBudget`: a regra térmica (bloqueia > 48 °C, liberta < 45 °C)
+  e o relógio passam a viver juntos, alimentados pelos três sinais que o ecrã já
+  tem (`tempC: deviceMetrics.temp`, `scannerOpen: isScannerOpen`,
+  `paused: isScannerPaused`) — a regra que pára as leituras e a medição que
+  decide o degrau não podem divergir. O relógio anda só com o leitor a correr.
+- Painel e export do diagnóstico mostram «Leitor até 48 °C: … (n=…)». `medianOf`
+  saiu para `utils/median.ts` para o reset da sessão poder repor o orçamento
+  térmico: `resetScanDiagnostics()` limpa o anel e o relógio, e tanto o arranque
+  do inventário como o «Limpar» do painel passam por ele (um reset, não dois).
+  Nada em storage.
+- Provas: `src/__tests__/thermalBudget.test.ts` (11) — escritas antes da
+  implementação, falharam por o módulo não existir; `inventarioOrcamentoTermico.test.tsx`
+  (3) prova a ligação com um palco mínimo (standby não conta, um episódio = uma
+  amostra, abaixo de 45 °C recomeça); `inventarioOrcamentoTermicoFonte.test.ts`
+  (3) fecha a costura no `Inventory` e o reset único.
+
 ### Adicionado — feedback distinto para «sem recorte»
 
 - `utils/scanFeedback`: `playScanFeedback` recebe o desfecho (`'read'`,

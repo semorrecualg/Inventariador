@@ -23,6 +23,11 @@ import {
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
 import type { ScanAttemptInput } from '../utils/scanDiagnostics';
+import {
+  recordThermalBlock,
+  resetThermalBudget,
+  startThermalClock
+} from '../utils/thermalBudget';
 
 const REGION_OK = { x: 0, y: 0, width: 280, height: 95 };
 const REGION_SMALL = { x: 0, y: 0, width: 40, height: 20 };
@@ -38,6 +43,7 @@ const attempt = (over: Partial<ScanAttemptInput>): ScanAttemptInput => ({
 
 beforeEach(() => {
   resetScanDiagnostics();
+  resetThermalBudget();
 });
 
 describe('formato do relatório exportável', () => {
@@ -49,7 +55,8 @@ describe('formato do relatório exportável', () => {
       'Sem tentativas nesta sessão',
       'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
-      'Mediana até ler: sem amostra'
+      'Mediana até ler: sem amostra',
+      'Leitor até 48 °C: sem amostra'
     ]);
   });
 
@@ -94,6 +101,13 @@ describe('formato do relatório exportável', () => {
     expect(buildScanDiagnosticsExport()).toContain(
       'Arranque da câmara: 2 retomadas automáticas (A9) · 0 «Tentar Novamente»'
     );
+  });
+
+  it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {
+    startThermalClock(0);
+    recordThermalBlock(744000);
+
+    expect(buildScanDiagnosticsExport()).toContain('Leitor até 48 °C: 12,4 min (n=1)');
   });
 
   it('não leva nenhum dado do ativo nem do código lido', () => {

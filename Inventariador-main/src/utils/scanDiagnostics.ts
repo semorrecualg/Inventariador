@@ -24,6 +24,9 @@
 // - nenhuma dependência de `threadId`, posição da caixa azul, config do video,
 //   câmara escolhida ou texto do código descodificado.
 // - nenhum envio para rede, nada em localStorage/sessionStorage.
+import { medianOf } from './median';
+import { resetThermalBudget } from './thermalBudget';
+
 export type ScanProfile = 'performance' | 'saver';
 
 export type ScanAttemptInput = {
@@ -215,14 +218,8 @@ export const recordReadLatency = (ms: number): void => {
 
 export const readLatencySamples = (): readonly number[] => [..._readLatencies];
 
-export const readLatencyMedian = (): number | null => {
-  if (_readLatencies.length === 0) return null;
-  const sorted = [..._readLatencies].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[middle]
-    : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
-};
+/** A mediana de amostras em ms — a mesma conta para a leitura e o térmico. */
+export const readLatencyMedian = (): number | null => medianOf(_readLatencies);
 
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
@@ -231,4 +228,8 @@ export const resetScanDiagnostics = (): void => {
   _cameraRescans = 0;
   _manualCameraRetries = 0;
   _readLatencies = [];
+  // Captura 7a — o orçamento térmico também é da sessão: o arranque do
+  // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
+  // maneira (era assim que os dois resets podiam divergir).
+  resetThermalBudget();
 };

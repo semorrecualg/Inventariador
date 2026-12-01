@@ -81,6 +81,19 @@ export const formatReadLatency = (samples: readonly number[], median: number | n
     ? 'Mediana até ler: sem amostra'
     : `Mediana até ler: ${median} ms · n=${samples.length}`;
 
+const formatDuracao = (ms: number): string =>
+  ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(1).replace('.', ',')} min`;
+
+/**
+ * Captura 7a — o tempo de leitor até aos 48 °C em texto. É este número que vai
+ * decidir o degrau de fps (7b): sem amostra diz-se que não há, e não «0 min»,
+ * que se leria como bloqueio imediato.
+ */
+export const formatThermalBudget = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Leitor até 48 °C: sem amostra'
+    : `Leitor até 48 °C: ${formatDuracao(median)} (n=${samples.length})`;
+
 /** Cabeçalho e uma linha por motivo, prontos a mostrar. */
 export const formatScanDiagnosticsReport = (
   report: ScanDiagnosticsReport

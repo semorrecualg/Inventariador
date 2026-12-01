@@ -298,6 +298,28 @@ para metade). O que só um aparelho valida: o timbre e o padrão táctil
 distinguirem-se com o telemóvel na mão; no jsdom provam-se as chamadas, não o
 estímulo.
 
+**Orçamento térmico medido antes do degrau (captura 7a).** O bloqueio dos 48 °C
+(regra térmica) pára as leituras, e a captura 7 é baixar os fps antes de ele
+chegar; mas um degrau escolhido por intuição pode só tornar o leitor mais lento
+sem adiar nada. `utils/thermalBudget` mede primeiro: o tempo de **leitor a
+correr** até ao bloqueio — em standby, em pausa ou já bloqueado a câmara está
+parada e conta como tempo fora —, uma amostra por episódio (o poller de 5 s volta
+a ver 49 °C e não conta duas vezes), e um episódio abaixo de 1 s não é amostra (o
+leitor abriu já a 48 °C). O anel guarda as últimas 10 e o painel mostra a
+mediana («Leitor até 48 °C: 12,4 min (n=1)»): é a mediana, e não o pior caso,
+que decide o degrau. A regra térmica e o relógio vivem juntos em
+`hooks/useThermalBudget`, alimentado pelos três sinais que o ecrã já tem —
+temperatura do poller, leitor aberto, standby —, para a regra que pára as
+leituras e a medição que decide o degrau não poderem divergir. **O rótulo
+antigo «CPC 27» estava errado e saiu**: CPC 27 / NBC TG 27 é a norma do ativo
+imobilizado (depreciação, laudo imutável — `services/depreciationService`,
+`createCampaignSnapshot`) e o *impairment* é o CPC 01; esta é uma regra de
+hardware. Nada em storage:
+o reset da sessão (entrada no inventário) e o «Limpar» do painel são o mesmo
+reset e repõem o anel e o relógio. O degrau de fps (7b) fica para depois de
+haver números; o que só um aparelho valida é se o degrau adia mesmo os 48 °C e
+se o tempo medido corresponde a calor (armazém quente ≠ sala fria).
+
 **Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
 transferência um bloco de texto com o agregado das tentativas, o par de rearmes
 com o limiar e a mediana até ler (formato em `utils/scanDiagnosticsExport`). O
