@@ -42,7 +42,7 @@ type FeedbackPattern = {
   frequency: number;
   toneSeconds: number;
   gain: number;
-  vibration: number | readonly number[];
+  vibration: number | number[];
 };
 
 /**
@@ -57,13 +57,16 @@ const FEEDBACK_PATTERNS: Record<ScanFeedbackKind, FeedbackPattern> = {
   noRegion: { frequency: 300, toneSeconds: 0.18, gain: 0.08, vibration: [40, 70, 40] }
 };
 
-/** Em economia de bateria o estímulo encurta, mas mantém o formato. */
+/** Em economia de bateria o estímulo encurta para metade, mas mantém o formato. */
 const vibrationPattern = (
   pattern: FeedbackPattern['vibration'],
   batterySaver: boolean
 ): number | number[] => {
-  if (typeof pattern === 'number') return batterySaver ? pattern / 2 : pattern;
-  return batterySaver ? pattern.map((v) => Math.max(10, Math.round(v / 2))) : [...pattern];
+  if (!batterySaver) return pattern;
+  // `navigator.vibrate` conta milissegundos inteiros: 25/2 é 13, não 12,5.
+  return typeof pattern === 'number'
+    ? Math.round(pattern / 2)
+    : pattern.map((v) => Math.round(v / 2));
 };
 
 /**

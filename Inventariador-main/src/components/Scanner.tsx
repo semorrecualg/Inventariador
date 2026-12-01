@@ -510,11 +510,7 @@ const Scanner: React.FC<ScannerProps> = ({
       // (no arranque o primeiro quadro ainda não tem recorte e apitar era
       // ruído) e só fora do cooldown — uma série longa avisa uma vez.
       const motivo =
-        attempt.outcome === 'noRegion'
-          ? 'noRegion'
-          : attempt.outcome === 'decodeFailed'
-            ? 'decodeFailed'
-            : null;
+        attempt.outcome === 'noRegion' || attempt.outcome === 'decodeFailed' ? attempt.outcome : null;
       if (motivo === null) {
         // `decoded` (e `regionTooSmall`, que é do zoom) fecham a série.
         missFeedbackRef.current = null;
