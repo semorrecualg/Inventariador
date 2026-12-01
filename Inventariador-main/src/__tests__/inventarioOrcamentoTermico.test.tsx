@@ -23,8 +23,13 @@ import { thermalBudgetSamples } from '../utils/thermalBudget';
 import { resetScanDiagnostics } from '../utils/scanDiagnostics';
 
 /** O palco: a regra do Inventory com os três sinais, e nada mais. */
-const Palco = ({ tempC, scannerOpen, paused }: ThermalBudgetSignals) => {
-  const bloqueado = useThermalBudget({ tempC, scannerOpen, paused });
+const Palco = ({
+  tempC,
+  measured = true,
+  scannerOpen,
+  paused
+}: Omit<ThermalBudgetSignals, 'measured'> & { measured?: boolean }) => {
+  const bloqueado = useThermalBudget({ tempC, measured, scannerOpen, paused });
   return <p data-testid="bloqueado">{bloqueado ? 'sim' : 'nao'}</p>;
 };
 
@@ -92,6 +97,19 @@ describe('Inventory — o relógio térmico segue os três sinais do ecrã', () 
     vi.setSystemTime(new Date(140000));
     rerender(<Palco tempC={49} scannerOpen paused={false} />);
     expect(thermalBudgetSamples()).toEqual([60000, 60000]);
+  });
+
+  it('temperatura simulada não bloqueia nem grava amostra', () => {
+    // Sem a ponte nativa o poller devolve 35–42 °C simulados. Aqui força-se um
+    // valor acima dos 48 °C com `measured: false` — o caso extremo do que o
+    // simulador nunca dá — e o ecrã tem de ficar a ler.
+    const { rerender } = render(<Palco tempC={40} scannerOpen paused={false} />);
+
+    vi.setSystemTime(new Date(60000));
+    rerender(<Palco tempC={52} measured={false} scannerOpen paused={false} />);
+
+    expect(screen.getByTestId('bloqueado').textContent).toBe('nao');
+    expect(thermalBudgetSamples()).toEqual([]);
   });
 });
 

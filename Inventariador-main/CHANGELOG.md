@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a temperatura dos 48 °C passa a ser medida, e a simulada diz que é simulada
+
+- **A ponte `window.ThermalModule` nunca existiu.** O `telemetryService`
+  procurava-a, nada a definia e o repositório não versiona um projecto `android/`
+  (o APK nasce com `npx cap add android`, casco vazio). Em todo o aparelho
+  `getDeviceMetrics` caía no fallback: 35–42 °C simulados. Consequências reais:
+  a regra dos 48 °C nunca disparava, o cartão «Resfriamento Necessário» nunca
+  aparecia, a captura 7a nunca recolhia amostra — e o `logTelemetry` gravava
+  esse número inventado em `log_inventario_termico` como se fosse medição de
+  campo.
+- `android-overlay/MainActivity.java`: casco Android com
+  `addJavascriptInterface(…, "ThermalModule")` a devolver JSON — `temp` da
+  bateria (`BatteryManager.EXTRA_TEMPERATURE`, décimos de °C), `battery` e
+  `thermalStatus` (`PowerManager.getCurrentThermalStatus()`, API 29+). Sem
+  leitura do sensor devolve `temp: null` e `source: "unavailable"` em vez de
+  inventar. O build do APK copia-o por cima do `MainActivity` gerado (com o
+  pacote lido do próprio ficheiro) e falha se a ponte não ficar lá.
+- `DeviceMetrics` ganha `source: 'device' | 'simulated'` e `thermalStatus`.
+  `useThermalBudget` recebe `measured`: temperatura simulada não bloqueia
+  leituras nem entra no orçamento térmico, e `logTelemetry` não escreve no log
+  da nuvem sem `source === 'device'`. A faixa de homologação mostra «(simulada)»
+  quando o número não é medido; o rótulo «CPC 27» que sobrava em
+  `useDeviceMetrics` foi corrigido para «regra térmica».
+- O que só um aparelho valida (pendente): o APK compilar com a classe (precisa
+  de um build `/apk`), o modelo em uso expor `EXTRA_TEMPERATURE`, se a
+  temperatura da bateria chega aos 48 °C em armazém quente (o sensor é a
+  bateria, não a junção do SoC — o limiar pode precisar de outro número vindo
+  dos dados) e se o `thermalStatus` acompanha o throttling observado.
+- Provas: `src/__tests__/telemetriaFonte.test.ts` (7) e
+  `src/__tests__/moduloTermicoNativo.test.ts` (6), mais o caso «temperatura
+  simulada não bloqueia nem grava amostra» em
+  `inventarioOrcamentoTermico.test.tsx`.
+
 ### Corrigido — o rótulo «CPC 27» saiu da regra térmica
 
 - A regra que bloqueia as leituras acima de 48 °C chamava-se «CPC 27» nos

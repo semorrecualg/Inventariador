@@ -292,6 +292,30 @@ jobs:
           # 6. Sincroniza os ativos web
           npx cap sync android
 
+      # O casco do `cap add android` não expõe `window.ThermalModule`: o JS
+      # caía sempre nos 35–42 °C simulados e a regra dos 48 °C nunca disparava.
+      # A classe versionada em android-overlay/ substitui o MainActivity gerado
+      # e regista a interface; sem este passo o APK sai a fingir que mede.
+      - name: Módulo térmico nativo (window.ThermalModule)
+        run: |
+          set -euo pipefail
+          MAIN="$(find android/app/src/main/java -name MainActivity.java | head -1)"
+          if [ -z "$MAIN" ]; then
+            echo "::error::MainActivity.java não existe no casco gerado — a ponte térmica não pode ser instalada."
+            exit 1
+          fi
+          PKG="$(sed -n 's/^package \(.*\);/\1/p' "$MAIN" | head -1)"
+          if [ -z "$PKG" ]; then
+            echo "::error::Não foi possível ler o pacote de $MAIN."
+            exit 1
+          fi
+          echo "Ponte térmica → $MAIN (package $PKG)"
+          cp android-overlay/MainActivity.java "$MAIN"
+          sed -i "s/^package .*;/package $PKG;/" "$MAIN"
+          grep -q 'addJavascriptInterface' "$MAIN" || { echo "::error::A ponte não ficou no MainActivity (addJavascriptInterface ausente)."; exit 1; }
+          grep -q '"ThermalModule"' "$MAIN" || { echo "::error::A ponte não ficou no MainActivity (ThermalModule ausente)."; exit 1; }
+          echo "window.ThermalModule instalado em $PKG.MainActivity"
+
       - name: Gradle Cache — Restore/Save com chave previsível
         uses: actions/cache@v4
         with:
