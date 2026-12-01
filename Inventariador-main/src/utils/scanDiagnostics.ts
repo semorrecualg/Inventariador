@@ -165,7 +165,19 @@ export const recordNoRegionRearm = (): void => {
 
 export const noRegionRearmCount = (): number => _noRegionRearms;
 
+// A9b — dos rearmes acima, quantos foram seguidos de leitura. Sem este par o
+// contador só diz que a câmara foi rearmada, não se isso serviu de algo: é este
+// número que dá veredicto sobre o limiar.
+let _noRegionRearmsResolved = 0;
+
+export const recordNoRegionRearmResolved = (): void => {
+  _noRegionRearmsResolved += 1;
+};
+
+export const noRegionRearmResolvedCount = (): number => _noRegionRearmsResolved;
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
+  _noRegionRearmsResolved = 0;
 };

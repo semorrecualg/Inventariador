@@ -21,6 +21,7 @@ import {
   NO_REGION_REARM_THRESHOLD,
   recentScanAttempts,
   recordNoRegionRearm,
+  recordNoRegionRearmResolved,
   recordScanAttempt,
   ScanAttempt
 } from '../utils/scanDiagnostics';
@@ -166,6 +167,9 @@ const Scanner: React.FC<ScannerProps> = ({
   // A9b — série de quadros sem recorte e a trava de «já rearmou nesta série».
   const noRegionStreakRef = useRef(0);
   const noRegionRearmedRef = useRef(false);
+  // A9b — há um rearme à espera de veredicto: a próxima leitura conta como
+  // «resolveu». Só uma leitura o fecha; mais quadros sem recorte não o fecham.
+  const noRegionRearmPendingRef = useRef(false);
   const isPausedRef = useRef(isPaused);
   const isTabHiddenRef = useRef(isTabHidden);
   useEffect(() => {
@@ -443,8 +447,10 @@ const Scanner: React.FC<ScannerProps> = ({
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
 
       noRegionRearmedRef.current = true;
-      // Contador de sessão: é o que dá dados de campo sobre o limiar de 3.
+      // Contador de sessão: é o que dá dados de campo sobre o limiar de 3 —
+      // total e resolvidos, para o par ter veredicto.
       recordNoRegionRearm();
+      noRegionRearmPendingRef.current = true;
       logger.warn(
         `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
       );
@@ -582,6 +588,11 @@ const Scanner: React.FC<ScannerProps> = ({
         // terminou e uma próxima pode voltar a rearmar.
         noRegionStreakRef.current = 0;
         noRegionRearmedRef.current = false;
+        // E, se havia um rearme à espera de veredicto, esta leitura fecha-o.
+        if (noRegionRearmPendingRef.current) {
+          noRegionRearmPendingRef.current = false;
+          recordNoRegionRearmResolved();
+        }
 
         resetInactivityTimeout();
 

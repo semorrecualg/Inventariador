@@ -12,8 +12,10 @@ import {
   classifyScanAttempt,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
+  noRegionRearmResolvedCount,
   recentScanAttempts,
   recordNoRegionRearm,
+  recordNoRegionRearmResolved,
   recordScanAttempt,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
@@ -100,14 +102,27 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
     ).toBeTruthy();
   });
 
+  it('diz quantos rearmes resolveram, para o limiar ter veredicto', () => {
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+    recordNoRegionRearmResolved();
+
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Rearmes por falta de recorte: 3 \(resolveram: 1\)/)).toBeTruthy();
+  });
+
   it('«Limpar» também repõe o contador de rearmes', () => {
     recordNoRegionRearm();
+    recordNoRegionRearmResolved();
     render(<ScanDiagnosticsPanel />);
 
     fireEvent.click(screen.getByRole('button', { name: /limpar/i }));
 
     expect(noRegionRearmCount()).toBe(0);
-    expect(screen.getByText(/Rearmes por falta de recorte: 0/)).toBeTruthy();
+    expect(noRegionRearmResolvedCount()).toBe(0);
+    expect(screen.getByText(/Rearmes por falta de recorte: 0 \(resolveram: 0\)/)).toBeTruthy();
   });
 
   it('o painel não escreve nada em storage', () => {

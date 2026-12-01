@@ -11,6 +11,8 @@ import {
   classifyScanAttempt,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
+  noRegionRearmResolvedCount,
+  recordNoRegionRearmResolved,
   recentScanAttempts,
   recordNoRegionRearm,
   recordScanAttempt,
@@ -44,6 +46,28 @@ describe('contador de rearmes por falta de recorte', () => {
     resetScanDiagnostics();
 
     expect(noRegionRearmCount()).toBe(0);
+  });
+
+  it('conta à parte os rearmes que terminaram em leitura', () => {
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+    recordNoRegionRearm();
+    recordNoRegionRearmResolved();
+
+    // Total e resolvidos são números independentes: «3 rearmes, 1 resolveu» é o
+    // par que decide se o A9b deve continuar a existir.
+    expect(noRegionRearmCount()).toBe(3);
+    expect(noRegionRearmResolvedCount()).toBe(1);
+  });
+
+  it('o reset da sessão também zera os resolvidos', () => {
+    recordNoRegionRearm();
+    recordNoRegionRearmResolved();
+
+    resetScanDiagnostics();
+
+    expect(noRegionRearmCount()).toBe(0);
+    expect(noRegionRearmResolvedCount()).toBe(0);
   });
 
   it('contar rearmes não mexe no ring de tentativas', () => {

@@ -19,7 +19,12 @@ import React from 'react';
 import { render, act, cleanup } from '@testing-library/react';
 import Scanner from '../components/Scanner';
 import { ScannerMode } from '../types';
-import { noRegionRearmCount, recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
+import {
+  noRegionRearmCount,
+  noRegionRearmResolvedCount,
+  recentScanAttempts,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
 
 const fake = vi.hoisted(() => ({
   starts: 0,
@@ -181,6 +186,44 @@ describe('Scanner — rearme por falta de recorte (A9b)', () => {
     // O painel do Gestor de Base lê este contador: sem ele, o limiar de 3 nunca
     // teria dados de campo.
     expect(noRegionRearmCount()).toBe(1);
+  });
+
+  it('conta como resolvido o rearme que é seguido de uma leitura', async () => {
+    scanner();
+    await flush();
+
+    await serie(3);
+    expect(noRegionRearmCount()).toBe(1);
+    expect(noRegionRearmResolvedCount()).toBe(0);
+
+    await leu();
+
+    expect(noRegionRearmResolvedCount()).toBe(1);
+  });
+
+  it('não conta como resolvido o rearme que continua sem leitura', async () => {
+    scanner();
+    await flush();
+
+    await serie(3);
+    expect(noRegionRearmCount()).toBe(1);
+
+    // Continuar sem recorte depois do rearme não é resolver nada: o par fica
+    // «1 rearme, 0 resolveram», que é o veredicto contra o A9b.
+    await serie(2);
+
+    expect(noRegionRearmCount()).toBe(1);
+    expect(noRegionRearmResolvedCount()).toBe(0);
+  });
+
+  it('uma leitura sem rearme nenhum não conta como rearme resolvido', async () => {
+    scanner();
+    await flush();
+
+    await leu();
+
+    expect(noRegionRearmCount()).toBe(0);
+    expect(noRegionRearmResolvedCount()).toBe(0);
   });
 
   it('depois de um rearme, uma série nova volta a poder rearmar', async () => {
