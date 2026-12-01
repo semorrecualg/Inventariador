@@ -18,7 +18,9 @@ import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZo
 import {
   classifyScanAttempt,
   describeScanAttempt,
+  NO_REGION_REARM_THRESHOLD,
   recentScanAttempts,
+  recordNoRegionRearm,
   recordScanAttempt,
   ScanAttempt
 } from '../utils/scanDiagnostics';
@@ -86,10 +88,6 @@ const REPEAT_SCAN_GUARD_MS = 2000;
  */
 const RESCAN_MAX_ATTEMPTS = 3;
 const RESCAN_DELAY_MS = 1500;
-// A9b — quadros seguidos SEM recorte que justificam rearmar o pipeline uma vez.
-// Não é o mesmo que «não descodificou»: sem recorte o ZXing não recebe imagem,
-// por isso insistir no enquadramento não resolve.
-const NO_REGION_REARM_THRESHOLD = 3;
 
 const Scanner: React.FC<ScannerProps> = ({ 
   mode, 
@@ -445,6 +443,8 @@ const Scanner: React.FC<ScannerProps> = ({
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
 
       noRegionRearmedRef.current = true;
+      // Contador de sessão: é o que dá dados de campo sobre o limiar de 3.
+      recordNoRegionRearm();
       logger.warn(
         `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
       );

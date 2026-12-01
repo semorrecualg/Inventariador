@@ -7,24 +7,35 @@
 // mostra o mesmo vazio.
 import React, { useCallback, useState } from 'react';
 import { Activity, RefreshCw, Trash2 } from 'lucide-react';
-import { recentScanAttempts, resetScanDiagnostics } from '../utils/scanDiagnostics';
+import {
+  NO_REGION_REARM_THRESHOLD,
+  noRegionRearmCount,
+  recentScanAttempts,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
 import { formatScanDiagnosticsReport, summarizeScanAttempts } from '../utils/scanDiagnosticsReport';
 
+/** O que o painel mostra do ring: agregado das tentativas e rearmes da sessão. */
+const lerDiagnostico = () => ({
+  report: summarizeScanAttempts(recentScanAttempts()),
+  rearms: noRegionRearmCount()
+});
+
 export const ScanDiagnosticsPanel: React.FC = () => {
-  const [report, setReport] = useState(() => summarizeScanAttempts(recentScanAttempts()));
+  const [state, setState] = useState(lerDiagnostico);
 
   // O Scanner corre noutro ecrã: sem um botão, o painel só veria o histórico do
   // momento em que o Gestor abriu.
   const refresh = useCallback(() => {
-    setReport(summarizeScanAttempts(recentScanAttempts()));
+    setState(lerDiagnostico());
   }, []);
 
   const clear = useCallback(() => {
     resetScanDiagnostics();
-    setReport(summarizeScanAttempts(recentScanAttempts()));
+    setState(lerDiagnostico());
   }, []);
 
-  const { headline, rows } = formatScanDiagnosticsReport(report);
+  const { headline, rows } = formatScanDiagnosticsReport(state.report);
 
   return (
     <div
@@ -45,6 +56,13 @@ export const ScanDiagnosticsPanel: React.FC = () => {
 
       <p id="scan-diagnostics-headline" className="text-[10px] font-mono font-black text-sky-300 break-words">
         {headline}
+      </p>
+
+      {/* A9b — o limiar de 3 só se afina com números: quantos rearmes a sessão
+          já gastou. «Limpar» repõe este contador, como o ring. */}
+      <p id="scan-diagnostics-rearms" className="text-[9px] font-mono text-slate-400 break-words">
+        Rearmes por falta de recorte: {state.rearms} · dispara ao {NO_REGION_REARM_THRESHOLD}.º quadro
+        seguido sem recorte
       </p>
 
       {rows.length > 0 && (

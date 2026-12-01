@@ -65,6 +65,10 @@ const isUsableRegion = (r: unknown): r is { width: number; height: number } => {
 
 export const MIN_USABLE_DECODE_PX = 64;
 export const SCAN_DIAGNOSTICS_RING = 30;
+// A9b — quadros seguidos SEM recorte que justificam rearmar a câmara uma vez.
+// Vive aqui, e não no `Scanner.tsx`, porque o texto do painel também o cita: se
+// o limiar for afinado, a frase do painel acompanha em vez de mentir.
+export const NO_REGION_REARM_THRESHOLD = 3;
 
 const _ring: StoredAttempt[] = [];
 
@@ -150,6 +154,18 @@ export const describeScanAttempt = (attempt: ScanAttempt): string => {
 
 export const recentScanAttempts = (): readonly ScanAttempt[] => [..._ring];
 
+// A9b — quantos rearmes por falta de recorte esta sessão já gastou. O limiar de
+// 3 quadros é uma escolha, não uma medição: este contador é o que a torna
+// medível em campo (o painel do Gestor de Base mostra-o).
+let _noRegionRearms = 0;
+
+export const recordNoRegionRearm = (): void => {
+  _noRegionRearms += 1;
+};
+
+export const noRegionRearmCount = (): number => _noRegionRearms;
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
+  _noRegionRearms = 0;
 };
