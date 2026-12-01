@@ -243,6 +243,9 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
     expect(playScanFeedback).toHaveBeenCalledTimes(1);
   });
 
+  // Vale também para as saídas do `handleScan` que seguem o fluxo sem gravar
+  // — a ficha de confirmação (auto-confirmação desligada) e o ativo divergente
+  // devolvem `false` pelo mesmo motivo: nenhum ativo entrou na base.
   it('não confirma uma leitura que o inventário descartou', async () => {
     const onScan = vi.fn<(result: string) => Promise<boolean | void>>().mockResolvedValue(false);
 

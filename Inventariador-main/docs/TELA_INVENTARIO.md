@@ -332,12 +332,11 @@ a significar lido-mas-recusado, que é o cartão de aviso.
 **As outras saídas do `handleScan` também não confirmam.** A ficha de
 confirmação (auto-confirmação desligada) e o ativo divergente leem o código e
 não gravam nada: a primeira fica à espera do toque em «Confirmar», o segundo
-grava só o log de divergência e abre a resolução global. O `handleScan` devolve
-`'pending-confirmation'` / `'divergent'` e o leitor mostra «Sem gravação» com o
-passo que falta, em âmbar — sem som, sem flash verde e sem «Lido!», porque nada
-foi gravado. Como o `Inventory` abre a ficha ou a resolução por cima, é essa a
-superfície que o operador vê; o aviso do leitor serve as leituras sem essa
-superfície (o mesmo contrato, outro consumidor).
+grava só o log de divergência e abre a resolução global. Também aí o
+`handleScan` devolve `false`: sem som, sem flash verde e sem «Lido!», porque
+nada foi gravado. O passo que falta diz-se na própria ficha ou na resolução,
+que abrem por cima do leitor e o pausam — um aviso do leitor ficaria por baixo
+do modal.
 
 `decodeFailed` e `regionTooSmall` continuam a **não** reiniciar nada: esses têm
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não

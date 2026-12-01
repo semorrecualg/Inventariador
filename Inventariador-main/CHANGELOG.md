@@ -23,13 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A mesma regra chegou às restantes saídas do `handleScan`: a **ficha de
   confirmação** (auto-confirmação desligada) e o **ativo divergente** também
   liam o código sem gravar nada e confirmavam na mesma. Passam a devolver
-  `ScanOutcome` (`'pending-confirmation'` / `'divergent'`) e o leitor mostra
-  «Sem gravação» com o passo que falta — sem som, sem flash verde e sem
-  «Lido!». `false` continua a ser o descarte silencioso e rejeitar o cartão de
-  aviso.
-- Provas: `src/__tests__/scannerSemGravacaoFicha.test.tsx` — a ficha por
-  confirmar e o divergente não confirmam nem apitam; a repetição que cai numa
-  ficha também não confirma e mantém o texto retido.
+  `false`, como o descarte: sem som, sem flash verde e sem «Lido!». Nessas duas
+  o passo que falta é dito pela ficha ou pela resolução, que abrem por cima do
+  leitor e o pausam — um aviso do próprio leitor nasceria debaixo do modal.
+  Rejeitar continua a ser o cartão de aviso.
 - Provas: `src/__tests__/scannerRepetirGravacao.test.tsx` — a repetição
   descartada não mostra «Lido!» nem apita, mantém o texto e só confirma na
   tentativa seguinte; uma leitura descartada também não confirma.

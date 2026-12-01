@@ -27,41 +27,17 @@ import {
   ScanAttempt
 } from '../utils/scanDiagnostics';
 
-/**
- * Desfechos de uma leitura em que **nada foi gravado**, mas o código foi lido e
- * a superfície de destino assumiu o seguimento. Distinguem-se de `false`
- * (descarte silencioso) porque o operador tem de saber que falta um passo.
- */
-export type ScanOutcome =
-  /** Lida; a gravação espera o toque na ficha de confirmação. */
-  | 'pending-confirmation'
-  /** Lida; o ativo não existe no inventário da unidade (divergente). */
-  | 'divergent';
-
-/**
- * O que o leitor diz em cada desfecho sem gravação. **A regra única da
- * confirmação**: só um desfecho que não é `false` nem um `ScanOutcome` dá som,
- * flash e «Lido!» — estes dois mostram este aviso.
- */
-const OUTCOME_NOTICE: Record<ScanOutcome, string> = {
-  'pending-confirmation': 'Confirme a leitura na ficha — ainda não está gravada.',
-  divergent: 'Ativo não localizado no inventário — nada foi gravado.'
-};
-
-const isScanOutcome = (value: unknown): value is ScanOutcome =>
-  value === 'pending-confirmation' || value === 'divergent';
-
 interface ScannerProps {
   mode: ScannerMode;
   /**
    * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
-   * mostra o cartão de aviso). **`false`** = descartada sem gravar (janela de
-   * guarda, cooldown, modal aberto): não há gravação a confirmar, nem nada a
-   * dizer. **`ScanOutcome`** = lida sem gravar, com seguimento na superfície
-   * do consumidor (ficha de confirmação, divergência): há um aviso próprio, e
-   * também não há «Lido!». Qualquer outro valor conta como gravado.
+   * mostra o cartão de aviso). **`false`** = não houve gravação: janela de
+   * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
+   * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
+   * que falta é a superfície que o consumidor abre por cima do leitor.
+   * Qualquer outro valor conta como gravado.
    */
-  onScan: (result: string) => void | boolean | ScanOutcome | Promise<void | boolean | ScanOutcome>;
+  onScan: (result: string) => void | boolean | Promise<void | boolean>;
   onClose: () => void;
   onModeChange?: (mode: ScannerMode) => void;
   onManualInput?: () => void;
@@ -194,10 +170,6 @@ const Scanner: React.FC<ScannerProps> = ({
   // (nunca em storage) para se repetir a gravação sem voltar a apontar. Leva o
   // contexto em que foi lida: fora dele o item seria gravado no sítio errado.
   const [retainedRead, setRetainedRead] = useState<{ text: string; context: string } | null>(null);
-  // Leitura que o inventário seguiu SEM gravar (ficha por confirmar, ativo
-  // divergente). Não é sucesso nem recusa: o aviso «Sem gravação» diz ao
-  // operador que ainda falta o toque que grava.
-  const [scanNotice, setScanNotice] = useState<ScanOutcome | null>(null);
   // Captura 3 — **a regra única** da invalidação por contexto: o texto retido
   // só é repetível no contexto em que foi lido. O efeito abaixo, `retryScan` e
   // o botão usam este valor; nenhum deles repete a comparação.
@@ -710,26 +682,15 @@ const Scanner: React.FC<ScannerProps> = ({
         // PESIMISMO SAUDÁVEL: Só apita e brilha se o banco aceitar
         setScanFailure(null);
         setRetainedRead(null);
-        setScanNotice(null);
         setIsFailureFlashing(false);
         try {
           const desfecho = await onScanRef.current(decodedText);
           if (desfecho === false) {
-            // O consumidor descartou a leitura sem gravar (janela de guarda,
-            // cooldown, modal aberto). Confirmar aqui seria dizer «Lido!» sobre
-            // um registo que não entrou na base — a mesma mentira que o cartão
-            // de aviso existe para evitar.
-            return;
-          }
-          if (isScanOutcome(desfecho)) {
-            // Lida, mas sem gravação: a ficha de confirmação (auto-confirmação
-            // desligada) e o ativo divergente também não gravam nada. O aviso
-            // próprio substitui o «Lido!», e «Repetir gravação» não se aplica
-            // — houve seguimento, não uma recusa do banco.
-            setScanNotice(desfecho);
-            setTimeout(() => {
-              if (isMounted.current) setScanNotice(null);
-            }, 2500);
+            // O consumidor não gravou: janela de guarda, cooldown, modal
+            // aberto, ficha de confirmação à espera do toque, ativo divergente
+            // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
+            // sobre um registo que não entrou na base — a mesma mentira que o
+            // cartão de aviso existe para evitar.
             return;
           }
 
@@ -1025,14 +986,6 @@ const Scanner: React.FC<ScannerProps> = ({
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }
-      if (isScanOutcome(desfecho)) {
-        // A repetição caiu numa ficha por confirmar ou numa divergência: nada
-        // foi gravado, o texto continua retido e o cartão diz onde a gravação
-        // foi parar (a ficha).
-        setScanFailure(OUTCOME_NOTICE[desfecho]);
-        return;
-      }
-
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -1173,26 +1126,6 @@ const Scanner: React.FC<ScannerProps> = ({
       {/* Leitura recusada pelo banco: flash vermelho, o oposto do «Lido!» */}
       {isFailureFlashing && !isPaused && (
         <div id="scanner-save-failure-flash" className="absolute inset-0 bg-red-600/50 z-[100] pointer-events-none animate-pulse"></div>
-      )}
-
-      {/* Leitura sem gravação que o inventário seguiu (ficha por confirmar ou
-          ativo divergente): âmbar e explícito, nunca o verde do «Lido!». */}
-      {scanNotice && !isPaused && (
-        <div
-          id="scanner-scan-notice"
-          role="status"
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[101] pointer-events-none w-[80%] max-w-xs"
-        >
-          <div className="bg-amber-500 text-black px-5 py-3 rounded-2xl shadow-2xl border border-white/20 flex items-start gap-3 animate-bounce">
-            <ShieldAlert size={22} className="shrink-0 mt-0.5" />
-            <div className="text-left">
-              <p className="text-xs font-black uppercase tracking-widest">Sem gravação</p>
-              <p className="text-[9px] font-bold uppercase tracking-wider leading-tight">
-                {OUTCOME_NOTICE[scanNotice]}
-              </p>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Success Feedback */}
