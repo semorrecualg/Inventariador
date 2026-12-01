@@ -5,7 +5,9 @@
 // contrato do componente, não que o pipeline descodifique. Esta página monta o
 // `Scanner` verdadeiro (sem login e sem base, porque o que se prova é a
 // descodificação) alimentado por uma **câmara sintética**: um `MediaStream` que
-// sai de um `<canvas>` com um QR de texto conhecido.
+// sai de um `<canvas>` com um QR de texto conhecido. A câmara é também
+// **listada** em `enumerateDevices` (duas entradas), para o arranque seguir o
+// caminho `deviceId` — o que a captura 6b corrigiu — e não o `facingMode`.
 //
 // Não faz parte do artefacto normal: o `vite.config.ts` só a inclui no build
 // quando `VITE_PROVA_LEITURA=1`, que é o que o job de E2E do CI pede. Em
@@ -33,6 +35,26 @@ const ALTURA_DA_CAMARA = 480;
 /** Cabe inteiro no recorte de 250×250 px, com folga para o enquadramento. */
 const LADO_DO_QR = 110;
 const INTERVALO_DE_QUADRO_MS = 100;
+
+/**
+ * Câmaras que o `enumerateDevices` devolve. A última é a traseira principal e é
+ * por ela que o leitor abre. Duas, e não uma, porque o botão «Trocar Câmera» só
+ * existe com 2+ câmaras — é ele que prova, na spec, que a lista chegou à UI.
+ */
+const CAMARAS_SINTETICAS = [
+  {
+    deviceId: 'camara-sintetica-frontal',
+    groupId: 'prova-leitura',
+    kind: 'videoinput',
+    label: 'Frontal (sintética)'
+  },
+  {
+    deviceId: 'camara-sintetica-traseira',
+    groupId: 'prova-leitura',
+    kind: 'videoinput',
+    label: 'Traseira (sintética)'
+  }
+] as unknown as MediaDeviceInfo[];
 
 /**
  * Troca a câmara do aparelho por um feed de canvas. `getUserMedia` e
@@ -73,14 +95,17 @@ const instalarCamaraSintetica = (origem: HTMLCanvasElement): void => {
     configurable: true,
     value: () => Promise.resolve(camara.captureStream(15))
   });
-  // Sem lista de câmaras, o leitor arranca pelo `facingMode: environment` —
-  // o mesmo caminho que um navegador sem dispositivos enumeráveis usa. Com uma
-  // câmara na lista, o Scanner guarda-a em estado e o efeito de arranque volta a
-  // correr: a limpeza pára a câmara e o arranque seguinte devolve cedo porque a
-  // instância antiga ainda existe — o leitor fica parado em «Scanner paused».
+  // Duas câmaras listadas: o leitor abre pelo `deviceId` da última, não pelo
+  // `facingMode: environment`. Era este o caminho quebrado — com a lista a
+  // chegar, o efeito de arranque desmontava a câmara acabada de abrir e o
+  // leitor ficava parado em «Scanner paused», sem erro e sem segunda
+  // tentativa. O `getCameras()` do html5-qrcode pede um stream, lê este
+  // `enumerateDevices` e filtra por `kind === 'videoinput'`; o `deviceId` de
+  // cada entrada segue como constraint para o `getUserMedia` — que aqui ignora
+  // as constraints e devolve o mesmo feed.
   Object.defineProperty(devices, 'enumerateDevices', {
     configurable: true,
-    value: () => Promise.resolve([] as MediaDeviceInfo[])
+    value: () => Promise.resolve(CAMARAS_SINTETICAS)
   });
 };
 

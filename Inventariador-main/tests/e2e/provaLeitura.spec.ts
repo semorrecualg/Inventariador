@@ -14,6 +14,12 @@ import { test, expect } from '@playwright/test';
  * `Scanner` verdadeiro, sem base de dados nem login, porque o que se prova aqui
  * é a descodificação e não o fluxo do inventário.
  *
+ * O harness devolve **duas câmaras** em `enumerateDevices`, por isso o leitor
+ * abre pelo `deviceId` da última — o caminho que a captura 6 contornou e a 6b
+ * corrigiu (a lista a chegar desmontava a câmara e o ecrã ficava em «Scanner
+ * paused»). É de propósito: a prova atravessa o arranque que falhou, e não só o
+ * `facingMode`.
+ *
  * O Chromium é o único alvo: `canvas.captureStream()` é o que dá o feed, e o
  * `object-fit: cover` do leitor é estável nele. Correr isto em WebKit/Firefox
  * não prova mais nada sobre o aparelho e só acrescenta flakiness.
@@ -41,6 +47,11 @@ test.describe('Leitura real — câmara sintética', () => {
     await expect(page.getByTestId('prova-leitura-estado')).toHaveText('câmara sintética activa', {
       timeout: 20000
     });
+
+    // «Trocar Câmera» só existe com 2+ câmaras listadas: vê-lo prova que a
+    // enumeração chegou ao estado da UI — e, antes da correção da captura 6b,
+    // era precisamente essa chegada que fechava a câmara.
+    await expect(page.getByTitle('Trocar Câmera')).toBeVisible({ timeout: 20000 });
 
     // O equivalente a apontar: o código já está no feed. O teto é largo (o
     // arranque tem uma pausa de 500 ms e a descodificação corre a 10 fps), mas
