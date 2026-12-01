@@ -298,6 +298,12 @@ desta correção a lista entrava em estado, mudava a identidade do arranque e o
 efeito desmontava a câmara acabada de abrir: o vídeo parava em «Scanner paused»
 sem erro visível e sem segunda tentativa.
 
+É também este o caminho que a prova de leitura atravessa: o harness responde ao
+`enumerateDevices` com **duas câmaras sintéticas**, e a spec exige que «Trocar
+Câmera» apareça (o botão só existe com 2+) antes de esperar a leitura. Assim o
+E2E não fica no `facingMode` que a captura 6 usou para contornar o defeito: ele
+prova o arranque por `deviceId` e que a câmara continua viva depois da lista.
+
 **Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
 tempo passou desde o primeiro quadro com recorte válido que o ZXing não
 descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:

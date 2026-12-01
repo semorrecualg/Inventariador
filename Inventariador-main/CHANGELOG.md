@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   monta o `Scanner` sem login nem base e troca `getUserMedia`/`enumerateDevices`
   pelo feed sintético. Só entra no build com `VITE_PROVA_LEITURA=1` — o artefacto
   normal não leva página de teste.
+- O harness lista **duas câmaras sintéticas** e a spec exige que «Trocar Câmera»
+  apareça (só existe com 2+) antes de esperar a leitura: o E2E passa a atravessar
+  o arranque por `deviceId` que a captura 6b corrigiu, em vez do `facingMode`
+  usado para contornar o defeito.
 - CI: o job de E2E constrói com essa flag e corre a spec.
 - A página mostra o diagnóstico exportado (captura 4), para a prova atravessar o
   mesmo módulo que o painel lê.
