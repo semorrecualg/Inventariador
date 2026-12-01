@@ -1,7 +1,7 @@
 // src/hooks/useThermalBudget.ts
 // Captura 7a — a ligação entre o ecrã de inventário e o relógio térmico.
 //
-// A regra CPC 27 (bloquear aos 48 °C, libertar abaixo de 45 °C) e a medição do
+// A regra térmica (bloquear aos 48 °C, libertar abaixo de 45 °C) e a medição do
 // orçamento térmico estavam em dois efeitos do `Inventory`. Juntos aqui por duas
 // razões: a regra que pára as leituras e a medição que vai decidir o degrau de
 // fps (7b) não podem divergir — se a temperatura bloquear sem medir, o degrau
@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react';
 import { pauseThermalClock, recordThermalBlock, startThermalClock } from '../utils/thermalBudget';
 
-/** Limites da regra CPC 27: bloqueia acima de 48 °C, liberta abaixo de 45 °C. */
+/** Limites da regra térmica: bloqueia acima de 48 °C, liberta abaixo de 45 °C. */
 export const THERMAL_BLOCK_C = 48;
 export const THERMAL_UNBLOCK_C = 45;
 

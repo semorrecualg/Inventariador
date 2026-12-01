@@ -1,7 +1,7 @@
 // src/utils/thermalBudget.ts
 // Captura 7a — orçamento térmico: quanto tempo de leitor até ao bloqueio dos 48 °C.
 //
-// O bloqueio a 48 °C (regra CPC 27, em `Inventory.tsx`) pára as leituras. A
+// O bloqueio a 48 °C (regra térmica do ecrã de inventário) pára as leituras. A
 // captura 7 do brainstorm é baixar os fps antes do bloqueio chegar; mas um degrau
 // escolhido por intuição pode só tornar o leitor mais lento sem adiar nada. Este
 // módulo mede primeiro: o tempo de leitor a correr até ao bloqueio, para o degrau
@@ -74,9 +74,16 @@ export const thermalBudgetSamples = (): readonly number[] => [..._samples];
 /** A mediana é o degrau (robusta a um episódio anómalo), não o pior caso. */
 export const thermalBudgetMedian = (): number | null => medianOf(_samples);
 
-/** «Limpar» no painel: repõe as amostras e o relógio. Nada em storage. */
-export const resetThermalBudget = (): void => {
-  _runningSince = null;
+/**
+ * Repõe as amostras e o episódio. Nada em storage.
+ *
+ * Com o relógio **a andar**, o episódio recomeça agora em vez de parar: o reset
+ * da sessão pode chegar com o leitor aberto (entrada no inventário, «Limpar» no
+ * painel), e parar o relógio aqui calava a medição até uma mudança de leitor,
+ * standby ou bloqueio — o efeito do hook não volta a correr sozinho.
+ */
+export const resetThermalBudget = (now = Date.now()): void => {
   _accumulatedMs = 0;
+  _runningSince = _runningSince === null ? null : now;
   _samples.length = 0;
 };

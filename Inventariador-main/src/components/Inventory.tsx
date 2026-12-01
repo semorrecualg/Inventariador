@@ -414,7 +414,7 @@ const Inventory: React.FC<InventoryProps> = ({
   const [isCoolingDown, setIsCoolingDown] = useState(false);
   const [isPersistingScan, setIsPersistingScan] = useState(false);
 
-  // Regra Contábil (CPC 27) e captura 7a vivem juntas no `useThermalBudget`
+  // Regra térmica e captura 7a vivem juntas no `useThermalBudget`
   // (abaixo, depois de `isScannerOpen`): bloqueio aos 48 °C, libertação aos
   // 45 °C e o relógio do orçamento térmico que vai decidir o degrau de fps
   // (7b). Separados, a regra que pára as leituras e a medição podiam divergir.

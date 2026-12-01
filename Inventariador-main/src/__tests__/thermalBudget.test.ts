@@ -2,7 +2,7 @@
 //
 // Captura 7a — o orçamento térmico mede-se antes de se mexer nos fps.
 //
-// O bloqueio dos 48 °C já existe (`Inventory.tsx`, regra CPC 27) e pára as
+// O bloqueio dos 48 °C já existe (`Inventory.tsx`, regra térmica) e pára as
 // leituras. A captura 7 do brainstorm é baixar os fps antes do bloqueio — mas o
 // degrau tem de vir dos números, não da intuição: primeiro mede-se quanto tempo
 // de leitor passa até ao bloqueio, e é essa distribuição que decide o degrau.
@@ -22,7 +22,7 @@
 // O que só se valida em aparelho: se o degrau de fps adia mesmo os 48 °C e se o
 // tempo medido corresponde a calor (armazém quente ≠ sala fria). Aqui prova-se a
 // conta, não o estímulo.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   pauseThermalClock,
   recordThermalBlock,
@@ -37,6 +37,10 @@ import { resetScanDiagnostics } from '../utils/scanDiagnostics';
 
 beforeEach(() => {
   resetThermalBudget();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('thermalBudget — tempo de leitor até aos 48 °C (captura 7a)', () => {
@@ -110,6 +114,30 @@ describe('thermalBudget — tempo de leitor até aos 48 °C (captura 7a)', () =>
 
     expect(thermalBudgetSamples()).toEqual([]);
     expect(thermalBudgetMedian()).toBeNull();
+  });
+
+  it('o reset com o relógio a andar recomeça o episódio, não o mata', () => {
+    startThermalClock(0);
+
+    // A sessão recomeça a meio de uma medição — o leitor já estava aberto.
+    resetThermalBudget(30000);
+
+    // O episódio conta a partir do reset: 30 s depois, o bloqueio mede 30 s —
+    // não zero (relógio morto) nem 60 s (tempo da sessão anterior).
+    expect(recordThermalBlock(60000)).toBe(30000);
+    expect(thermalBudgetSamples()).toEqual([30000]);
+  });
+
+  it('o reset da sessão não pára a contagem com o leitor a ler', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
+    startThermalClock();
+
+    vi.setSystemTime(new Date(30000));
+    resetScanDiagnostics();
+
+    vi.setSystemTime(new Date(60000));
+    expect(recordThermalBlock()).toBe(30000);
   });
 
   it('«Limpar» repõe as amostras e o relógio', () => {
