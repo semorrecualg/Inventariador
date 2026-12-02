@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a leitura do scanner deixa de varrer a tabela inteira
+
+- `scanAsset` comparava a etiqueta em memória sobre `db.ativos.toArray()` (a
+  tabela toda) e o fallback do `handleScan` repetia a varredura 2 a 4 vezes por
+  etiqueta. O schema local passa à **v13** com `etiqueta`, `[etiqueta+filial]` e
+  `[etiqueta+_unitid]` como índices nas duas tabelas de ativos (nenhuma chave
+  primária muda e nenhum dado é reescrito) e a leitura passa a ser uma consulta
+  de chave: `[etiqueta+filial]`/`[etiqueta+_unitid]`, `primarykey` e `etiqueta`,
+  com **uma** varredura só como último recurso para etiquetas gravadas fora do
+  índice (espaços/minúsculas antigas). A filial continua a ser comparada com a
+  tolerância de `_`/espaço/caixa, e o padding de 6 zeros é mantido.
+- A segunda consulta do `handleScan` (`assetRepository.findByEtiquetaInUnit`)
+  saiu do caminho da leitura: procurava as mesmas tabelas e repetia a varredura
+  que o `scanAsset` já cobre.
+
+### Alterado — a confirmação da leitura aparece dentro do leitor
+
+- O `Scanner` recebe `scanConfirmation` e mostra a confirmação da gravação
+  (conferido, baixado, divergente) dentro do ecrã cheio, em vez de a faixa ficar
+  na página por baixo do portal: o operador não a via enquanto a câmara estava
+  aberta. Fechado o leitor, a faixa da página volta a ser a única.
+
 ### Documentado — o protocolo da captura 7a, escrito antes de ir a campo
 
 - `docs/PROTOCOLO_CAPTURA_7A.md` fixa a recolha de campo da 7a: as sessões a
