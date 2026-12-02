@@ -7,13 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o `thermalStatus` passa a ler-se na faixa de telemetria
+
+- A faixa de telemetria do inventário (a do *bypass* de homologação) passa a
+  mostrar o estado térmico a seguir à bateria —
+  `[ Telemetria: 35°C (simulada) | Bat: 98% | Térmico: none ]` — em vez de
+  obrigar a `chrome://inspect` num portátil com USB. Sem `thermalStatus` na
+  leitura da ponte, mostra `—` (dado em falta, nunca inventado), e o § 4 do
+  `docs/PROTOCOLO_CAPTURA_7A.md` deixa de dizer que a UI não o mostra.
+
 ### Documentado — o protocolo da captura 7a, escrito antes de ir a campo
 
 - `docs/PROTOCOLO_CAPTURA_7A.md` fixa a recolha de campo da 7a: as sessões a
   correr (frio, quente, recuperação, ambiente quente), os campos por amostra
   (temperatura da bateria, `thermalStatus`, bateria %, modelo, momento),
   a cadência mínima (8 amostras por sessão, e sempre nas transições) e os
-  doze descartes de plausibilidade (`source` ≠ `device`, `temp` fora de
+  doze descartes de plausibilidade (`source` = `unavailable`, `temp` fora de
   0–120 °C, carregamento, lanterna, sensor preso, salto acima de 8 °C, sessão
   com mais de 20 % `unavailable`, …).
 - A regra do limiar fica escrita **antes** dos dados, para não ser escolhida à

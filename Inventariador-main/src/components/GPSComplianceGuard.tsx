@@ -424,7 +424,8 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
               <span className="text-emerald-600/80 font-bold">({unitConfig?.unit_id || 'Âncora'})</span>{' '}
               <span className="text-emerald-800/80 font-bold">
                 [ Telemetria: {Math.round(deviceMetrics.temp)}°C
-                {deviceMetrics.source === 'device' ? '' : ' (simulada)'} | Bat: {deviceMetrics.battery}% ]
+                {deviceMetrics.source === 'device' ? '' : ' (simulada)'} | Bat: {deviceMetrics.battery}%
+                {' | Térmico: '}{deviceMetrics.thermalStatus ?? '—'} ]
               </span>
             </span>
           </Marquee>
