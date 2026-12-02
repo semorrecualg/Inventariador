@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentado — o protocolo da captura 7a, escrito antes de ir a campo
+
+- `docs/PROTOCOLO_CAPTURA_7A.md` fixa a recolha de campo da 7a: as sessões a
+  correr (frio, quente, recuperação, ambiente quente), os campos por amostra
+  (temperatura da bateria, `thermalStatus`, bateria %, modelo, momento),
+  a cadência mínima (8 amostras por sessão, e sempre nas transições) e os
+  doze descartes de plausibilidade (`source` ≠ `device`, `temp` fora de
+  0–120 °C, carregamento, lanterna, sensor preso, salto acima de 8 °C, sessão
+  com mais de 20 % `unavailable`, …).
+- A regra do limiar fica escrita **antes** dos dados, para não ser escolhida à
+  medida do que aparecer: `T_onset` = primeira amostra que deixa `none`,
+  `T_lento` = primeira amostra marcada «lento», `P` = o menor entre as sessões
+  válidas, `BLOCK = floor(P − 4)` (3 °C de folga + 1 °C de ruído) e
+  `UNBLOCK = BLOCK − 3`, com teto de 48 °C, piso de 40 °C e uma evidência
+  mínima de 3 sessões válidas (`P` em ≥ 2) para mexer nas constantes em
+  `src/hooks/useThermalBudget.ts`. Sem esse mínimo, o limiar não muda.
+- O documento diz também o que **não** sai desta captura: o degrau de fps
+  (7b), que depende da mediana do orçamento térmico, e a validade da bateria
+  como proxy da junção do SoC.
+
 ### Corrigido — a temperatura dos 48 °C passa a ser medida, e a simulada diz que é simulada
 
 - **A ponte `window.ThermalModule` nunca existiu.** O `telemetryService`

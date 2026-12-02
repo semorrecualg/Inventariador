@@ -54,6 +54,7 @@ O modo de banco é definido pelas credenciais de ambiente:
 | `docs/SCHEMA_BASELINE.md` | Snapshot congelado do schema local (v7 — chave composta `[tenantid+primarykey]`) |
 | `docs/MIGRACAO_HIBRIDA.md` | Plano de dados (fases 0–5) |
 | `docs/FLUXO_LOGIN_DOWNLOAD_BASE.md` | Fluxograma do login na nuvem → download da base do tenant |
+| `docs/PROTOCOLO_CAPTURA_7A.md` | Protocolo da captura 7a — amostras de campo, descarte e regra do limiar dos 48 °C |
 | `SYSTEM_INSTRUCTIONS.md` | Governança SRE do repositório |
 | `SKILL.md` | Skill de release (changelog/versão/GitHub release) |
 | `CHANGELOG.md` | Histórico de versões |
