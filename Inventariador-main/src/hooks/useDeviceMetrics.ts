@@ -4,13 +4,16 @@ import { telemetryService, DeviceMetrics } from '../services/telemetryService';
 /**
  * Métricas de hardware (temperatura/bateria) partilhadas por toda a app.
  *
- * O painel de inventário precisa delas para a regra térmica (CPC 27) e a faixa
- * do cabeçalho para as mostrar. Em vez de cada componente abrir o seu próprio
+ * O painel de inventário precisa delas para a regra térmica e a faixa do
+ * cabeçalho para as mostrar. Em vez de cada componente abrir o seu próprio
  * timer de 5 s, existe um único poller a nível de módulo, iniciado pelo primeiro
  * subscritor e parado quando o último sai.
+ *
+ * Enquanto o primeiro poll não chega, o valor por omissão é declaradamente
+ * simulado — não é uma leitura do aparelho.
  */
 
-const DEFAULT_METRICS: DeviceMetrics = { temp: 35, battery: 100 };
+const DEFAULT_METRICS: DeviceMetrics = { temp: 35, battery: 100, source: 'simulated' };
 const POLL_INTERVAL_MS = 5000;
 
 let latest: DeviceMetrics = DEFAULT_METRICS;

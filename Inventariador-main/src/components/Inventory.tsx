@@ -475,6 +475,7 @@ const Inventory: React.FC<InventoryProps> = ({
   // anda com o leitor a correr (standby, pausa e bloqueio são tempo fora).
   const isThermalBlocked = useThermalBudget({
     tempC: deviceMetrics.temp,
+    measured: deviceMetrics.source === 'device',
     scannerOpen: isScannerOpen,
     paused: isScannerPaused
   });

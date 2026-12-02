@@ -423,7 +423,8 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
               🔓 Bypass Síncrono Imediato Ativo — Status de Homologação: Liberado{' '}
               <span className="text-emerald-600/80 font-bold">({unitConfig?.unit_id || 'Âncora'})</span>{' '}
               <span className="text-emerald-800/80 font-bold">
-                [ Telemetria: {Math.round(deviceMetrics.temp)}°C | Bat: {deviceMetrics.battery}% ]
+                [ Telemetria: {Math.round(deviceMetrics.temp)}°C
+                {deviceMetrics.source === 'device' ? '' : ' (simulada)'} | Bat: {deviceMetrics.battery}% ]
               </span>
             </span>
           </Marquee>

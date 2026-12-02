@@ -320,6 +320,24 @@ reset e repõem o anel e o relógio. O degrau de fps (7b) fica para depois de
 haver números; o que só um aparelho valida é se o degrau adia mesmo os 48 °C e
 se o tempo medido corresponde a calor (armazém quente ≠ sala fria).
 
+**Onde está a temperatura (e o que é simulado).** Até aqui a ponte
+`window.ThermalModule` era uma promessa: o JS procurava-a, nada a definia (o
+repositório não versiona `android/` — o APK nasce com `npx cap add android`) e
+em todo o aparelho a leitura caía nos 35–42 °C simulados, o que tornava a regra
+dos 48 °C inerte e mandava números inventados para o log térmico da nuvem. O
+casco versionado em `android-overlay/MainActivity.java` registra agora a
+interface no WebView (`addJavascriptInterface(…, "ThermalModule")`) e devolve
+JSON com a temperatura **da bateria** (`EXTRA_TEMPERATURE`), o nível e o
+`thermalStatus` do sistema (`getCurrentThermalStatus`, API 29+); sem leitura do
+sensor devolve `null` e `source: "unavailable"`. A leitura chega marcada
+(`DeviceMetrics.source`): só `device` bloqueia leituras, entra no orçamento
+térmico e vai para `log_inventario_termico`; a simulada serve o preview e a
+faixa de homologação mostra «(simulada)». O que só um aparelho valida: o APK
+compilar com a classe (precisa de um build `/apk`), o modelo expor
+`EXTRA_TEMPERATURE`, e se a bateria chega aos 48 °C em armazém quente — o sensor
+é a bateria, não a junção do SoC, pelo que o limiar pode ter de ser outro,
+escolhido com os dados que a 7a passa a poder recolher.
+
 **Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
 transferência um bloco de texto com o agregado das tentativas, o par de rearmes
 com o limiar e a mediana até ler (formato em `utils/scanDiagnosticsExport`). O

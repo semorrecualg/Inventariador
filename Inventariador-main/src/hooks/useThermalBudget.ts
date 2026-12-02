@@ -22,6 +22,12 @@ export const THERMAL_UNBLOCK_C = 45;
 export type ThermalBudgetSignals = {
   /** Temperatura do aparelho, do poller de 5 s (`useDeviceMetrics`). */
   tempC: number;
+  /**
+   * A temperatura é medida no aparelho (`source === 'device'`). Sem a ponte
+   * nativa o poller devolve 35–42 °C simulados: esse número não pode bloquear
+   * leituras nem entrar no orçamento térmico como se fosse campo.
+   */
+  measured: boolean;
   /** O leitor está aberto (`isScannerOpen`). */
   scannerOpen: boolean;
   /** O leitor está em standby por inatividade (`isScannerPaused`). */
@@ -29,10 +35,11 @@ export type ThermalBudgetSignals = {
 };
 
 /** Devolve o estado de bloqueio, como antes — os consumidores não mudam. */
-export const useThermalBudget = ({ tempC, scannerOpen, paused }: ThermalBudgetSignals): boolean => {
+export const useThermalBudget = ({ tempC, measured, scannerOpen, paused }: ThermalBudgetSignals): boolean => {
   const [blocked, setBlocked] = useState(false);
 
   useEffect(() => {
+    if (!measured) return;
     if (tempC > THERMAL_BLOCK_C) {
       setBlocked(true);
       // Uma amostra por episódio: o poller volta a ver 49 °C e o módulo não
@@ -41,7 +48,7 @@ export const useThermalBudget = ({ tempC, scannerOpen, paused }: ThermalBudgetSi
     } else if (tempC < THERMAL_UNBLOCK_C) {
       setBlocked(false);
     }
-  }, [tempC]);
+  }, [tempC, measured]);
 
   useEffect(() => {
     if (scannerOpen && !paused && !blocked) {
