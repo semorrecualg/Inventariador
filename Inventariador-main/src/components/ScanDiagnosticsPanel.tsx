@@ -9,6 +9,8 @@ import React, { useCallback, useState } from 'react';
 import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
   cameraRescanCount,
+  confirmationLatencyMedian,
+  confirmationLatencySamples,
   manualCameraRetryCount,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
@@ -21,6 +23,7 @@ import {
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
   formatCameraStartLine,
+  formatConfirmationLatency,
   formatReadLatency,
   formatScanDiagnosticsReport,
   formatThermalBudget,
@@ -42,6 +45,7 @@ const lerDiagnostico = () => ({
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
+  confirmacao: formatConfirmationLatency(confirmationLatencySamples(), confirmationLatencyMedian()),
   termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian())
 });
 
@@ -118,6 +122,12 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           -lido e a leitura. É o número que separa «demorou» de «não lê». */}
       <p id="scan-diagnostics-latency" className="text-[9px] font-mono text-slate-400 break-words">
         {state.latencia}
+      </p>
+
+      {/* Captura 2b — quanto tempo passa entre a descodificação e a confirmação
+          da gravação. É este número que mede o ganho dos índices da v13. */}
+      <p id="scan-diagnostics-confirmation" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.confirmacao}
       </p>
 
       {/* Captura 7a — o orçamento térmico: quanto tempo de leitor até aos

@@ -379,6 +379,19 @@ descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
 contador próprio), e um rearme reinicia-o: o tempo de arranque não pode entrar
 na conta como se fosse o operador a demorar.
 
+**Tempo até confirmar (captura 2b).** Por leitura confirmada, o Scanner guarda
+também o intervalo entre a descodificação e a confirmação — o tempo que o
+operador espera entre o código lido e o «Ativo Conferido com Sucesso» (consulta
+à base, regra de ouro e log de auditoria). O painel mostra a mediana —
+«Confirmação após descodificar: 42 ms · n=5», ou «sem amostra» quando ainda
+não há —, e o texto exportado leva a mesma linha. Uma leitura descartada
+(`handleScan` devolve `false`) ou **recusada** pelo banco não entra: não houve
+confirmação. É este número, lido antes e depois da v13 com as mesmas etiquetas
+reais, que mede o ganho dos índices: 20 leituras seguidas de «Atualizar» dão a
+mediana da versão instalada, e a mesma ronda na versão anterior dá a linha de
+base. O que só um aparelho valida é a comparação entre as duas versões —
+não o formato das linhas.
+
 **Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
 já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código
 lido — NÃO gravado» oferece «Repetir gravação»: a repetição segue o mesmo caminho

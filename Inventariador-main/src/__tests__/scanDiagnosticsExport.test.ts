@@ -16,6 +16,7 @@ import {
 import {
   classifyScanAttempt,
   recordCameraRescan,
+  recordConfirmationLatency,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -56,6 +57,7 @@ describe('formato do relatório exportável', () => {
       'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
       'Mediana até ler: sem amostra',
+      'Confirmação após descodificar: sem amostra',
       'Leitor até 48 °C: sem amostra'
     ]);
   });
@@ -100,6 +102,16 @@ describe('formato do relatório exportável', () => {
 
     expect(buildScanDiagnosticsExport()).toContain(
       'Arranque da câmara: 2 retomadas automáticas (A9) · 0 «Tentar Novamente»'
+    );
+  });
+
+  it('leva a mediana entre a descodificação e a confirmação (captura 2b)', () => {
+    recordConfirmationLatency(80);
+    recordConfirmationLatency(20);
+    recordConfirmationLatency(50);
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Confirmação após descodificar: 50 ms · n=3'
     );
   });
 

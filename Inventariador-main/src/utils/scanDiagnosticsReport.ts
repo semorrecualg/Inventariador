@@ -81,6 +81,16 @@ export const formatReadLatency = (samples: readonly number[], median: number | n
     ? 'Mediana até ler: sem amostra'
     : `Mediana até ler: ${median} ms · n=${samples.length}`;
 
+/**
+ * Captura 2b — a mediana do tempo entre a descodificação e a confirmação. É o
+ * número que mede o ganho dos índices da v13 em campo; sem amostras diz-se que
+ * não há, em vez de «0 ms», que se leria como confirmação instantânea.
+ */
+export const formatConfirmationLatency = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Confirmação após descodificar: sem amostra'
+    : `Confirmação após descodificar: ${median} ms · n=${samples.length}`;
+
 const formatDuracao = (ms: number): string =>
   ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(1).replace('.', ',')} min`;
 

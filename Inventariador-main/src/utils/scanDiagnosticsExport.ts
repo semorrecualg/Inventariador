@@ -12,6 +12,8 @@
 // recorte. Colar isto num ticket não revela inventário.
 import {
   cameraRescanCount,
+  confirmationLatencyMedian,
+  confirmationLatencySamples,
   manualCameraRetryCount,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
@@ -22,6 +24,7 @@ import {
 } from './scanDiagnostics';
 import {
   formatCameraStartLine,
+  formatConfirmationLatency,
   formatReadLatency,
   formatScanDiagnosticsReport,
   formatThermalBudget,
@@ -39,6 +42,8 @@ export type ScanDiagnosticsSnapshot = {
   rescans: number;
   manualRetries: number;
   latency: { samples: readonly number[]; median: number | null };
+  /** Captura 2b — tempo entre a descodificação e a confirmação da leitura. */
+  confirmation: { samples: readonly number[]; median: number | null };
   /** Captura 7a — tempo de leitor até aos 48 °C; decide o degrau de fps (7b). */
   thermal: { samples: readonly number[]; median: number | null };
 };
@@ -51,6 +56,10 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
   rescans: cameraRescanCount(),
   manualRetries: manualCameraRetryCount(),
   latency: { samples: readLatencySamples(), median: readLatencyMedian() },
+  confirmation: {
+    samples: confirmationLatencySamples(),
+    median: confirmationLatencyMedian()
+  },
   thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() }
 });
 
@@ -64,6 +73,7 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     `Rearmes por falta de recorte: ${snapshot.rearms} (resolveram: ${snapshot.resolved}) · limiar ${NO_REGION_REARM_THRESHOLD}`,
     formatCameraStartLine(snapshot.rescans, snapshot.manualRetries),
     formatReadLatency(snapshot.latency.samples, snapshot.latency.median),
+    formatConfirmationLatency(snapshot.confirmation.samples, snapshot.confirmation.median),
     formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median)
   ].join('\n');
 };

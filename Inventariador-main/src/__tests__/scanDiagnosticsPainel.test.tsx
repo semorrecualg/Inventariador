@@ -14,6 +14,7 @@ import {
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   recentScanAttempts,
+  recordConfirmationLatency,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -128,6 +129,22 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
     render(<ScanDiagnosticsPanel />);
 
     expect(screen.getByText(/Mediana até ler: sem amostra/)).toBeTruthy();
+  });
+
+  it('mostra a mediana entre a descodificação e a confirmação', () => {
+    recordConfirmationLatency(80);
+    recordConfirmationLatency(20);
+    recordConfirmationLatency(50);
+
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Confirmação após descodificar: 50 ms · n=3/)).toBeTruthy();
+  });
+
+  it('sem confirmações medidas diz «sem amostra»', () => {
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Confirmação após descodificar: sem amostra/)).toBeTruthy();
   });
 
   it('«Limpar» também repõe o contador de rearmes', () => {

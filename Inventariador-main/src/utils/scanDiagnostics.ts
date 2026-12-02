@@ -16,6 +16,9 @@
 // - `recordScanAttempt` / `recentScanAttempts` / `resetScanDiagnostics` —
 //   ring buffer de no máximo 30 tentativas, em memória, sem persistir em
 //   storage (para não separar o histórico de qualquer limpeza).
+// - `recordReadLatency` — tempo até ler (captura 2).
+// - `recordConfirmationLatency` — tempo entre a descodificação e a confirmação
+//   (captura 2b), o número que mede o ganho dos índices em campo.
 //
 // O que STAY-OUT, propositalmente:
 // - nenhum UI nem `console` neste módulo: o `Scanner.tsx` é que lê
@@ -221,6 +224,26 @@ export const readLatencySamples = (): readonly number[] => [..._readLatencies];
 /** A mediana de amostras em ms — a mesma conta para a leitura e o térmico. */
 export const readLatencyMedian = (): number | null => medianOf(_readLatencies);
 
+// Captura 2b — tempo entre a descodificação e a confirmação da leitura (ms):
+// o intervalo que o operador espera entre o código lido e o «Ativo Conferido com
+// Sucesso». É este número que mede o ganho dos índices da v13 em campo, sem
+// guardar nada do código lido.
+export const SCAN_CONFIRMATION_SAMPLES = 30;
+
+let _confirmationLatencies: number[] = [];
+
+export const recordConfirmationLatency = (ms: number): void => {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  _confirmationLatencies.push(Math.round(ms));
+  while (_confirmationLatencies.length > SCAN_CONFIRMATION_SAMPLES) {
+    _confirmationLatencies.shift();
+  }
+};
+
+export const confirmationLatencySamples = (): readonly number[] => [..._confirmationLatencies];
+
+export const confirmationLatencyMedian = (): number | null => medianOf(_confirmationLatencies);
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
@@ -228,6 +251,7 @@ export const resetScanDiagnostics = (): void => {
   _cameraRescans = 0;
   _manualCameraRetries = 0;
   _readLatencies = [];
+  _confirmationLatencies = [];
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

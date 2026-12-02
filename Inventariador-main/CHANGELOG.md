@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saiu do caminho da leitura: procurava as mesmas tabelas e repetia a varredura
   que o `scanAsset` já cobre.
 
+### Adicionado — o tempo entre a descodificação e a confirmação passa a ser medido
+
+- O `Scanner` guarda, por leitura confirmada, o intervalo entre o código lido e
+  o «Ativo Conferido com Sucesso» (`recordConfirmationLatency`, ring de 30
+  amostras, só em memória). O painel do Gestor de Base e o texto exportado
+  mostram a mediana — «Confirmação após descodificar: 42 ms · n=5», ou «sem
+  amostra» —, e uma leitura descartada ou recusada não entra. É este número
+  que mede o ganho dos índices da v13 em campo (protocolo em
+  `docs/TELA_INVENTARIO.md`, captura 2b).
+
 ### Alterado — a confirmação da leitura aparece dentro do leitor
 
 - O `Scanner` recebe `scanConfirmation` e mostra a confirmação da gravação

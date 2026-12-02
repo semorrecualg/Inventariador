@@ -23,6 +23,7 @@ import {
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordCameraRescan,
+  recordConfirmationLatency,
   recordManualCameraRetry,
   recordReadLatency,
   recordScanAttempt,
@@ -710,6 +711,9 @@ const Scanner: React.FC<ScannerProps> = ({
           && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
         if (isRepeat) return;
         lastReadRef.current = { text: decodedText, at: now };
+        // Captura 2b — o relógio começa na descodificação; pára quando o banco
+        // confirmar a gravação (mede o efeito dos índices da v13).
+        const decodedAt = Date.now();
         isHandlingScanRef.current = true;
         // A9b — leitura confirmada prova que há recorte: a série sem recorte
         // terminou e uma próxima pode voltar a rearmar.
@@ -742,6 +746,11 @@ const Scanner: React.FC<ScannerProps> = ({
             // cartão de aviso existe para evitar.
             return;
           }
+
+          // Captura 2b — o banco confirmou: guarda quanto tempo passou entre
+          // a descodificação e a confirmação (uma leitura descartada ou
+          // recusada não entra — não houve confirmação).
+          recordConfirmationLatency(Date.now() - decodedAt);
 
           // FEEDBACK CONFIRMADO PELO BANCO
           playBeep();
