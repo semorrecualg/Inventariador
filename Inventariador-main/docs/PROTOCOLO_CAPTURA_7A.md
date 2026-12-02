@@ -22,7 +22,7 @@
 |---|---|
 | Aparelho | **um só modelo**, o do campo. Amostras de modelos diferentes não se misturam: o ponto de throttling é do aparelho |
 | APK | o da artifact `gbr-kardek-apk` do run que inclui a ponte (o cabeçalho mostra `GBR V3.1.0` ou superior com a ponte) |
-| Ponte a responder | a faixa de telemetria **não** pode mostrar «(simulada)». Se mostrar, o sensor não respondeu e a sessão é inválida |
+| Ponte a responder | a faixa de telemetria **não** pode mostrar «(simulada)» — o app só marca `source: 'device'` quando a ponte devolveu a temperatura da bateria. Se mostrar, o sensor não respondeu e a sessão é inválida |
 | Bateria | entre **50 % e 100 %**, e **fora do carregador** durante toda a sessão |
 | Lanterna | **desligada** (aquece à parte) |
 | Início frio | telemóvel em repouso ≥ 30 min antes da primeira sessão (sem bolso, sem carga, sem uso) |
@@ -80,6 +80,11 @@ quando a sessão acaba.
   `chrome://inspect` → a WebView do app → consola →
   `window.ThermalModule.getDeviceMetrics()` devolve
   `{"temp":35.2,"battery":98,"source":"battery","thermalStatus":"none"}`.
+  A ponte responde `source: "battery"` quando leu o sensor e
+  `source: "unavailable"` quando não leu (**nunca** `device` — é o que está em
+  `android-overlay/MainActivity.java`); quem normaliza `battery` para
+  `source: "device"` é o app, em `src/services/telemetryService.ts`. No registo,
+  `battery` e `device` são a mesma medição — só `unavailable` se descarta (D1).
   Sem portátil em campo, a coluna fica `—` e o cruzamento apoia-se só no momento
   `lento` (marcado à mão) — nesse caso valem as exigências duplas do § 7.
 - **Orçamento térmico:** Gestor de Base → «Diagnóstico de Leitura (Scanner)» →
@@ -104,7 +109,7 @@ Descarta-se **a amostra**, não a sessão — exceto quando a regra diz «sessã
 
 | # | Situação | Ação |
 |---|---|---|
-| D1 | `source` diferente de `device` (ponte ausente, `unavailable`, fallback simulado) | descartar a amostra |
+| D1 | `source` = `unavailable` (o sensor não leu) ou `simulated` (preview). A ponte devolve `battery` quando mediu — é medição **válida**, o app é que a marca como `device` | descartar a amostra |
 | D2 | `temp` ausente, ≤ 0 °C ou ≥ 120 °C | descartar (é lixo da ponte ou sensor avariado) |
 | D3 | falta modelo, momento ou hora | descartar (transcrição incompleta: não se sabe o que é) |
 | D4 | `carregando = sim` | descartar do cruzamento — a carga aquece a bateria sem throttling do sistema; serve só de contexto |
