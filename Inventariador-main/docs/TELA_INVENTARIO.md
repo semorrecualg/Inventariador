@@ -336,7 +336,9 @@ faixa de homologação mostra «(simulada)». O que só um aparelho valida: o AP
 compilar com a classe (precisa de um build `/apk`), o modelo expor
 `EXTRA_TEMPERATURE`, e se a bateria chega aos 48 °C em armazém quente — o sensor
 é a bateria, não a junção do SoC, pelo que o limiar pode ter de ser outro,
-escolhido com os dados que a 7a passa a poder recolher.
+escolhido com os dados que a 7a passa a poder recolher — o **protocolo dessa
+recolha** (que amostras, que campos, o que se descarta e a regra da margem)
+está em `docs/PROTOCOLO_CAPTURA_7A.md`.
 
 **Exportar o diagnóstico (captura 4).** «COPIAR DIAGNÓSTICO» põe na área de
 transferência um bloco de texto com o agregado das tentativas, o par de rearmes
