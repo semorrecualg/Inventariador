@@ -84,9 +84,26 @@ export const matchesAddressSearch = (address: unknown, term: unknown): boolean =
  */
 export const normalizeUnitMatchKey = (value: unknown): string => normalizeKey(value);
 
-// O contrato efectivo vive em `utils/tenantAtual` para o `sqliteService` o
-// poder usar (o evento da trilha carimba o contrato NO NASCIMENTO, não no
-// envio). Reexportado daqui para não mudar os consumidores existentes.
+/**
+ * Normaliza a filial que o `scanAsset` passa para as consultas indexadas:
+ * normatiza `filial` e as duas grafias que depois compara em memória com a
+ * chave do índice da base. Antes o `unitSpellings` apenas caixa e trim —
+ * com `_`/`-`/`cicopal`/acentos esse conjunto estava além do que os índices
+ * carimbam; a mesma filial não casava entre o que o `scanAsset` passa nas
+ * consultas e o que a base guarda nos índices `[etiqueta+filial]`/`[etiqueta+_unitid]`.
+ */
+export const scanAssetUnitSpellings = (filial: unknown): string[] => {
+  const raw = String(filial ?? '').trim();
+  if (!raw) return [];
+  const norm = normalizeUnitMatchKey(raw);
+  return [
+    raw,
+    raw.toUpperCase(),
+    norm,
+    norm.toUpperCase()
+  ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+};
+
 export { getCurrentTenantid };
 
 const handleDemoAuditIncrement = () => {
@@ -867,12 +884,12 @@ export const localDb = {
       }
       const variantList = [...variants];
 
-      // A filial do contexto pode estar gravada com o separador legado `_`:
-      // `[etiqueta+filial]` e `[etiqueta+_unitid]` são as duas grafias.
-      const unitSpellings = [...new Set([
-        String(filial ?? '').trim(),
-        String(filial ?? '').trim().toUpperCase(),
-      ])].filter(Boolean);
+      // A filial do contexto pode estar gravada com o separador legado `_` ou
+      // com acentos/caixa/espaços diferentes da normalização universal da unidade
+      // (`normalizeKey`). As duas grafias de caixa, mas também as grafias
+      // normalizadas — o que os índices `[etiqueta+filial]`/`[etiqueta+_unitid]`
+      // guardam, e o que o `scanAsset` passa nas consultas, têm de casar.
+      const unitSpellings = scanAssetUnitSpellings(filial);
 
       type IndexedAssetTable = {
         where: (index: string) => {
