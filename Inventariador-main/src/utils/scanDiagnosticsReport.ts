@@ -10,7 +10,14 @@
 // rede, nenhum dado do ativo. A ordem dos motivos é fixa (do mais provável de
 // ser problema de arranque para o menos), para o painel não mudar de forma a
 // cada leitura.
-import { ScanAttempt, ScanOutcome, SCAN_OUTCOME_LABEL, describeScanAttempt } from './scanDiagnostics';
+import {
+  ScanAttempt,
+  ScanOutcome,
+  SCAN_OUTCOME_LABEL,
+  CONFIRMATION_PHASE_LABEL,
+  ConfirmationPhase,
+  describeScanAttempt
+} from './scanDiagnostics';
 
 export const SCAN_REPORT_EMPTY_HEADLINE = 'Sem tentativas nesta sessão';
 
@@ -90,6 +97,19 @@ export const formatConfirmationLatency = (samples: readonly number[], median: nu
   median === null || samples.length === 0
     ? 'Confirmação após descodificar: sem amostra'
     : `Confirmação após descodificar: ${median} ms · n=${samples.length}`;
+
+/**
+ * Captura 2c — uma fase da confirmação em texto. O total (2b) continua a ser a
+ * referência; estas linhas dizem ONDE ele é gasto no aparelho.
+ */
+export const formatConfirmationPhase = (
+  phase: ConfirmationPhase,
+  samples: readonly number[],
+  median: number | null
+): string =>
+  median === null || samples.length === 0
+    ? `Confirmação — ${CONFIRMATION_PHASE_LABEL[phase]}: sem amostra`
+    : `Confirmação — ${CONFIRMATION_PHASE_LABEL[phase]}: ${median} ms · n=${samples.length}`;
 
 const formatDuracao = (ms: number): string =>
   ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(1).replace('.', ',')} min`;

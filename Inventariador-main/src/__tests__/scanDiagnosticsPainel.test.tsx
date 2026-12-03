@@ -15,6 +15,7 @@ import {
   noRegionRearmResolvedCount,
   recentScanAttempts,
   recordConfirmationLatency,
+  recordConfirmationPhase,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -145,6 +146,36 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
     render(<ScanDiagnosticsPanel />);
 
     expect(screen.getByText(/Confirmação após descodificar: sem amostra/)).toBeTruthy();
+  });
+
+  it('mostra as quatro fases da confirmação, cada uma com a sua mediana', () => {
+    recordConfirmationPhase('lookup', 3);
+    recordConfirmationPhase('write', 120);
+    recordConfirmationPhase('write', 80);
+    recordConfirmationPhase('audit', 6);
+    recordConfirmationPhase('callback', 30);
+
+    render(<ScanDiagnosticsPanel />);
+
+    const phases = screen
+      .getAllByTestId('scan-diagnostics-confirmation-phase')
+      .map(node => node.textContent);
+    expect(phases).toEqual([
+      'Confirmação — leitura: 3 ms · n=1',
+      'Confirmação — gravação: 100 ms · n=2',
+      'Confirmação — auditoria: 6 ms · n=1',
+      'Confirmação — callback: 30 ms · n=1'
+    ]);
+  });
+
+  it('sem fases medidas mostra «sem amostra» em cada uma', () => {
+    render(<ScanDiagnosticsPanel />);
+
+    const phases = screen
+      .getAllByTestId('scan-diagnostics-confirmation-phase')
+      .map(node => node.textContent);
+    expect(phases).toHaveLength(4);
+    expect(phases.every(text => text?.includes('sem amostra'))).toBe(true);
   });
 
   it('«Limpar» também repõe o contador de rearmes', () => {

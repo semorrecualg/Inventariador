@@ -19,6 +19,8 @@
 // - `recordReadLatency` — tempo até ler (captura 2).
 // - `recordConfirmationLatency` — tempo entre a descodificação e a confirmação
 //   (captura 2b), o número que mede o ganho dos índices em campo.
+// - `recordConfirmationPhase` — leitura/gravação/auditoria/callback (captura
+//   2c), para a próxima optimização ser medida e não inferida.
 //
 // O que STAY-OUT, propositalmente:
 // - nenhum UI nem `console` neste módulo: o `Scanner.tsx` é que lê
@@ -244,6 +246,50 @@ export const confirmationLatencySamples = (): readonly number[] => [..._confirma
 
 export const confirmationLatencyMedian = (): number | null => medianOf(_confirmationLatencies);
 
+// Captura 2c — as fases do tempo de confirmação, para a optimização seguinte
+// ser medida NO APARELHO e não inferida: leitura (`scanAsset`), gravação
+// (`update` dos dois espelhos), auditoria (log CONFERENCIA) e callback
+// (`onUpdateAsset`, o estado global do app). A soma das fases pode ser menor
+// que o total: há trabalho entre elas.
+export type ConfirmationPhase = 'lookup' | 'write' | 'audit' | 'callback';
+
+export const CONFIRMATION_PHASES: readonly ConfirmationPhase[] = [
+  'lookup',
+  'write',
+  'audit',
+  'callback'
+];
+
+export const CONFIRMATION_PHASE_LABEL: Record<ConfirmationPhase, string> = {
+  lookup: 'leitura',
+  write: 'gravação',
+  audit: 'auditoria',
+  callback: 'callback'
+};
+
+let _confirmationPhases: Record<ConfirmationPhase, number[]> = {
+  lookup: [],
+  write: [],
+  audit: [],
+  callback: []
+};
+
+export const recordConfirmationPhase = (phase: ConfirmationPhase, ms: number): void => {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  const samples = _confirmationPhases[phase];
+  samples.push(Math.round(ms));
+  while (samples.length > SCAN_CONFIRMATION_SAMPLES) {
+    samples.shift();
+  }
+};
+
+export const confirmationPhaseSamples = (phase: ConfirmationPhase): readonly number[] => [
+  ..._confirmationPhases[phase]
+];
+
+export const confirmationPhaseMedian = (phase: ConfirmationPhase): number | null =>
+  medianOf(_confirmationPhases[phase]);
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
@@ -252,6 +298,7 @@ export const resetScanDiagnostics = (): void => {
   _manualCameraRetries = 0;
   _readLatencies = [];
   _confirmationLatencies = [];
+  _confirmationPhases = { lookup: [], write: [], audit: [], callback: [] };
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   amostra» —, e uma leitura descartada ou recusada não entra. É este número
   que mede o ganho dos índices da v13 em campo (protocolo em
   `docs/TELA_INVENTARIO.md`, captura 2b).
+- O total é desdobrado nas quatro fases onde é gasto — leitura (`scanAsset`),
+  gravação (`update` dos espelhos), auditoria (`auditLogs.add`) e callback
+  (`onUpdateAsset`) —, cada uma com mediana e `n` no painel e no export
+  (`recordConfirmationPhase`, captura 2c). É este desdobramento, lido no
+  aparelho, que escolhe a próxima optimização em vez de a inferir.
 
 ### Alterado — a confirmação da leitura aparece dentro do leitor
 

@@ -392,6 +392,17 @@ mediana da versão instalada, e a mesma ronda na versão anterior dá a linha de
 base. O que só um aparelho valida é a comparação entre as duas versões —
 não o formato das linhas.
 
+**As fases do tempo de confirmação (captura 2c).** O total da 2b é desdobrado
+em quatro linhas — `Confirmação — leitura`, `— gravação`, `— auditoria` e
+`— callback` —, cada uma com a sua mediana e `n`, no painel e no export. A
+leitura é o `scanAsset`; a gravação é o `update` dos dois espelhos (`ativos` e
+`local_assets`, com a manutenção dos índices); a auditoria é o `auditLogs.add`
+da conferência; o callback é o `onUpdateAsset`, que actualiza o estado global.
+Só o caminho que grava entra (a ficha à espera do toque e a divergência ficam de
+fora, como no total), e a soma pode ser menor que o total porque há trabalho
+entre as fases. É este desdobramento que decide a próxima optimização: sem
+números de aparelho, qualquer escolha é uma inferência.
+
 **Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
 já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código
 lido — NÃO gravado» oferece «Repetir gravação»: a repetição segue o mesmo caminho

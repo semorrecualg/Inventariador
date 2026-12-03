@@ -17,6 +17,7 @@ import {
   classifyScanAttempt,
   recordCameraRescan,
   recordConfirmationLatency,
+  recordConfirmationPhase,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -58,6 +59,10 @@ describe('formato do relatório exportável', () => {
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
       'Mediana até ler: sem amostra',
       'Confirmação após descodificar: sem amostra',
+      'Confirmação — leitura: sem amostra',
+      'Confirmação — gravação: sem amostra',
+      'Confirmação — auditoria: sem amostra',
+      'Confirmação — callback: sem amostra',
       'Leitor até 48 °C: sem amostra'
     ]);
   });
@@ -113,6 +118,21 @@ describe('formato do relatório exportável', () => {
     expect(buildScanDiagnosticsExport()).toContain(
       'Confirmação após descodificar: 50 ms · n=3'
     );
+  });
+
+  it('leva as fases da confirmação numa linha cada (captura 2c)', () => {
+    recordConfirmationPhase('lookup', 4);
+    recordConfirmationPhase('write', 120);
+    recordConfirmationPhase('write', 80);
+    recordConfirmationPhase('audit', 6);
+    recordConfirmationPhase('callback', 30);
+
+    const text = buildScanDiagnosticsExport();
+
+    expect(text).toContain('Confirmação — leitura: 4 ms · n=1');
+    expect(text).toContain('Confirmação — gravação: 100 ms · n=2');
+    expect(text).toContain('Confirmação — auditoria: 6 ms · n=1');
+    expect(text).toContain('Confirmação — callback: 30 ms · n=1');
   });
 
   it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {

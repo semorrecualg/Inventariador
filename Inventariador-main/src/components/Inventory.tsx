@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
 import Scanner from './Scanner';
-import { resetScanDiagnostics } from '../utils/scanDiagnostics';
+import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
@@ -625,7 +625,9 @@ const Inventory: React.FC<InventoryProps> = ({
       // filial com `_`/espaço/caixa: as consultas indexadas são as MESMAS.
       // A segunda busca (`findByEtiquetaInUnit`) procurava as mesmas tabelas e
       // repetia a varredura — saiu do caminho da leitura.
+      const lookupStartedAt = Date.now();
       const foundAsset = await localDb.assets.scanAsset(term, currentUnit);
+      const lookupMs = Date.now() - lookupStartedAt;
 
       if (foundAsset) {
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
@@ -657,6 +659,13 @@ const Inventory: React.FC<InventoryProps> = ({
           currentUnit
         );
 
+        // Captura 2c — fases da confirmação, medidas no aparelho. Só este
+        // caminho conta (a ficha à espera do toque e a divergência não gravam,
+        // logo não têm confirmação — a mesma regra do total da 2b). A soma
+        // pode ser menor que o total: há trabalho entre as fases.
+        recordConfirmationPhase('lookup', lookupMs);
+
+        const writeStartedAt = Date.now();
         await localDb.assets.update(id, {
           ...marcarConferido(),
           ...(isBaixado ? {} : { status: 'CONFERIDO' }),
@@ -664,7 +673,9 @@ const Inventory: React.FC<InventoryProps> = ({
           _localMaster: auditLocation,
           ...marcarAlteracaoLocal()
         }, user?.email || 'operador');
+        recordConfirmationPhase('write', Date.now() - writeStartedAt);
 
+        const auditStartedAt = Date.now();
         // Adiciona um log de auditoria de conferência
         await localDb.auditLogs.add({
           timestamp: new Date().toISOString(),
@@ -675,6 +686,7 @@ const Inventory: React.FC<InventoryProps> = ({
           details: `Ativo conferido via scanner: ${extractedEtiqueta}`,
           tenantid: user?.tenantid || ''
         });
+        recordConfirmationPhase('audit', Date.now() - auditStartedAt);
 
         setIsHierarchyLoading(false);
 
@@ -687,7 +699,9 @@ const Inventory: React.FC<InventoryProps> = ({
           ...marcarAlteracaoLocal(),
           _localMaster: auditLocation
         });
+        const callbackStartedAt = Date.now();
         await onUpdateAssetRef.current(cleanAsset);
+        recordConfirmationPhase('callback', Date.now() - callbackStartedAt);
 
         setSreNotification({
           type: isBaixado ? 'warning' : 'success',
