@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Vibrar» vibra pelo Haptics nativo do APK
+
+- `utils/scanFeedback`: no APK o toque passa a ir pelo Haptics **nativo**
+  (`Haptics.vibrate` com a duração de cada passo), não pela
+  `navigator.vibrate` primeiro. A WebView expõe a API da Web mas descarta a
+  chamada sem um toque de confiança do utilizador — o operador aponta a câmara
+  e não toca no ecrã —, por isso «Vibrar» ficava mudo com o modo gravado e o
+  bip a funcionar. Os tempos são os mesmos dos dois caminhos (`100`, `25`,
+  `[40, 70, 40]`), e um APK antigo sem o plugin cai no `impact` do Haptics e,
+  por fim, na Vibration API.
+- O manifesto do APK (workflow «Build Android APK») passa a declarar
+  `android.permission.VIBRATE` — sem ela a WebView ignora a vibração em
+  silêncio.
+- Provas: `src/__tests__/scanFeedbackNativo.test.ts` (2) — no nativo o toque
+  não passa pela API da Web, e um APK sem o plugin não fica mudo.
+
 ### Corrigido — a leitura do scanner deixa de varrer a tabela inteira
 
 - `scanAsset` comparava a etiqueta em memória sobre `db.ativos.toArray()` (a
