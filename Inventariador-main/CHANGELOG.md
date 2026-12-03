@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`onUpdateAsset`) —, cada uma com mediana e `n` no painel e no export
   (`recordConfirmationPhase`, captura 2c). É este desdobramento, lido no
   aparelho, que escolhe a próxima optimização em vez de a inferir.
+- Total e fases são fechados **juntos**: a medição abre na descodificação e só
+  as cinco amostras são gravadas quando o `handleScan` devolve `true`
+  (gravação confirmada). Uma leitura descartada, recusada ou resolvida sem
+  gravação não deixa nenhuma amostra, e uma repetição de gravação não abre
+  medição — o `n` do total e o de cada fase são sempre iguais e as medianas
+  comparam a mesma população (antes, uma leitura divergente podia entrar no
+  total sem entrar em fase nenhuma).
 
 ### Alterado — a confirmação da leitura aparece dentro do leitor
 

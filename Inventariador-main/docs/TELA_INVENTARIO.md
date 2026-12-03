@@ -398,10 +398,17 @@ em quatro linhas — `Confirmação — leitura`, `— gravação`, `— auditor
 leitura é o `scanAsset`; a gravação é o `update` dos dois espelhos (`ativos` e
 `local_assets`, com a manutenção dos índices); a auditoria é o `auditLogs.add`
 da conferência; o callback é o `onUpdateAsset`, que actualiza o estado global.
-Só o caminho que grava entra (a ficha à espera do toque e a divergência ficam de
-fora, como no total), e a soma pode ser menor que o total porque há trabalho
-entre as fases. É este desdobramento que decide a próxima optimização: sem
-números de aparelho, qualquer escolha é uma inferência.
+Só o caminho que grava entra, e o total e as fases são fechados **juntos**,
+só quando o `handleScan` devolve `true` (gravação confirmada): o Scanner abre a
+medição na descodificação, o `handleScan` acumula as fases e o fecho grava as
+cinco amostras — ou nenhuma, se a leitura for descartada, recusada ou resolvida
+sem confirmar a gravação. Assim o `n` do total e o `n` de cada fase são os
+mesmos, e as medianas comparam a mesma população (antes, uma leitura sem
+gravação entrava no total e ficava fora das fases). Repetir uma gravação
+(captura 3) não abre medição, logo também não entra. A soma das fases pode ser
+menor que o total porque há trabalho entre elas. É este desdobramento que
+decide a próxima optimização: sem números de aparelho, qualquer escolha é uma
+inferência.
 
 **Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
 já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código

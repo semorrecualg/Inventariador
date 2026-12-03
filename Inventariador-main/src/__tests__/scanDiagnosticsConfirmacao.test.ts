@@ -13,6 +13,9 @@ import {
   confirmationPhaseMedian,
   confirmationPhaseSamples,
   CONFIRMATION_PHASES,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
+  discardConfirmationMeasure,
   recordConfirmationLatency,
   recordConfirmationPhase,
   resetScanDiagnostics,
@@ -86,21 +89,60 @@ describe('amostras entre a descodificação e a confirmação', () => {
   });
 });
 
+/** Abre, marca e confirma uma leitura — é o caminho do Scanner + handleScan. */
+const medir = (
+  fases: Partial<Record<(typeof CONFIRMATION_PHASES)[number], number>>,
+  totalMs = 0
+): void => {
+  beginConfirmationMeasure(0);
+  for (const [phase, ms] of Object.entries(fases)) {
+    recordConfirmationPhase(phase as (typeof CONFIRMATION_PHASES)[number], ms as number);
+  }
+  commitConfirmationMeasure(totalMs);
+};
+
 describe('fases da confirmação (captura 2c)', () => {
   it('cada fase tem anel e mediana próprios', () => {
-    recordConfirmationPhase('lookup', 1);
-    recordConfirmationPhase('lookup', 3);
-    recordConfirmationPhase('lookup', 2);
-    recordConfirmationPhase('write', 40);
-    recordConfirmationPhase('write', 60);
-    recordConfirmationPhase('audit', 5);
-    recordConfirmationPhase('callback', 9);
+    medir({ lookup: 1, write: 40, audit: 2, callback: 3 });
+    medir({ lookup: 3, write: 60, audit: 4, callback: 6 });
+    medir({ lookup: 2, write: 80, audit: 5, callback: 9 });
 
     expect(confirmationPhaseSamples('lookup')).toEqual([1, 3, 2]);
     expect(confirmationPhaseMedian('lookup')).toBe(2);
-    expect(confirmationPhaseMedian('write')).toBe(50);
-    expect(confirmationPhaseMedian('audit')).toBe(5);
-    expect(confirmationPhaseMedian('callback')).toBe(9);
+    expect(confirmationPhaseMedian('write')).toBe(60);
+    expect(confirmationPhaseMedian('audit')).toBe(4);
+    expect(confirmationPhaseMedian('callback')).toBe(6);
+  });
+
+  it('cada confirmação grava uma amostra em TODAS as fases e no total', () => {
+    medir({ lookup: 1, write: 40, audit: 5, callback: 9 }, 60);
+    medir({ lookup: 2, write: 50, audit: 6, callback: 7 }, 70);
+
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toHaveLength(2);
+    }
+    expect(confirmationLatencySamples()).toEqual([60, 70]);
+  });
+
+  it('descartar não deixa amostras, nem no total nem nas fases', () => {
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('write', 90);
+    discardConfirmationMeasure();
+
+    expect(confirmationLatencySamples()).toEqual([]);
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toEqual([]);
+    }
+  });
+
+  it('marcar fases sem medição aberta não grava nada (ex.: repetir gravação)', () => {
+    recordConfirmationPhase('write', 90);
+    commitConfirmationMeasure(100);
+
+    expect(confirmationLatencySamples()).toEqual([]);
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toEqual([]);
+    }
   });
 
   it('as quatro fases têm nome legível e texto próprio', () => {
@@ -116,10 +158,10 @@ describe('fases da confirmação (captura 2c)', () => {
   });
 
   it('ignora valores inválidos e guarda só as últimas amostras', () => {
-    recordConfirmationPhase('write', -1);
-    recordConfirmationPhase('write', Number.NaN);
+    medir({ write: -1 });
+    medir({ write: Number.NaN });
     for (let i = 0; i < SCAN_CONFIRMATION_SAMPLES + 3; i += 1) {
-      recordConfirmationPhase('write', 10 + i);
+      medir({ write: 10 + i });
     }
 
     const samples = confirmationPhaseSamples('write');
@@ -128,8 +170,7 @@ describe('fases da confirmação (captura 2c)', () => {
   });
 
   it('o reset da sessão limpa as fases', () => {
-    recordConfirmationPhase('lookup', 2);
-    recordConfirmationPhase('write', 50);
+    medir({ lookup: 2, write: 50 });
     resetScanDiagnostics();
 
     for (const phase of CONFIRMATION_PHASES) {

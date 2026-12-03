@@ -12,7 +12,13 @@ import React from 'react';
 import { render, act, cleanup } from '@testing-library/react';
 import Scanner from '../components/Scanner';
 import { ScannerMode } from '../types';
-import { confirmationLatencySamples, resetScanDiagnostics } from '../utils/scanDiagnostics';
+import {
+  confirmationLatencySamples,
+  confirmationPhaseSamples,
+  CONFIRMATION_PHASES,
+  recordConfirmationPhase,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
 
 const fake = vi.hoisted(() => ({
   success: [] as ((text: string) => Promise<void> | void)[],
@@ -115,6 +121,7 @@ describe('Scanner — tempo entre a descodificação e a confirmação', () => {
   it('regista a amostra quando o banco aceita a gravação', async () => {
     const onScan = vi.fn(async () => {
       await new Promise<void>(resolve => setTimeout(resolve, 120));
+      return true as const;
     });
     renderScanner(onScan);
     await flush();
@@ -153,12 +160,51 @@ describe('Scanner — tempo entre a descodificação e a confirmação', () => {
     expect(confirmationLatencySamples()).toEqual([]);
   });
 
+  it('total e fases ficam com o mesmo n numa gravação confirmada', async () => {
+    const onScan = vi.fn(async () => {
+      recordConfirmationPhase('lookup', 3);
+      recordConfirmationPhase('write', 80);
+      recordConfirmationPhase('audit', 5);
+      recordConfirmationPhase('callback', 12);
+      return true as const;
+    });
+    renderScanner(onScan);
+    await flush();
+
+    await leu(200);
+
+    expect(confirmationLatencySamples()).toHaveLength(1);
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toHaveLength(1);
+    }
+  });
+
+  it('resolver sem confirmar a gravação não deixa amostras — nem total nem fases', async () => {
+    const onScan = vi.fn(async () => {
+      // Simula um consumidor que mede fases mas não confirma a gravação
+      // (ex.: leitura sem gravação): o buffer é descartado inteiro.
+      recordConfirmationPhase('lookup', 3);
+      recordConfirmationPhase('write', 90);
+    });
+    renderScanner(onScan);
+    await flush();
+
+    await leu(400);
+
+    expect(onScan).toHaveBeenCalledTimes(1);
+    expect(confirmationLatencySamples()).toEqual([]);
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toEqual([]);
+    }
+  });
+
   it('uma leitura descartada seguida de uma aceite regista só a aceite', async () => {
     const onScan = vi
       .fn<OnScan>()
       .mockResolvedValueOnce(false)
       .mockImplementationOnce(async () => {
         await new Promise<void>(resolve => setTimeout(resolve, 90));
+        return true as const;
       });
     renderScanner(onScan);
     await flush();

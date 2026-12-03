@@ -15,6 +15,8 @@ import {
 } from '../utils/scanDiagnosticsExport';
 import {
   classifyScanAttempt,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
   recordCameraRescan,
   recordConfirmationLatency,
   recordConfirmationPhase,
@@ -121,18 +123,25 @@ describe('formato do relatório exportável', () => {
   });
 
   it('leva as fases da confirmação numa linha cada (captura 2c)', () => {
+    beginConfirmationMeasure(0);
     recordConfirmationPhase('lookup', 4);
     recordConfirmationPhase('write', 120);
-    recordConfirmationPhase('write', 80);
     recordConfirmationPhase('audit', 6);
     recordConfirmationPhase('callback', 30);
+    commitConfirmationMeasure(0);
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('lookup', 2);
+    recordConfirmationPhase('write', 80);
+    recordConfirmationPhase('audit', 4);
+    recordConfirmationPhase('callback', 20);
+    commitConfirmationMeasure(0);
 
     const text = buildScanDiagnosticsExport();
 
-    expect(text).toContain('Confirmação — leitura: 4 ms · n=1');
+    expect(text).toContain('Confirmação — leitura: 3 ms · n=2');
     expect(text).toContain('Confirmação — gravação: 100 ms · n=2');
-    expect(text).toContain('Confirmação — auditoria: 6 ms · n=1');
-    expect(text).toContain('Confirmação — callback: 30 ms · n=1');
+    expect(text).toContain('Confirmação — auditoria: 5 ms · n=2');
+    expect(text).toContain('Confirmação — callback: 25 ms · n=2');
   });
 
   it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {

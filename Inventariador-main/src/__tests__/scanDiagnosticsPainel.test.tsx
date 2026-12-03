@@ -14,6 +14,8 @@ import {
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   recentScanAttempts,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
   recordConfirmationLatency,
   recordConfirmationPhase,
   recordNoRegionRearm,
@@ -149,11 +151,18 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
   });
 
   it('mostra as quatro fases da confirmação, cada uma com a sua mediana', () => {
+    beginConfirmationMeasure(0);
     recordConfirmationPhase('lookup', 3);
     recordConfirmationPhase('write', 120);
-    recordConfirmationPhase('write', 80);
     recordConfirmationPhase('audit', 6);
     recordConfirmationPhase('callback', 30);
+    commitConfirmationMeasure(0);
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('lookup', 1);
+    recordConfirmationPhase('write', 80);
+    recordConfirmationPhase('audit', 4);
+    recordConfirmationPhase('callback', 20);
+    commitConfirmationMeasure(0);
 
     render(<ScanDiagnosticsPanel />);
 
@@ -161,10 +170,10 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
       .getAllByTestId('scan-diagnostics-confirmation-phase')
       .map(node => node.textContent);
     expect(phases).toEqual([
-      'Confirmação — leitura: 3 ms · n=1',
+      'Confirmação — leitura: 2 ms · n=2',
       'Confirmação — gravação: 100 ms · n=2',
-      'Confirmação — auditoria: 6 ms · n=1',
-      'Confirmação — callback: 30 ms · n=1'
+      'Confirmação — auditoria: 5 ms · n=2',
+      'Confirmação — callback: 25 ms · n=2'
     ]);
   });
 

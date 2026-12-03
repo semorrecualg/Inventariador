@@ -267,20 +267,57 @@ export const CONFIRMATION_PHASE_LABEL: Record<ConfirmationPhase, string> = {
   callback: 'callback'
 };
 
-let _confirmationPhases: Record<ConfirmationPhase, number[]> = {
+const _confirmationPhases: Record<ConfirmationPhase, number[]> = {
   lookup: [],
   write: [],
   audit: [],
   callback: []
 };
 
+type PendingConfirmation = { startedAt: number; phases: Record<ConfirmationPhase, number> };
+const emptyPhases = (): Record<ConfirmationPhase, number> => ({
+  lookup: 0,
+  write: 0,
+  audit: 0,
+  callback: 0
+});
+
+// A medição é ABERTA na descodificação (`beginConfirmationMeasure`) e só é
+// CONFIRMADA quando o consumidor devolve `true` (`commitConfirmationMeasure`).
+// As fases ficam num buffer até lá: um descarte, uma recusa ou uma leitura sem
+// gravação não deixa amostras — o total e as fases têm, por construção, o
+// mesmo n (era o defeito das amostras sobre populações diferentes).
+let _pendingConfirmation: PendingConfirmation | null = null;
+
+export const beginConfirmationMeasure = (startedAt: number): void => {
+  _pendingConfirmation = { startedAt, phases: emptyPhases() };
+};
+
 export const recordConfirmationPhase = (phase: ConfirmationPhase, ms: number): void => {
+  if (!_pendingConfirmation) return;
   if (!Number.isFinite(ms) || ms < 0) return;
-  const samples = _confirmationPhases[phase];
-  samples.push(Math.round(ms));
-  while (samples.length > SCAN_CONFIRMATION_SAMPLES) {
-    samples.shift();
+  _pendingConfirmation.phases[phase] += Math.round(ms);
+};
+
+export const discardConfirmationMeasure = (): void => {
+  _pendingConfirmation = null;
+};
+
+/** Fecha a medição e grava total + fases juntos; sem medida aberta, não grava nada. */
+export const commitConfirmationMeasure = (finishedAt: number): boolean => {
+  const pending = _pendingConfirmation;
+  _pendingConfirmation = null;
+  if (!pending) return false;
+
+  recordConfirmationLatency(finishedAt - pending.startedAt);
+  for (const phase of CONFIRMATION_PHASES) {
+    const samples = _confirmationPhases[phase];
+    samples.push(pending.phases[phase]);
+    while (samples.length > SCAN_CONFIRMATION_SAMPLES) {
+      samples.shift();
+    }
   }
+  return true;
 };
 
 export const confirmationPhaseSamples = (phase: ConfirmationPhase): readonly number[] => [
@@ -298,7 +335,11 @@ export const resetScanDiagnostics = (): void => {
   _manualCameraRetries = 0;
   _readLatencies = [];
   _confirmationLatencies = [];
-  _confirmationPhases = { lookup: [], write: [], audit: [], callback: [] };
+  _confirmationPhases.lookup = [];
+  _confirmationPhases.write = [];
+  _confirmationPhases.audit = [];
+  _confirmationPhases.callback = [];
+  _pendingConfirmation = null;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

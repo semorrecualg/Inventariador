@@ -712,7 +712,9 @@ const Inventory: React.FC<InventoryProps> = ({
         // SEMPRE auto-confirma ativos conhecidos — sem modal, agilidade total
         setCommittedSearch('');
         setDisplayValue('');
-        return;
+        // `true` é o sinal explícito de gravação confirmada: só com ele o
+        // leitor fecha as amostras do total e das fases (capturas 2b/2c).
+        return true;
       }
 
       // Se o ativo NÃO for localizado (Item sem plaqueta/Divergente):
