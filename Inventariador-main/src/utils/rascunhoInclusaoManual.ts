@@ -1,6 +1,5 @@
 import type { Asset } from '../types';
 import { addressKey, plaquetaKey, unitKey } from './etiquetaGroup';
-import { normalizeKey } from './schema';
 
 export type AlvoDaInclusaoManual = {
   /** Etiqueta digitada no formulário da inclusão manual. */
@@ -56,29 +55,22 @@ export const rascunhoDaInclusaoManual = (
 };
 
 /**
- * O DUPLICADO EXACTO DA INCLUSÃO MANUAL NÃO PODE ENTRAR DUAS VEZES
+ * A ETIQUETA É ÚNICA POR UNIDADE
  * ============================================================================
- * O rascunho em branco é completado, mas um registo já descrito com a MESMA
- * etiqueta, na MESMA unidade e com a MESMA descrição ou série é o mesmo bem.
- * Sem esta guarda, a inclusão manual criava um segundo registro — exactamente
- * o que a mensagem «o primeiro registro foi mantido» prometia evitar.
- *
- * A regra é deliberadamente estreita: plaquetas repetidas com itens distintos
- * (lote de cadeiras, por exemplo) continuam a criar registos separados. Uma
- * série diferente identifica outro bem mesmo com a descrição igual; só a
- * mesma série (ou, sem série, a mesma descrição) é barrada.
+ * O rascunho em branco é completado, mas qualquer outro registo com a MESMA
+ * etiqueta na MESMA unidade já é o mesmo código de inventário. Não se cria um
+ * segundo, mesmo que a descrição e a série sejam diferentes: a chave é
+ * etiqueta + unidade, não o conteúdo. Sem esta guarda, a inclusão manual criava
+ * um segundo registro — exactamente o que a mensagem «o primeiro registro foi
+ * mantido» prometia evitar.
  */
 export const duplicadoDaInclusaoManual = (
   assets: Asset[] | null | undefined,
-  alvo: AlvoDaInclusaoManual & { descricao?: unknown; serial?: unknown }
+  alvo: AlvoDaInclusaoManual
 ): Asset | undefined => {
   const etiqueta = plaquetaKey({ etiqueta: String(alvo.etiqueta ?? '') });
   const unidade = unitKey({ filial: String(alvo.unidade ?? '') });
   if (!etiqueta || !unidade || !Array.isArray(assets)) return undefined;
-
-  const descricao = normalizeKey(String(alvo.descricao ?? ''));
-  const serial = normalizeKey(String(alvo.serial ?? ''));
-  if (!descricao && !serial) return undefined;
 
   const exceptoId = String(alvo.exceptoId ?? '');
   return assets.find(
@@ -86,11 +78,6 @@ export const duplicadoDaInclusaoManual = (
       plaquetaKey(a) === etiqueta &&
       String(a.id ?? '') !== exceptoId &&
       unitKey(a) === unidade &&
-      !a._is_deleted &&
-      // Com série, a série manda: a mesma descrição com série diferente é
-      // outro bem do lote. Sem série, a descrição é a única identidade.
-      (serial
-        ? normalizeKey(a.serial) === serial
-        : !!descricao && normalizeKey(a.descricaodoativo) === descricao)
+      !a._is_deleted
   );
 };

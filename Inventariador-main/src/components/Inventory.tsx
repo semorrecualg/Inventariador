@@ -1479,9 +1479,9 @@ const Inventory: React.FC<InventoryProps> = ({
         })
       : undefined;
 
-    // O DUPLICADO EXACTO NÃO ENTRA: a mesma etiqueta na mesma unidade com a
-    // mesma descrição ou série é o mesmo bem. A mensagem «o primeiro registro
-    // foi mantido» tem de ser verdade — antes o segundo era gravado.
+    // A ETIQUETA É ÚNICA POR UNIDADE: se já existe o mesmo código na mesma
+    // unidade, não entra um segundo — a mensagem «o primeiro registro foi
+    // mantido» tem de ser verdade. Antes o segundo era gravado.
     const existente = rascunho
       ? undefined
       : duplicadoDaInclusaoManual(allAssets, {
@@ -1489,8 +1489,6 @@ const Inventory: React.FC<InventoryProps> = ({
           unidade: selectedUnit,
           endereco: selectedLocation,
           exceptoId: manualAsset.id,
-          descricao,
-          serial,
         });
     if (existente) {
       setDuplicateAsset(existente);
