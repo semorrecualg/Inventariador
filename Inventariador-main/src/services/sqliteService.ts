@@ -493,6 +493,16 @@ class InventoryDexieDatabase extends Dexie {
     // regra fiscal carimbou como sincronizados sem envio voltam a pendentes,
     // para subirem no ciclo seguinte sem nova carga da base.
     registarReparacaoDaFilaContaFiscal(this);
+    // v13 — índice da ETIQUETA nas 2 tabelas de ativos. A leitura do scanner
+    // comparava a etiqueta em memória sobre `db.ativos.toArray()` (a tabela
+    // inteira, repetida 2 a 4 vezes por etiqueta). Com `etiqueta`,
+    // `[etiqueta+filial]` e `[etiqueta+_unitid]` a leitura passa a ser uma
+    // consulta de chave. Nenhuma chave primária muda e nenhum dado é
+    // reescrito: só entram índices novos (a etapa de dados é nenhuma).
+    this.version(13).stores({
+      local_assets: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial], etiqueta, [etiqueta+filial], [etiqueta+_unitid]',
+      ativos: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial], etiqueta, [etiqueta+filial], [etiqueta+_unitid]'
+    });
   }
 }
 

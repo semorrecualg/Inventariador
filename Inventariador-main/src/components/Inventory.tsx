@@ -621,15 +621,11 @@ const Inventory: React.FC<InventoryProps> = ({
 
       // 1. COMPORTAMENTO E CAPTURA DE LEITURA (SCANNER CONTRATO)
       // Executa consulta parametrizada de forma fluente e nativa no IndexedDB
-      let foundAsset = await localDb.assets.scanAsset(term, currentUnit);
-
-      // Se não encontrou na local_assets, fazemos a busca nas tabelas normais para máxima tolerância e segurança
-      if (!foundAsset) {
-        const foundAssetRepo = await assetRepository.findByEtiquetaInUnit(term, currentUnit);
-        if (foundAssetRepo) {
-          foundAsset = foundAssetRepo;
-        }
-      }
+      // `scanAsset` já cobre etiqueta, `primarykey`, `_unitid`, padding e
+      // filial com `_`/espaço/caixa: as consultas indexadas são as MESMAS.
+      // A segunda busca (`findByEtiquetaInUnit`) procurava as mesmas tabelas e
+      // repetia a varredura — saiu do caminho da leitura.
+      const foundAsset = await localDb.assets.scanAsset(term, currentUnit);
 
       if (foundAsset) {
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
@@ -1939,7 +1935,9 @@ const Inventory: React.FC<InventoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
-      {sreNotification && (
+      {/* A confirmação vive DENTRO do leitor enquanto ele está aberto
+          (`scanConfirmation`): aqui só aparece quando o scanner está fechado. */}
+      {sreNotification && !isScannerOpen && (
         <div className={`mx-6 mt-4 p-4 rounded-2xl border flex items-start space-x-3 shadow-lg transition-all animate-slideDown z-[11000] relative shrink-0 ${
           sreNotification.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
           sreNotification.type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-800' :
@@ -2271,6 +2269,7 @@ const Inventory: React.FC<InventoryProps> = ({
           onScan={handleScan}
           onClose={closeScannerForTyping}
           scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
+          scanConfirmation={sreNotification}
           // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
           // câmara a cada leitura e obrigava a um ciclo completo de
           // stop/start (libertação + reabertura do sensor) por item — caro em

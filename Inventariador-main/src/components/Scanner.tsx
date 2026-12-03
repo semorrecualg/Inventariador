@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, Flashlight } from 'lucide-react';
+import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
@@ -56,6 +56,12 @@ interface ScannerProps {
    * gravaria o item no inventário errado.
    */
   scanContext?: string;
+  /**
+   * Confirmação da gravação (ativo conferido, baixado, divergente). Vive
+   * DENTRO do leitor: a faixa da página ficava por baixo do portal de ecrã
+   * cheio e o operador não a via enquanto a câmara estava aberta.
+   */
+  scanConfirmation?: { type: 'success' | 'warning' | 'error' | 'info'; message: string; subText?: string } | null;
 }
 
 /**
@@ -129,7 +135,8 @@ const Scanner: React.FC<ScannerProps> = ({
   batterySaver = false,
   torch = 'off',
   onTorchToggle,
-  scanContext = ''
+  scanContext = '',
+  scanConfirmation = null
 }) => {
   const isMounted = useRef(true);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -1168,6 +1175,39 @@ const Scanner: React.FC<ScannerProps> = ({
       {/* Leitura recusada pelo banco: flash vermelho, o oposto do «Lido!» */}
       {isFailureFlashing && !isPaused && (
         <div id="scanner-save-failure-flash" className="absolute inset-0 bg-red-600/50 z-[100] pointer-events-none animate-pulse"></div>
+      )}
+
+      {/* Confirmação da gravação DENTRO do leitor: a faixa da página
+          ficava por baixo do portal de ecrã cheio (`z-[9999]`) e o operador
+          não a via enquanto apontava a câmara. */}
+      {scanConfirmation && !isPaused && !error && (
+        <div
+          id="scanner-scan-confirmation"
+          role="status"
+          className={`absolute ${isInline ? 'bottom-4' : ''} left-6 right-6 z-[120] p-4 rounded-2xl text-center shadow-2xl pointer-events-none border-2 backdrop-blur-md ${
+            scanConfirmation.type === 'success' ? 'bg-emerald-500/25 border-emerald-400' :
+            scanConfirmation.type === 'warning' ? 'bg-amber-500/25 border-amber-400' :
+            scanConfirmation.type === 'error' ? 'bg-rose-500/25 border-rose-400' :
+            'bg-blue-500/25 border-blue-400'
+          }`}
+          style={isInline ? undefined : { top: 'calc(var(--ion-safe-area-top, 0px) + 9rem)' }}
+        >
+          <div className="flex items-center justify-center gap-2 mb-1">
+            {scanConfirmation.type === 'success' ? (
+              <ShieldCheck size={16} className="text-emerald-300 shrink-0" />
+            ) : (
+              <AlertTriangle size={16} className="text-amber-300 shrink-0" />
+            )}
+            <p className="text-white text-xs font-black uppercase tracking-widest break-words">
+              {scanConfirmation.message}
+            </p>
+          </div>
+          {scanConfirmation.subText && (
+            <p className="text-white/80 text-[9px] font-bold uppercase tracking-wider break-words">
+              {scanConfirmation.subText}
+            </p>
+          )}
+        </div>
       )}
 
       {/* Success Feedback */}

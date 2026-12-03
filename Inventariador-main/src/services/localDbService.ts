@@ -843,20 +843,98 @@ export const localDb = {
     },
 
     scanAsset: async (term: string, filial: string): Promise<Asset | null> => {
-      const termUpper = String(term).trim().toUpperCase();
-      const unitClean = String(filial).trim().toUpperCase();
-      
-      const list = await db.ativos.toArray();
-      const match = list.find(a => {
-        const eq = String(a.etiqueta || '').trim().toUpperCase();
-        const pk = String(a.primarykey || '').trim().toUpperCase();
-        const f = String(a.filial || a._unitid || '').trim().toUpperCase();
-        const isNotDeleted = a._is_deleted !== 1;
-        
-        return (eq === termUpper || pk === termUpper) && f === unitClean && isNotDeleted;
-      });
-      
-      return match ? toReactAsset(match) : null;
+      const rawTerm = String(term ?? '').trim();
+      if (!rawTerm) return null;
+      const termUpper = rawTerm.toUpperCase();
+      const unitClean = normalizeUnitMatchKey(filial);
+      // Sem filial escolhida não há como distinguir entre unidades: a leitura
+      // fica sem casar (o mesmo desfecho da consulta composta anterior).
+      if (!unitClean) return null;
+
+      /**
+       * As consultas indexadas só casam o valor EXATO do índice; por isso cada
+       * grafia possível do MESMO código é uma entrada de índice, não uma
+       * varredura: o QR traz o texto tal como foi impresso (`123`) e a base
+       * pode gravá-lo com padding de zeros (`000123`).
+       */
+      const variants = new Set<string>([rawTerm, termUpper]);
+      if (/^\d+$/.test(termUpper)) {
+        variants.add(termUpper.padStart(6, '0'));
+        const semZeros = termUpper.replace(/^0+/, '');
+        if (semZeros) variants.add(semZeros);
+      }
+      const variantList = [...variants];
+
+      // A filial do contexto pode estar gravada com o separador legado `_`:
+      // `[etiqueta+filial]` e `[etiqueta+_unitid]` são as duas grafias.
+      const unitSpellings = [...new Set([
+        String(filial ?? '').trim(),
+        String(filial ?? '').trim().toUpperCase(),
+      ])].filter(Boolean);
+
+      type IndexedAssetTable = {
+        where: (index: string) => {
+          equals: (key: string | [string, string]) => { toArray: () => Promise<DexieAsset[]> };
+        };
+        toArray: () => Promise<DexieAsset[]>;
+      };
+      const tables = [db.ativos, db.local_assets] as unknown as IndexedAssetTable[];
+
+      const sameUnit = (row: DexieAsset): boolean =>
+        normalizeUnitMatchKey(row.filial || row._unitid || '') === unitClean;
+      const isVisible = (row: DexieAsset): boolean => row._is_deleted !== 1;
+      const matchesTerm = (row: DexieAsset): boolean => {
+        const eq = String(row.etiqueta || '').trim().toUpperCase();
+        const pk = String(row.primarykey || row.id || '').trim().toUpperCase();
+        return variants.has(eq) || variants.has(pk);
+      };
+      const pick = (rows: DexieAsset[]): Asset | null => {
+        for (const row of rows) {
+          if (isVisible(row) && sameUnit(row) && matchesTerm(row)) return toReactAsset(row);
+        }
+        return null;
+      };
+
+      // 1) `primarykey`: o código lido pode ser a chave de origem.
+      for (const table of tables) {
+        for (const v of variantList) {
+          const found = pick(await table.where('primarykey').equals(v).toArray());
+          if (found) return found;
+        }
+      }
+
+      // 2) `[etiqueta+filial]` e, para resíduos legados, `[etiqueta+_unitid]`:
+      //    a filial no índice (resposta sem ler a tabela).
+      for (const table of tables) {
+        for (const v of variantList) {
+          for (const u of unitSpellings) {
+            const byFilial = pick(await table.where('[etiqueta+filial]').equals([v, u]).toArray());
+            if (byFilial) return byFilial;
+            const byUnitid = pick(await table.where('[etiqueta+_unitid]').equals([v, u]).toArray());
+            if (byUnitid) return byUnitid;
+          }
+        }
+      }
+
+      // 3) `etiqueta` sozinho + filial comparada em memória: apanha a filial
+      //    gravada com `_`/espaço/caixa diferente da do contexto.
+      for (const table of tables) {
+        for (const v of variantList) {
+          const found = pick(await table.where('etiqueta').equals(v).toArray());
+          if (found) return found;
+        }
+      }
+
+      // 4) ÚLTIMA tentativa: UMA varredura só, para etiquetas gravadas fora
+      //    do índice (espaços ou minúsculas de cargas antigas). Antes da v13
+      //    eram 2 a 4 varreduras da tabela inteira por etiqueta lida.
+      for (const table of tables) {
+        for (const row of await table.toArray()) {
+          if (isVisible(row) && sameUnit(row) && matchesTerm(row)) return toReactAsset(row);
+        }
+      }
+
+      return null;
     }
   },
 
