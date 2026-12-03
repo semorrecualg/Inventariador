@@ -70,6 +70,40 @@ const vibrationPattern = (
 };
 
 /**
+ * Toque tátil do aparelho.
+ *
+ * `navigator.vibrate` NÃO existe no iOS (iPhone/iPad) nem em parte dos
+ * WebViews: era por isso que «VIBRAR» ficava mudo — o modo era gravado, o
+ * código chamava a API e o aparelho não vibrava. Quando a API da web falta e a
+ * app corre no nativo, o toque vai pelo Capacitor Haptics.
+ */
+const vibrateDevice = (pattern: FeedbackPattern['vibration'], batterySaver: boolean): void => {
+  const durationMs = vibrationPattern(pattern, batterySaver);
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(durationMs);
+    return;
+  }
+
+  // Sem `navigator.vibrate`: só o nativo tem outro caminho (Haptics).
+  void (async () => {
+    try {
+      const { Capacitor } = await import('@capacitor/core');
+      if (!Capacitor.isNativePlatform()) return;
+      const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
+      const totalMs = Array.isArray(durationMs)
+        ? durationMs.reduce((sum, ms) => sum + ms, 0)
+        : durationMs;
+      // Haptics não aceita duração; a intensidade distingue a leitura (mais
+      // longa) dos falhanços (curtos), como o padrão de vibração.
+      await Haptics.impact({ style: totalMs >= 60 ? ImpactStyle.Medium : ImpactStyle.Light });
+    } catch (e) {
+      logger.warn('Vibration unavailable on this device', e);
+    }
+  })();
+};
+
+/**
  * Feedback de leitura do scanner: bip curto e/ou vibração, por desfecho.
  *
  * Centralizado aqui para que o leitor e o painel de ajustes (botão "Testar")
@@ -116,8 +150,8 @@ export const playScanFeedback = (
       }
     }
 
-    if (shouldVibrate && navigator.vibrate) {
-      navigator.vibrate(vibrationPattern(pattern.vibration, batterySaver));
+    if (shouldVibrate) {
+      vibrateDevice(pattern.vibration, batterySaver);
     }
   } catch (e) {
     logger.error('Feedback failed', e);
