@@ -7,14 +7,16 @@
 // `Scanner` e o `scanDiagnostics` já estavam cobertos por testes de unidade,
 // mas o ponto de amarração — `handleScan` marca as fases, devolve `true`, e o
 // Scanner fecha a medição — só era exercitado por mocks. Aqui o Inventory é
-// montado de verdade, o Scanner é reduzido a um gatilho que chama o `onScan`
-// real, e a base Dexie é a de memória (`fake-indexeddb`).
+// montado de verdade, o Scanner é reduzido ao protocolo de medição que o
+// Scanner real aplica (begin na descodificação, commit só em `true`, discard
+// no resto), e a base Dexie é a de memória (`fake-indexeddb`).
 // ============================================================================
 import 'fake-indexeddb/auto';
+
 const diag = vi.hoisted(() => ({
-  beginConfirmationMeasure: null as null | ((t: number) => void),
-  commitConfirmationMeasure: null as null | ((t: number) => boolean),
-  discardConfirmationMeasure: null as null | (() => void)
+  begin: null as ((t: number) => void) | null,
+  commit: null as ((t: number) => boolean) | null,
+  discard: null as (() => void) | null
 }));
 
 import React from 'react';
@@ -22,35 +24,45 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { sqliteService, db } from '../services/sqliteService';
 import { localDb } from '../services/localDbService';
-import { confirmationLatencySamples, confirmationPhaseSamples, CONFIRMATION_PHASES, resetScanDiagnostics, beginConfirmationMeasure, commitConfirmationMeasure, discardConfirmationMeasure } from '../utils/scanDiagnostics';
-diag.beginConfirmationMeasure = beginConfirmationMeasure;
-diag.commitConfirmationMeasure = commitConfirmationMeasure;
-diag.discardConfirmationMeasure = discardConfirmationMeasure;
-import { InventorySearchMode, ScanFeedbackMode, ScannerMode } from '../types';
+import {
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
+  confirmationLatencyMedian,
+  confirmationLatencySamples,
+  confirmationPhaseMedian,
+  confirmationPhaseSamples,
+  CONFIRMATION_PHASES,
+  discardConfirmationMeasure,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
+import { InventorySearchMode, ScanFeedbackMode, ScannerMode, type Asset, type User } from '../types';
 
-// O Scanner real monta câmara/zxing; aqui reduzimo-lo ao contrato que importa
-// para esta integração: abrir a medição na "descodificação", chamar o onScan
-// real do Inventory e fechar (ou descartar) como o Scanner faz. Assim o teste
-// exercita o caminho real do Inventory e o protocolo de medição ponta-a-ponta.
-let onScanCapturado: ((result: string) => void | boolean | Promise<void | boolean>) | null = null;
+diag.begin = beginConfirmationMeasure;
+diag.commit = commitConfirmationMeasure;
+diag.discard = discardConfirmationMeasure;
+
+// Mock fiel ao protocolo de medição do Scanner real (Scanner.tsx onScanSuccess):
+// begin na descodificação; false → discard e retorno; true → commit e retorno;
+// outro desfecho → discard e retorno; exceção → discard e rethrow.
+let onScanCapturado: ((result: string) => Promise<boolean | void>) | null = null;
 vi.mock('../components/Scanner', () => ({
-  default: (props: { onScan: (r: string) => void | boolean | Promise<void | boolean> }) => {
+  default: (props: { onScan: (r: string) => Promise<boolean | void> | boolean | void }) => {
     onScanCapturado = async (result: string) => {
-      diag.beginConfirmationMeasure!(Date.now());
+      diag.begin!(Date.now());
       try {
         const desfecho = await props.onScan(result);
         if (desfecho === false) {
-          diag.discardConfirmationMeasure!();
+          diag.discard!();
           return desfecho;
         }
         if (desfecho === true) {
-          diag.commitConfirmationMeasure!(Date.now());
+          diag.commit!(Date.now());
         } else {
-          diag.discardConfirmationMeasure!();
+          diag.discard!();
         }
         return desfecho;
       } catch (err) {
-        diag.discardConfirmationMeasure!();
+        diag.discard!();
         throw err;
       }
     };
@@ -97,10 +109,10 @@ const baseAsset = {
   endereco: 'SALA 1',
   descricao: 'CADEIRA',
   qt: 1
-} as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+} as unknown as Asset;
 
 const renderInventory = (onUpdateAsset = vi.fn(async () => {})) => {
-  const props = {
+  const props: React.ComponentProps<typeof Inventory> = {
     assets: [baseAsset],
     allAssets: [baseAsset],
     onBack: vi.fn(),
@@ -126,12 +138,11 @@ const renderInventory = (onUpdateAsset = vi.fn(async () => {})) => {
     clearInventorySearchValue: vi.fn(),
     batterySaver: false,
     onSyncFromCloud: vi.fn(async () => {}),
-    user: { id: 'u1', email: 'a@b.com', tenantid: 'T1', name: 'U', username: 'u', role: 'auditor' } as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+    user: { id: 'u1', email: 'a@b.com', tenantid: 'T1', name: 'U', username: 'u', role: 'auditor' } as unknown as User,
     currentCampaignId: 'C1',
     qrCodeFields: []
   };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { onUpdateAsset, ...render(<Inventory {...(props as any)} />) };
+  return { onUpdateAsset, ...render(<Inventory {...props} />) };
 };
 
 describe('Inventory — integração do caminho de gravação da confirmação', () => {
@@ -142,7 +153,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     await db.delete();
     await db.open();
     await sqliteService.init();
-    await localDb.assets.bulkPut([baseAsset as unknown as Parameters<typeof localDb.assets.bulkPut>[0][number]]);
+    await localDb.assets.bulkPut([baseAsset as never]);
   });
 
   it('o caminho de gravação devolve true e deixa total e fases com o mesmo n', async () => {
@@ -160,11 +171,26 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     // Sinal explícito de gravação confirmada — é o que alinha as amostras.
     expect(desfecho).toBe(true);
     expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+    // A gravação efectiva chega ao estado global com o ativo actualizado.
+    expect(onUpdateAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'AT-1', status: 'CONFERIDO', _localMaster: 'SALA 1' })
+    );
+
+    // A gravação confirmada ficou persistida na base local.
+    const gravado = await localDb.assets.scanAsset('ETQ001', 'F1');
+    expect(gravado?.status).toBe('CONFERIDO');
+    expect(gravado?._localMaster).toBe('SALA 1');
 
     // O contrato que faltava: a mesma confirmação enche o total e TODAS as fases.
-    expect(confirmationLatencySamples()).toHaveLength(1);
+    const totalN = confirmationLatencySamples().length;
+    expect(totalN).toBe(1);
     for (const phase of CONFIRMATION_PHASES) {
-      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toHaveLength(1);
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toHaveLength(totalN);
+    }
+    // Medianas calculáveis com a mesma população — nenhum n fica a zero.
+    expect(confirmationLatencyMedian()).not.toBeNull();
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseMedian(phase), `mediana da fase: ${phase}`).not.toBeNull();
     }
   });
 });
