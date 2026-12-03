@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a ficha do ativo abre com o histórico gravado como texto
+
+- `utils/historicoDoAtivo` passa a ser a **única** regra do campo `_history`:
+  lê a string JSON da coluna TEXT (SQLite/Postgres) como array de entradas,
+  traduz a grafia da conferência de campo (`novo_status`/`obs`/`data`/`auditor`)
+  e devolve `[]` para lixo (`[object Object]`, texto livre antigo), de modo
+  que a ficha nunca chame `.slice().reverse()` numa string — era isso que
+  derrubava a ficha («`ce._history.slice(...).reverse is not a function`») e
+  registava `APP_CRASH` na Trilha.
+- A gravação deixa de corromper a coluna: `sqliteService` grava o array em
+  JSON (antes `String(array)` dava `[object Object]`) e a ficha acrescenta a
+  entrada de auditoria ao fim do histórico lido, não aos caracteres da string.
+- Provas: `src/__tests__/historicoDoAtivo.test.ts`.
+
 ### Corrigido — «Vibrar» vibra pelo Haptics nativo do APK
 
 - `utils/scanFeedback`: no APK o toque passa a ir pelo Haptics **nativo**
