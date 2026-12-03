@@ -111,7 +111,10 @@ const baseAsset = {
   qt: 1
 } as unknown as Asset;
 
-const renderInventory = (onUpdateAsset = vi.fn(async () => {})) => {
+const renderInventory = (
+  onUpdateAsset = vi.fn(async () => {}),
+  overrides: Partial<React.ComponentProps<typeof Inventory>> = {}
+) => {
   const props: React.ComponentProps<typeof Inventory> = {
     assets: [baseAsset],
     allAssets: [baseAsset],
@@ -140,7 +143,8 @@ const renderInventory = (onUpdateAsset = vi.fn(async () => {})) => {
     onSyncFromCloud: vi.fn(async () => {}),
     user: { id: 'u1', email: 'a@b.com', tenantid: 'T1', name: 'U', username: 'u', role: 'auditor' } as unknown as User,
     currentCampaignId: 'C1',
-    qrCodeFields: []
+    qrCodeFields: [],
+    ...overrides
   };
   return { onUpdateAsset, ...render(<Inventory {...props} />) };
 };
@@ -220,5 +224,45 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXONLY');
     expect(registros).toHaveLength(1);
     expect(String(registros[0].id)).toBe('AT-2');
+  });
+
+  it('completa o rascunho em branco que só existe no Dexie', async () => {
+    const dexieBlank = {
+      ...baseAsset,
+      id: 'AT-3',
+      primarykey: 'AT-3',
+      etiqueta: 'DEXBLANK',
+      descricaodoativo: '',
+      serial: ''
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([dexieBlank as never]);
+
+    // Sem o leitor aberto a notificação fica visível: em modo SCANNER ele
+    // abre sozinho e a barra é escondida enquanto a câmera cobre a tela.
+    const { onUpdateAsset } = renderInventory(undefined, { searchMode: InventorySearchMode.MANUAL });
+
+    // Busca um código que não veio em `allAssets` e abre a inclusão manual.
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXBLANK' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXBLANK')).toHaveLength(2);
+
+    fireEvent.change(screen.getByPlaceholderText('DESCREVA O BEM...'), {
+      target: { value: 'MESA DO BANCO' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // O registo em branco foi completado, não barrado como duplicado.
+    expect(await screen.findByText('Registo completado')).toBeTruthy();
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    // O registo completado é o mesmo do Dexie (id conservado), com o texto
+    // digitado — não foi criado um segundo registo com outro id.
+    const gravado = (onUpdateAsset.mock.calls[0] as unknown as [Asset] | undefined)?.[0] as Asset;
+    expect(String(gravado.id)).toBe('AT-3');
+    expect(gravado.descricaodoativo).toBe('MESA DO BANCO');
+    expect(screen.queryByText('Item já Cadastrado')).toBeNull();
+    const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXBLANK');
+    expect(registros).toHaveLength(1);
   });
 });

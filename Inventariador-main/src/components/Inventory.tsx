@@ -1470,7 +1470,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
     // Registo da mesma etiqueta que ficou sem descrição nem série: o texto
     // digitado completa-o em vez de ser barrado como «etiqueta duplicada».
-    const rascunho = descricao || serial
+    let rascunho = descricao || serial
       ? rascunhoDaInclusaoManual(allAssets, {
           etiqueta,
           unidade: selectedUnit,
@@ -1499,7 +1499,22 @@ const Inventory: React.FC<InventoryProps> = ({
       const noBanco = await localDb.assets.scanAsset(etiqueta, selectedUnit);
       const idBanco = String(noBanco?.id ?? noBanco?.primarykey ?? '');
       if (noBanco && idBanco !== String(manualAsset.id ?? '')) {
-        existente = noBanco;
+        // O rascunho em branco pode existir só na base local (a gente em
+        // memória pode não ter esse registo ainda): completa-se da mesma
+        // forma, em vez de o barrar e perder o texto digitado.
+        const rascunhoNoBanco = descricao || serial
+          ? rascunhoDaInclusaoManual([noBanco], {
+              etiqueta,
+              unidade: selectedUnit,
+              endereco: selectedLocation,
+              exceptoId: manualAsset.id,
+            })
+          : undefined;
+        if (rascunhoNoBanco) {
+          rascunho = rascunhoNoBanco;
+        } else {
+          existente = noBanco;
+        }
       }
     }
 
