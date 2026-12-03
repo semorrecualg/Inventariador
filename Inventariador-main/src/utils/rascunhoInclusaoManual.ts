@@ -1,5 +1,6 @@
 import type { Asset } from '../types';
 import { addressKey, plaquetaKey, unitKey } from './etiquetaGroup';
+import { normalizeKey } from './schema';
 
 export type AlvoDaInclusaoManual = {
   /** Etiqueta digitada no formulário da inclusão manual. */
@@ -51,5 +52,41 @@ export const rascunhoDaInclusaoManual = (
       semTexto(a.descricaodoativo) &&
       semTexto(a.serial) &&
       !a._is_deleted
+  );
+};
+
+/**
+ * O DUPLICADO EXACTO DA INCLUSÃO MANUAL NÃO PODE ENTRAR DUAS VEZES
+ * ============================================================================
+ * O rascunho em branco é completado, mas um registo já descrito com a MESMA
+ * etiqueta, na MESMA unidade e com a MESMA descrição ou série é o mesmo bem.
+ * Sem esta guarda, a inclusão manual criava um segundo registro — exactamente
+ * o que a mensagem «o primeiro registro foi mantido» prometia evitar.
+ *
+ * A regra é deliberadamente estreita: plaquetas repetidas com itens distintos
+ * (lote de cadeiras, por exemplo) continuam a criar registos separados. Só o
+ * mesmo conteúdo na mesma etiqueta/unidade é barrado.
+ */
+export const duplicadoDaInclusaoManual = (
+  assets: Asset[] | null | undefined,
+  alvo: AlvoDaInclusaoManual & { descricao?: unknown; serial?: unknown }
+): Asset | undefined => {
+  const etiqueta = plaquetaKey({ etiqueta: String(alvo.etiqueta ?? '') });
+  const unidade = unitKey({ filial: String(alvo.unidade ?? '') });
+  if (!etiqueta || !unidade || !Array.isArray(assets)) return undefined;
+
+  const descricao = normalizeKey(String(alvo.descricao ?? ''));
+  const serial = normalizeKey(String(alvo.serial ?? ''));
+  if (!descricao && !serial) return undefined;
+
+  const exceptoId = String(alvo.exceptoId ?? '');
+  return assets.find(
+    (a) =>
+      plaquetaKey(a) === etiqueta &&
+      String(a.id ?? '') !== exceptoId &&
+      unitKey(a) === unidade &&
+      !a._is_deleted &&
+      ((!!serial && normalizeKey(a.serial) === serial) ||
+        (!!descricao && normalizeKey(a.descricaodoativo) === descricao))
   );
 };

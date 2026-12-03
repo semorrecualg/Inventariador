@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Asset } from '../types';
-import { rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
+import { duplicadoDaInclusaoManual, rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
 
 // Inclusão manual de um item que não está no cadastro: o texto digitado tem de
 // ficar no registo, em vez de ser barrado como «etiqueta duplicada» e perdido.
@@ -71,5 +71,48 @@ describe('rascunhoDaInclusaoManual — o texto digitado completa o registo em br
   it('sem etiqueta ou sem unidade não completa nada', () => {
     expect(rascunhoDaInclusaoManual([ativo()], { ...alvo, etiqueta: '  ' })).toBeUndefined();
     expect(rascunhoDaInclusaoManual([ativo()], { ...alvo, unidade: '' })).toBeUndefined();
+  });
+});
+
+describe('duplicadoDaInclusaoManual — o mesmo bem não entra duas vezes', () => {
+  it('barra a mesma etiqueta, unidade e descrição, mesmo noutro endereço', () => {
+    const existente = ativo({ id: 'EXISTENTE', descricaodoativo: 'CADEIRA GIRATÓRIA', endereco: 'SALAS' });
+    const encontrado = duplicadoDaInclusaoManual([existente], {
+      ...alvo,
+      endereco: 'CORREDOR B',
+      descricao: 'cadeira giratoria'
+    });
+    expect(encontrado?.id).toBe('EXISTENTE');
+  });
+
+  it('barra pela série mesmo sem descrição igual', () => {
+    const existente = ativo({ id: 'EXISTENTE', serial: 'SN-123456' });
+    const encontrado = duplicadoDaInclusaoManual([existente], {
+      ...alvo,
+      descricao: 'OUTRA DESCRIÇÃO',
+      serial: 'sn 123456'
+    });
+    expect(encontrado?.id).toBe('EXISTENTE');
+  });
+
+  it('deixa passar plaquetas repetidas com itens distintos (lote)', () => {
+    const outraCadeira = ativo({ id: 'OUTRA', descricaodoativo: 'CADEIRA FIXA', serial: 'SN-999' });
+    expect(duplicadoDaInclusaoManual([outraCadeira], {
+      ...alvo,
+      descricao: 'CADEIRA GIRATÓRIA',
+      serial: 'SN-123'
+    })).toBeUndefined();
+  });
+
+  it('não compara outra unidade, o próprio registo em edição nem apagados', () => {
+    const outraUnidade = ativo({ id: 'UNIDADE', filial: '020202', descricaodoativo: 'CADEIRA' });
+    const emEdicao = ativo({ id: 'A1', descricaodoativo: 'CADEIRA' });
+    const apagado = ativo({ id: 'APAGADO', _is_deleted: true, descricaodoativo: 'CADEIRA' });
+    expect(duplicadoDaInclusaoManual([outraUnidade, apagado], { ...alvo, descricao: 'CADEIRA' })).toBeUndefined();
+    expect(duplicadoDaInclusaoManual([emEdicao], { ...alvo, exceptoId: 'A1', descricao: 'CADEIRA' })).toBeUndefined();
+  });
+
+  it('sem descrição nem série não acusa duplicado', () => {
+    expect(duplicadoDaInclusaoManual([ativo()], alvo)).toBeUndefined();
   });
 });

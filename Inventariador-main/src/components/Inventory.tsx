@@ -32,8 +32,8 @@ import { isConferido, marcarConferido } from '../utils/conferencia';
 import { canonicalKey } from '../utils/normalize';
 import { formatDateBR, formatCurrency, formatEtiqueta } from '../utils/formatUtils';
 import { findSerialDuplicates } from '../utils/assetDuplicates';
-import { rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
-import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey } from '../utils/etiquetaGroup';
+import { duplicadoDaInclusaoManual, rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
+import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey, plaquetaKey, unitKey } from '../utils/etiquetaGroup';
 import {
   buildCopyForNewItem,
   getDeviceCode,
@@ -626,8 +626,31 @@ const Inventory: React.FC<InventoryProps> = ({
       // A segunda busca (`findByEtiquetaInUnit`) procurava as mesmas tabelas e
       // repetia a varredura — saiu do caminho da leitura.
       const lookupStartedAt = Date.now();
-      const foundAsset = await localDb.assets.scanAsset(term, currentUnit);
+      let foundAsset = await localDb.assets.scanAsset(term, currentUnit);
       const lookupMs = Date.now() - lookupStartedAt;
+
+      // A LISTA EM MEMÓRIA É O MESMO CADASTRO QUE O OPERADOR VÊ. Se o Dexie
+      // não devolveu o bem mas ele está na lista (ex.: linha vinda da nuvem que
+      // ainda não foi espelhada nesta consulta), a leitura não pode dizer «não
+      // consta» e abrir a inclusão de um duplicado. O desfecho é o mesmo da
+      // leitura encontrada, com a actualização a tentar o registo real.
+      if (!foundAsset) {
+        const etiquetaLida = plaquetaKey({ etiqueta: extractedEtiqueta });
+        const unidadeLida = unitKey({ filial: currentUnit });
+        if (etiquetaLida && unidadeLida) {
+          foundAsset = allAssetsRef.current.find(
+            (a) =>
+              !a._is_deleted &&
+              plaquetaKey(a) === etiquetaLida &&
+              unitKey(a) === unidadeLida
+          ) ?? null;
+          if (foundAsset) {
+            logger.warn(
+              '>>> [Inventory] Leitura não veio do Dexie; o bem existe na lista em memória — a usar o mesmo caminho de confirmação.'
+            );
+          }
+        }
+      }
 
       if (foundAsset) {
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
@@ -1456,6 +1479,25 @@ const Inventory: React.FC<InventoryProps> = ({
         })
       : undefined;
 
+    // O DUPLICADO EXACTO NÃO ENTRA: a mesma etiqueta na mesma unidade com a
+    // mesma descrição ou série é o mesmo bem. A mensagem «o primeiro registro
+    // foi mantido» tem de ser verdade — antes o segundo era gravado.
+    const existente = rascunho
+      ? undefined
+      : duplicadoDaInclusaoManual(allAssets, {
+          etiqueta,
+          unidade: selectedUnit,
+          endereco: selectedLocation,
+          exceptoId: manualAsset.id,
+          descricao,
+          serial,
+        });
+    if (existente) {
+      setDuplicateAsset(existente);
+      setIsManualEntryOpen(false);
+      return;
+    }
+
     const rawAsset: Asset = {
         ...(rascunho || {}),
         ...manualAsset,
@@ -1544,6 +1586,7 @@ const Inventory: React.FC<InventoryProps> = ({
               </button>
               {(() => {
                 const isSameLocation = normalizeKey(duplicateAsset._localMaster || "") === normalizeKey(selectedLocation || "");
+                const isAlreadyChecked = isConferido(duplicateAsset);
                 return (
                   <React.Fragment>
                     <div className={`${isSameLocation ? 'bg-success' : 'bg-warning'} p-8 text-white text-center transition-colors`}>
@@ -1551,10 +1594,14 @@ const Inventory: React.FC<InventoryProps> = ({
                         {isSameLocation ? <Check size={40} className="text-white" /> : <AlertTriangle size={40} className="text-white" />}
                       </div>
                       <h3 className="text-2xl font-black uppercase italic tracking-tighter leading-none">
-                        {isSameLocation ? 'Item já Conferido' : 'Conflito de Localização'}
+                        {!isAlreadyChecked
+                          ? 'Item já Cadastrado'
+                          : isSameLocation ? 'Item já Conferido' : 'Conflito de Localização'}
                       </h3>
                       <p className="text-[10px] font-bold text-white/70 uppercase tracking-widest mt-2">
-                        {isSameLocation ? 'Registro Confirmado neste Local' : 'Bloqueio: Item em outro endereço'}
+                        {!isAlreadyChecked
+                          ? 'Duplicado barrado — primeiro registro mantido'
+                          : isSameLocation ? 'Registro Confirmado neste Local' : 'Bloqueio: Item em outro endereço'}
                       </p>
                     </div>
                     
@@ -1573,9 +1620,11 @@ const Inventory: React.FC<InventoryProps> = ({
 
                       <div className={`${isSameLocation ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} p-4 rounded-2xl border`}>
                         <p className={`text-[10px] font-bold uppercase tracking-tight leading-relaxed text-center ${isSameLocation ? 'text-success' : 'text-warning'}`}>
-                          {isSameLocation 
-                            ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
-                            : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
+                          {!isAlreadyChecked
+                            ? "Este item já existe na base com a mesma etiqueta e os mesmos dados. O primeiro registro foi mantido para não duplicar o cadastro."
+                            : isSameLocation 
+                              ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
+                              : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
                           }
                         </p>
                       </div>
