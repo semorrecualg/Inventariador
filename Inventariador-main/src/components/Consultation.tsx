@@ -59,18 +59,18 @@ const NumericKeypad = ({
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
   
   return (
-    <div className="bg-white border-t border-slate-200 p-4 pb-8 flex flex-col animate-slideUp z-[100] shadow-[0_-20px_50px_rgba(0,0,0,0.15)] rounded-t-[2.5rem]">
+    <div className="bg-surface border-t border-border p-4 pb-8 flex flex-col animate-slideUp z-[100] shadow-[0_-20px_50px_rgba(0,0,0,0.15)] rounded-t-[2.5rem]">
       {/* Keypad Header - Context for the user */}
       <div className="flex flex-col items-center mb-4 px-2">
-        <div className="w-12 h-1.5 bg-slate-200 rounded-full mb-4" />
+        <div className="w-12 h-1.5 bg-border rounded-full mb-4" />
         <div className="w-full flex items-center justify-between mb-1">
           <span className="text-[10px] font-black text-accent uppercase tracking-[0.2em]">{label}</span>
-          <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600">
+          <button onClick={onClose} className="p-2 text-slate-400 hover:text-ink-muted">
             <X size={18} />
           </button>
         </div>
-        <div className="w-full bg-slate-50 border border-slate-100 rounded-2xl py-3 px-4 flex items-center justify-center min-h-[56px] shadow-inner">
-          <span className="text-2xl font-mono font-bold text-slate-900 tracking-wider">
+        <div className="w-full bg-bg-main border border-border rounded-2xl py-3 px-4 flex items-center justify-center min-h-[56px] shadow-inner">
+          <span className="text-2xl font-mono font-bold text-ink tracking-wider">
             {value || <span className="text-slate-300">---</span>}
           </span>
         </div>
@@ -86,9 +86,9 @@ const NumericKeypad = ({
               else onInput(key);
             }}
             className={`h-14 rounded-2xl flex items-center justify-center text-xl font-bold transition-all active:scale-90 ${
-              key === 'C' ? 'bg-slate-100 text-slate-400' : 
-              key === '⌫' ? 'bg-slate-100 text-slate-400' : 
-              'bg-white border border-slate-200 text-slate-900 shadow-sm'
+              key === 'C' ? 'bg-accent-soft text-slate-400' : 
+              key === '⌫' ? 'bg-accent-soft text-slate-400' : 
+              'bg-surface border border-border text-ink shadow-sm'
             }`}
           >
             {key === 'C' ? <X size={20} /> : key}
@@ -303,7 +303,7 @@ const Consultation: React.FC<ConsultationProps> = ({
                 setShowNumericKeypad(true);
               }
             }}
-            className={`w-full pl-10 pr-12 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-accent focus:bg-white transition-all text-xs font-bold text-slate-900 shadow-inner ${(isNumeric || isSelectable) ? 'cursor-pointer' : ''}`}
+            className={`w-full pl-10 pr-12 py-3 bg-bg-main border border-border rounded-xl outline-none focus:border-accent focus:bg-surface transition-all text-xs font-bold text-ink shadow-inner ${(isNumeric || isSelectable) ? 'cursor-pointer' : ''}`}
             placeholder={isSelectable ? `Selecionar...` : `Buscar...`}
           />
           {field === 'ETIQUETA' && (
@@ -317,7 +317,7 @@ const Consultation: React.FC<ConsultationProps> = ({
           {filters[field] && field !== 'ETIQUETA' && (
             <button 
               onClick={() => handleInputChange(field, '')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 hover:text-slate-500"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 hover:text-ink-muted"
             >
               <X size={16} />
             </button>
@@ -330,24 +330,24 @@ const Consultation: React.FC<ConsultationProps> = ({
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn relative overflow-hidden">
       {/* Header Fixo Blindado */}
-      <div className="bg-white border-b border-accent/10 px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0 shadow-sm">
+      <div className="bg-surface border-b border-accent/10 px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0 shadow-sm">
         <div className="flex items-center justify-between mb-4">
           <button 
             onClick={onBack}
             className="flex items-center space-x-3 group"
           >
-            <div className="p-3 bg-slate-50 text-slate-800 rounded-2xl group-active:scale-90 transition-all border border-slate-100 shadow-sm">
+            <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-border shadow-sm">
               <ArrowLeft size={20} strokeWidth={3} />
             </div>
             <div className="text-left">
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-slate-900 uppercase tracking-tight leading-none">Ficha do Ativo</p>
+              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none">Ficha do Ativo</p>
             </div>
           </button>
 
           <div className="flex items-center space-x-2">
-             <button onClick={clearFilters} className="p-3 bg-slate-50 text-slate-400 rounded-xl active:scale-95 transition-all text-[9px] font-black uppercase tracking-widest">Reset</button>
-             <button onClick={() => setIsFilterOpen(!isFilterOpen)} className={`p-3 rounded-xl border transition-all shadow-sm active:scale-90 ${isFilterOpen ? 'bg-accent text-white' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
+             <button onClick={clearFilters} className="p-3 bg-bg-main text-slate-400 rounded-xl active:scale-95 transition-all text-[9px] font-black uppercase tracking-widest">Reset</button>
+             <button onClick={() => setIsFilterOpen(!isFilterOpen)} className={`p-3 rounded-xl border transition-all shadow-sm active:scale-90 ${isFilterOpen ? 'bg-accent text-white' : 'bg-bg-main border-border text-slate-400'}`}>
                {isFilterOpen ? <X size={20} /> : <Filter size={20} />}
              </button>
           </div>
@@ -357,7 +357,7 @@ const Consultation: React.FC<ConsultationProps> = ({
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
         {/* SEARCH FORM - DYNAMIC PANEL */}
         {isFilterOpen && (
-          <div className="p-6 space-y-6 bg-white border-b border-accent/10 shadow-lg shrink-0">
+          <div className="p-6 space-y-6 bg-surface border-b border-accent/10 shadow-lg shrink-0">
              <div className="grid grid-cols-1 gap-4">
                {renderInput('ETIQUETA', 'Patrimônio', <Barcode size={16} />)}
                {renderInput('DESCRICAODOATIVO', 'Descrição', <FileText size={16} />)}
@@ -398,11 +398,11 @@ const Consultation: React.FC<ConsultationProps> = ({
             ) : isDexieLoading ? (
               <div className="flex flex-col px-6 py-8 space-y-4 animate-pulse">
                 {[1,2,3,4,5].map((i) => (
-                  <div key={i} className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center space-x-4">
-                    <div className="w-14 h-14 bg-slate-100 rounded-xl" />
+                  <div key={i} className="bg-surface rounded-2xl p-5 border border-border shadow-sm flex items-center space-x-4">
+                    <div className="w-14 h-14 bg-accent-soft rounded-xl" />
                     <div className="flex-1 space-y-3">
-                      <div className="h-4 bg-slate-100 rounded-lg w-3/4" />
-                      <div className="h-3 bg-slate-50 rounded-lg w-1/2" />
+                      <div className="h-4 bg-accent-soft rounded-lg w-3/4" />
+                      <div className="h-3 bg-bg-main rounded-lg w-1/2" />
                     </div>
                   </div>
                 ))}
@@ -415,16 +415,16 @@ const Consultation: React.FC<ConsultationProps> = ({
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center text-center py-20">
-                <div className="w-24 h-24 bg-slate-50 rounded-[2.5rem] flex items-center justify-center text-slate-200 mb-6 border border-slate-100">
+                <div className="w-24 h-24 bg-bg-main rounded-[2.5rem] flex items-center justify-center text-slate-200 mb-6 border border-border">
                   <AlertCircle size={48} />
                 </div>
-                <h3 className="text-lg font-bold text-slate-900 uppercase tracking-tight">Nenhum Registro</h3>
+                <h3 className="text-lg font-bold text-ink uppercase tracking-tight">Nenhum Registro</h3>
                 <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-2 max-w-[200px]">Não encontramos ativos com os critérios informados.</p>
               </div>
             )
           ) : (
             <div className="flex flex-col items-center justify-center text-center py-20 opacity-40">
-              <div className="w-24 h-24 bg-slate-50 rounded-[2.5rem] flex items-center justify-center text-slate-200 mb-8 border border-slate-100">
+              <div className="w-24 h-24 bg-bg-main rounded-[2.5rem] flex items-center justify-center text-slate-200 mb-8 border border-border">
                 <Filter size={48} />
               </div>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.3em] max-w-[220px] leading-relaxed">Preencha os campos acima para iniciar sua consulta expert</p>
@@ -450,9 +450,9 @@ const Consultation: React.FC<ConsultationProps> = ({
       {/* MODALS */}
       {isQrModalOpen && selectedAssetForQr && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-8 bg-slate-950/40 backdrop-blur-md animate-fadeIn" onClick={() => setIsQrModalOpen(false)}>
-          <div className="bg-white w-full max-w-sm rounded-[3rem] border border-accent/20 shadow-2xl p-10 flex flex-col items-center text-center" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-surface w-full max-w-sm rounded-[3rem] border border-accent/20 shadow-2xl p-10 flex flex-col items-center text-center" onClick={(e) => e.stopPropagation()}>
             <p className="text-xl font-bold text-ink uppercase tracking-tight font-mono mb-6">{selectedAssetForQr.filial || selectedAssetForQr._unitid}</p>
-            <div className="bg-white p-6 border-2 border-accent rounded-3xl shadow-inner mb-8">
+            <div className="qr-paper p-6 border-2 border-accent rounded-3xl shadow-inner mb-8">
               <QRCodeSVG 
                 value={qrCodeData} 
                 size={280} 
@@ -489,7 +489,7 @@ const Consultation: React.FC<ConsultationProps> = ({
       {/* SELECTION MODAL */}
       {selectionModal.field && (
         <div className="fixed inset-0 z-[700] flex flex-col bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-          <div className="mt-auto bg-white w-full rounded-t-[3rem] shadow-2xl flex flex-col max-h-[85vh] animate-slideUp">
+          <div className="mt-auto bg-surface w-full rounded-t-[3rem] shadow-2xl flex flex-col max-h-[85vh] animate-slideUp">
             <div className="p-8 border-b border-accent/10">
               <div className="flex items-center justify-between mb-6">
                 <h3 className="text-xl font-bold text-ink uppercase tracking-tight">
@@ -510,7 +510,7 @@ const Consultation: React.FC<ConsultationProps> = ({
                   autoFocus
                   value={selectionModal.searchTerm}
                   onChange={(e) => setSelectionModal(prev => ({ ...prev, searchTerm: e.target.value }))}
-                  className="w-full pl-12 pr-4 py-4 bg-accent-soft border border-accent/10 rounded-2xl outline-none focus:border-accent focus:bg-white transition-all text-sm font-bold text-ink"
+                  className="w-full pl-12 pr-4 py-4 bg-accent-soft border border-accent/10 rounded-2xl outline-none focus:border-accent focus:bg-surface transition-all text-sm font-bold text-ink"
                   placeholder="Filtrar lista..."
                 />
               </div>
@@ -540,7 +540,7 @@ const Consultation: React.FC<ConsultationProps> = ({
             <div className="p-8 bg-accent-soft border-t border-accent/10">
               <button 
                 onClick={() => setSelectionModal({ field: null, searchTerm: '' })}
-                className="w-full py-5 bg-white border border-accent/10 text-ink rounded-2xl font-bold uppercase text-[11px] tracking-[0.2em] active:scale-95 transition-all shadow-sm"
+                className="w-full py-5 bg-surface border border-accent/10 text-ink rounded-2xl font-bold uppercase text-[11px] tracking-[0.2em] active:scale-95 transition-all shadow-sm"
               >
                 Cancelar
               </button>

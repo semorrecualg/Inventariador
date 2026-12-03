@@ -64,12 +64,12 @@ export const LoginEmail: React.FC<LoginEmailProps> = ({
       >
         <button
           onClick={onBack}
-          className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors"
+          className="w-10 h-10 rounded-full bg-surface border border-border flex items-center justify-center text-ink-muted hover:bg-bg-main transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div className="text-center flex-1">
-          <div className="text-sm font-semibold text-slate-500 uppercase tracking-wide">Passo 1 de 2</div>
+          <div className="text-sm font-semibold text-ink-muted uppercase tracking-wide">Passo 1 de 2</div>
         </div>
         <div className="w-10" />
       </motion.div>
@@ -81,7 +81,7 @@ export const LoginEmail: React.FC<LoginEmailProps> = ({
         transition={{ duration: 0.5, delay: 0.1 }}
         className="flex justify-center mb-8"
       >
-        <div className="w-16 h-16 bg-white rounded-2xl shadow-md flex items-center justify-center p-1 border border-blue-100">
+        <div className="w-16 h-16 bg-surface rounded-2xl shadow-md flex items-center justify-center p-1 border border-blue-100">
           <img 
             src={appLogo}
             alt="Logo"
@@ -100,8 +100,8 @@ export const LoginEmail: React.FC<LoginEmailProps> = ({
         transition={{ duration: 0.5, delay: 0.2 }}
         className="text-center mb-8"
       >
-        <h2 className="text-3xl font-bold text-slate-900 mb-2">Qual é seu email?</h2>
-        <p className="text-slate-600">Ou seu nome de usuário cadastrado</p>
+        <h2 className="text-3xl font-bold text-ink mb-2">Qual é seu email?</h2>
+        <p className="text-ink-muted">Ou seu nome de usuário cadastrado</p>
       </motion.div>
 
       {/* Form */}
@@ -115,8 +115,8 @@ export const LoginEmail: React.FC<LoginEmailProps> = ({
         {/* Input Group */}
         <div className="mb-8">
           <div
-            className={`relative flex items-center bg-white rounded-2xl border-2 transition-all ${
-              isFocused ? 'border-blue-500 shadow-lg shadow-blue-500/10' : 'border-slate-200'
+            className={`relative flex items-center bg-surface rounded-2xl border-2 transition-all ${
+              isFocused ? 'border-blue-500 shadow-lg shadow-blue-500/10' : 'border-border'
             }`}
           >
             <Mail className={`w-5 h-5 ml-4 transition-colors ${isFocused ? 'text-blue-600' : 'text-slate-400'}`} />
@@ -127,7 +127,7 @@ export const LoginEmail: React.FC<LoginEmailProps> = ({
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
               placeholder="seu.email@exemplo.com"
-              className="flex-1 px-4 py-4 bg-transparent border-0 outline-none text-slate-900 placeholder-slate-400 text-base"
+              className="flex-1 px-4 py-4 bg-transparent border-0 outline-none text-ink placeholder-ink-muted text-base"
             />
           </div>
         </div>
@@ -174,7 +174,7 @@ export const LoginEmail: React.FC<LoginEmailProps> = ({
         transition={{ duration: 0.6, delay: 0.5 }}
         className="text-center mt-8 px-4"
       >
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-muted">
           💡 Dica: Você pode usar seu email ou nome de usuário para acessar
         </p>
       </motion.div>

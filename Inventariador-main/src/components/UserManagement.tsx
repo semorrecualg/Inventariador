@@ -591,7 +591,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn">
       {/* Header */}
-      <div className="pt-12 pb-6 px-6 bg-white border-b border-border flex items-center justify-between sticky top-0 z-10 shadow-sm">
+      <div className="pt-12 pb-6 px-6 bg-surface border-b border-border flex items-center justify-between sticky top-0 z-10 shadow-sm">
         <div className="flex items-center space-x-4">
           <BackButton onClick={onBack} label="Voltar" subLabel="Controle de Acessos" />
         </div>
@@ -633,7 +633,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               <div 
                 key={u.email} 
                 onDoubleClick={() => handleOpenEdit(u)}
-                className="bg-white p-6 rounded-[2.5rem] border border-border shadow-sm flex items-center justify-between group active:scale-[0.98] transition-all cursor-pointer hover:border-accent modern-card"
+                className="bg-surface p-6 rounded-[2.5rem] border border-border shadow-sm flex items-center justify-between group active:scale-[0.98] transition-all cursor-pointer hover:border-accent modern-card"
               >
                 <div className="flex items-center space-x-5 flex-1 min-w-0">
                   <div className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-inner border ${u.isAdmin ? 'bg-warning/10 text-warning border-warning/20' : 'bg-accent-soft text-accent border-accent/10'}`}>
@@ -701,7 +701,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
       {/* Modal de Edição */}
       {isEditModalOpen && selectedUser && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn overflow-y-auto">
-          <div className="bg-white w-full max-w-sm rounded-[3rem] p-8 shadow-2xl relative animate-slideUp my-auto modern-card">
+          <div className="bg-surface w-full max-w-sm rounded-[3rem] p-8 shadow-2xl relative animate-slideUp my-auto modern-card">
             <button onClick={() => setIsEditModalOpen(false)} className="absolute top-6 right-6 p-3 bg-bg-main border border-border rounded-2xl text-ink-muted hover:text-ink transition-all shadow-sm"><X size={20} /></button>
             <div className="text-center mb-8">
               <h3 className="text-2xl font-bold text-ink uppercase tracking-tight">Editar Credenciais</h3>
@@ -716,7 +716,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                     type="text" 
                     readOnly 
                     value={editTenantid} 
-                    className="w-full px-6 py-4 bg-slate-50 rounded-3xl border border-border text-slate-500 font-bold text-sm outline-none cursor-not-allowed" 
+                    className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border text-ink-muted font-bold text-sm outline-none cursor-not-allowed" 
                   />
                   <Lock className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
                 </div>
@@ -737,10 +737,10 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                               prev.includes(unit) ? prev.filter((t: string) => t !== unit) : [...prev, unit]
                             );
                           }}
-                          className={`flex items-center justify-between p-3 rounded-2xl transition-all cursor-pointer group ${isSelected ? 'bg-accent/5 border border-accent/20' : 'hover:bg-white border border-transparent'}`}
+                          className={`flex items-center justify-between p-3 rounded-2xl transition-all cursor-pointer group ${isSelected ? 'bg-accent/5 border border-accent/20' : 'hover:bg-surface border border-transparent'}`}
                         >
                           <div className="flex items-center space-x-3 min-w-0">
-                            <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shrink-0 ${isSelected ? 'bg-accent border-accent text-white shadow-sm' : 'border-border bg-white'}`}>
+                            <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shrink-0 ${isSelected ? 'bg-accent border-accent text-white shadow-sm' : 'border-border bg-surface'}`}>
                               {isSelected && <Check size={14} strokeWidth={4} />}
                             </div>
                             <span className={`text-xs font-bold uppercase tracking-tight truncate ${isSelected ? 'text-accent' : 'text-ink'}`}>{unit}</span>
@@ -771,7 +771,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                       }
                     }}
                     placeholder="Filial fora da lista (ex.: 010103 CICOPAL SP)"
-                    className="flex-1 px-4 py-3 bg-white rounded-2xl border border-border focus:border-accent outline-none font-bold text-[11px] transition-all shadow-sm"
+                    className="flex-1 px-4 py-3 bg-surface rounded-2xl border border-border focus:border-accent outline-none font-bold text-[11px] transition-all shadow-sm"
                   />
                   <button
                     type="button"
@@ -833,7 +833,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                         setEditUsername(parts[0]);
                       }
                     }} 
-                    className="w-full pl-12 pr-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" 
+                    className="w-full pl-12 pr-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" 
                     placeholder="Ex: João Silva" 
                   />
                   <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted/30" size={18} />
@@ -842,7 +842,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] ml-2">Senha (Opcional)</label>
                 <div className="relative">
-                  <input type={showEditPassword ? "text" : "password"} autoComplete="off" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} className="w-full pl-12 pr-14 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" placeholder="Deixe em branco para manter" />
+                  <input type={showEditPassword ? "text" : "password"} autoComplete="off" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} className="w-full pl-12 pr-14 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" placeholder="Deixe em branco para manter" />
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted/30" size={18} />
                   <button 
                     type="button"
@@ -859,14 +859,14 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                   <button 
                     type="button"
                     onClick={() => setEditRole(UserRole.AUDITOR)}
-                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${editRole === UserRole.AUDITOR ? 'bg-white text-accent shadow-sm border border-border' : 'text-ink-muted'}`}
+                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${editRole === UserRole.AUDITOR ? 'bg-surface text-accent shadow-sm border border-border' : 'text-ink-muted'}`}
                   >
                     Auditor
                   </button>
                   <button 
                     type="button"
                     onClick={() => setEditRole(UserRole.USER)}
-                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${editRole === UserRole.USER ? 'bg-white text-slate-700 shadow-sm border border-border' : 'text-ink-muted'}`}
+                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${editRole === UserRole.USER ? 'bg-surface text-ink shadow-sm border border-border' : 'text-ink-muted'}`}
                   >
                     Operador
                   </button>
@@ -899,7 +899,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                     autoComplete="off" 
                     value={editUsername} 
                     onChange={(e) => setEditUsername(e.target.value.toLowerCase())} 
-                    className="w-full pl-12 pr-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" 
+                    className="w-full pl-12 pr-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" 
                     placeholder="EX: glaucio.silva" 
                   />
                   <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted/30" size={18} />
@@ -908,7 +908,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] ml-2">E-mail de Acesso</label>
                 <div className="relative">
-                  <input type="email" required autoComplete="off" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full pl-12 pr-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" />
+                  <input type="email" required autoComplete="off" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="w-full pl-12 pr-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" />
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted/30" size={18} />
                 </div>
               </div>
@@ -941,7 +941,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                     type="button"
                     onClick={handleResetPassword}
                     disabled={isResetting}
-                    className="w-full py-3 bg-white border border-border text-ink-muted rounded-2xl font-bold uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center space-x-3 disabled:opacity-50 mt-4"
+                    className="w-full py-3 bg-surface border border-border text-ink-muted rounded-2xl font-bold uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center space-x-3 disabled:opacity-50 mt-4"
                   >
                     {isResetting ? (
                       <Loader2 size={16} className="animate-spin" />
@@ -960,7 +960,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
       {/* Modal Novo Usuário */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn overflow-y-auto">
-          <div className="bg-white w-full max-w-sm rounded-[3rem] p-8 shadow-2xl relative animate-slideUp my-auto modern-card">
+          <div className="bg-surface w-full max-w-sm rounded-[3rem] p-8 shadow-2xl relative animate-slideUp my-auto modern-card">
             <button onClick={() => { setIsAddModalOpen(false); setNewPasswordConfirm(''); setShowNewPasswordConfirm(false); setQuickLoginMode(currentUser?.role === UserRole.MASTER); }} className="absolute top-6 right-6 p-3 bg-bg-main border border-border rounded-2xl text-ink-muted hover:text-ink transition-all shadow-sm"><X size={20} /></button>
             <div className="text-center mb-8">
               <h3 className="text-2xl font-bold text-ink uppercase tracking-tight">Novo Inventariante</h3>
@@ -977,7 +977,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                     value={newTenantid} 
                     onChange={(e) => setNewTenantid(e.target.value.toUpperCase())}
                     placeholder="EX: CICOPAL"
-                    className={`w-full px-6 py-4 rounded-3xl border border-border font-bold text-sm outline-none transition-all ${(!currentUser?.tenantid) ? 'bg-bg-main focus:border-accent focus:bg-white' : 'bg-slate-50 text-slate-500 cursor-not-allowed'}`} 
+                    className={`w-full px-6 py-4 rounded-3xl border border-border font-bold text-sm outline-none transition-all ${(!currentUser?.tenantid) ? 'bg-bg-main focus:border-accent focus:bg-surface' : 'bg-bg-main text-ink-muted cursor-not-allowed'}`} 
                   />
                   {currentUser?.tenantid && currentUser.tenantid !== '' ? (
                     <Lock className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
@@ -999,7 +999,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                         className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-widest border transition-all active:scale-95 cursor-pointer ${
                           newTenantid.trim().toUpperCase() === contract.tenantid
                             ? 'bg-accent text-white border-accent'
-                            : 'bg-white text-ink-muted border-border'
+                            : 'bg-surface text-ink-muted border-border'
                         }`}
                       >
                         {contract.tenantid}
@@ -1026,10 +1026,10 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                                   prev.includes(unit) ? prev.filter((t: string) => t !== unit) : [...prev, unit]
                                 );
                               }}
-                              className={`flex items-center justify-between p-3 rounded-2xl transition-all cursor-pointer group ${isSelected ? 'bg-accent/5 border border-accent/20' : 'hover:bg-white border border-transparent'}`}
+                              className={`flex items-center justify-between p-3 rounded-2xl transition-all cursor-pointer group ${isSelected ? 'bg-accent/5 border border-accent/20' : 'hover:bg-surface border border-transparent'}`}
                             >
                               <div className="flex items-center space-x-3 min-w-0">
-                                <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shrink-0 ${isSelected ? 'bg-accent border-accent text-white shadow-sm' : 'border-border bg-white'}`}>
+                                <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shrink-0 ${isSelected ? 'bg-accent border-accent text-white shadow-sm' : 'border-border bg-surface'}`}>
                                   {isSelected && <Check size={14} strokeWidth={4} />}
                                 </div>
                                 <span className={`text-xs font-bold uppercase tracking-tight truncate ${isSelected ? 'text-accent' : 'text-ink'}`}>{unit}</span>
@@ -1064,7 +1064,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                       }
                     }}
                     placeholder="Filial fora da lista (ex.: 010103 CICOPAL SP)"
-                    className="flex-1 px-4 py-3 bg-white rounded-2xl border border-border focus:border-accent outline-none font-bold text-[11px] transition-all shadow-sm"
+                    className="flex-1 px-4 py-3 bg-surface rounded-2xl border border-border focus:border-accent outline-none font-bold text-[11px] transition-all shadow-sm"
                   />
                   <button
                     type="button"
@@ -1115,7 +1115,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                       setNewUsername(parts[0]);
                     }
                   }} 
-                  className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" 
+                  className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" 
                 />
               </div>
               <div className="space-y-1.5">
@@ -1127,12 +1127,12 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                   placeholder="EX: glaucio.silva" 
                   value={newUsername} 
                   onChange={(e) => setNewUsername(e.target.value.toLowerCase())} 
-                  className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" 
+                  className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" 
                 />
               </div>
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] ml-2">E-mail de Acesso</label>
-                <input type="email" required autoComplete="off" placeholder="usuario@email.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" />
+                <input type="email" required autoComplete="off" placeholder="usuario@email.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} className="w-full px-6 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" />
               </div>
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] ml-2">Perfil de Acesso</label>
@@ -1140,14 +1140,14 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                   <button 
                     type="button"
                     onClick={() => setNewRole(UserRole.AUDITOR)}
-                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${newRole === UserRole.AUDITOR ? 'bg-white text-accent shadow-sm border border-border' : 'text-ink-muted'}`}
+                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${newRole === UserRole.AUDITOR ? 'bg-surface text-accent shadow-sm border border-border' : 'text-ink-muted'}`}
                   >
                     Auditor
                   </button>
                   <button 
                     type="button"
                     onClick={() => setNewRole(UserRole.USER)}
-                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${newRole === UserRole.USER ? 'bg-white text-slate-700 shadow-sm border border-border' : 'text-ink-muted'}`}
+                    className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${newRole === UserRole.USER ? 'bg-surface text-ink shadow-sm border border-border' : 'text-ink-muted'}`}
                   >
                     Operador
                   </button>
@@ -1174,7 +1174,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] ml-2">Senha</label>
                 <div className="relative">
-                  <input type={showNewPassword ? "text" : "password"} required autoComplete="off" placeholder="••••••••" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full pl-6 pr-14 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" />
+                  <input type={showNewPassword ? "text" : "password"} required autoComplete="off" placeholder="••••••••" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full pl-6 pr-14 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" />
                   <button 
                     type="button"
                     onClick={() => setShowNewPassword(!showNewPassword)}
@@ -1201,7 +1201,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] ml-2">Confirmar Senha</label>
                 <div className="relative">
-                  <input type={showNewPasswordConfirm ? "text" : "password"} required autoComplete="off" placeholder="••••••••" value={newPasswordConfirm} onChange={(e) => setNewPasswordConfirm(e.target.value)} className="w-full pl-6 pr-14 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all shadow-sm" />
+                  <input type={showNewPasswordConfirm ? "text" : "password"} required autoComplete="off" placeholder="••••••••" value={newPasswordConfirm} onChange={(e) => setNewPasswordConfirm(e.target.value)} className="w-full pl-6 pr-14 py-4 bg-bg-main rounded-3xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all shadow-sm" />
                   <button 
                     type="button"
                     onClick={() => setShowNewPasswordConfirm(!showNewPasswordConfirm)}
@@ -1223,7 +1223,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                   className="flex items-center space-x-3 p-3 bg-indigo-50/50 rounded-2xl border border-indigo-100/50 cursor-pointer hover:bg-indigo-50 transition-all" 
                   onClick={() => setQuickLoginMode(!quickLoginMode)}
                 >
-                  <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${quickLoginMode ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-indigo-200 bg-white'}`}>
+                  <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${quickLoginMode ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-indigo-200 bg-surface'}`}>
                     {quickLoginMode && <Check size={12} strokeWidth={4} />}
                   </div>
                   <div className="flex flex-col">
@@ -1237,7 +1237,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
                     className="flex items-center space-x-3 p-3 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 cursor-pointer hover:bg-emerald-50 transition-all" 
                     onClick={() => setProvisionOnCreate(!provisionOnCreate)}
                   >
-                    <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${provisionOnCreate ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-emerald-200 bg-white'}`}>
+                    <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${provisionOnCreate ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-emerald-200 bg-surface'}`}>
                       {provisionOnCreate && <Check size={12} strokeWidth={4} />}
                     </div>
                     <div className="flex flex-col">
@@ -1261,7 +1261,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
         </div>
       )}
 
-      <div className="p-8 bg-white border-t border-border flex flex-col items-center">
+      <div className="p-8 bg-surface border-t border-border flex flex-col items-center">
         <p className="text-[10px] font-bold text-ink-muted/30 uppercase tracking-[0.6em] mb-1">AUDITORIA INTELIGENTE</p>
       </div>
 

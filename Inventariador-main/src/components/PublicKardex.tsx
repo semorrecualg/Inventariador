@@ -39,9 +39,9 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
   const TagIcon = meta.icon;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center p-4 sm:p-8 font-sans animate-fadeIn">
+    <div className="min-h-screen bg-bg-main flex flex-col items-center p-4 sm:p-8 font-sans animate-fadeIn">
       {/* CARD CONTAINER */}
-      <div className="w-full max-w-md bg-white rounded-[2.5rem] shadow-2xl overflow-hidden border border-slate-100 flex flex-col">
+      <div className="w-full max-w-md bg-surface rounded-[2.5rem] shadow-2xl overflow-hidden border border-border flex flex-col">
         
         {/* HEADER - BRANDING & STATUS COLOR */}
         <div className={`${meta.color.bg.replace('/30', '')} p-8 text-white text-center relative overflow-hidden transition-colors duration-500`}>
@@ -63,7 +63,7 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
             <div className={`w-2 h-2 rounded-full ${meta.color.text.replace('text-', 'bg-')} animate-pulse`} />
             <span className={`text-[10px] font-black uppercase tracking-widest ${meta.color.text}`}>{meta.label}</span>
           </div>
-          <h2 className="text-xl font-black text-slate-900 uppercase tracking-tight leading-tight mb-2">
+          <h2 className="text-xl font-black text-ink uppercase tracking-tight leading-tight mb-2">
             {asset.descricaodoativo || 'ITEM SEM DESCRIÇÃO'}
           </h2>
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">
@@ -73,11 +73,11 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
 
         {/* REGRA DE OURO: LEGENDA DA SITUAÇÃO */}
         <div className="px-8 mb-4">
-          <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4">
+          <div className="bg-bg-main border border-border rounded-2xl p-4">
             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center">
               <ShieldCheck size={12} className="mr-1.5 text-accent" /> SITUAÇÃO DO ATIVO
             </p>
-            <p className="text-xs font-bold text-slate-600 leading-relaxed uppercase tracking-tight">
+            <p className="text-xs font-bold text-ink-muted leading-relaxed uppercase tracking-tight">
               {meta.description}
             </p>
           </div>
@@ -85,11 +85,11 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
 
         {/* MAIN STATS */}
         <div className="px-8 py-2 grid grid-cols-2 gap-4">
-          <div className="bg-slate-50 rounded-3xl p-5 border border-slate-100 shadow-inner group transition-all hover:bg-white hover:shadow-md">
+          <div className="bg-bg-main rounded-3xl p-5 border border-border shadow-inner group transition-all hover:bg-surface hover:shadow-md">
             <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-2 group-hover:text-accent">PLAQUETA</p>
-            <p className="text-2xl font-black font-mono text-slate-900 tracking-tighter">{asset.etiqueta || '---'}</p>
+            <p className="text-2xl font-black font-mono text-ink tracking-tighter">{asset.etiqueta || '---'}</p>
           </div>
-          <div className="bg-slate-50 rounded-3xl p-5 border border-slate-100 shadow-inner group transition-all hover:bg-white hover:shadow-md">
+          <div className="bg-bg-main rounded-3xl p-5 border border-border shadow-inner group transition-all hover:bg-surface hover:shadow-md">
             <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-2 group-hover:text-accent">ESTADO</p>
             <div className="flex items-center space-x-2">
               <div className={`w-2 h-2 rounded-full ${isBaixado ? 'bg-red-500 shadow-lg shadow-red-500/50' : 'bg-emerald-500 shadow-lg shadow-emerald-500/50'}`} />
@@ -114,12 +114,12 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
         <div className="px-8 py-4 space-y-6">
           {asset.endereco && (
             <div className="flex items-start space-x-4">
-              <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-slate-100">
+              <div className="w-10 h-10 bg-bg-main rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-border">
                 <MapPin size={18} />
               </div>
               <div>
                 <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Local de Origem (Base)</p>
-                <p className="text-xs font-black text-slate-800 uppercase leading-tight">{asset.endereco}</p>
+                <p className="text-xs font-black text-ink uppercase leading-tight">{asset.endereco}</p>
               </div>
             </div>
           )}
@@ -138,24 +138,24 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
 
           {asset.centrodecusto && (
             <div className="flex items-start space-x-4">
-              <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-slate-100">
+              <div className="w-10 h-10 bg-bg-main rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-border">
                 <Tag size={18} />
               </div>
               <div>
                 <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">CENTRO DE CUSTO</p>
-                <p className="text-xs font-black text-slate-800 uppercase leading-tight">{asset.centrodecusto}</p>
+                <p className="text-xs font-black text-ink uppercase leading-tight">{asset.centrodecusto}</p>
               </div>
             </div>
           )}
 
           {(asset.serial || asset.registro) && (
             <div className="flex items-start space-x-4">
-              <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-slate-100">
+              <div className="w-10 h-10 bg-bg-main rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-border">
                 <Hash size={18} />
               </div>
               <div>
                 <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">SERIAL / REGISTRO</p>
-                <p className="text-xs font-black text-slate-800 uppercase leading-tight">
+                <p className="text-xs font-black text-ink uppercase leading-tight">
                   {asset.serial || '---'} {asset.registro ? `| REG: ${asset.registro}` : ''}
                 </p>
               </div>
@@ -164,23 +164,23 @@ const PublicKardex: React.FC<PublicKardexProps> = ({ asset, onClose, selectedUni
 
           {asset.dataaqusic && (
             <div className="flex items-start space-x-4">
-              <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-slate-100">
+              <div className="w-10 h-10 bg-bg-main rounded-xl flex items-center justify-center text-slate-400 shrink-0 border border-border">
                 <Calendar size={18} />
               </div>
               <div>
                 <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">DATA AQUISIÇÃO</p>
-                <p className="text-xs font-black text-slate-800 uppercase leading-tight">{formatDateBR(asset.dataaqusic)}</p>
+                <p className="text-xs font-black text-ink uppercase leading-tight">{formatDateBR(asset.dataaqusic)}</p>
               </div>
             </div>
           )}
         </div>
 
         {/* AUDIT STATUS FOOTER */}
-        <div className="mt-auto p-8 bg-slate-50 border-t border-slate-100">
+        <div className="mt-auto p-8 bg-bg-main border-t border-border">
           <div className="flex items-center justify-between mb-6">
             <div className="flex flex-col">
               <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">ÚLTIMA AUDITORIA</span>
-              <span className="text-xs font-black text-slate-900 uppercase mt-0.5 flex items-center">
+              <span className="text-xs font-black text-ink uppercase mt-0.5 flex items-center">
                 <Calendar size={12} className="mr-1 text-slate-400" />
                 {asset._dataLeitura ? new Date(asset._dataLeitura).toLocaleDateString('pt-BR') : 'PENDENTE'}
               </span>

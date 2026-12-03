@@ -130,7 +130,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
       <div className="flex-1 overflow-y-auto px-6 py-6 no-scrollbar">
         <div className="max-w-md mx-auto space-y-4">
           {result ? (
-            <div className="bg-white rounded-3xl border border-border shadow-sm p-6 animate-scaleIn">
+            <div className="bg-surface rounded-3xl border border-border shadow-sm p-6 animate-scaleIn">
               <div
                 className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-4 ${
                   result.success ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'
@@ -176,14 +176,14 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
               </button>
               <button
                 onClick={onBack}
-                className="w-full mt-2 py-3.5 bg-white border border-border text-ink rounded-2xl font-black text-xs uppercase tracking-widest active:scale-95 transition-all"
+                className="w-full mt-2 py-3.5 bg-surface border border-border text-ink rounded-2xl font-black text-xs uppercase tracking-widest active:scale-95 transition-all"
               >
                 Concluir
               </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3.5">
-              <div className="bg-white rounded-3xl border border-border shadow-sm p-5">
+              <div className="bg-surface rounded-3xl border border-border shadow-sm p-5">
                 <div className="flex items-center mb-3">
                   <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-3">
                     <Building2 size={16} />
@@ -201,7 +201,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                     type="button"
                     onClick={() => setMode('new')}
                     className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${
-                      mode === 'new' ? 'bg-white text-accent shadow-sm border border-border' : 'text-ink-muted'
+                      mode === 'new' ? 'bg-surface text-accent shadow-sm border border-border' : 'text-ink-muted'
                     }`}
                   >
                     Novo tenantid
@@ -210,7 +210,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                     type="button"
                     onClick={() => setMode('existing')}
                     className={`flex-1 py-2 rounded-xl text-[9px] font-bold uppercase tracking-widest transition-all ${
-                      mode === 'existing' ? 'bg-white text-accent shadow-sm border border-border' : 'text-ink-muted'
+                      mode === 'existing' ? 'bg-surface text-accent shadow-sm border border-border' : 'text-ink-muted'
                     }`}
                   >
                     Contrato existente
@@ -226,7 +226,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                       value={clientName}
                       onChange={(e) => setClientName(e.target.value)}
                       placeholder="Ex.: Cicopal Goiás"
-                      className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                      className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                     />
                     {clientName.trim() && (
                       <p className="text-[9px] font-black text-accent uppercase tracking-widest mt-2 ml-1">
@@ -244,7 +244,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                     <select
                       value={existingTenant}
                       onChange={(e) => setExistingTenant(e.target.value)}
-                      className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                      className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                     >
                       <option value="">Escolha o contrato…</option>
                       {contracts.map((c) => (
@@ -262,7 +262,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                 )}
               </div>
 
-              <div className="bg-white rounded-3xl border border-border shadow-sm p-5 space-y-3">
+              <div className="bg-surface rounded-3xl border border-border shadow-sm p-5 space-y-3">
                 <div className="flex items-center mb-1">
                   <div className="w-8 h-8 bg-indigo-50 text-indigo-600 rounded-lg flex items-center justify-center mr-3">
                     <ShieldCheck size={16} />
@@ -282,7 +282,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                   value={masterEmail}
                   onChange={(e) => setMasterEmail(e.target.value)}
                   placeholder="E-mail do MASTER"
-                  className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                  className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                 />
                 <input
                   type="text"
@@ -291,7 +291,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                   value={masterUsername}
                   onChange={(e) => setMasterUsername(e.target.value.toLowerCase())}
                   placeholder="Username (login)"
-                  className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                  className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                 />
                 <input
                   type="text"
@@ -299,11 +299,11 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                   value={masterName}
                   onChange={(e) => setMasterName(e.target.value)}
                   placeholder="Nome completo (opcional)"
-                  className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                  className="w-full px-4 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                 />
               </div>
 
-              <div className="bg-white rounded-3xl border border-border shadow-sm p-5 space-y-2.5">
+              <div className="bg-surface rounded-3xl border border-border shadow-sm p-5 space-y-2.5">
                 <div className="flex items-center mb-1">
                   <div className="w-8 h-8 bg-amber-50 text-amber-600 rounded-lg flex items-center justify-center mr-3">
                     <KeyRound size={16} />
@@ -324,7 +324,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-4 pr-12 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                    className="w-full px-4 pr-12 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                   />
                   <button
                     type="button"
@@ -348,7 +348,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                                 : score >= 3
                                   ? 'bg-amber-400'
                                   : 'bg-red-400'
-                              : 'bg-slate-200'
+                              : 'bg-border'
                           }`}
                         />
                       ))}
@@ -381,7 +381,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Confirmar senha"
-                    className="w-full px-4 pr-12 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-white outline-none font-bold text-sm transition-all"
+                    className="w-full px-4 pr-12 py-3.5 bg-bg-main rounded-2xl border border-border focus:border-accent focus:bg-surface outline-none font-bold text-sm transition-all"
                   />
                 </div>
                 {confirmPassword && (

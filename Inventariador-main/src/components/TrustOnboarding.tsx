@@ -136,7 +136,7 @@ const TrustOnboarding: React.FC<TrustOnboardingProps> = ({ onAccept, onOpenPriva
             <label className="flex items-start space-x-3 cursor-pointer group">
               <div 
                 onClick={() => setAcceptedTerms(!acceptedTerms)}
-                className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shrink-0 ${acceptedTerms ? 'bg-accent border-accent text-white' : 'border-border bg-white group-hover:border-accent/50'}`}
+                className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shrink-0 ${acceptedTerms ? 'bg-accent border-accent text-white' : 'border-border bg-surface group-hover:border-accent/50'}`}
               >
                 {acceptedTerms && <CheckCircle2 size={16} />}
               </div>
@@ -174,12 +174,12 @@ const TrustOnboarding: React.FC<TrustOnboardingProps> = ({ onAccept, onOpenPriva
               <Info size={16} />
               <span className="text-[10px] font-bold uppercase tracking-widest">Requisitos de Arquivo</span>
             </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
+            <p className="text-[11px] text-ink-muted leading-relaxed">
               Para garantir a integridade da carga, utilize arquivos <strong>Excel (.xls)</strong> com a estrutura de colunas do <strong>Carga Expert</strong>.
             </p>
-            <div className="bg-white p-3 rounded-xl border border-blue-100 shadow-sm">
+            <div className="bg-surface p-3 rounded-xl border border-blue-100 shadow-sm">
               <h4 className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-2">Ordem das Colunas (A-R)</h4>
-              <p className="text-[9px] text-slate-700 leading-tight font-mono">
+              <p className="text-[9px] text-ink leading-tight font-mono">
                 tenantid; filial; status; etiqueta; qt; descricaodoativo; serial; dataaqusic; cnpj; nomefornecedor; notafiscal; endereco; registro; subreg; databaixa; contacontabil; primarykey; centrodecusto; vlraquisic; sn1_recno; sn3_recno
               </p>
             </div>
@@ -212,7 +212,7 @@ const TrustOnboarding: React.FC<TrustOnboardingProps> = ({ onAccept, onOpenPriva
       <motion.div 
         initial={{ opacity: 0, scale: 0.9, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="w-full max-w-md bg-white rounded-[2.5rem] shadow-2xl overflow-hidden relative flex flex-col max-h-[90vh] border border-white/10"
+        className="w-full max-w-md bg-surface rounded-[2.5rem] shadow-2xl overflow-hidden relative flex flex-col max-h-[90vh] border border-white/10"
       >
         {/* Progress Bar */}
         <div className="absolute top-0 left-0 right-0 h-1.5 flex z-20">
@@ -256,7 +256,7 @@ const TrustOnboarding: React.FC<TrustOnboardingProps> = ({ onAccept, onOpenPriva
             {step > 1 && (
               <button
                 onClick={() => setStep(step - 1)}
-                className="px-6 py-4 bg-white border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] active:scale-95 transition-all shadow-sm"
+                className="px-6 py-4 bg-surface border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] active:scale-95 transition-all shadow-sm"
               >
                 Voltar
               </button>

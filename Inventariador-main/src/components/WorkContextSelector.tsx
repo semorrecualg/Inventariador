@@ -522,7 +522,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Header Slim Fixo */}
-      <div className="pt-7 pb-4 px-4 bg-white border-b border-gray-100 flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
+      <div className="pt-7 pb-4 px-4 bg-surface border-b border-border flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
         <div className="flex items-center justify-between w-full h-12">
           <div className="flex-shrink-0 flex items-center">
             <BackButton onClick={onLogout} label="Sair" subLabel="Cancelar" />
@@ -549,7 +549,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                 className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm cursor-pointer ${
                   isSyncing
                     ? 'bg-blue-50 text-blue-500'
-                    : 'bg-white text-accent border border-accent/10 active:scale-95 hover:bg-accent-soft'
+                    : 'bg-surface text-accent border border-accent/10 active:scale-95 hover:bg-accent-soft'
                 }`}
               >
                 {isSyncing ? <RefreshCw size={16} className="animate-spin" /> : <Cloud size={16} />}
@@ -628,7 +628,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                           setManualTenant(contract.tenantid);
                           setSelectedFilial(null);
                         }}
-                        className="w-full bg-white rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm border border-gray-100 active:scale-[0.98] transition-all cursor-pointer"
+                        className="w-full bg-surface rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm border border-border active:scale-[0.98] transition-all cursor-pointer"
                       >
                         <div className="flex items-center space-x-3 min-w-0">
                           <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${identity.style}`}>
@@ -694,7 +694,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                       className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-widest border transition-all active:scale-95 cursor-pointer ${
                         selectedTenant === contract.tenantid
                           ? 'bg-accent text-white border-accent'
-                          : 'bg-white text-ink-muted border-border'
+                          : 'bg-surface text-ink-muted border-border'
                       }`}
                     >
                       {contract.tenantid}
@@ -709,7 +709,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
               <p className="text-[9px] font-bold uppercase tracking-widest text-ink-muted mb-2">
                 Contexto de trabalho
               </p>
-              <div className="w-full bg-white rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm border border-accent/40">
+              <div className="w-full bg-surface rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm border border-accent/40">
                 <div className="flex items-center space-x-3 min-w-0">
                   <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${getTenantIdentity(selectedTenant).style}`}>
                     <Building2 size={18} strokeWidth={2.5} />
@@ -770,7 +770,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                       onClick={() => onSync(selectedTenant, chosenFilial || undefined)}
                       disabled={isSyncing}
                       data-testid="contexto-sync-empty"
-                      className="w-full py-3.5 bg-white border border-accent/20 text-accent rounded-xl font-extrabold uppercase text-[9px] tracking-[0.15em] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                      className="w-full py-3.5 bg-surface border border-accent/20 text-accent rounded-xl font-extrabold uppercase text-[9px] tracking-[0.15em] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                     >
                       <RefreshCw size={15} className={isSyncing ? 'animate-spin' : ''} />
                       Tentar Sincronizar da Nuvem
@@ -843,8 +843,8 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                           }
                         }}
                         aria-pressed={isChosen}
-                        className={`w-full bg-white rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm border transition-all cursor-pointer active:scale-[0.98] ${
-                          isChosen ? 'border-accent ring-1 ring-accent/30' : 'border-gray-100'
+                        className={`w-full bg-surface rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm border transition-all cursor-pointer active:scale-[0.98] ${
+                          isChosen ? 'border-accent ring-1 ring-accent/30' : 'border-border'
                         }`}
                       >
                         <div className="flex items-center space-x-3 min-w-0">
@@ -998,7 +998,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedModule(AppModule.INVENTORY)}
-                  className={`w-full bg-white rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border transition-all cursor-pointer active:scale-[0.98] ${selectedModule === AppModule.INVENTORY ? 'border-accent ring-1 ring-accent/30' : 'border-gray-100'}`}
+                  className={`w-full bg-surface rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border transition-all cursor-pointer active:scale-[0.98] ${selectedModule === AppModule.INVENTORY ? 'border-accent ring-1 ring-accent/30' : 'border-border'}`}
                 >
                   <div className="flex items-center space-x-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center flex-shrink-0">
@@ -1022,10 +1022,10 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedModule(AppModule.ASSET_CONTROL)}
-                    className={`w-full bg-white rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border transition-all cursor-pointer active:scale-[0.98] ${selectedModule === AppModule.ASSET_CONTROL ? 'border-accent ring-1 ring-accent/30' : 'border-gray-100'}`}
+                    className={`w-full bg-surface rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border transition-all cursor-pointer active:scale-[0.98] ${selectedModule === AppModule.ASSET_CONTROL ? 'border-accent ring-1 ring-accent/30' : 'border-border'}`}
                   >
                     <div className="flex items-center space-x-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center flex-shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-accent-soft text-ink-muted flex items-center justify-center flex-shrink-0">
                         <Calculator size={20} strokeWidth={2.5} />
                       </div>
                       <div className="min-w-0 text-left">
@@ -1061,7 +1061,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenAdmin?.(AppScreen.MAIN_MENU, { openPanel: 'ADMIN' })}
-                  className="w-full bg-white rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border border-slate-200 transition-all cursor-pointer active:scale-[0.98]"
+                  className="w-full bg-surface rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border border-border transition-all cursor-pointer active:scale-[0.98]"
                   data-testid="admin-full-panel"
                 >
                   <div className="flex items-center space-x-3 min-w-0">
@@ -1086,7 +1086,7 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
       </div>
 
       {/* Barra inferior: ACESSAR + sair */}
-      <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/95 backdrop-blur-xl border-t border-border z-50 shadow-lg space-y-2">
+      <div className="fixed bottom-0 left-0 right-0 p-4 bg-surface/95 backdrop-blur-xl border-t border-border z-50 shadow-lg space-y-2">
         <button
           type="button"
           disabled={!canProceed}

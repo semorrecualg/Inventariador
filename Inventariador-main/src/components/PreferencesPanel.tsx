@@ -66,7 +66,7 @@ const Switch: React.FC<{
     className={`w-11 h-6 rounded-full relative shrink-0 transition-colors ${checked ? 'bg-success' : 'bg-border'}`}
   >
     <span
-      className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow-sm transition-all ${checked ? 'left-6' : 'left-1'}`}
+      className={`absolute top-1 w-4 h-4 rounded-full bg-surface shadow-sm transition-all ${checked ? 'left-6' : 'left-1'}`}
     />
   </button>
 );

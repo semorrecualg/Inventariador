@@ -1167,7 +1167,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               <Loader2 className="text-blue-500 animate-spin" size={32} />
             </div>
             <h2 className="text-white text-xs font-black uppercase tracking-[0.2em] mb-3">Motor Nativo</h2>
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight leading-relaxed max-w-[240px]">
+            <p className="text-[10px] font-bold text-ink-muted uppercase tracking-tight leading-relaxed max-w-[240px]">
               Carregando Ambiente Cartográfico MapLibre GPU...
             </p>
           </div>
@@ -1273,7 +1273,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                 onClick={() => setHeatmapMode(mode.id as MapHeatmapMode)}
                 className={`px-3 sm:px-4 py-2 rounded-lg text-[9px] font-bold uppercase tracking-widest transition-all flex items-center space-x-2 ${
                   heatmapMode === mode.id 
-                    ? 'bg-white text-[#0F172A] shadow-md scale-[1.02]' 
+                    ? 'bg-surface text-[#0F172A] shadow-md scale-[1.02]' 
                     : 'text-white/40 hover:text-white/70'
                 }`}
               >
@@ -1577,7 +1577,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               
               <button 
                 onClick={() => setShowInfo(false)}
-                className="absolute top-4 right-4 p-1.5 text-slate-600 hover:text-white transition-colors"
+                className="absolute top-4 right-4 p-1.5 text-ink-muted hover:text-white transition-colors"
               >
                 <X size={18} />
               </button>
@@ -1604,13 +1604,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                      heatmapMode === 'DENSITY' ? 'Mapa de Calor (Densidade)' :
                      'Densidade de Ativos'}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-1">Visão Global de Auditoria</p>
+                  <p className="text-xs text-ink-muted mt-1">Visão Global de Auditoria</p>
                 </div>
               </div>
 
               <div className="flex flex-row gap-3 mb-6">
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-1 flex flex-col">
-                  <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">Ativos</span>
+                  <span className="text-[10px] font-medium text-ink-muted uppercase tracking-wider mb-1">Ativos</span>
                   <span className="text-xl font-bold text-white">
                     {heatmapMode === 'ADDRESS'
                       ? resumoDoPerimetro.ativosNoPerimetro
@@ -1618,14 +1618,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   </span>
                 </div>
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-[1.5] flex flex-col">
-                  <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">Valor Total</span>
+                  <span className="text-[10px] font-medium text-ink-muted uppercase tracking-wider mb-1">Valor Total</span>
                   <span className="text-xl font-bold text-[#3B82F6]">
                     {(heatmapMode === 'ADDRESS' ? resumoDoPerimetro.valor : totalValue)
                       .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })}
                   </span>
                 </div>
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-1 flex flex-col">
-                  <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">Locais</span>
+                  <span className="text-[10px] font-medium text-ink-muted uppercase tracking-wider mb-1">Locais</span>
                   <span className="text-xl font-bold text-emerald-400">
                     {heatmapMode === 'ADDRESS' ? resumoDoPerimetro.enderecos : geojsonArea.features.length}
                   </span>
@@ -1646,7 +1646,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               )}
 
               <div className="flex items-center justify-between pt-4 border-t border-slate-800">
-                <p className="text-xs text-slate-500 leading-tight opacity-70 max-w-[70%]">
+                <p className="text-xs text-ink-muted leading-tight opacity-70 max-w-[70%]">
                   {heatmapMode === 'ADDRESS'
                     ? 'Perímetro do endereço: nuvem convexa dos pontos lidos no campo, com folga de 10 m (círculo quando há menos de 3 leituras). O calor mostra a densidade dos ativos inventariados dentro dele.'
                     : heatmapMode === 'VALUE' 

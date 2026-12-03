@@ -138,7 +138,7 @@ const BiometricRegistration: React.FC<BiometricRegistrationProps> = ({
             ) : (
               <div className="relative">
                 <Camera size={64} className="text-accent" />
-                <div className="absolute -bottom-2 -right-2 bg-white p-1.5 rounded-full shadow-md border border-accent/20">
+                <div className="absolute -bottom-2 -right-2 bg-surface p-1.5 rounded-full shadow-md border border-accent/20">
                   <Fingerprint size={24} className="text-accent" />
                 </div>
               </div>
@@ -198,7 +198,7 @@ const BiometricRegistration: React.FC<BiometricRegistrationProps> = ({
             {status === 'error' && (
               <button
                 onClick={handleRegistrationFailureExit}
-                className="w-full py-4 bg-white border border-border text-ink-muted rounded-2xl font-bold uppercase tracking-widest active:scale-95 transition-all"
+                className="w-full py-4 bg-surface border border-border text-ink-muted rounded-2xl font-bold uppercase tracking-widest active:scale-95 transition-all"
               >
                 Continuar sem biometria neste aparelho
               </button>

@@ -89,10 +89,10 @@ export const BufferIndicator: React.FC = () => {
     return (
       <div 
         id="buffer-indicator-container"
-        className="bg-slate-50 border border-slate-100/50 p-4 rounded-2xl flex items-center justify-between transition-all"
+        className="bg-bg-main border border-border/50 p-4 rounded-2xl flex items-center justify-between transition-all"
       >
         <div className="flex items-center space-x-3">
-          <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
+          <div className="w-8 h-8 rounded-xl bg-accent-soft flex items-center justify-center text-slate-400">
             <Database size={16} />
           </div>
           <div>
@@ -100,7 +100,7 @@ export const BufferIndicator: React.FC = () => {
             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Sincronizado & Estável</p>
           </div>
         </div>
-        <span className="text-[9px] font-black font-mono text-slate-400 bg-slate-100 px-2.5 py-1 rounded-full uppercase tracking-wider">
+        <span className="text-[9px] font-black font-mono text-slate-400 bg-accent-soft px-2.5 py-1 rounded-full uppercase tracking-wider">
           OK
           {deviceBattery && ` (${Math.round(deviceBattery.level * 100)}%)`}
         </span>

@@ -160,6 +160,14 @@
     @apply bg-surface border-none rounded-2xl shadow-[0_2px_15px_rgba(0,0,0,0.05)] transition-all;
   }
 
+  /* Papel de leitura óptica (QR): o código precisa de fundo branco e tinta
+     escura para ser lido pela câmara, por isso NÃO segue os tokens do tema —
+     no modo escuro a superfície é azul-escura e o QR deixaria de descodificar. */
+  .qr-paper {
+    background-color: #FFFFFF;
+    color: #0F172A;
+  }
+
   .btn-primary {
     @apply bg-accent text-white rounded-2xl font-bold transition-all active:scale-95 active:opacity-90;
   }

@@ -108,7 +108,7 @@ const Signature: React.FC<SignatureProps> = ({ assets, onBack, onConfirm, unitNa
 
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn">
-      <div className="pt-12 pb-4 px-4 bg-white border-b border-border flex items-center justify-between shadow-sm z-20">
+      <div className="pt-12 pb-4 px-4 bg-surface border-b border-border flex items-center justify-between shadow-sm z-20">
         <BackButton onClick={onBack} label="Voltar" subLabel="Termo de Responsabilidade" />
         <div className="w-10 h-10 bg-accent-soft border border-accent/10 rounded-xl flex items-center justify-center text-accent shadow-sm">
           <ShieldCheck size={20} />
@@ -116,7 +116,7 @@ const Signature: React.FC<SignatureProps> = ({ assets, onBack, onConfirm, unitNa
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6 no-scrollbar pb-24">
-        <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm modern-card">
+        <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm modern-card">
           <div className="flex items-center space-x-3 mb-6">
             <div className="w-10 h-10 bg-accent/10 rounded-2xl flex items-center justify-center text-accent">
               <FileText size={20} />
@@ -159,7 +159,7 @@ const Signature: React.FC<SignatureProps> = ({ assets, onBack, onConfirm, unitNa
               <button 
                 onClick={handleGenerateBook}
                 disabled={isGenerating}
-                className="flex items-center space-x-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-xl font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center space-x-2 px-4 py-2 bg-accent-soft text-ink-muted rounded-xl font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50"
               >
                 {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <BookOpen size={14} />}
                 <span>Gerar Book</span>
@@ -167,14 +167,14 @@ const Signature: React.FC<SignatureProps> = ({ assets, onBack, onConfirm, unitNa
               <button 
                 onClick={handleGenerateKardex}
                 disabled={isGenerating}
-                className="flex items-center space-x-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-xl font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center space-x-2 px-4 py-2 bg-accent-soft text-ink-muted rounded-xl font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50"
               >
                 {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <CreditCard size={14} />}
                 <span>Gerar Kardex</span>
               </button>
               <button 
                 onClick={generatePDF}
-                className="flex items-center space-x-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-xl font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all"
+                className="flex items-center space-x-2 px-4 py-2 bg-accent-soft text-ink-muted rounded-xl font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all"
               >
                 <Download size={14} />
                 <span>Gerar PDF</span>

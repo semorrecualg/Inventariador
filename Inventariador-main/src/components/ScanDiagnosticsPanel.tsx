@@ -100,7 +100,7 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         </div>
         <div className="flex-1">
           <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Diagnóstico de Leitura (Scanner)</h3>
-          <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+          <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
             Últimas 30 tentativas desta sessão, por motivo. Fica no aparelho — nada é enviado.
           </p>
         </div>
@@ -144,7 +144,7 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           <p
             key={CONFIRMATION_PHASES[i]}
             data-testid="scan-diagnostics-confirmation-phase"
-            className="text-[9px] font-mono text-slate-500 break-words"
+            className="text-[9px] font-mono text-ink-muted break-words"
           >
             {linha}
           </p>

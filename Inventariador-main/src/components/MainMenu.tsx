@@ -374,7 +374,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 onNavigate(AppScreen.DATABASE_MANAGER);
               }
             }}
-            className="w-10 h-10 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-slate-500 active:scale-90 transition-all hover:bg-slate-100 mr-1"
+            className="w-10 h-10 bg-bg-main border border-border rounded-xl flex items-center justify-center text-ink-muted active:scale-90 transition-all hover:bg-accent-soft mr-1"
             title="Sair / Database Loader"
           >
             <ChevronLeft size={24} />
@@ -418,14 +418,14 @@ const MainMenu: React.FC<MainMenuProps> = ({
           )}
           <button 
             onClick={() => onNavigate(AppScreen.WORK_CONTEXT_SELECTION)}
-            className="w-10 h-10 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-slate-400 active:scale-90 transition-all hover:bg-slate-100"
+            className="w-10 h-10 bg-bg-main border border-border rounded-xl flex items-center justify-center text-slate-400 active:scale-90 transition-all hover:bg-accent-soft"
             title="Trocar filial / contrato de trabalho"
           >
             <RefreshCw size={20} />
           </button>
           <button 
             onClick={() => onOpenHelp?.()}
-            className="w-10 h-10 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-slate-400 active:scale-90 transition-all"
+            className="w-10 h-10 bg-bg-main border border-border rounded-xl flex items-center justify-center text-slate-400 active:scale-90 transition-all"
           >
             <HelpCircle size={20} />
           </button>
@@ -545,13 +545,13 @@ const MainMenu: React.FC<MainMenuProps> = ({
       </div>
 
       {isAdminMenuOpen && (
-        <div className="fixed inset-0 z-[10000] bg-white/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
+        <div className="fixed inset-0 z-[10000] bg-surface/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
           <div className="fixed top-8 left-6 z-[10001]">
             <BackButton onClick={() => setIsAdminMenuOpen(false)} label="Voltar" />
           </div>
           <div className="w-full max-w-sm space-y-3">
               <div className="text-center mb-6">
-                <div className="w-16 h-16 bg-white rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 border border-accent/10 shadow-lg overflow-hidden p-1">
+                <div className="w-16 h-16 bg-surface rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 border border-accent/10 shadow-lg overflow-hidden p-1">
                   <ShieldCheck className="text-accent" size={32} />
                 </div>
                 <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Painel de Controle</h2>
@@ -562,7 +562,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                   Só na vista completa (admin): cada sítio citado existe no
                   ecrã. Sem botões: só diz o sítio, nunca navega. */}
               {canSeeSeccaoBase(user) && (
-              <div className="bg-white border border-accent/20 rounded-2xl px-4 py-3 shadow-sm text-left">
+              <div className="bg-surface border border-accent/20 rounded-2xl px-4 py-3 shadow-sm text-left">
                 <p className="text-[9px] font-black text-ink uppercase tracking-[0.3em] mb-2">Onde fica cada coisa</p>
                 <ul className="space-y-1.5">
                   <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Gestor de Base</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
@@ -582,7 +582,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               {canSeeSeccaoBase(user) && (<>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Base</p>
               {canOpenGestaoManutencao(user) && (
-              <button onClick={() => abrirPorta('GESTAO_MANUTENCAO', () => setIsDataMenuOpen(true))} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('GESTAO_MANUTENCAO', () => setIsDataMenuOpen(true))} className="w-full flex items-center p-4 bg-surface border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><DatabaseZap size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Gestão e Manutenção</h4>
@@ -592,7 +592,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               )}
               {/* Porta direta e única para o Gestor de Base. */}
               {canOpenGestorBase(user) && (
-              <button onClick={() => abrirPorta('DATABASE_MANAGER', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); })} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('DATABASE_MANAGER', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); })} className="w-full flex items-center p-4 bg-surface border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Database size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">ABRIR O GESTOR DE BASE</h4>
@@ -601,7 +601,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
               )}
               {canOpenFiliais(user) && (
-              <button onClick={() => abrirPorta('UNIT_CONFIGURATOR', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.UNIT_CONFIGURATOR); })} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('UNIT_CONFIGURATOR', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.UNIT_CONFIGURATOR); })} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Filiais</h4>
@@ -610,7 +610,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
               )}
               {canOpenHistoricoCargas(user) && (
-              <button onClick={() => abrirPorta('LOAD_HISTORY', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LOAD_HISTORY); })} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('LOAD_HISTORY', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LOAD_HISTORY); })} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><History size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Histórico de Cargas</h4>
@@ -619,7 +619,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
               )}
               {canOpenLicencas(user) && (
-              <button onClick={() => abrirPorta('LICENSE_PROVISIONING', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LICENSE_PROVISIONING); })} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('LICENSE_PROVISIONING', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.LICENSE_PROVISIONING); })} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Building2 size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Licenças</h4>
@@ -631,7 +631,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
 
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Auditoria e rastreio</p>
               {isAuditor && (
-              <button onClick={() => abrirPorta('AUDITORIA', () => setIsAuditMenuOpen(true))} className="w-full flex items-center p-4 bg-white border border-emerald-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('AUDITORIA', () => setIsAuditMenuOpen(true))} className="w-full flex items-center p-4 bg-surface border border-emerald-100 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><ListChecks size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Auditoria</h4>
@@ -642,7 +642,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
 
               {isAdmin && (<>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Configuração</p>
-              <button onClick={() => abrirPorta('FIELD_CONFIGURATOR', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.FIELD_CONFIGURATOR); })} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('FIELD_CONFIGURATOR', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.FIELD_CONFIGURATOR); })} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Settings size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Configurar Campos</h4>
@@ -650,7 +650,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              <button onClick={() => abrirPorta('QR_CODE_CONFIGURATOR', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.QR_CODE_CONFIGURATOR); })} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('QR_CODE_CONFIGURATOR', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.QR_CODE_CONFIGURATOR); })} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><QrCode size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Configurar QR Code</h4>
@@ -659,7 +659,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
 
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Acessos</p>
-              <button onClick={() => abrirPorta('USER_MANAGEMENT', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.USER_MANAGEMENT); })} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('USER_MANAGEMENT', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.USER_MANAGEMENT); })} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Users size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Acessos</h4>
@@ -669,7 +669,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
 
               {/* Cadastro direto de auditor/usuário — antes vivia na paleta do
                   CONTRATO DE TRABALHO; aqui é a única porta para o formulário. */}
-              <button onClick={() => abrirPorta('NOVO_USUARIO', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.USER_MANAGEMENT, { openAddUser: true }); })} className="w-full flex items-center p-4 bg-white border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => abrirPorta('NOVO_USUARIO', () => { setIsAdminMenuOpen(false); onNavigate(AppScreen.USER_MANAGEMENT, { openAddUser: true }); })} className="w-full flex items-center p-4 bg-surface border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><UserPlus size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Novo Usuário</h4>
@@ -681,7 +681,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               <button 
                 onClick={handleCheckIntegrity}
                 disabled={isCheckingIntegrity}
-                className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm disabled:opacity-50"
+                className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm disabled:opacity-50"
               >
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100">
                   {isCheckingIntegrity ? <RefreshCw size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
@@ -693,7 +693,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
 
               {accessDiagnostic && (
-              <button onClick={() => setIsDiagnosticOpen(true)} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => setIsDiagnosticOpen(true)} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-amber-50 text-amber-600 rounded-lg flex items-center justify-center mr-4 border border-amber-100"><Activity size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Diagnóstico de Acesso</h4>
@@ -702,31 +702,31 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </button>
               )}
 
-              <div className="w-full p-4 bg-bg-main border border-slate-200 rounded-2xl shadow-sm">
+              <div className="w-full p-4 bg-bg-main border border-border rounded-2xl shadow-sm">
                 <div className="flex items-center mb-3">
                   <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Tag size={16} /></div>
                   <div className="flex-1">
-                    <h4 className="text-[13px] font-bold text-slate-900 uppercase tracking-tight">Evidência Fotográfica</h4>
+                    <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Evidência Fotográfica</h4>
                     <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Obrigatoriedade de Foto</p>
                   </div>
                 </div>
                 <div className="space-y-2">
                   <button 
                     onClick={() => onUpdateMandatoryPhotoOnDivergence(!mandatoryPhotoOnDivergence)}
-                    className={`w-full py-3 px-4 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all flex items-center justify-between border ${mandatoryPhotoOnDivergence ? 'bg-accent-soft border-accent/20 text-accent shadow-sm' : 'bg-white border-slate-200 text-slate-500'}`}
+                    className={`w-full py-3 px-4 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all flex items-center justify-between border ${mandatoryPhotoOnDivergence ? 'bg-accent-soft border-accent/20 text-accent shadow-sm' : 'bg-surface border-border text-ink-muted'}`}
                   >
                     <span>Obrigatório em Divergência</span>
-                    <div className={`w-10 h-5 rounded-full relative transition-colors ${mandatoryPhotoOnDivergence ? 'bg-accent' : 'bg-slate-200'}`}>
-                      <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${mandatoryPhotoOnDivergence ? 'left-6' : 'left-1'}`} />
+                    <div className={`w-10 h-5 rounded-full relative transition-colors ${mandatoryPhotoOnDivergence ? 'bg-accent' : 'bg-border'}`}>
+                      <div className={`absolute top-1 w-3 h-3 bg-surface rounded-full transition-all ${mandatoryPhotoOnDivergence ? 'left-6' : 'left-1'}`} />
                     </div>
                   </button>
                   <button 
                     onClick={() => onUpdateMandatoryPhotoOnNewItem(!mandatoryPhotoOnNewItem)}
-                    className={`w-full py-3 px-4 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all flex items-center justify-between border ${mandatoryPhotoOnNewItem ? 'bg-accent-soft border-accent/20 text-accent shadow-sm' : 'bg-white border-slate-200 text-slate-500'}`}
+                    className={`w-full py-3 px-4 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all flex items-center justify-between border ${mandatoryPhotoOnNewItem ? 'bg-accent-soft border-accent/20 text-accent shadow-sm' : 'bg-surface border-border text-ink-muted'}`}
                   >
                     <span>Obrigatório em Novo Item</span>
-                    <div className={`w-10 h-5 rounded-full relative transition-colors ${mandatoryPhotoOnNewItem ? 'bg-accent' : 'bg-slate-200'}`}>
-                      <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${mandatoryPhotoOnNewItem ? 'left-6' : 'left-1'}`} />
+                    <div className={`w-10 h-5 rounded-full relative transition-colors ${mandatoryPhotoOnNewItem ? 'bg-accent' : 'bg-border'}`}>
+                      <div className={`absolute top-1 w-3 h-3 bg-surface rounded-full transition-all ${mandatoryPhotoOnNewItem ? 'left-6' : 'left-1'}`} />
                     </div>
                   </button>
                 </div>
@@ -743,13 +743,13 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
                 
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-indigo-100">
+                  <div className="flex items-center justify-between bg-surface p-3 rounded-xl border border-indigo-100">
                     <span className="text-[10px] font-bold text-indigo-900 uppercase tracking-widest">Habilitar Módulo</span>
                     <button 
                       onClick={() => onUpdateProtheusIntegration(!protheusIntegrationEnabled)}
-                      className={`w-10 h-5 rounded-full relative transition-colors ${protheusIntegrationEnabled ? 'bg-indigo-500' : 'bg-slate-200'}`}
+                      className={`w-10 h-5 rounded-full relative transition-colors ${protheusIntegrationEnabled ? 'bg-indigo-500' : 'bg-border'}`}
                     >
-                      <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${protheusIntegrationEnabled ? 'left-6' : 'left-1'}`}  />
+                      <div className={`absolute top-1 w-3 h-3 bg-surface rounded-full transition-all ${protheusIntegrationEnabled ? 'left-6' : 'left-1'}`}  />
                     </button>
                   </div>
 
@@ -761,12 +761,12 @@ const MainMenu: React.FC<MainMenuProps> = ({
                         value={protheusApiUrl}
                         onChange={(e) => onUpdateProtheusApiUrl(e.target.value)}
                         placeholder="https://api.empresa.com.br"
-                        className="w-full px-3 py-2 bg-white border border-indigo-100 rounded-xl text-[10px] font-bold text-indigo-900 outline-none focus:border-indigo-500 transition-all shadow-sm"
+                        className="w-full px-3 py-2 bg-surface border border-indigo-100 rounded-xl text-[10px] font-bold text-indigo-900 outline-none focus:border-indigo-500 transition-all shadow-sm"
                       />
                     </div>
                   )}
 
-                  <div className="p-2 bg-white/50 border border-indigo-100 rounded-lg">
+                  <div className="p-2 bg-surface/50 border border-indigo-100 rounded-lg">
                     <p className="text-[7px] font-bold text-indigo-600 uppercase leading-relaxed tracking-wide">
                       Atenção: A integração exige o campo <span className="text-indigo-900">Sn1_recno</span> na carga de dados.
                     </p>
@@ -788,13 +788,13 @@ const MainMenu: React.FC<MainMenuProps> = ({
       )}
 
       {isAuditMenuOpen && (
-        <div className="fixed inset-0 z-[10000] bg-white/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
+        <div className="fixed inset-0 z-[10000] bg-surface/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
           <div className="fixed top-8 left-6 z-[10001]">
             <BackButton onClick={() => setIsAuditMenuOpen(false)} label="Voltar" />
           </div>
           <div className="w-full max-w-sm space-y-3">
               <div className="text-center mb-6">
-                <div className="w-16 h-16 bg-white rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 border border-emerald-100 shadow-lg overflow-hidden p-1">
+                <div className="w-16 h-16 bg-surface rounded-[1.5rem] flex items-center justify-center mx-auto mb-4 border border-emerald-100 shadow-lg overflow-hidden p-1">
                   <ListChecks className="text-emerald-600" size={32} />
                 </div>
                 <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Auditoria e Concordância</h2>
@@ -802,7 +802,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               </div>
             
             <div className="space-y-2.5 max-h-[65vh] overflow-y-auto no-scrollbar pr-1">
-              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.ACCOUNT_RECONCILIATION); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.ACCOUNT_RECONCILIATION); }} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><ListChecks size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Conciliação Contábil</h4>
@@ -810,7 +810,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.IMPAIRMENT_REPORT); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.IMPAIRMENT_REPORT); }} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><ShieldAlert size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Recuperabilidade</h4>
@@ -818,7 +818,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.AUDIT_LOGS); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.AUDIT_LOGS); }} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><FolderOpen size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Trilha de Auditoria</h4>
@@ -826,7 +826,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.SOFT_DELETE_REPORT); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.SOFT_DELETE_REPORT); }} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><Trash2 size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Desmobilizados</h4>
@@ -834,7 +834,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.GLOBAL_PERFORMANCE); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.GLOBAL_PERFORMANCE); }} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><Activity size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Performance Global</h4>
@@ -842,7 +842,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.SIGNATURE); }} className="w-full flex items-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
+              <button onClick={() => { setIsAuditMenuOpen(false); onNavigate(AppScreen.SIGNATURE); }} className="w-full flex items-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center mr-4 border border-emerald-100"><PenTool size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">Assinatura Digital</h4>
@@ -1245,7 +1245,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                       <span>Simular GPS (Desktop)</span>
                     </div>
                     <div className={`w-10 h-5 rounded-full relative transition-colors ${isGpsBypassed ? 'bg-blue-500' : 'bg-slate-700'}`}>
-                      <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${isGpsBypassed ? 'left-6' : 'left-1'}`} />
+                      <div className={`absolute top-1 w-3 h-3 bg-surface rounded-full transition-all ${isGpsBypassed ? 'left-6' : 'left-1'}`} />
                     </div>
                   </button>
                   
@@ -1308,12 +1308,12 @@ const MainMenu: React.FC<MainMenuProps> = ({
 
           <div className="flex-1 overflow-y-auto p-6 bg-bg-main no-scrollbar">
             <div className="max-w-md mx-auto space-y-6">
-              <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
+              <div className="bg-surface border border-border p-6 rounded-2xl shadow-sm">
                 <div className="flex items-center space-x-3 mb-4 text-blue-600">
                   <ShieldAlert size={20} />
                   <h3 className="text-sm font-black uppercase tracking-tight">Configuração de Saneamento</h3>
                 </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed mb-6">
+                <p className="text-[11px] text-ink-muted leading-relaxed mb-6">
                   Insira as contas contábeis que devem ser <strong>IGNORADAS</strong> durante a carga de dados (Carga Expert) caso o status do item seja <strong>BAIXADO</strong>. Separe as contas por vírgula.
                 </p>
                 
@@ -1323,7 +1323,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                     value={tempExcludedAccounts}
                     onChange={(e) => setTempExcludedAccounts(e.target.value)}
                     placeholder="Digite as contas separadas por vírgula..."
-                    className="w-full h-32 p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all outline-none resize-none"
+                    className="w-full h-32 p-4 bg-bg-main border border-border rounded-xl text-xs font-mono focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all outline-none resize-none"
                   />
                 </div>
               </div>
@@ -1402,14 +1402,14 @@ const MainMenu: React.FC<MainMenuProps> = ({
                     className={`w-full flex items-center justify-between p-4 rounded-2xl border transition-all ${
                       selectedToClear.includes(unit.name)
                         ? 'bg-red-50 border-red-200 shadow-sm'
-                        : 'bg-white border-border'
+                        : 'bg-surface border-border'
                     }`}
                   >
                     <div className="flex items-center space-x-3">
                       <div className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all ${
                         selectedToClear.includes(unit.name)
                           ? 'bg-red-500 border-red-500 text-white'
-                          : 'bg-white border-slate-300'
+                          : 'bg-surface border-slate-300'
                       }`}>
                         {selectedToClear.includes(unit.name) && <ListChecks size={12} />}
                       </div>
@@ -1432,7 +1432,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
             </div>
           </div>
 
-          <div className="p-6 bg-white border-t border-border">
+          <div className="p-6 bg-surface border-t border-border">
             <button
               disabled={selectedToClear.length === 0}
               onClick={() => {
@@ -1451,7 +1451,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       )}
       {isDocModalOpen && (
-        <div className="fixed inset-0 z-[20000] bg-white flex flex-col animate-slideUp">
+        <div className="fixed inset-0 z-[20000] bg-surface flex flex-col animate-slideUp">
           <div className="px-6 pt-12 pb-6 bg-emerald-500 text-white flex items-center justify-between shadow-lg">
             <div className="flex items-center space-x-4">
               <BackButton onClick={() => setIsDocModalOpen(false)} label="Voltar" />
@@ -1464,7 +1464,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
           
           <div className="flex-1 overflow-y-auto p-6 md:p-10 bg-bg-main no-scrollbar">
             <div className="max-w-3xl mx-auto prose prose-slate prose-sm prose-emerald">
-              <div className="bg-white border border-border rounded-3xl p-6 md:p-10 shadow-sm mb-10 markdown-body">
+              <div className="bg-surface border border-border rounded-3xl p-6 md:p-10 shadow-sm mb-10 markdown-body">
                 <ReactMarkdown>
                   {`# Documentação Técnica e Operacional - Inventariador GBR ${APP_VERSION_LABEL}
 
@@ -1561,7 +1561,7 @@ O sistema possui um módulo dedicado para comunicação com o ERP TOTVS Protheus
             </div>
           </div>
           
-          <div className="p-6 bg-white border-t border-border flex items-center justify-center">
+          <div className="p-6 bg-surface border-t border-border flex items-center justify-center">
             <button 
               onClick={() => setIsDocModalOpen(false)}
               className="w-full max-w-sm py-4 bg-emerald-500 text-white rounded-2xl font-black uppercase text-[11px] tracking-[0.2em] shadow-lg active:scale-95 transition-all"

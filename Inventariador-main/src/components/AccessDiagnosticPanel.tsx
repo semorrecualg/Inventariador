@@ -47,7 +47,7 @@ const AccessDiagnosticPanel: React.FC<AccessDiagnosticPanelProps> = ({ diagnosti
   };
 
   return (
-    <div className="fixed inset-0 z-[10002] bg-white/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-24 pb-12 animate-fadeIn no-scrollbar">
+    <div className="fixed inset-0 z-[10002] bg-surface/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-24 pb-12 animate-fadeIn no-scrollbar">
       <div className="w-full max-w-md space-y-4">
         <div className="text-center">
           <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Diagnóstico de Acesso</h2>
@@ -56,7 +56,7 @@ const AccessDiagnosticPanel: React.FC<AccessDiagnosticPanelProps> = ({ diagnosti
           </p>
         </div>
 
-        <div className="bg-white border border-border rounded-2xl shadow-sm divide-y divide-border">
+        <div className="bg-surface border border-border rounded-2xl shadow-sm divide-y divide-border">
           {diagnostic.linhas.map((linha) => (
             <div key={linha.rotulo} className="flex items-start justify-between gap-4 p-3">
               <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest pt-0.5">
@@ -84,7 +84,7 @@ const AccessDiagnosticPanel: React.FC<AccessDiagnosticPanelProps> = ({ diagnosti
 
           <button
             onClick={onClose}
-            className="w-full flex items-center justify-center p-4 bg-white border border-border rounded-2xl active:scale-[0.98] transition-all font-bold text-[11px] text-ink-muted uppercase tracking-widest shadow-sm"
+            className="w-full flex items-center justify-center p-4 bg-surface border border-border rounded-2xl active:scale-[0.98] transition-all font-bold text-[11px] text-ink-muted uppercase tracking-widest shadow-sm"
           >
             <X size={16} className="mr-2" />
             Fechar

@@ -57,23 +57,23 @@ const Modal: React.FC<ModalProps> = ({
       case 'security':
         return 'bg-blue-50 border-blue-100';
       default:
-        return 'bg-slate-50 border-slate-100';
+        return 'bg-bg-main border-border';
     }
   };
 
   return (
     <div className="fixed inset-0 z-[20000] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-sm bg-white rounded-[2.5rem] overflow-hidden shadow-2xl animate-scaleIn border border-slate-200">
+      <div className="w-full max-w-sm bg-surface rounded-[2.5rem] overflow-hidden shadow-2xl animate-scaleIn border border-border">
         <div className={`p-8 flex flex-col items-center text-center ${getHeaderColor()} border-b`}>
-          <div className="mb-4 p-4 bg-white rounded-2xl shadow-sm">
+          <div className="mb-4 p-4 bg-surface rounded-2xl shadow-sm">
             {getIcon()}
           </div>
-          <h3 className="text-xl font-bold text-slate-900 uppercase tracking-tight">{title}</h3>
+          <h3 className="text-xl font-bold text-ink uppercase tracking-tight">{title}</h3>
         </div>
         
         <div className="p-8">
           {message && (
-            <p className="text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
+            <p className="text-ink-muted font-medium leading-relaxed whitespace-pre-wrap">
               {message}
             </p>
           )}
@@ -94,7 +94,7 @@ const Modal: React.FC<ModalProps> = ({
                 </button>
                 <button
                   onClick={onClose}
-                  className="w-full py-4 bg-slate-100 text-slate-500 rounded-2xl font-bold uppercase tracking-widest text-xs active:scale-[0.98] transition-all"
+                  className="w-full py-4 bg-accent-soft text-ink-muted rounded-2xl font-bold uppercase tracking-widest text-xs active:scale-[0.98] transition-all"
                 >
                   {cancelText}
                 </button>
