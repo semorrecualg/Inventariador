@@ -64,8 +64,9 @@ export const rascunhoDaInclusaoManual = (
  * o que a mensagem «o primeiro registro foi mantido» prometia evitar.
  *
  * A regra é deliberadamente estreita: plaquetas repetidas com itens distintos
- * (lote de cadeiras, por exemplo) continuam a criar registos separados. Só o
- * mesmo conteúdo na mesma etiqueta/unidade é barrado.
+ * (lote de cadeiras, por exemplo) continuam a criar registos separados. Uma
+ * série diferente identifica outro bem mesmo com a descrição igual; só a
+ * mesma série (ou, sem série, a mesma descrição) é barrada.
  */
 export const duplicadoDaInclusaoManual = (
   assets: Asset[] | null | undefined,
@@ -86,7 +87,10 @@ export const duplicadoDaInclusaoManual = (
       String(a.id ?? '') !== exceptoId &&
       unitKey(a) === unidade &&
       !a._is_deleted &&
-      ((!!serial && normalizeKey(a.serial) === serial) ||
-        (!!descricao && normalizeKey(a.descricaodoativo) === descricao))
+      // Com série, a série manda: a mesma descrição com série diferente é
+      // outro bem do lote. Sem série, a descrição é a única identidade.
+      (serial
+        ? normalizeKey(a.serial) === serial
+        : !!descricao && normalizeKey(a.descricaodoativo) === descricao)
   );
 };

@@ -104,6 +104,19 @@ describe('duplicadoDaInclusaoManual — o mesmo bem não entra duas vezes', () =
     })).toBeUndefined();
   });
 
+  it('deixa passar o lote de itens iguais com séries diferentes', () => {
+    const primeiraCadeira = ativo({
+      id: 'PRIMEIRA',
+      descricaodoativo: 'CADEIRA GIRATÓRIA',
+      serial: 'SN-123'
+    });
+    expect(duplicadoDaInclusaoManual([primeiraCadeira], {
+      ...alvo,
+      descricao: 'CADEIRA GIRATÓRIA',
+      serial: 'SN-456'
+    })).toBeUndefined();
+  });
+
   it('não compara outra unidade, o próprio registo em edição nem apagados', () => {
     const outraUnidade = ativo({ id: 'UNIDADE', filial: '020202', descricaodoativo: 'CADEIRA' });
     const emEdicao = ativo({ id: 'A1', descricaodoativo: 'CADEIRA' });
