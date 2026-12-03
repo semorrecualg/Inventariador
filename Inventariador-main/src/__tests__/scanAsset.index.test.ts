@@ -96,6 +96,42 @@ describe('localDb.assets.scanAsset — leitura indexada da etiqueta', () => {
     expect(found?.primarykey).toBe('PK-001');
   });
 
+  it('encontra a filial com `_` mesmo quando o contexto foi digitado com `_`', async () => {
+    await db.ativos.put(seedAsset({ primarykey: 'PK-001', etiqueta: 'ABC-123', filial: '010101_CICOPAL_GO' }));
+
+    // O contexto foi digitado com `_`; antes do `unitSpellings` normalizado,
+    // só as grafias de caixa (`010101_CICOPAL_GO` e `010101_CICOPAL_GO`.toUpperCase())
+    // eram passadas nas consultas indexadas — mas o índice da base guarda a
+    // grafia _com_ o `_` e os índices `[etiqueta+filial]`/`[etiqueta+_unitid]`
+    // carimbam a filial tal como foi gravada. Com a normalização, essa mesma
+    // filial (caixas diferentes, `_` nas pontas) entra no `unitSpellings` e
+    // casa no índice.
+    const found = await localDb.assets.scanAsset('ABC-123', '010101_CICOPAL_GO');
+    expect(found?.primarykey).toBe('PK-001');
+  });
+
+  it('encontra a filial acentuada e com separador `-` escrita pelo contexto', async () => {
+    await db.ativos.put(seedAsset({ primarykey: 'PK-001', etiqueta: 'ABC-123', filial: '010101_CICOPAL_GO' }));
+
+    // O normalizador partiu a unidade em separadores; o que a base guarda é
+    // `010101_CICOPAL_GO` e o contexto foi digitado de outra forma — com `-`
+    // e acento. Antes, só as grafias de caixa não casavam; agora o
+    // `unitSpellings` inclui a versão normalizada, que o índice carimba.
+    const found = await localDb.assets.scanAsset('ABC-123', '010101-CICÓPAL-GO');
+    expect(found?.primarykey).toBe('PK-001');
+  });
+
+  it('a mesma filial não casa quando nenhuma das grafias do contexto bate no índice', async () => {
+    await db.ativos.put(seedAsset({ primarykey: 'PK-001', etiqueta: 'ABC-123', filial: '010101_CICOPAL_GO' }));
+
+    // O contexto foi digitado de outra filial — `OUTRA-U`; nenhuma das grafias
+    // do `unitSpellings` casa com a grafia indexada (`010101_CICOPAL_GO`),
+    // e a consulta só pode encontrar pelo `etiqueta` sozinho (etapa 3) ou
+    // pela varredura (etapa 4). E o `pick` aplica `sameUnit`, que filtra.
+    const found = await localDb.assets.scanAsset('ABC-123', 'OUTRA-U');
+    expect(found).toBeNull();
+  });
+
   it('encontra pelo índice `primarykey` quando o código é a chave de origem', async () => {
     await db.ativos.put(seedAsset({ primarykey: 'PK-9F2A', etiqueta: 'ABC-123', filial: 'FILIAL-X' }));
 
