@@ -52,7 +52,20 @@
   --ink-muted: #64748B;
 }
 
+/* Tailwind v4: as utilities (`bg-bg-main`, `bg-surface`, `text-ink`,
+   `border-border`…) saem do bloco `@theme`, ou seja, das variáveis
+   `--color-*`. Só trocar `--accent`/`--bg-main`/`--ink` não muda nada no ecrã;
+   cada tema tem de redefinir também os tokens `--color-*`. */
 .theme-supabase {
+  --color-accent: #10B981;
+  --color-accent-soft: #ECFDF5;
+  --color-bg-main: #F8FAFC;
+  --color-ink: #1E293B;
+  --color-ink-muted: #64748B;
+  --color-surface: #FFFFFF;
+  --color-border: #E2E8F0;
+
+  /* Tokens antigos (v3) mantidos para o CSS que ainda os lê directamente. */
   --accent: #10B981;
   --accent-soft: #ECFDF5;
   --bg-main: #F8FAFC;
@@ -61,6 +74,14 @@
 }
 
 .theme-protheus {
+  --color-accent: #6366F1;
+  --color-accent-soft: #EEF2FF;
+  --color-bg-main: #F8FAFC;
+  --color-ink: #1E293B;
+  --color-ink-muted: #64748B;
+  --color-surface: #FFFFFF;
+  --color-border: #E2E8F0;
+
   --accent: #6366F1;
   --accent-soft: #EEF2FF;
   --bg-main: #F8FAFC;
@@ -69,6 +90,14 @@
 }
 
 .theme-internal {
+  --color-accent: #2563EB;
+  --color-accent-soft: #F1F5F9;
+  --color-bg-main: #F8FAFC;
+  --color-ink: #1E293B;
+  --color-ink-muted: #64748B;
+  --color-surface: #FFFFFF;
+  --color-border: #E2E8F0;
+
   --accent: #2563EB;
   --accent-soft: #F1F5F9;
   --bg-main: #F8FAFC;
