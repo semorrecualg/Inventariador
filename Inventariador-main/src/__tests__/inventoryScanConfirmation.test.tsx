@@ -193,4 +193,32 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       expect(confirmationPhaseMedian(phase), `mediana da fase: ${phase}`).not.toBeNull();
     }
   });
+
+  it('não grava segunda inclusão quando o registo só existe no Dexie', async () => {
+    const dexieOnly = {
+      ...baseAsset,
+      id: 'AT-2',
+      primarykey: 'AT-2',
+      etiqueta: 'DEXONLY',
+      descricaodoativo: 'CADEIRA DO BANCO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([dexieOnly as never]);
+
+    const { onUpdateAsset } = renderInventory();
+
+    // Busca um código que não veio em `allAssets` e abre a inclusão manual.
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXONLY' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXONLY')).toHaveLength(2);
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // A guarda consultou o Dexie, encontrou o registo e barrou o segundo.
+    expect(await screen.findByText('Item já Cadastrado')).toBeTruthy();
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+    const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXONLY');
+    expect(registros).toHaveLength(1);
+    expect(String(registros[0].id)).toBe('AT-2');
+  });
 });

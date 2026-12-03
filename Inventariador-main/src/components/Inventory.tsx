@@ -1482,7 +1482,7 @@ const Inventory: React.FC<InventoryProps> = ({
     // A ETIQUETA É ÚNICA POR UNIDADE: se já existe o mesmo código na mesma
     // unidade, não entra um segundo — a mensagem «o primeiro registro foi
     // mantido» tem de ser verdade. Antes o segundo era gravado.
-    const existente = rascunho
+    let existente = rascunho
       ? undefined
       : duplicadoDaInclusaoManual(allAssets, {
           etiqueta,
@@ -1490,6 +1490,19 @@ const Inventory: React.FC<InventoryProps> = ({
           endereco: selectedLocation,
           exceptoId: manualAsset.id,
         });
+
+    // A lista em memória pode estar desactualizada (sync, filtro ou consulta
+    // aberta antes de outro registo chegar). A base local é a fonte que a
+    // leitura usa: sem esta consulta, a etiqueta ainda duplicava quando só o
+    // Dexie tinha o registo.
+    if (!existente && !rascunho && etiqueta && selectedUnit) {
+      const noBanco = await localDb.assets.scanAsset(etiqueta, selectedUnit);
+      const idBanco = String(noBanco?.id ?? noBanco?.primarykey ?? '');
+      if (noBanco && idBanco !== String(manualAsset.id ?? '')) {
+        existente = noBanco;
+      }
+    }
+
     if (existente) {
       setDuplicateAsset(existente);
       setIsManualEntryOpen(false);
