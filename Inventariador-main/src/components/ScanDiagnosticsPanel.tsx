@@ -9,6 +9,11 @@ import React, { useCallback, useState } from 'react';
 import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
   cameraRescanCount,
+  confirmationLatencyMedian,
+  confirmationLatencySamples,
+  confirmationPhaseMedian,
+  confirmationPhaseSamples,
+  CONFIRMATION_PHASES,
   manualCameraRetryCount,
   NO_REGION_REARM_THRESHOLD,
   noRegionRearmCount,
@@ -21,6 +26,8 @@ import {
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
   formatCameraStartLine,
+  formatConfirmationLatency,
+  formatConfirmationPhase,
   formatReadLatency,
   formatScanDiagnosticsReport,
   formatThermalBudget,
@@ -42,6 +49,10 @@ const lerDiagnostico = () => ({
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
+  confirmacao: formatConfirmationLatency(confirmationLatencySamples(), confirmationLatencyMedian()),
+  fases: CONFIRMATION_PHASES.map(phase =>
+    formatConfirmationPhase(phase, confirmationPhaseSamples(phase), confirmationPhaseMedian(phase))
+  ),
   termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian())
 });
 
@@ -119,6 +130,26 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-latency" className="text-[9px] font-mono text-slate-400 break-words">
         {state.latencia}
       </p>
+
+      {/* Captura 2b — quanto tempo passa entre a descodificação e a confirmação
+          da gravação. É este número que mede o ganho dos índices da v13. */}
+      <p id="scan-diagnostics-confirmation" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.confirmacao}
+      </p>
+
+      {/* Captura 2c — onde o tempo de confirmação é gasto: leitura, gravação,
+          auditoria e callback. É este desdobramento que diz o que optimizar. */}
+      <div id="scan-diagnostics-confirmation-phases" className="space-y-0.5">
+        {state.fases.map((linha, i) => (
+          <p
+            key={CONFIRMATION_PHASES[i]}
+            data-testid="scan-diagnostics-confirmation-phase"
+            className="text-[9px] font-mono text-slate-500 break-words"
+          >
+            {linha}
+          </p>
+        ))}
+      </div>
 
       {/* Captura 7a — o orçamento térmico: quanto tempo de leitor até aos
           48 °C. É este número que decide o degrau de fps (7b); até haver

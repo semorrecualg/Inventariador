@@ -7,6 +7,7 @@ import { pickAssetAddress } from '../utils/assetAddress';
 import { reporPontoMaisRecente } from '../utils/assetGps';
 import { isConferido, type MarcaDeConferencia } from '../utils/conferencia';
 import { normalizeFlag } from '../utils/normalize';
+import { normalizeKey } from '../utils/schema';
 import { Asset, UnitConfig, AuditLogEntry, User, InventoryCampaign, CampaignStatus } from '../types';
 import localforage from 'localforage';
 import { Capacitor } from '@capacitor/core';
@@ -74,13 +75,14 @@ export const matchesAddressSearch = (address: unknown, term: unknown): boolean =
 /**
  * Chave de UNIDADE para comparar filiais: caixa, acentos, espaços e os
  * separadores `_`/`-` não distinguem a mesma filial (`010101_CICOPAL_GO` ≡
- * `010101 CICOPAL GO`). Mesma tolerância da lista do inventário (`normalizeKey`).
+ * `010101 CICOPAL GO`).
+ *
+ * Delega na regra única da lista do inventário (`normalizeKey`): antes eram
+ * duas cópias e `_010101_` virava `"010101"` aqui e `" 010101"` lá (trim antes
+ * da troca dos separadores), pelo que a mesma unidade não casava entre a base
+ * local e a lista. Uma só implementação impede que voltem a divergir.
  */
-export const normalizeUnitMatchKey = (value: unknown): string =>
-  normalizeAddressSearch(value)
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+export const normalizeUnitMatchKey = (value: unknown): string => normalizeKey(value);
 
 // O contrato efectivo vive em `utils/tenantAtual` para o `sqliteService` o
 // poder usar (o evento da trilha carimba o contrato NO NASCIMENTO, não no

@@ -53,3 +53,31 @@ export const rascunhoDaInclusaoManual = (
       !a._is_deleted
   );
 };
+
+/**
+ * A ETIQUETA É ÚNICA POR UNIDADE
+ * ============================================================================
+ * O rascunho em branco é completado, mas qualquer outro registo com a MESMA
+ * etiqueta na MESMA unidade já é o mesmo código de inventário. Não se cria um
+ * segundo, mesmo que a descrição e a série sejam diferentes: a chave é
+ * etiqueta + unidade, não o conteúdo. Sem esta guarda, a inclusão manual criava
+ * um segundo registro — exactamente o que a mensagem «o primeiro registro foi
+ * mantido» prometia evitar.
+ */
+export const duplicadoDaInclusaoManual = (
+  assets: Asset[] | null | undefined,
+  alvo: AlvoDaInclusaoManual
+): Asset | undefined => {
+  const etiqueta = plaquetaKey({ etiqueta: String(alvo.etiqueta ?? '') });
+  const unidade = unitKey({ filial: String(alvo.unidade ?? '') });
+  if (!etiqueta || !unidade || !Array.isArray(assets)) return undefined;
+
+  const exceptoId = String(alvo.exceptoId ?? '');
+  return assets.find(
+    (a) =>
+      plaquetaKey(a) === etiqueta &&
+      String(a.id ?? '') !== exceptoId &&
+      unitKey(a) === unidade &&
+      !a._is_deleted
+  );
+};

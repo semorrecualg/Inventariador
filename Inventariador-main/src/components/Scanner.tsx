@@ -23,6 +23,9 @@ import {
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordCameraRescan,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
+  discardConfirmationMeasure,
   recordManualCameraRetry,
   recordReadLatency,
   recordScanAttempt,
@@ -37,7 +40,10 @@ interface ScannerProps {
    * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
    * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
    * que falta é a superfície que o consumidor abre por cima do leitor.
-   * Qualquer outro valor conta como gravado.
+   * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
+   * amostras do tempo total e das fases (capturas 2b/2c), para as duas
+   * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
+   * «gravado» mantém o feedback dele, mas não entra nessas amostras.
    */
   onScan: (result: string) => void | boolean | Promise<void | boolean>;
   onClose: () => void;
@@ -710,6 +716,11 @@ const Scanner: React.FC<ScannerProps> = ({
           && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
         if (isRepeat) return;
         lastReadRef.current = { text: decodedText, at: now };
+        // Captura 2b/2c — a medição abre na descodificação e só é fechada
+        // quando o consumidor confirmar a gravação com `true`. As fases que o
+        // `handleScan` marcar ficam em buffer até lá: total e fases têm o
+        // mesmo n, mesmo quando a leitura é descartada ou recusada.
+        beginConfirmationMeasure(Date.now());
         isHandlingScanRef.current = true;
         // A9b — leitura confirmada prova que há recorte: a série sem recorte
         // terminou e uma próxima pode voltar a rearmar.
@@ -740,7 +751,18 @@ const Scanner: React.FC<ScannerProps> = ({
             // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
             // sobre um registo que não entrou na base — a mesma mentira que o
             // cartão de aviso existe para evitar.
+            discardConfirmationMeasure();
             return;
+          }
+
+          // Captura 2b/2c — só `true` é gravação confirmada. Um consumidor que
+          // resolva sem o dizer (leitura sem gravação, ex.: consulta ou
+          // rotulagem) mantém o feedback dele, mas não entra nas amostras: o
+          // total e as fases ficam com o mesmo n.
+          if (desfecho === true) {
+            commitConfirmationMeasure(Date.now());
+          } else {
+            discardConfirmationMeasure();
           }
 
           // FEEDBACK CONFIRMADO PELO BANCO
@@ -755,6 +777,7 @@ const Scanner: React.FC<ScannerProps> = ({
           }, 150);
         } catch (err) {
           logger.error(">>> [SCAN] Falha na persistência pós-scan:", err);
+          discardConfirmationMeasure();
           if (!isMounted.current) return;
           // O código foi descodificado mas o banco recusou a gravação. Um
           // "Lido!" verde aqui faria o operador seguir para o próximo item com

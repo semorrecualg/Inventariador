@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
 import Scanner from './Scanner';
-import { resetScanDiagnostics } from '../utils/scanDiagnostics';
+import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
@@ -32,8 +32,8 @@ import { isConferido, marcarConferido } from '../utils/conferencia';
 import { canonicalKey } from '../utils/normalize';
 import { formatDateBR, formatCurrency, formatEtiqueta } from '../utils/formatUtils';
 import { findSerialDuplicates } from '../utils/assetDuplicates';
-import { rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
-import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey } from '../utils/etiquetaGroup';
+import { duplicadoDaInclusaoManual, rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
+import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey, plaquetaKey, unitKey } from '../utils/etiquetaGroup';
 import {
   buildCopyForNewItem,
   getDeviceCode,
@@ -625,7 +625,32 @@ const Inventory: React.FC<InventoryProps> = ({
       // filial com `_`/espaço/caixa: as consultas indexadas são as MESMAS.
       // A segunda busca (`findByEtiquetaInUnit`) procurava as mesmas tabelas e
       // repetia a varredura — saiu do caminho da leitura.
-      const foundAsset = await localDb.assets.scanAsset(term, currentUnit);
+      const lookupStartedAt = Date.now();
+      let foundAsset = await localDb.assets.scanAsset(term, currentUnit);
+      const lookupMs = Date.now() - lookupStartedAt;
+
+      // A LISTA EM MEMÓRIA É O MESMO CADASTRO QUE O OPERADOR VÊ. Se o Dexie
+      // não devolveu o bem mas ele está na lista (ex.: linha vinda da nuvem que
+      // ainda não foi espelhada nesta consulta), a leitura não pode dizer «não
+      // consta» e abrir a inclusão de um duplicado. O desfecho é o mesmo da
+      // leitura encontrada, com a actualização a tentar o registo real.
+      if (!foundAsset) {
+        const etiquetaLida = plaquetaKey({ etiqueta: extractedEtiqueta });
+        const unidadeLida = unitKey({ filial: currentUnit });
+        if (etiquetaLida && unidadeLida) {
+          foundAsset = allAssetsRef.current.find(
+            (a) =>
+              !a._is_deleted &&
+              plaquetaKey(a) === etiquetaLida &&
+              unitKey(a) === unidadeLida
+          ) ?? null;
+          if (foundAsset) {
+            logger.warn(
+              '>>> [Inventory] Leitura não veio do Dexie; o bem existe na lista em memória — a usar o mesmo caminho de confirmação.'
+            );
+          }
+        }
+      }
 
       if (foundAsset) {
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
@@ -657,6 +682,13 @@ const Inventory: React.FC<InventoryProps> = ({
           currentUnit
         );
 
+        // Captura 2c — fases da confirmação, medidas no aparelho. Só este
+        // caminho conta (a ficha à espera do toque e a divergência não gravam,
+        // logo não têm confirmação — a mesma regra do total da 2b). A soma
+        // pode ser menor que o total: há trabalho entre as fases.
+        recordConfirmationPhase('lookup', lookupMs);
+
+        const writeStartedAt = Date.now();
         await localDb.assets.update(id, {
           ...marcarConferido(),
           ...(isBaixado ? {} : { status: 'CONFERIDO' }),
@@ -664,7 +696,9 @@ const Inventory: React.FC<InventoryProps> = ({
           _localMaster: auditLocation,
           ...marcarAlteracaoLocal()
         }, user?.email || 'operador');
+        recordConfirmationPhase('write', Date.now() - writeStartedAt);
 
+        const auditStartedAt = Date.now();
         // Adiciona um log de auditoria de conferência
         await localDb.auditLogs.add({
           timestamp: new Date().toISOString(),
@@ -675,6 +709,7 @@ const Inventory: React.FC<InventoryProps> = ({
           details: `Ativo conferido via scanner: ${extractedEtiqueta}`,
           tenantid: user?.tenantid || ''
         });
+        recordConfirmationPhase('audit', Date.now() - auditStartedAt);
 
         setIsHierarchyLoading(false);
 
@@ -687,7 +722,9 @@ const Inventory: React.FC<InventoryProps> = ({
           ...marcarAlteracaoLocal(),
           _localMaster: auditLocation
         });
+        const callbackStartedAt = Date.now();
         await onUpdateAssetRef.current(cleanAsset);
+        recordConfirmationPhase('callback', Date.now() - callbackStartedAt);
 
         setSreNotification({
           type: isBaixado ? 'warning' : 'success',
@@ -698,7 +735,9 @@ const Inventory: React.FC<InventoryProps> = ({
         // SEMPRE auto-confirma ativos conhecidos — sem modal, agilidade total
         setCommittedSearch('');
         setDisplayValue('');
-        return;
+        // `true` é o sinal explícito de gravação confirmada: só com ele o
+        // leitor fecha as amostras do total e das fases (capturas 2b/2c).
+        return true;
       }
 
       // Se o ativo NÃO for localizado (Item sem plaqueta/Divergente):
@@ -1431,7 +1470,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
     // Registo da mesma etiqueta que ficou sem descrição nem série: o texto
     // digitado completa-o em vez de ser barrado como «etiqueta duplicada».
-    const rascunho = descricao || serial
+    let rascunho = descricao || serial
       ? rascunhoDaInclusaoManual(allAssets, {
           etiqueta,
           unidade: selectedUnit,
@@ -1439,6 +1478,62 @@ const Inventory: React.FC<InventoryProps> = ({
           exceptoId: manualAsset.id,
         })
       : undefined;
+
+    // A ETIQUETA É ÚNICA POR UNIDADE: se já existe o mesmo código na mesma
+    // unidade, não entra um segundo — a mensagem «o primeiro registro foi
+    // mantido» tem de ser verdade. Antes o segundo era gravado.
+    let existente = rascunho
+      ? undefined
+      : duplicadoDaInclusaoManual(allAssets, {
+          etiqueta,
+          unidade: selectedUnit,
+          endereco: selectedLocation,
+          exceptoId: manualAsset.id,
+        });
+
+    // A lista em memória pode estar desactualizada (sync, filtro ou consulta
+    // aberta antes de outro registo chegar). A base local é a fonte que a
+    // leitura usa: sem esta consulta, a etiqueta ainda duplicava quando só o
+    // Dexie tinha o registo.
+    if (!existente && !rascunho && etiqueta && selectedUnit) {
+      const noBanco = await localDb.assets.scanAsset(etiqueta, selectedUnit);
+      // Um registo de OUTRA campanha não é este código de inventário: não se
+      // completa nem se barra à conta dele. O `scanAsset` lê a etiqueta na
+      // unidade sem filtrar a campanha, por isso a campanha é comparada aqui
+      // com a mesma tolerância das leituras do inventário (`getMapData`): só é
+      // de outra campanha o registo que TEM campanha gravada e diferente da
+      // activa. Completá-lo perdia o texto digitado e barrava a inclusão que a
+      // campanha activa ainda não tem.
+      const campanhaDoBanco = String(noBanco?.currentCampaignId ?? '').trim();
+      const deOutraCampanha = !!noBanco && !!campanhaDoBanco && !!currentCampaignId
+        && campanhaDoBanco !== String(currentCampaignId);
+      const noBancoDaCampanha = deOutraCampanha ? null : noBanco;
+      const idBanco = String(noBancoDaCampanha?.id ?? noBancoDaCampanha?.primarykey ?? '');
+      if (noBancoDaCampanha && idBanco !== String(manualAsset.id ?? '')) {
+        // O rascunho em branco pode existir só na base local (a gente em
+        // memória pode não ter esse registo ainda): completa-se da mesma
+        // forma, em vez de o barrar e perder o texto digitado.
+        const rascunhoNoBanco = descricao || serial
+          ? rascunhoDaInclusaoManual([noBancoDaCampanha], {
+              etiqueta,
+              unidade: selectedUnit,
+              endereco: selectedLocation,
+              exceptoId: manualAsset.id,
+            })
+          : undefined;
+        if (rascunhoNoBanco) {
+          rascunho = rascunhoNoBanco;
+        } else {
+          existente = noBancoDaCampanha;
+        }
+      }
+    }
+
+    if (existente) {
+      setDuplicateAsset(existente);
+      setIsManualEntryOpen(false);
+      return;
+    }
 
     const rawAsset: Asset = {
         ...(rascunho || {}),
@@ -1528,6 +1623,7 @@ const Inventory: React.FC<InventoryProps> = ({
               </button>
               {(() => {
                 const isSameLocation = normalizeKey(duplicateAsset._localMaster || "") === normalizeKey(selectedLocation || "");
+                const isAlreadyChecked = isConferido(duplicateAsset);
                 return (
                   <React.Fragment>
                     <div className={`${isSameLocation ? 'bg-success' : 'bg-warning'} p-8 text-white text-center transition-colors`}>
@@ -1535,10 +1631,14 @@ const Inventory: React.FC<InventoryProps> = ({
                         {isSameLocation ? <Check size={40} className="text-white" /> : <AlertTriangle size={40} className="text-white" />}
                       </div>
                       <h3 className="text-2xl font-black uppercase italic tracking-tighter leading-none">
-                        {isSameLocation ? 'Item já Conferido' : 'Conflito de Localização'}
+                        {!isAlreadyChecked
+                          ? 'Item já Cadastrado'
+                          : isSameLocation ? 'Item já Conferido' : 'Conflito de Localização'}
                       </h3>
                       <p className="text-[10px] font-bold text-white/70 uppercase tracking-widest mt-2">
-                        {isSameLocation ? 'Registro Confirmado neste Local' : 'Bloqueio: Item em outro endereço'}
+                        {!isAlreadyChecked
+                          ? 'Duplicado barrado — primeiro registro mantido'
+                          : isSameLocation ? 'Registro Confirmado neste Local' : 'Bloqueio: Item em outro endereço'}
                       </p>
                     </div>
                     
@@ -1557,9 +1657,11 @@ const Inventory: React.FC<InventoryProps> = ({
 
                       <div className={`${isSameLocation ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} p-4 rounded-2xl border`}>
                         <p className={`text-[10px] font-bold uppercase tracking-tight leading-relaxed text-center ${isSameLocation ? 'text-success' : 'text-warning'}`}>
-                          {isSameLocation 
-                            ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
-                            : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
+                          {!isAlreadyChecked
+                            ? "Este item já existe na base com a mesma etiqueta e os mesmos dados. O primeiro registro foi mantido para não duplicar o cadastro."
+                            : isSameLocation 
+                              ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
+                              : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
                           }
                         </p>
                       </div>

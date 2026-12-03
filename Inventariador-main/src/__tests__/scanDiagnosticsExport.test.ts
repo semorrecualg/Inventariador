@@ -15,7 +15,11 @@ import {
 } from '../utils/scanDiagnosticsExport';
 import {
   classifyScanAttempt,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
   recordCameraRescan,
+  recordConfirmationLatency,
+  recordConfirmationPhase,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -56,6 +60,11 @@ describe('formato do relatório exportável', () => {
       'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
       'Mediana até ler: sem amostra',
+      'Confirmação após descodificar: sem amostra',
+      'Confirmação — leitura: sem amostra',
+      'Confirmação — gravação: sem amostra',
+      'Confirmação — auditoria: sem amostra',
+      'Confirmação — callback: sem amostra',
       'Leitor até 48 °C: sem amostra'
     ]);
   });
@@ -101,6 +110,38 @@ describe('formato do relatório exportável', () => {
     expect(buildScanDiagnosticsExport()).toContain(
       'Arranque da câmara: 2 retomadas automáticas (A9) · 0 «Tentar Novamente»'
     );
+  });
+
+  it('leva a mediana entre a descodificação e a confirmação (captura 2b)', () => {
+    recordConfirmationLatency(80);
+    recordConfirmationLatency(20);
+    recordConfirmationLatency(50);
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Confirmação após descodificar: 50 ms · n=3'
+    );
+  });
+
+  it('leva as fases da confirmação numa linha cada (captura 2c)', () => {
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('lookup', 4);
+    recordConfirmationPhase('write', 120);
+    recordConfirmationPhase('audit', 6);
+    recordConfirmationPhase('callback', 30);
+    commitConfirmationMeasure(0);
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('lookup', 2);
+    recordConfirmationPhase('write', 80);
+    recordConfirmationPhase('audit', 4);
+    recordConfirmationPhase('callback', 20);
+    commitConfirmationMeasure(0);
+
+    const text = buildScanDiagnosticsExport();
+
+    expect(text).toContain('Confirmação — leitura: 3 ms · n=2');
+    expect(text).toContain('Confirmação — gravação: 100 ms · n=2');
+    expect(text).toContain('Confirmação — auditoria: 5 ms · n=2');
+    expect(text).toContain('Confirmação — callback: 25 ms · n=2');
   });
 
   it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {

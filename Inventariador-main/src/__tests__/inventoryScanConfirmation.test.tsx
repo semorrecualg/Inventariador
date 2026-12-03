@@ -1,0 +1,347 @@
+// @vitest-environment jsdom
+// ============================================================================
+// inventoryScanConfirmation.test.tsx — o caminho real do Inventory grava e
+// devolve `true`, e o total e as fases da confirmação ficam com o mesmo n.
+//
+// Este é o teste de integração que faltava ao contrato do relógio: o
+// `Scanner` e o `scanDiagnostics` já estavam cobertos por testes de unidade,
+// mas o ponto de amarração — `handleScan` marca as fases, devolve `true`, e o
+// Scanner fecha a medição — só era exercitado por mocks. Aqui o Inventory é
+// montado de verdade, o Scanner é reduzido ao protocolo de medição que o
+// Scanner real aplica (begin na descodificação, commit só em `true`, discard
+// no resto), e a base Dexie é a de memória (`fake-indexeddb`).
+// ============================================================================
+import 'fake-indexeddb/auto';
+
+const diag = vi.hoisted(() => ({
+  begin: null as ((t: number) => void) | null,
+  commit: null as ((t: number) => boolean) | null,
+  discard: null as (() => void) | null
+}));
+
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { sqliteService, db } from '../services/sqliteService';
+import { localDb } from '../services/localDbService';
+import {
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
+  confirmationLatencyMedian,
+  confirmationLatencySamples,
+  confirmationPhaseMedian,
+  confirmationPhaseSamples,
+  CONFIRMATION_PHASES,
+  discardConfirmationMeasure,
+  resetScanDiagnostics
+} from '../utils/scanDiagnostics';
+import { InventorySearchMode, ScanFeedbackMode, ScannerMode, type Asset, type User } from '../types';
+
+diag.begin = beginConfirmationMeasure;
+diag.commit = commitConfirmationMeasure;
+diag.discard = discardConfirmationMeasure;
+
+// Mock fiel ao protocolo de medição do Scanner real (Scanner.tsx onScanSuccess):
+// begin na descodificação; false → discard e retorno; true → commit e retorno;
+// outro desfecho → discard e retorno; exceção → discard e rethrow.
+let onScanCapturado: ((result: string) => Promise<boolean | void>) | null = null;
+vi.mock('../components/Scanner', () => ({
+  default: (props: { onScan: (r: string) => Promise<boolean | void> | boolean | void }) => {
+    onScanCapturado = async (result: string) => {
+      diag.begin!(Date.now());
+      try {
+        const desfecho = await props.onScan(result);
+        if (desfecho === false) {
+          diag.discard!();
+          return desfecho;
+        }
+        if (desfecho === true) {
+          diag.commit!(Date.now());
+        } else {
+          diag.discard!();
+        }
+        return desfecho;
+      } catch (err) {
+        diag.discard!();
+        throw err;
+      }
+    };
+    return <div data-testid="scanner-mock" />;
+  }
+}));
+
+vi.mock('react-virtuoso', () => ({
+  Virtuoso: ({ data, itemContent }: { data: unknown[]; itemContent: (i: number, item: unknown) => React.ReactNode }) => (
+    <div>{data?.map((item, i) => <div key={i}>{itemContent(i, item)}</div>)}</div>
+  )
+}));
+
+vi.mock('qrcode.react', () => ({ QRCodeSVG: () => null }));
+vi.mock('../components/Marquee', () => ({ default: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
+vi.mock('../components/PreferencesPanel', () => ({ default: () => null }));
+vi.mock('../hooks/useThermalBudget', () => ({
+  useThermalBudget: () => false
+}));
+vi.mock('../hooks/useDeviceMetrics', () => ({
+  useDeviceMetrics: () => ({ temp: 30, level: 80, isPlugged: false })
+}));
+vi.mock('../services/telemetryService', () => ({ telemetryService: { logTelemetry: vi.fn() } }));
+vi.mock('../services/persistenceService', () => ({ queueAssetBackupMirror: vi.fn() }));
+vi.mock('../services/photoService', () => ({ getAllLocalPhotoIds: vi.fn(async () => new Set()) }));
+vi.mock('../services/geocodingService', () => ({ reverseGeocode: vi.fn() }));
+vi.mock('../services/MemoryGuardService', () => ({
+  MemoryGuardService: {
+    waitForSafeMemory: vi.fn(async () => {}),
+    purgeMemory: vi.fn(),
+    releaseMassiveArray: vi.fn((a: unknown) => a)
+  }
+}));
+
+import Inventory from '../components/Inventory';
+
+const baseAsset = {
+  id: 'AT-1',
+  primarykey: 'AT-1',
+  tenantid: 'T1',
+  filial: 'F1',
+  etiqueta: 'ETQ001',
+  status: 'EM USO',
+  endereco: 'SALA 1',
+  descricao: 'CADEIRA',
+  qt: 1
+} as unknown as Asset;
+
+const renderInventory = (
+  onUpdateAsset = vi.fn(async () => {}),
+  overrides: Partial<React.ComponentProps<typeof Inventory>> = {}
+) => {
+  const props: React.ComponentProps<typeof Inventory> = {
+    assets: [baseAsset],
+    allAssets: [baseAsset],
+    onBack: vi.fn(),
+    onUpdateAsset,
+    onBulkUpdateAssets: vi.fn(async () => {}),
+    onSelectAsset: vi.fn(),
+    selectedLocation: 'SALA 1',
+    selectedUnit: 'F1',
+    scannerMode: ScannerMode.BARCODE,
+    searchMode: InventorySearchMode.SCANNER,
+    onUpdateSearchMode: vi.fn(),
+    onUpdateScannerMode: vi.fn(),
+    autoConfirmOnScan: true,
+    onUpdateAutoConfirm: vi.fn(),
+    scanFeedbackMode: ScanFeedbackMode.SOUND,
+    onUpdateScanFeedbackMode: vi.fn(),
+    darkMode: false,
+    onUpdateDarkMode: vi.fn(),
+    onUpdateBatterySaver: vi.fn(),
+    onOpenConsultation: vi.fn(),
+    onOpenSignature: vi.fn(),
+    inventorySearchValue: null,
+    clearInventorySearchValue: vi.fn(),
+    batterySaver: false,
+    onSyncFromCloud: vi.fn(async () => {}),
+    user: { id: 'u1', email: 'a@b.com', tenantid: 'T1', name: 'U', username: 'u', role: 'auditor' } as unknown as User,
+    currentCampaignId: 'C1',
+    qrCodeFields: [],
+    ...overrides
+  };
+  return { onUpdateAsset, ...render(<Inventory {...props} />) };
+};
+
+describe('Inventory — integração do caminho de gravação da confirmação', () => {
+  beforeEach(async () => {
+    resetScanDiagnostics();
+    onScanCapturado = null;
+    localStorage.clear();
+    await db.delete();
+    await db.open();
+    await sqliteService.init();
+    await localDb.assets.bulkPut([baseAsset as never]);
+  });
+
+  it('o caminho de gravação devolve true e deixa total e fases com o mesmo n', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    // Abre o scanner: o mock captura o `onScan` real do Inventory.
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('ETQ001');
+    });
+
+    // Sinal explícito de gravação confirmada — é o que alinha as amostras.
+    expect(desfecho).toBe(true);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+    // A gravação efectiva chega ao estado global com o ativo actualizado.
+    expect(onUpdateAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'AT-1', status: 'CONFERIDO', _localMaster: 'SALA 1' })
+    );
+
+    // A gravação confirmada ficou persistida na base local.
+    const gravado = await localDb.assets.scanAsset('ETQ001', 'F1');
+    expect(gravado?.status).toBe('CONFERIDO');
+    expect(gravado?._localMaster).toBe('SALA 1');
+
+    // O contrato que faltava: a mesma confirmação enche o total e TODAS as fases.
+    const totalN = confirmationLatencySamples().length;
+    expect(totalN).toBe(1);
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseSamples(phase), `fase: ${phase}`).toHaveLength(totalN);
+    }
+    // Medianas calculáveis com a mesma população — nenhum n fica a zero.
+    expect(confirmationLatencyMedian()).not.toBeNull();
+    for (const phase of CONFIRMATION_PHASES) {
+      expect(confirmationPhaseMedian(phase), `mediana da fase: ${phase}`).not.toBeNull();
+    }
+  });
+
+  it('não grava segunda inclusão quando o registo só existe no Dexie', async () => {
+    const dexieOnly = {
+      ...baseAsset,
+      id: 'AT-2',
+      primarykey: 'AT-2',
+      etiqueta: 'DEXONLY',
+      descricaodoativo: 'CADEIRA DO BANCO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([dexieOnly as never]);
+
+    const { onUpdateAsset } = renderInventory();
+
+    // Busca um código que não veio em `allAssets` e abre a inclusão manual.
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXONLY' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXONLY')).toHaveLength(2);
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // A guarda consultou o Dexie, encontrou o registo e barrou o segundo.
+    expect(await screen.findByText('Item já Cadastrado')).toBeTruthy();
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+    const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXONLY');
+    expect(registros).toHaveLength(1);
+    expect(String(registros[0].id)).toBe('AT-2');
+  });
+
+  it('cria registo novo quando o rascunho em branco do Dexie é de outra campanha', async () => {
+    const outraCampanhaEmBranco = {
+      ...baseAsset,
+      id: 'AT-4',
+      primarykey: 'AT-4',
+      etiqueta: 'DEXCAMPBLANK',
+      descricaodoativo: '',
+      serial: '',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outraCampanhaEmBranco as never]);
+
+    // Sem o leitor aberto a notificação fica visível: em modo SCANNER ele
+    // abre sozinho e a barra é escondida enquanto a câmera cobre a tela.
+    const { onUpdateAsset } = renderInventory(undefined, { searchMode: InventorySearchMode.MANUAL });
+
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXCAMPBLANK' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXCAMPBLANK')).toHaveLength(2);
+
+    fireEvent.change(screen.getByPlaceholderText('DESCREVA O BEM...'), {
+      target: { value: 'MESA DA OUTRA CAMPANHA' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // O registo em branco é de outra campanha: não foi completado — nasceu um
+    // registo novo na campanha activa, e o da outra campanha ficou intacto.
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    const gravado = (onUpdateAsset.mock.calls[0] as unknown as [Asset] | undefined)?.[0] as Asset;
+    expect(String(gravado.id)).not.toBe('AT-4');
+    expect(gravado.descricaodoativo).toBe('MESA DA OUTRA CAMPANHA');
+    expect(gravado.currentCampaignId).toBe('C1');
+    expect(screen.queryByText('Registo completado')).toBeNull();
+    const doBanco = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXCAMPBLANK');
+    expect(doBanco).toHaveLength(1);
+    expect(String(doBanco[0].id)).toBe('AT-4');
+    expect(doBanco[0].descricaodoativo).toBe('');
+  });
+
+  it('cria registo novo quando o registo do Dexie é de outra campanha', async () => {
+    const outraCampanha = {
+      ...baseAsset,
+      id: 'AT-6',
+      primarykey: 'AT-6',
+      etiqueta: 'DEXCAMP',
+      descricaodoativo: 'CADEIRA DA OUTRA CAMPANHA',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outraCampanha as never]);
+
+    const { onUpdateAsset } = renderInventory(undefined, { searchMode: InventorySearchMode.MANUAL });
+
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXCAMP' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXCAMP')).toHaveLength(2);
+
+    fireEvent.change(screen.getByPlaceholderText('DESCREVA O BEM...'), {
+      target: { value: 'MESA DESTA CAMPANHA' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // A etiqueta é única POR UNIDADE E POR CAMPANHA: o registo descrito da
+    // outra campanha não barra a inclusão desta, nem é completado.
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    const gravado = (onUpdateAsset.mock.calls[0] as unknown as [Asset] | undefined)?.[0] as Asset;
+    expect(String(gravado.id)).not.toBe('AT-6');
+    expect(gravado.descricaodoativo).toBe('MESA DESTA CAMPANHA');
+    expect(gravado.currentCampaignId).toBe('C1');
+    expect(screen.queryByText('Item já Cadastrado')).toBeNull();
+    const doBanco = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXCAMP');
+    expect(doBanco).toHaveLength(1);
+    expect(String(doBanco[0].id)).toBe('AT-6');
+    expect(doBanco[0].descricaodoativo).toBe('CADEIRA DA OUTRA CAMPANHA');
+  });
+
+  it('completa o rascunho em branco que só existe no Dexie', async () => {
+    const dexieBlank = {
+      ...baseAsset,
+      id: 'AT-3',
+      primarykey: 'AT-3',
+      etiqueta: 'DEXBLANK',
+      descricaodoativo: '',
+      serial: ''
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([dexieBlank as never]);
+
+    // Sem o leitor aberto a notificação fica visível: em modo SCANNER ele
+    // abre sozinho e a barra é escondida enquanto a câmera cobre a tela.
+    const { onUpdateAsset } = renderInventory(undefined, { searchMode: InventorySearchMode.MANUAL });
+
+    // Busca um código que não veio em `allAssets` e abre a inclusão manual.
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXBLANK' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXBLANK')).toHaveLength(2);
+
+    fireEvent.change(screen.getByPlaceholderText('DESCREVA O BEM...'), {
+      target: { value: 'MESA DO BANCO' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // O registo em branco foi completado, não barrado como duplicado.
+    expect(await screen.findByText('Registo completado')).toBeTruthy();
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    // O registo completado é o mesmo do Dexie (id conservado), com o texto
+    // digitado — não foi criado um segundo registo com outro id.
+    const gravado = (onUpdateAsset.mock.calls[0] as unknown as [Asset] | undefined)?.[0] as Asset;
+    expect(String(gravado.id)).toBe('AT-3');
+    expect(gravado.descricaodoativo).toBe('MESA DO BANCO');
+    expect(screen.queryByText('Item já Cadastrado')).toBeNull();
+    const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXBLANK');
+    expect(registros).toHaveLength(1);
+  });
+});
