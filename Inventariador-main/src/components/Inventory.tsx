@@ -1497,13 +1497,24 @@ const Inventory: React.FC<InventoryProps> = ({
     // Dexie tinha o registo.
     if (!existente && !rascunho && etiqueta && selectedUnit) {
       const noBanco = await localDb.assets.scanAsset(etiqueta, selectedUnit);
-      const idBanco = String(noBanco?.id ?? noBanco?.primarykey ?? '');
-      if (noBanco && idBanco !== String(manualAsset.id ?? '')) {
+      // Um registo de OUTRA campanha não é este código de inventário: não se
+      // completa nem se barra à conta dele. O `scanAsset` lê a etiqueta na
+      // unidade sem filtrar a campanha, por isso a campanha é comparada aqui
+      // com a mesma tolerância das leituras do inventário (`getMapData`): só é
+      // de outra campanha o registo que TEM campanha gravada e diferente da
+      // activa. Completá-lo perdia o texto digitado e barrava a inclusão que a
+      // campanha activa ainda não tem.
+      const campanhaDoBanco = String(noBanco?.currentCampaignId ?? '').trim();
+      const deOutraCampanha = !!noBanco && !!campanhaDoBanco && !!currentCampaignId
+        && campanhaDoBanco !== String(currentCampaignId);
+      const noBancoDaCampanha = deOutraCampanha ? null : noBanco;
+      const idBanco = String(noBancoDaCampanha?.id ?? noBancoDaCampanha?.primarykey ?? '');
+      if (noBancoDaCampanha && idBanco !== String(manualAsset.id ?? '')) {
         // O rascunho em branco pode existir só na base local (a gente em
         // memória pode não ter esse registo ainda): completa-se da mesma
         // forma, em vez de o barrar e perder o texto digitado.
         const rascunhoNoBanco = descricao || serial
-          ? rascunhoDaInclusaoManual([noBanco], {
+          ? rascunhoDaInclusaoManual([noBancoDaCampanha], {
               etiqueta,
               unidade: selectedUnit,
               endereco: selectedLocation,
@@ -1513,7 +1524,7 @@ const Inventory: React.FC<InventoryProps> = ({
         if (rascunhoNoBanco) {
           rascunho = rascunhoNoBanco;
         } else {
-          existente = noBanco;
+          existente = noBancoDaCampanha;
         }
       }
     }

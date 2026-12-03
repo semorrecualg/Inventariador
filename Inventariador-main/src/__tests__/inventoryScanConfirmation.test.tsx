@@ -226,6 +226,85 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(String(registros[0].id)).toBe('AT-2');
   });
 
+  it('cria registo novo quando o rascunho em branco do Dexie é de outra campanha', async () => {
+    const outraCampanhaEmBranco = {
+      ...baseAsset,
+      id: 'AT-4',
+      primarykey: 'AT-4',
+      etiqueta: 'DEXCAMPBLANK',
+      descricaodoativo: '',
+      serial: '',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outraCampanhaEmBranco as never]);
+
+    // Sem o leitor aberto a notificação fica visível: em modo SCANNER ele
+    // abre sozinho e a barra é escondida enquanto a câmera cobre a tela.
+    const { onUpdateAsset } = renderInventory(undefined, { searchMode: InventorySearchMode.MANUAL });
+
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXCAMPBLANK' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXCAMPBLANK')).toHaveLength(2);
+
+    fireEvent.change(screen.getByPlaceholderText('DESCREVA O BEM...'), {
+      target: { value: 'MESA DA OUTRA CAMPANHA' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // O registo em branco é de outra campanha: não foi completado — nasceu um
+    // registo novo na campanha activa, e o da outra campanha ficou intacto.
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    const gravado = (onUpdateAsset.mock.calls[0] as unknown as [Asset] | undefined)?.[0] as Asset;
+    expect(String(gravado.id)).not.toBe('AT-4');
+    expect(gravado.descricaodoativo).toBe('MESA DA OUTRA CAMPANHA');
+    expect(gravado.currentCampaignId).toBe('C1');
+    expect(screen.queryByText('Registo completado')).toBeNull();
+    const doBanco = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXCAMPBLANK');
+    expect(doBanco).toHaveLength(1);
+    expect(String(doBanco[0].id)).toBe('AT-4');
+    expect(doBanco[0].descricaodoativo).toBe('');
+  });
+
+  it('cria registo novo quando o registo do Dexie é de outra campanha', async () => {
+    const outraCampanha = {
+      ...baseAsset,
+      id: 'AT-6',
+      primarykey: 'AT-6',
+      etiqueta: 'DEXCAMP',
+      descricaodoativo: 'CADEIRA DA OUTRA CAMPANHA',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outraCampanha as never]);
+
+    const { onUpdateAsset } = renderInventory(undefined, { searchMode: InventorySearchMode.MANUAL });
+
+    fireEvent.change(screen.getByPlaceholderText('ETIQUETA'), {
+      target: { value: 'DEXCAMP' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Incluir novo registro/i }));
+    expect(screen.getAllByDisplayValue('DEXCAMP')).toHaveLength(2);
+
+    fireEvent.change(screen.getByPlaceholderText('DESCREVA O BEM...'), {
+      target: { value: 'MESA DESTA CAMPANHA' }
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Salvar e Conferir/i }));
+
+    // A etiqueta é única POR UNIDADE E POR CAMPANHA: o registo descrito da
+    // outra campanha não barra a inclusão desta, nem é completado.
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    const gravado = (onUpdateAsset.mock.calls[0] as unknown as [Asset] | undefined)?.[0] as Asset;
+    expect(String(gravado.id)).not.toBe('AT-6');
+    expect(gravado.descricaodoativo).toBe('MESA DESTA CAMPANHA');
+    expect(gravado.currentCampaignId).toBe('C1');
+    expect(screen.queryByText('Item já Cadastrado')).toBeNull();
+    const doBanco = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXCAMP');
+    expect(doBanco).toHaveLength(1);
+    expect(String(doBanco[0].id)).toBe('AT-6');
+    expect(doBanco[0].descricaodoativo).toBe('CADEIRA DA OUTRA CAMPANHA');
+  });
+
   it('completa o rascunho em branco que só existe no Dexie', async () => {
     const dexieBlank = {
       ...baseAsset,
