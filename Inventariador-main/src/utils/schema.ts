@@ -21,18 +21,27 @@ export const normalizeHeader = (header: string | null | undefined): string => {
 /**
  * Normaliza uma chave (Unidade, Etiqueta, etc) para comparação robusta.
  * Versão v25.01: Trata '-', '_' e acentos para máxima resiliência de vinculação.
+ *
+ * Uma só regra para a UNIDADE, a mesma da leitura da base local
+ * (`normalizeUnitMatchKey`, que agora delega aqui): acentos, caixa, `_`, `-` e
+ * espaços não distinguem a mesma filial. Os separadores são trocados por
+ * espaço ANTES do trim final — antes o trim vinha primeiro e `_010101_CICOPAL_GO_`
+ * ficava `" 010101 CICOPAL GO "` (com espaço nas pontas), enquanto a leitura do
+ * Dexie dava `"010101 CICOPAL GO"`. A mesma unidade deixava de casar entre a
+ * lista em memória e a base local; uma unidade só de separadores (`"_-"`) virava
+ * a chave `" "`, que é verdadeira para quem testa `!chave`.
  */
 export const normalizeKey = (s: unknown): string => {
   if (s === null || s === undefined) return '';
   const str = String(s);
   if (!str) return '';
-  
-  return str.toUpperCase()
-    .normalize("NFD")
+
+  return str.normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "") // Remove acentos
-    .trim()
-    .replace(/[_-]/g, ' ') // Trata underscores e hifens como espaços
-    .replace(/\s+/g, ' ');  // Colapsa múltiplos espaços
+    .toUpperCase()
+    .replace(/[_-]+/g, ' ') // Trata underscores e hifens como espaços
+    .replace(/\s+/g, ' ')  // Colapsa múltiplos espaços
+    .trim();               // Tira os espaços que os separadores deixaram
 };
 
 /**
