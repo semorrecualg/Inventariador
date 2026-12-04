@@ -5,7 +5,9 @@ import pluginReactConfig from "eslint-plugin-react/configs/recommended.js";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
-  { ignores: ["dist/**", "node_modules/**", "public/**", "src/assets/**", "src/types/pwa-assets-generator.d.ts", "src/types/workbox.d.ts"] },
+  // `android/` é gerado por `npx cap add android`/`cap sync` (ignorado no git):
+  // leva uma cópia de `dist/` já minificada, que o lint não deve analisar.
+  { ignores: ["dist/**", "android/**", "node_modules/**", "public/**", "src/assets/**", "src/types/pwa-assets-generator.d.ts", "src/types/workbox.d.ts"] },
   { files: ["**/*.{js,mjs,cjs,ts,jsx,tsx}"] },
   { 
     languageOptions: { globals: globals.browser },
