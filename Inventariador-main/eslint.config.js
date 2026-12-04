@@ -5,7 +5,10 @@ import pluginReactConfig from "eslint-plugin-react/configs/recommended.js";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
-  { ignores: ["dist/**", "node_modules/**", "public/**", "src/assets/**", "src/types/pwa-assets-generator.d.ts", "src/types/workbox.d.ts"] },
+  // `android/**` é o casco nativo gerado por `cap add/sync` (gitignored): inclui
+  // o bundle antigo em `assets/public`. Lintá‑lo lia 13 mil erros de código
+  // minificado e esgotava a memória; o código‑fonte é tudo o que se verifica.
+  { ignores: ["dist/**", "android/**", "node_modules/**", "public/**", "src/assets/**", "src/types/pwa-assets-generator.d.ts", "src/types/workbox.d.ts"] },
   { files: ["**/*.{js,mjs,cjs,ts,jsx,tsx}"] },
   { 
     languageOptions: { globals: globals.browser },

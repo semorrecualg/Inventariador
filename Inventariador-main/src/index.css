@@ -6,6 +6,9 @@
   --color-ink: #1E293B;
   --color-ink-muted: #64748B;
   --color-accent: #2563EB;
+  /* Tinta sobre o accent (botões/chips sólidos). No tema escuro o accent é
+     claro, por isso a tinta passa a escura. */
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #F1F5F9;
   --color-border: #E2E8F0;
   --color-success: #10B981;
@@ -45,6 +48,7 @@
 
 
 :root {
+  color-scheme: light;
   --accent: #2563EB;
   --accent-soft: #F1F5F9;
   --bg-main: #F8FAFC;
@@ -57,7 +61,8 @@
    `--color-*`. Só trocar `--accent`/`--bg-main`/`--ink` não muda nada no ecrã;
    cada tema tem de redefinir também os tokens `--color-*`. */
 .theme-supabase {
-  --color-accent: #10B981;
+  --color-accent: #047857;
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #ECFDF5;
   --color-bg-main: #F8FAFC;
   --color-ink: #1E293B;
@@ -74,7 +79,8 @@
 }
 
 .theme-protheus {
-  --color-accent: #6366F1;
+  --color-accent: #4F46E5;
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #EEF2FF;
   --color-bg-main: #F8FAFC;
   --color-ink: #1E293B;
@@ -91,6 +97,7 @@
 
 .theme-internal {
   --color-accent: #2563EB;
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #F1F5F9;
   --color-bg-main: #F8FAFC;
   --color-ink: #1E293B;
@@ -107,23 +114,89 @@
   --border: #E2E8F0;
 }
 
+/* TEMA ESCURO — composição de campo.
+   Regras (WCAG 2.1 AA): tinta ≥ 12:1, tinta secundária ≥ 7:1 sobre `surface`.
+   A escala suave (50/100/200) dos estados é remapeada no fim do ficheiro para
+   tintas escuras; `bg-*-50` deixa de ser branco no escuro. */
 .theme-dark {
-  --color-bg-main: #000000;
-  --color-surface: #0F172A;
-  --color-ink: #F1F5F9;
-  --color-ink-muted: #94A3B8;
-  --color-accent: #38BDF8;
-  --color-accent-soft: #0F172A;
-  --color-border: #1E293B;
+  color-scheme: dark;
+
+  --color-bg-main: #070D18;
+  --color-surface: #111C2E;
+  --color-ink: #F4F8FE;
+  --color-ink-muted: #B6C4D8;
+  --color-accent: #4CC2FF;
+  --color-accent-ink: #05121F;
+  --color-accent-soft: #13293F;
+  --color-border: #2A3B55;
+
+  --color-success: #34D399;
+  --color-warning: #FBBF24;
+  --color-danger: #F87171;
+
+  /* Fundos/contornos suaves dos estados: tinta escura com matiz, nunca branco. */
+  --color-emerald-50: #062A22;
+  --color-emerald-100: #07352B;
+  --color-emerald-200: #0B4A3B;
+  --color-green-50: #062A22;
+  --color-green-100: #07352B;
+  --color-green-200: #0B4A3B;
+  --color-teal-50: #052A29;
+  --color-teal-100: #063531;
+  --color-teal-200: #094A45;
+  --color-lime-50: #152708;
+  --color-lime-100: #1C320A;
+  --color-lime-200: #29470E;
+
+  --color-blue-50: #0A1F36;
+  --color-blue-100: #0D2946;
+  --color-blue-200: #113555;
+  --color-sky-50: #082235;
+  --color-sky-100: #0A2C45;
+  --color-sky-200: #0E3A5A;
+  --color-cyan-50: #052529;
+  --color-cyan-100: #073034;
+  --color-cyan-200: #0A4045;
+
+  --color-indigo-50: #161433;
+  --color-indigo-100: #1D1A3F;
+  --color-indigo-200: #292354;
+  --color-violet-50: #1B1233;
+  --color-violet-100: #24163F;
+  --color-violet-200: #321D54;
+  --color-purple-50: #1C1230;
+  --color-purple-100: #25163D;
+  --color-purple-200: #331E52;
+  --color-fuchsia-50: #28102A;
+  --color-fuchsia-100: #351338;
+  --color-fuchsia-200: #481A4B;
+
+  --color-amber-50: #2A1D06;
+  --color-amber-100: #342408;
+  --color-amber-200: #45300B;
+  --color-yellow-50: #2A2405;
+  --color-yellow-100: #342D06;
+  --color-yellow-200: #453B08;
+  --color-orange-50: #2C1607;
+  --color-orange-100: #381C09;
+  --color-orange-200: #4A260C;
+
+  --color-red-50: #2A0F13;
+  --color-red-100: #361217;
+  --color-red-200: #481820;
+  --color-rose-50: #2A0F17;
+  --color-rose-100: #38131D;
+  --color-rose-200: #4A1A26;
 
   /* Tokens antigos (v3) mantidos para o CSS que ainda os lê directamente. */
-  --accent: #38BDF8;
-  --accent-soft: #0F172A;
-  --bg-main: #000000;
-  --ink: #F1F5F9;
-  --ink-muted: #94A3B8;
-  --surface: #0F172A;
-  --border: #1E293B;
+  --accent: #4CC2FF;
+  --accent-ink: #05121F;
+  --accent-soft: #13293F;
+  --bg-main: #070D18;
+  --ink: #F4F8FE;
+  --ink-muted: #B6C4D8;
+  --surface: #111C2E;
+  --border: #2A3B55;
 }
 
 @layer base {
@@ -150,6 +223,14 @@
     user-select: text !important;
     -webkit-user-select: text !important;
   }
+
+  /* Placeholder com a mesma tinta secundária do tema: o cinza padrão do
+     navegador desaparecia sobre as superfícies escuras. */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-ink-muted);
+    opacity: 0.8;
+  }
 }
 
 @layer components {
@@ -169,7 +250,7 @@
   }
 
   .btn-primary {
-    @apply bg-accent text-white rounded-2xl font-bold transition-all active:scale-95 active:opacity-90;
+    @apply bg-accent text-accent-ink rounded-2xl font-bold transition-all active:scale-95 active:opacity-90;
   }
 
   .glass-effect {
@@ -287,4 +368,62 @@ body:has(.fixed.bottom-0) [data-gbr-version-stamp] {
 
 body:has(.fixed.bottom-0) [data-gbr-mode-beacon] {
   bottom: calc(var(--ion-safe-area-bottom, 0px) + 8.5rem);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   TEMA ESCURO · ESCALA SUAVE DOS ESTADOS
+   Os componentes usam as famílias do Tailwind para os selos de estado
+   (`bg-emerald-50`, `text-red-700`, `border-amber-200`…). No escuro, os
+   tons «50/100/200» são remapeados para tinta escura com matiz acima; aqui
+   elevamos apenas o TEXTO para o tom claro correspondente, sem mexer nos
+   fundos sólidos (`bg-*-600/700`), que continuam com tinta branca.
+   Regras fora de `@layer` ganham às utilities do Tailwind: é isto que
+   garante a legibilidade em TODO o app, inclusive nos ecrãs ainda não
+   migrados para os tokens semânticos.
+   ────────────────────────────────────────────────────────────────────────── */
+.theme-dark :is(
+  .text-emerald-600, .text-emerald-600\/70, .text-emerald-600\/80,
+  .text-emerald-700, .text-emerald-700\/80, .text-emerald-800, .text-emerald-800\/80,
+  .text-emerald-900,
+  .text-green-600, .text-green-700, .text-green-800, .text-green-900,
+  .text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900,
+  .text-lime-600, .text-lime-700, .text-lime-800, .text-lime-900
+) { color: #6EE7B7; }
+
+.theme-dark :is(
+  .text-blue-600, .text-blue-600\/70, .text-blue-700, .text-blue-700\/70, .text-blue-700\/80,
+  .text-blue-800, .text-blue-900,
+  .text-sky-600, .text-sky-700, .text-sky-700\/80, .text-sky-800, .text-sky-900,
+  .text-cyan-600, .text-cyan-700, .text-cyan-800, .text-cyan-900
+) { color: #7DD3FC; }
+
+.theme-dark :is(
+  .text-indigo-600, .text-indigo-600\/70, .text-indigo-700, .text-indigo-800, .text-indigo-900,
+  .text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900,
+  .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900
+) { color: #C4B5FD; }
+
+.theme-dark :is(
+  .text-fuchsia-600, .text-fuchsia-700, .text-fuchsia-800, .text-fuchsia-900
+) { color: #F0ABFC; }
+
+.theme-dark :is(
+  .text-amber-600, .text-amber-600\/80, .text-amber-700, .text-amber-700\/80,
+  .text-amber-800, .text-amber-800\/80, .text-amber-900,
+  .text-yellow-600, .text-yellow-700, .text-yellow-800, .text-yellow-900
+) { color: #FCD34D; }
+
+.theme-dark :is(
+  .text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900
+) { color: #FDBA74; }
+
+.theme-dark :is(
+  .text-red-600, .text-red-700, .text-red-700\/80, .text-red-800, .text-red-900,
+  .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900
+) { color: #FCA5A5; }
+
+/* Accent claro no escuro: quem escreve `bg-accent text-white` continua
+   legível — a tinta passa a ser `accent-ink` sem tocar nos componentes. */
+.theme-dark .bg-accent.text-white {
+  color: var(--color-accent-ink);
 }
