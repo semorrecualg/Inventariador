@@ -683,26 +683,26 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <button 
           onClick={() => setActiveSubModule('ASSETS')}
-          className="flex items-center gap-4 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-emerald-200 transition-all text-left group"
+          className="flex items-center gap-4 p-4 bg-surface rounded-2xl border border-border shadow-sm hover:border-emerald-200 transition-all text-left group"
         >
           <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl group-hover:scale-110 transition-transform">
             <PlusCircle className="w-6 h-6" />
           </div>
           <div>
-            <h4 className="font-bold text-slate-800 text-sm">Gerir Ativos</h4>
+            <h4 className="font-bold text-ink text-sm">Gerir Ativos</h4>
             <p className="text-[10px] text-slate-400 uppercase font-bold">Inclusão e Alteração</p>
           </div>
         </button>
 
         <button 
           onClick={() => setActiveSubModule('UNITS')}
-          className="flex items-center gap-4 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-blue-200 transition-all text-left group"
+          className="flex items-center gap-4 p-4 bg-surface rounded-2xl border border-border shadow-sm hover:border-blue-200 transition-all text-left group"
         >
           <div className="p-3 bg-blue-50 text-blue-600 rounded-xl group-hover:scale-110 transition-transform">
             <Building2 className="w-6 h-6" />
           </div>
           <div>
-            <h4 className="font-bold text-slate-800 text-sm">Unidades Operacionais</h4>
+            <h4 className="font-bold text-ink text-sm">Unidades Operacionais</h4>
             <p className="text-[10px] text-slate-400 uppercase font-bold">Cadastro de Filiais</p>
           </div>
         </button>
@@ -712,90 +712,90 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
             setActiveSubModule('CATEGORIES');
             setConfigTab('ACCOUNTS');
           }}
-          className="flex items-center gap-4 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-amber-200 transition-all text-left group"
+          className="flex items-center gap-4 p-4 bg-surface rounded-2xl border border-border shadow-sm hover:border-amber-200 transition-all text-left group"
         >
           <div className="p-3 bg-amber-50 text-amber-600 rounded-xl group-hover:scale-110 transition-transform">
             <Settings className="w-6 h-6" />
           </div>
           <div>
-            <h4 className="font-bold text-slate-800 text-sm">Plano de Contas</h4>
+            <h4 className="font-bold text-ink text-sm">Plano de Contas</h4>
             <p className="text-[10px] text-slate-400 uppercase font-bold">Gestão de Contas</p>
           </div>
         </button>
 
         <button 
           onClick={() => setActiveSubModule('REPORTS')}
-          className="flex items-center gap-4 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-rose-200 transition-all text-left group"
+          className="flex items-center gap-4 p-4 bg-surface rounded-2xl border border-border shadow-sm hover:border-rose-200 transition-all text-left group"
         >
           <div className="p-3 bg-rose-50 text-rose-600 rounded-xl group-hover:scale-110 transition-transform">
             <FileText className="w-6 h-6" />
           </div>
           <div>
-            <h4 className="font-bold text-slate-800 text-sm">Relatórios</h4>
+            <h4 className="font-bold text-ink text-sm">Relatórios</h4>
             <p className="text-[10px] text-slate-400 uppercase font-bold">CPC 27 & Impairment</p>
           </div>
         </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
           <div className="flex items-center justify-between mb-4">
             <div className="p-2 bg-emerald-50 rounded-lg">
               <DollarSign className="w-6 h-6 text-emerald-600" />
             </div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">Valor Total</span>
           </div>
-          <div className="text-2xl font-bold text-slate-800">
+          <div className="text-2xl font-bold text-ink">
             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(stats.totalValue)}
           </div>
-          <div className="mt-2 text-xs text-slate-500">Valor de Aquisição</div>
+          <div className="mt-2 text-xs text-ink-muted">Valor de Aquisição</div>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
           <div className="flex items-center justify-between mb-4">
             <div className="p-2 bg-rose-50 rounded-lg">
               <TrendingDown className="w-6 h-6 text-rose-600" />
             </div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">Depreciação Acumulada</span>
           </div>
-          <div className="text-2xl font-bold text-slate-800">
+          <div className="text-2xl font-bold text-ink">
             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(stats.totalDepreciated)}
           </div>
-          <div className="mt-2 text-xs text-slate-500">Total até o momento</div>
+          <div className="mt-2 text-xs text-ink-muted">Total até o momento</div>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
           <div className="flex items-center justify-between mb-4">
             <div className="p-2 bg-blue-50 rounded-lg">
               <PieChart className="w-6 h-6 text-blue-600" />
             </div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">Valor Residual</span>
           </div>
-          <div className="text-2xl font-bold text-slate-800">
+          <div className="text-2xl font-bold text-ink">
             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(stats.residualValue || (stats.totalValue - stats.totalDepreciated))}
           </div>
-          <div className="mt-2 text-xs text-slate-500">Valor Contábil Líquido</div>
+          <div className="mt-2 text-xs text-ink-muted">Valor Contábil Líquido</div>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
           <div className="flex items-center justify-between mb-4">
             <div className="p-2 bg-emerald-50 rounded-lg">
               <ShieldCheck className="w-6 h-6 text-emerald-600" />
             </div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">Conformidade CPC 27</span>
           </div>
-          <div className="text-2xl font-bold text-slate-800">100%</div>
+          <div className="text-2xl font-bold text-ink">100%</div>
           <div className="mt-2 text-xs text-emerald-600 font-bold uppercase tracking-tighter">Base Auditada</div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-          <h3 className="text-lg font-semibold text-slate-800 mb-4">Inventário em Destaque</h3>
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
+          <h3 className="text-lg font-semibold text-ink mb-4">Inventário em Destaque</h3>
           {assets.length > 0 ? (
             <div className="space-y-3">
               {assets.slice(0, 3).map(asset => (
-                <div key={asset.id} className="rounded-xl overflow-hidden border border-slate-100">
+                <div key={asset.id} className="rounded-xl overflow-hidden border border-border">
                   <InventoryCard
                     asset={asset}
                     batteryLevel={1}
@@ -811,8 +811,8 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           )}
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-          <h3 className="text-lg font-semibold text-slate-800 mb-4">Últimas Movimentações</h3>
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
+          <h3 className="text-lg font-semibold text-ink mb-4">Últimas Movimentações</h3>
           <div className="space-y-4">
             <div className="flex items-center justify-center h-40 text-slate-400 italic">
               Nenhuma movimentação recente registrada.
@@ -820,8 +820,8 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-          <h3 className="text-lg font-semibold text-slate-800 mb-4">Distribuição por Conta</h3>
+        <div className="bg-surface p-6 rounded-2xl shadow-sm border border-border">
+          <h3 className="text-lg font-semibold text-ink mb-4">Distribuição por Conta</h3>
           <div className="space-y-4">
             <div className="flex items-center justify-center h-40 text-slate-400 italic">
               Gráfico de distribuição em desenvolvimento.
@@ -843,46 +843,46 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
       <div className="space-y-8 animate-fadeIn">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-2xl font-black text-slate-900 uppercase tracking-tight">Centro de Relatórios</h2>
+            <h2 className="text-2xl font-black text-ink uppercase tracking-tight">Centro de Relatórios</h2>
             <p className="text-[10px] text-slate-400 uppercase font-black tracking-[0.2em]">Auditoria e Conformidade Contábil</p>
           </div>
           <button 
             onClick={() => setActiveSubModule('DASHBOARD')}
-            className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-200 transition-all"
+            className="px-4 py-2 bg-accent-soft text-ink-muted rounded-xl text-xs font-bold hover:bg-border transition-all"
           >
             Voltar ao Dashboard
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+          <div className="bg-surface p-6 rounded-3xl border border-border shadow-sm">
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Total de Ativos</p>
-            <p className="text-2xl font-black text-slate-900">{assets.length}</p>
+            <p className="text-2xl font-black text-ink">{assets.length}</p>
           </div>
-          <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+          <div className="bg-surface p-6 rounded-3xl border border-border shadow-sm">
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Perda por Impairment</p>
             <p className="text-2xl font-black text-rose-600">
               {formatCurrency(assets.reduce((acc, a) => acc + Number(a._perda_impairment || 0), 0))}
             </p>
           </div>
-          <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+          <div className="bg-surface p-6 rounded-3xl border border-border shadow-sm">
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Ativos Unitarizados</p>
             <p className="text-2xl font-black text-emerald-600">{unitizedAssets.length}</p>
           </div>
         </div>
 
         <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-slate-50 bg-slate-50/50 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">Ativos com Perda por Impairment (CPC 01)</h3>
-              <button className="p-2 hover:bg-slate-200 rounded-lg transition-colors">
+          <div className="bg-surface rounded-3xl border border-border shadow-sm overflow-hidden">
+            <div className="p-6 border-b border-slate-50 bg-bg-main/50 flex items-center justify-between">
+              <h3 className="text-sm font-black text-ink uppercase tracking-widest">Ativos com Perda por Impairment (CPC 01)</h3>
+              <button className="p-2 hover:bg-border rounded-lg transition-colors">
                 <Printer className="w-4 h-4 text-slate-400" />
               </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/50">
+                  <tr className="bg-bg-main/50">
                     <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Etiqueta</th>
                     <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Descrição</th>
                     <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">VCL</th>
@@ -896,10 +896,10 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                     const depr = Number(asset._depreciacao_acumulada || 0);
                     const vcl = v0 - depr;
                     return (
-                      <tr key={asset.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-6 py-4 text-xs font-black text-slate-900">{asset.etiqueta}</td>
-                        <td className="px-6 py-4 text-xs font-bold text-slate-600 uppercase truncate max-w-xs">{asset.descricaodoativo}</td>
-                        <td className="px-6 py-4 text-xs font-bold text-slate-900 text-right">{formatCurrency(vcl)}</td>
+                      <tr key={asset.id} className="hover:bg-bg-main/50 transition-colors">
+                        <td className="px-6 py-4 text-xs font-black text-ink">{asset.etiqueta}</td>
+                        <td className="px-6 py-4 text-xs font-bold text-ink-muted uppercase truncate max-w-xs">{asset.descricaodoativo}</td>
+                        <td className="px-6 py-4 text-xs font-bold text-ink text-right">{formatCurrency(vcl)}</td>
                         <td className="px-6 py-4 text-xs font-bold text-blue-600 text-right">{formatCurrency(Number(asset._valor_recuperavel || 0))}</td>
                         <td className="px-6 py-4 text-xs font-black text-rose-600 text-right">{formatCurrency(Number(asset._perda_impairment || 0))}</td>
                       </tr>
@@ -914,17 +914,17 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
             </div>
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-slate-50 bg-slate-50/50 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">Histórico de Unitarização (CPC 27)</h3>
-              <button className="p-2 hover:bg-slate-200 rounded-lg transition-colors">
+          <div className="bg-surface rounded-3xl border border-border shadow-sm overflow-hidden">
+            <div className="p-6 border-b border-slate-50 bg-bg-main/50 flex items-center justify-between">
+              <h3 className="text-sm font-black text-ink uppercase tracking-widest">Histórico de Unitarização (CPC 27)</h3>
+              <button className="p-2 hover:bg-border rounded-lg transition-colors">
                 <Printer className="w-4 h-4 text-slate-400" />
               </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/50">
+                  <tr className="bg-bg-main/50">
                     <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Etiqueta Original</th>
                     <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Descrição</th>
                     <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Valor Total</th>
@@ -936,13 +936,13 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                   {unitizedAssets.length > 0 ? unitizedAssets.map(asset => {
                     const childrenCount = assets.filter(a => a._parent_id === asset.id).length;
                     return (
-                      <tr key={asset.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-6 py-4 text-xs font-black text-slate-900">{asset.etiqueta}</td>
-                        <td className="px-6 py-4 text-xs font-bold text-slate-600 uppercase truncate max-w-xs">{asset.descricaodoativo}</td>
-                        <td className="px-6 py-4 text-xs font-bold text-slate-900 text-right">{formatCurrency(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}</td>
+                      <tr key={asset.id} className="hover:bg-bg-main/50 transition-colors">
+                        <td className="px-6 py-4 text-xs font-black text-ink">{asset.etiqueta}</td>
+                        <td className="px-6 py-4 text-xs font-bold text-ink-muted uppercase truncate max-w-xs">{asset.descricaodoativo}</td>
+                        <td className="px-6 py-4 text-xs font-bold text-ink text-right">{formatCurrency(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}</td>
                         <td className="px-6 py-4 text-xs font-black text-emerald-600 text-center">{childrenCount}</td>
                         <td className="px-6 py-4 text-center">
-                          <span className="px-2 py-1 bg-slate-100 text-slate-500 text-[9px] font-black rounded-lg uppercase">Unitarizado</span>
+                          <span className="px-2 py-1 bg-accent-soft text-ink-muted text-[9px] font-black rounded-lg uppercase">Unitarizado</span>
                         </td>
                       </tr>
                     );
@@ -967,21 +967,21 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
 
     return (
       <div className="space-y-6">
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-surface rounded-2xl shadow-sm border border-border overflow-hidden">
+          <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-4">
             <div className="relative flex-1 min-w-[300px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input 
                 type="text" 
                 placeholder="Buscar por etiqueta, descrição ou conta..."
-                className="w-full pl-10 pr-4 py-2 bg-slate-50 border-none rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 transition-all"
+                className="w-full pl-10 pr-4 py-2 bg-bg-main border-none rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 transition-all"
               />
             </div>
             <div className="flex items-center gap-2">
-              <button className="p-2 text-slate-600 hover:bg-slate-50 rounded-lg transition-colors">
+              <button className="p-2 text-ink-muted hover:bg-bg-main rounded-lg transition-colors">
                 <Filter className="w-5 h-5" />
               </button>
-              <button className="p-2 text-slate-600 hover:bg-slate-50 rounded-lg transition-colors">
+              <button className="p-2 text-ink-muted hover:bg-bg-main rounded-lg transition-colors">
                 <Download className="w-5 h-5" />
               </button>
               <button 
@@ -1005,38 +1005,38 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50/50">
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Ativo</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Conta / CC</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Aquisição</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Vlr. Aquisição</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Depr. Acum.</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Vlr. Residual</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-slate-500 uppercase tracking-wider text-right">Ações</th>
+                <tr className="bg-bg-main/50">
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Ativo</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Conta / CC</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Aquisição</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Vlr. Aquisição</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Depr. Acum.</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Vlr. Residual</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider">Status</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-ink-muted uppercase tracking-wider text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-border">
                 {assets.length > 0 ? (
                   assets.map((asset) => {
                     const depr = calculateDepreciation(asset);
                     return (
                       <tr 
                         key={asset.id} 
-                        className="hover:bg-slate-50/50 transition-colors cursor-pointer group"
+                        className="hover:bg-bg-main/50 transition-colors cursor-pointer group"
                       >
                         <td className="px-6 py-4" onClick={() => setSelectedAsset(asset)}>
-                          <div className="font-medium text-slate-800">{asset.etiqueta || 'S/E'}</div>
-                          <div className="text-xs text-slate-500 truncate max-w-[200px]">{asset.descricaodoativo}</div>
+                          <div className="font-medium text-ink">{asset.etiqueta || 'S/E'}</div>
+                          <div className="text-xs text-ink-muted truncate max-w-[200px]">{asset.descricaodoativo}</div>
                         </td>
                         <td className="px-6 py-4" onClick={() => setSelectedAsset(asset)}>
-                          <div className="text-sm text-slate-700">{asset.filial || asset._unidade_operacional || '-'}</div>
+                          <div className="text-sm text-ink">{asset.filial || asset._unidade_operacional || '-'}</div>
                           <div className="text-xs text-slate-400">{asset._centro_custo || asset.centrodecusto || '-'}</div>
                         </td>
                         <td className="px-6 py-4" onClick={() => setSelectedAsset(asset)}>
-                          <div className="text-sm text-slate-700">{asset._data_aquisicao || asset.dataaqusic || '-'}</div>
+                          <div className="text-sm text-ink">{asset._data_aquisicao || asset.dataaqusic || '-'}</div>
                         </td>
-                        <td className="px-6 py-4 text-sm font-medium text-slate-800" onClick={() => setSelectedAsset(asset)}>
+                        <td className="px-6 py-4 text-sm font-medium text-ink" onClick={() => setSelectedAsset(asset)}>
                           {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}
                         </td>
                         <td className="px-6 py-4 text-sm text-rose-600" onClick={() => setSelectedAsset(asset)}>
@@ -1049,7 +1049,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                           <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase ${
                             asset._status_contabil === 'ATIVO' ? 'bg-emerald-100 text-emerald-700' :
                             asset._status_contabil === 'BAIXADO' ? 'bg-rose-100 text-rose-700' :
-                            'bg-slate-100 text-slate-700'
+                            'bg-accent-soft text-ink'
                           }`}>
                             {asset._status_contabil || 'ATIVO'}
                           </span>
@@ -1121,16 +1121,16 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
   };
 
   return (
-    <div className="flex flex-col md:flex-row h-screen bg-slate-50 overflow-hidden">
+    <div className="flex flex-col md:flex-row h-screen bg-bg-main overflow-hidden">
       {/* Sidebar do Módulo */}
-      <div className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col shrink-0">
-        <div className="p-4 md:p-6 border-b border-slate-100 flex items-center justify-between md:block">
+      <div className="w-full md:w-64 bg-surface border-b md:border-b-0 md:border-r border-border flex flex-col shrink-0">
+        <div className="p-4 md:p-6 border-b border-border flex items-center justify-between md:block">
           <div className="flex items-center gap-3 md:mb-6">
             <div className="p-2 bg-emerald-600 rounded-xl shadow-lg shadow-emerald-200">
               <TrendingDown className="w-5 h-5 md:w-6 md:h-6 text-white" />
             </div>
             <div>
-              <h1 className="text-base md:text-lg font-bold text-slate-800 leading-tight">Controle de Ativos</h1>
+              <h1 className="text-base md:text-lg font-bold text-ink leading-tight">Controle de Ativos</h1>
               <p className="hidden md:block text-[10px] text-slate-400 uppercase tracking-widest font-semibold">Módulo Contábil</p>
             </div>
           </div>
@@ -1144,7 +1144,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('DASHBOARD')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'DASHBOARD' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'DASHBOARD' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <LayoutDashboard className="w-4 h-4 md:w-5 md:h-5" />
@@ -1154,7 +1154,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('ASSETS')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'ASSETS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'ASSETS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <Package className="w-4 h-4 md:w-5 md:h-5" />
@@ -1164,7 +1164,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('UNITS')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'UNITS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'UNITS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <Building2 className="w-4 h-4 md:w-5 md:h-5" />
@@ -1174,7 +1174,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('MOVEMENTS')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'MOVEMENTS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'MOVEMENTS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <ArrowLeftRight className="w-4 h-4 md:w-5 md:h-5" />
@@ -1184,7 +1184,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('DEPRECIATION')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'DEPRECIATION' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'DEPRECIATION' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <TrendingDown className="w-4 h-4 md:w-5 md:h-5" />
@@ -1194,7 +1194,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('CATEGORIES')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'CATEGORIES' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'CATEGORIES' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <Settings className="w-4 h-4 md:w-5 md:h-5" />
@@ -1204,7 +1204,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           <button 
             onClick={() => setActiveSubModule('REPORTS')}
             className={`flex-none md:w-full flex items-center gap-2 md:gap-3 px-3 md:px-4 py-2 md:py-3 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all ${
-              activeSubModule === 'REPORTS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-slate-500 hover:bg-slate-50'
+              activeSubModule === 'REPORTS' ? 'bg-emerald-50 text-emerald-700 shadow-sm' : 'text-ink-muted hover:bg-bg-main'
             }`}
           >
             <FileText className="w-4 h-4 md:w-5 md:h-5" />
@@ -1212,18 +1212,18 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           </button>
         </nav>
 
-        <div className="hidden md:block p-4 border-t border-slate-100">
-          <div className="bg-slate-50 rounded-xl p-3">
+        <div className="hidden md:block p-4 border-t border-border">
+          <div className="bg-bg-main rounded-xl p-3">
             <div className="text-[10px] text-slate-400 uppercase font-bold mb-1">Usuário</div>
-            <div className="text-xs font-semibold text-slate-700 truncate">{username}</div>
+            <div className="text-xs font-semibold text-ink truncate">{username}</div>
           </div>
         </div>
       </div>
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-14 md:h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 md:px-8">
-          <h2 className="text-sm md:text-lg font-semibold text-slate-800 truncate">
+        <header className="h-14 md:h-16 bg-surface border-b border-border flex items-center justify-between px-4 md:px-8">
+          <h2 className="text-sm md:text-lg font-semibold text-ink truncate">
             {activeSubModule === 'DASHBOARD' && 'Visão Geral'}
             {activeSubModule === 'ASSETS' && 'Gestão de Ativos'}
             {activeSubModule === 'MOVEMENTS' && 'Movimentações'}
@@ -1233,7 +1233,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           </h2>
 
           <div className="flex items-center gap-2 md:gap-4">
-            <div className="flex items-center gap-1 md:gap-2 px-2 md:px-3 py-1 md:py-1.5 bg-slate-100 rounded-lg text-[10px] md:text-xs font-medium text-slate-600">
+            <div className="flex items-center gap-1 md:gap-2 px-2 md:px-3 py-1 md:py-1.5 bg-accent-soft rounded-lg text-[10px] md:text-xs font-medium text-ink-muted">
               <Calendar className="w-3 h-3 md:w-4 md:h-4" />
               <span className="hidden sm:inline">Período: Março / 2026</span>
               <span className="sm:hidden">Mar/26</span>
@@ -1259,7 +1259,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                 {activeSubModule === 'ASSETS' && renderAssetList()}
                 {activeSubModule === 'REPORTS' && renderReports()}
                 {activeSubModule === 'UNITS' && (
-                  <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+                  <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
                     <UnitConfigurator 
                       user={{ username, tenantid, email: username, role: UserRole.ADMIN } as User}
                       units={unitConfigs.map(u => u.filial || u._unitid || u.unit_id || '')}
@@ -1270,39 +1270,39 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                 {activeSubModule === 'CATEGORIES' && (
                   <div className="space-y-6">
                     {/* Tabs para Configuração */}
-                    <div className="flex items-center gap-2 p-1 bg-slate-100 rounded-xl w-fit">
+                    <div className="flex items-center gap-2 p-1 bg-accent-soft rounded-xl w-fit">
                       <button 
                         onClick={() => setConfigTab('ACCOUNTS')}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${configTab === 'ACCOUNTS' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                        className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${configTab === 'ACCOUNTS' ? 'bg-surface text-emerald-700 shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                       >
                         Plano de Contas
                       </button>
                       <button 
                         onClick={() => setConfigTab('GROUPS')}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${configTab === 'GROUPS' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                        className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${configTab === 'GROUPS' ? 'bg-surface text-emerald-700 shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                       >
                         Grupos Contábeis
                       </button>
                       <button 
                         onClick={() => setConfigTab('NCM')}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${configTab === 'NCM' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                        className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${configTab === 'NCM' ? 'bg-surface text-emerald-700 shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                       >
                         NCM
                       </button>
                     </div>
 
                     {configTab === 'ACCOUNTS' ? (
-                      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+                      <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
                         <div className="flex items-center justify-between mb-6">
                           <div>
-                            <h3 className="text-lg font-semibold text-slate-800">Estrutura do Plano de Contas</h3>
-                            <p className="text-xs text-slate-500 mt-1">Defina a hierarquia contábil para lançamentos e relatórios</p>
+                            <h3 className="text-lg font-semibold text-ink">Estrutura do Plano de Contas</h3>
+                            <p className="text-xs text-ink-muted mt-1">Defina a hierarquia contábil para lançamentos e relatórios</p>
                           </div>
                           <div className="flex items-center gap-3">
                             {chartOfAccounts.length === 0 && (
                               <button 
                                 onClick={seedInitialChartOfAccounts}
-                                className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-all text-sm font-bold"
+                                className="flex items-center gap-2 px-4 py-2 bg-accent-soft text-ink-muted rounded-xl hover:bg-border transition-all text-sm font-bold"
                               >
                                 <Download className="w-4 h-4" />
                                 <span>Carregar Plano Padrão</span>
@@ -1318,17 +1318,17 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                         />
                       </div>
                     ) : configTab === 'GROUPS' ? (
-                      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+                      <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
                         <div className="flex items-center justify-between mb-6">
                           <div>
-                            <h3 className="text-lg font-semibold text-slate-800">Grupos Contábeis de Bens</h3>
-                            <p className="text-xs text-slate-500 mt-1">Defina os grupos, contas contábeis e métodos de depreciação</p>
+                            <h3 className="text-lg font-semibold text-ink">Grupos Contábeis de Bens</h3>
+                            <p className="text-xs text-ink-muted mt-1">Defina os grupos, contas contábeis e métodos de depreciação</p>
                           </div>
                           <div className="flex items-center gap-3">
                             {assetGroups.length === 0 && (
                               <button 
                                 onClick={seedInitialAssetGroups}
-                                className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-all text-sm font-bold"
+                                className="flex items-center gap-2 px-4 py-2 bg-accent-soft text-ink-muted rounded-xl hover:bg-border transition-all text-sm font-bold"
                               >
                                 <Download className="w-4 h-4" />
                                 <span>Carregar Grupos Padrão</span>
@@ -1344,17 +1344,17 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                         />
                       </div>
                     ) : configTab === 'NCM' ? (
-                      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+                      <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
                         <div className="flex items-center justify-between mb-6">
                           <div>
-                            <h3 className="text-lg font-semibold text-slate-800">Classificador NCM</h3>
-                            <p className="text-xs text-slate-500 mt-1">Vincule códigos NCM a grupos e taxas para automação</p>
+                            <h3 className="text-lg font-semibold text-ink">Classificador NCM</h3>
+                            <p className="text-xs text-ink-muted mt-1">Vincule códigos NCM a grupos e taxas para automação</p>
                           </div>
                           <div className="flex items-center gap-3">
                             {ncmClassifiers.length === 0 && (
                               <button 
                                 onClick={seedInitialNCMClassifiers}
-                                className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-all text-sm font-bold"
+                                className="flex items-center gap-2 px-4 py-2 bg-accent-soft text-ink-muted rounded-xl hover:bg-border transition-all text-sm font-bold"
                               >
                                 <Download className="w-4 h-4" />
                                 <span>Carregar NCMs Padrão</span>
@@ -1376,8 +1376,8 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                   <div className="space-y-6 animate-fadeIn">
                     <div className="flex justify-between items-center">
                       <div>
-                        <h2 className="text-xl font-bold text-slate-800 uppercase tracking-tight">Relatórios e Impressão</h2>
-                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-1">Geração de documentos e listagens</p>
+                        <h2 className="text-xl font-bold text-ink uppercase tracking-tight">Relatórios e Impressão</h2>
+                        <p className="text-xs text-ink-muted font-bold uppercase tracking-widest mt-1">Geração de documentos e listagens</p>
                       </div>
                       <button 
                         onClick={() => window.print()}
@@ -1389,32 +1389,32 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:border-blue-200 transition-all cursor-pointer group">
+                      <div className="bg-surface p-6 rounded-2xl border border-border shadow-sm hover:border-blue-200 transition-all cursor-pointer group">
                         <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                           <Package className="w-6 h-6" />
                         </div>
-                        <h4 className="font-bold text-slate-900 uppercase text-sm">Inventário Geral</h4>
-                        <p className="text-xs text-slate-500 mt-2">Listagem completa de todos os ativos cadastrados no sistema.</p>
+                        <h4 className="font-bold text-ink uppercase text-sm">Inventário Geral</h4>
+                        <p className="text-xs text-ink-muted mt-2">Listagem completa de todos os ativos cadastrados no sistema.</p>
                       </div>
-                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-200 transition-all cursor-pointer group">
+                      <div className="bg-surface p-6 rounded-2xl border border-border shadow-sm hover:border-emerald-200 transition-all cursor-pointer group">
                         <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                           <TrendingDown className="w-6 h-6" />
                         </div>
-                        <h4 className="font-bold text-slate-900 uppercase text-sm">Depreciação Mensal</h4>
-                        <p className="text-xs text-slate-500 mt-2">Relatório de valores depreciados no período selecionado.</p>
+                        <h4 className="font-bold text-ink uppercase text-sm">Depreciação Mensal</h4>
+                        <p className="text-xs text-ink-muted mt-2">Relatório de valores depreciados no período selecionado.</p>
                       </div>
-                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:border-amber-200 transition-all cursor-pointer group">
+                      <div className="bg-surface p-6 rounded-2xl border border-border shadow-sm hover:border-amber-200 transition-all cursor-pointer group">
                         <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                           <ArrowLeftRight className="w-6 h-6" />
                         </div>
-                        <h4 className="font-bold text-slate-900 uppercase text-sm">Movimentações</h4>
-                        <p className="text-xs text-slate-500 mt-2">Histórico de transferências e baixas de ativos.</p>
+                        <h4 className="font-bold text-ink uppercase text-sm">Movimentações</h4>
+                        <p className="text-xs text-ink-muted mt-2">Histórico de transferências e baixas de ativos.</p>
                       </div>
                     </div>
 
-                    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-                      <div className="p-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Prévia do Relatório</span>
+                    <div className="bg-surface rounded-2xl border border-border overflow-hidden shadow-sm">
+                      <div className="p-4 bg-bg-main border-b border-border flex justify-between items-center">
+                        <span className="text-[10px] font-bold text-ink-muted uppercase tracking-widest">Prévia do Relatório</span>
                         <div className="flex items-center gap-2">
                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
                            <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-widest">Dados Atualizados</span>
@@ -1423,24 +1423,24 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="bg-slate-50/50">
-                              <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100">Etiqueta</th>
-                              <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100">Descrição</th>
-                              <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100">Valor Aquisição</th>
-                              <th className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100">Status</th>
+                            <tr className="bg-bg-main/50">
+                              <th className="px-6 py-4 text-[10px] font-bold text-ink-muted uppercase tracking-widest border-b border-border">Etiqueta</th>
+                              <th className="px-6 py-4 text-[10px] font-bold text-ink-muted uppercase tracking-widest border-b border-border">Descrição</th>
+                              <th className="px-6 py-4 text-[10px] font-bold text-ink-muted uppercase tracking-widest border-b border-border">Valor Aquisição</th>
+                              <th className="px-6 py-4 text-[10px] font-bold text-ink-muted uppercase tracking-widest border-b border-border">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-50">
                             {assets.slice(0, 10).map((asset) => (
-                              <tr key={asset.id} className="hover:bg-slate-50/50 transition-colors">
-                                <td className="px-6 py-4 text-xs font-bold text-slate-900">{asset.etiqueta}</td>
-                                <td className="px-6 py-4 text-xs text-slate-600 uppercase">{asset.descricaodoativo}</td>
-                                <td className="px-6 py-4 text-xs font-bold text-slate-900">
+                              <tr key={asset.id} className="hover:bg-bg-main/50 transition-colors">
+                                <td className="px-6 py-4 text-xs font-bold text-ink">{asset.etiqueta}</td>
+                                <td className="px-6 py-4 text-xs text-ink-muted uppercase">{asset.descricaodoativo}</td>
+                                <td className="px-6 py-4 text-xs font-bold text-ink">
                                   {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(asset._valor_aquisicao || asset.vlraquisic) || 0)}
                                 </td>
                                 <td className="px-6 py-4">
                                   <span className={`px-2 py-1 rounded-full text-[9px] font-bold uppercase tracking-widest ${
-                                    asset._status_contabil === 'ATIVO' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'
+                                    asset._status_contabil === 'ATIVO' ? 'bg-emerald-50 text-emerald-600' : 'bg-accent-soft text-ink-muted'
                                   }`}>
                                     {asset._status_contabil}
                                   </span>
@@ -1456,10 +1456,10 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
 
                 {activeSubModule !== 'DASHBOARD' && activeSubModule !== 'ASSETS' && activeSubModule !== 'UNITS' && activeSubModule !== 'CATEGORIES' && activeSubModule !== 'REPORTS' && (
                   <div className="flex flex-col items-center justify-center h-[60vh] text-slate-400">
-                    <div className="p-6 bg-slate-100 rounded-full mb-4">
+                    <div className="p-6 bg-accent-soft rounded-full mb-4">
                       <History className="w-12 h-12" />
                     </div>
-                    <h3 className="text-xl font-bold text-slate-600">Em Desenvolvimento</h3>
+                    <h3 className="text-xl font-bold text-ink-muted">Em Desenvolvimento</h3>
                     <p className="max-w-md text-center mt-2">
                       Esta funcionalidade está sendo construída para oferecer controle total sobre {activeSubModule.toLowerCase()}.
                     </p>
@@ -1506,29 +1506,29 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
         <div className="space-y-6 p-1">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Etiqueta / Patrimônio *</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Etiqueta / Patrimônio *</label>
               <input 
                 type="text"
                 value={newAssetForm.etiqueta || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, ETIQUETA: e.target.value})}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                 placeholder="Ex: 001234"
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Código NCM (Classificação Automática)</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Código NCM (Classificação Automática)</label>
               <div className="flex gap-2">
                 <input 
                   type="text"
                   value={newAssetForm._ncm_code || ''}
                   onChange={(e) => setNewAssetForm({...newAssetForm, _ncm_code: e.target.value})}
                   onBlur={(e) => handleNCMLookup(e.target.value)}
-                  className="flex-1 px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                  className="flex-1 px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                   placeholder="Ex: 8471.30.12"
                 />
                 <button 
                   onClick={() => handleNCMLookup(newAssetForm._ncm_code || '')}
-                  className="px-3 py-2 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-colors"
+                  className="px-3 py-2 bg-accent-soft text-ink-muted rounded-xl hover:bg-border transition-colors"
                 >
                   <Search className="w-4 h-4" />
                 </button>
@@ -1537,49 +1537,49 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-500 uppercase">Descrição do Ativo *</label>
+            <label className="text-xs font-bold text-ink-muted uppercase">Descrição do Ativo *</label>
             <input 
               type="text"
               value={newAssetForm.descricaodoativo || ''}
               onChange={(e) => setNewAssetForm({...newAssetForm, DESCRICAODOATIVO: e.target.value})}
-              className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+              className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               placeholder="Ex: NOTEBOOK DELL LATITUDE 3420"
             />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Valor de Aquisição *</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Valor de Aquisição *</label>
               <div className="relative">
                 <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input 
                   type="number"
                   value={newAssetForm._valor_aquisicao || ''}
                   onChange={(e) => setNewAssetForm({...newAssetForm, _valor_aquisicao: Number(e.target.value)})}
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-bold"
+                  className="w-full pl-10 pr-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-bold"
                   placeholder="0,00"
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Valor Residual</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Valor Residual</label>
               <div className="relative">
                 <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input 
                   type="number"
                   value={newAssetForm._valor_residual || ''}
                   onChange={(e) => setNewAssetForm({...newAssetForm, _valor_residual: Number(e.target.value)})}
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                  className="w-full pl-10 pr-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                   placeholder="0,00"
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Status Contábil</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Status Contábil</label>
               <select 
                 value={newAssetForm._status_contabil || 'ATIVO'}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _status_contabil: e.target.value as 'ATIVO' | 'BAIXADO' | 'VENDIDO'})}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               >
                 <option value="ATIVO">ATIVO</option>
                 <option value="BAIXADO">BAIXADO</option>
@@ -1590,32 +1590,32 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Data Aquisição</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Data Aquisição</label>
               <input 
                 type="date"
                 value={newAssetForm._data_aquisicao || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _data_aquisicao: e.target.value})}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Início Depreciação</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Início Depreciação</label>
               <input 
                 type="date"
                 value={newAssetForm._data_inicio_depreciacao || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _data_inicio_depreciacao: e.target.value})}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Conta Contábil</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Conta Contábil</label>
               <select 
                 value={newAssetForm._conta_contabil || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _conta_contabil: e.target.value})}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               >
                 <option value="">Selecione uma conta...</option>
                 {chartOfAccounts.filter(a => a.type === AccountType.ANALYTICAL).map(acc => (
@@ -1624,11 +1624,11 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
               </select>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Unidade Operacional</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Unidade Operacional</label>
               <select 
                 value={newAssetForm._unidade_operacional || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _unidade_operacional: e.target.value})}
-                className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               >
                 <option value="">Selecione uma unidade...</option>
                 {unitConfigs.map(u => (
@@ -1645,7 +1645,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                 type="number"
                 value={newAssetForm._taxa_depreciacao_anual || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _taxa_depreciacao_anual: Number(e.target.value)})}
-                className="w-full px-4 py-2 bg-white border border-emerald-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-surface border border-emerald-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               />
             </div>
             <div className="space-y-2">
@@ -1654,15 +1654,15 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                 type="number"
                 value={newAssetForm._vida_util_meses || ''}
                 onChange={(e) => setNewAssetForm({...newAssetForm, _vida_util_meses: Number(e.target.value)})}
-                className="w-full px-4 py-2 bg-white border border-emerald-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="w-full px-4 py-2 bg-surface border border-emerald-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+          <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <button 
               onClick={() => setIsNewAssetModalOpen(false)}
-              className="px-6 py-2 text-slate-500 font-bold text-xs uppercase hover:bg-slate-100 rounded-xl transition-all"
+              className="px-6 py-2 text-ink-muted font-bold text-xs uppercase hover:bg-accent-soft rounded-xl transition-all"
             >
               Cancelar
             </button>

@@ -28,23 +28,23 @@ export const DatabaseProgressBar: React.FC<DatabaseProgressBarProps> = ({
 
   return (
     <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-md flex items-center justify-center p-6 z-50 animate-fadeIn">
-      <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-gray-100 flex flex-col gap-6">
+      <div className="w-full max-w-md bg-surface rounded-3xl p-6 shadow-2xl border border-border flex flex-col gap-6">
         
         {/* Cabeçalho */}
         <div className="text-center flex flex-col items-center">
           <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center animate-bounce mb-3">
             <Database className="w-8 h-8" />
           </div>
-          <h3 className="text-base font-bold text-gray-900 uppercase tracking-tight">
+          <h3 className="text-base font-bold text-ink uppercase tracking-tight">
             Preparando Banco Local
           </h3>
-          <p className="text-xs text-gray-500 mt-1">
+          <p className="text-xs text-ink-muted mt-1">
             Por favor, mantenha o aplicativo aberto e o celular ligado.
           </p>
         </div>
 
         {/* 📊 Painel Gráfico de Progresso */}
-        <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
+        <div className="bg-bg-main p-4 rounded-2xl border border-border">
           <div className="flex justify-between items-center mb-2">
             <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">
               Progresso do Disco
@@ -55,7 +55,7 @@ export const DatabaseProgressBar: React.FC<DatabaseProgressBarProps> = ({
           </div>
           
           {/* Trilha e Preenchimento da Barra */}
-          <div className="w-full h-3 bg-gray-200 rounded-full overflow-hidden">
+          <div className="w-full h-3 bg-border rounded-full overflow-hidden">
             <div 
               className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full transition-all duration-300 ease-out shadow-sm"
               style={{ width: `${progressPercent}%` }}
@@ -77,8 +77,8 @@ export const DatabaseProgressBar: React.FC<DatabaseProgressBarProps> = ({
                   isActive 
                     ? 'bg-blue-50/50 border-blue-200 text-blue-900 font-semibold' 
                     : isCompleted 
-                      ? 'bg-gray-50/30 border-transparent text-gray-400' 
-                      : 'bg-transparent border-transparent text-gray-400 opacity-50'
+                      ? 'bg-bg-main/30 border-transparent text-ink-muted' 
+                      : 'bg-transparent border-transparent text-ink-muted opacity-50'
                 }`}
               >
                 <div className="flex-shrink-0">

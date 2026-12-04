@@ -36,7 +36,7 @@ const ChangePassword: React.FC<ChangePasswordProps> = ({ onPasswordChanged }) =>
           <div className="w-24 h-24 bg-emerald-50 rounded-3xl flex items-center justify-center text-emerald-600 mx-auto mb-8 shadow-sm border border-emerald-100">
             <ShieldCheck size={48} />
           </div>
-          <h2 className="text-3xl font-bold text-slate-900 uppercase tracking-tight">Segurança Ativa</h2>
+          <h2 className="text-3xl font-bold text-ink uppercase tracking-tight">Segurança Ativa</h2>
           <p className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.2em] mt-4 leading-relaxed">
             Identificamos que este é seu primeiro acesso. <br/> 
             Por favor, defina sua senha de uso diário.
@@ -59,7 +59,7 @@ const ChangePassword: React.FC<ChangePasswordProps> = ({ onPasswordChanged }) =>
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-14 py-5 bg-white rounded-3xl border border-slate-200 focus:border-sky-500 outline-none font-bold text-sm shadow-sm transition-all"
+                  className="w-full px-14 py-5 bg-surface rounded-3xl border border-border focus:border-sky-500 outline-none font-bold text-sm shadow-sm transition-all"
                   placeholder="SENHA FORTE"
                 />
                 <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300" size={20} />
@@ -81,7 +81,7 @@ const ChangePassword: React.FC<ChangePasswordProps> = ({ onPasswordChanged }) =>
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-14 py-5 bg-white rounded-3xl border border-slate-200 focus:border-sky-500 outline-none font-bold text-sm shadow-sm transition-all"
+                  className="w-full px-14 py-5 bg-surface rounded-3xl border border-border focus:border-sky-500 outline-none font-bold text-sm shadow-sm transition-all"
                   placeholder="REPITA A SENHA"
                 />
                 <CheckCircle2 className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300" size={20} />

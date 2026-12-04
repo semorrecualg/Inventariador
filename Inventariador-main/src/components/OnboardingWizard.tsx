@@ -111,7 +111,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCance
         initial={{ opacity: 0, scale: 0.9, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 20 }}
-        className="w-full max-w-lg bg-white rounded-[3rem] shadow-2xl overflow-hidden relative flex flex-col max-h-[90vh]"
+        className="w-full max-w-lg bg-surface rounded-[3rem] shadow-2xl overflow-hidden relative flex flex-col max-h-[90vh]"
       >
         {/* Close Button */}
         {onCancel && (
@@ -162,7 +162,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCance
                     key={i}
                     animate={{ opacity: [0.3, 1, 0.3] }}
                     transition={{ duration: 2, repeat: Infinity, delay: i * 0.3 }}
-                    className="w-1 h-1 bg-white rounded-full"
+                    className="w-1 h-1 bg-surface rounded-full"
                   />
                 ))}
               </div>
@@ -185,10 +185,10 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCance
                   {current.subtitle}
                 </span>
               </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 uppercase tracking-tighter leading-tight mb-4">
+              <h2 className="text-2xl sm:text-3xl font-black text-ink uppercase tracking-tighter leading-tight mb-4">
                 {current.title}
               </h2>
-              <p className="text-sm text-slate-500 leading-relaxed mb-8">
+              <p className="text-sm text-ink-muted leading-relaxed mb-8">
                 {current.description}
               </p>
 
@@ -200,12 +200,12 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCance
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: i * 0.1 }}
-                      className="flex items-center space-x-3 p-3 bg-slate-50 rounded-2xl border border-slate-100"
+                      className="flex items-center space-x-3 p-3 bg-bg-main rounded-2xl border border-border"
                     >
                       <div className={`w-6 h-6 rounded-lg bg-gradient-to-br ${current.gradient} flex items-center justify-center shadow-sm`}>
                         <CheckCircle2 size={12} className="text-white" />
                       </div>
-                      <span className="text-[11px] font-bold text-slate-700 uppercase tracking-tight">{f}</span>
+                      <span className="text-[11px] font-bold text-ink uppercase tracking-tight">{f}</span>
                     </motion.div>
                   ))}
                 </div>
@@ -215,7 +215,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCance
         </div>
 
         {/* Footer Area */}
-        <div className="p-8 border-t border-slate-100 flex flex-col space-y-6">
+        <div className="p-8 border-t border-border flex flex-col space-y-6">
           {/* Progress Indicator */}
           <div className="flex justify-center space-x-2">
             {steps.map((_, i) => (
@@ -234,14 +234,14 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCance
             {step > 0 ? (
               <button 
                 onClick={prevStep}
-                className="px-6 py-4 bg-slate-50 text-slate-500 rounded-2xl font-bold uppercase tracking-widest text-[10px] active:scale-95 transition-all"
+                className="px-6 py-4 bg-bg-main text-ink-muted rounded-2xl font-bold uppercase tracking-widest text-[10px] active:scale-95 transition-all"
               >
                 Voltar
               </button>
             ) : (
               <button 
                 onClick={onCancel}
-                className="px-6 py-4 bg-slate-50 text-slate-400 rounded-2xl font-bold uppercase tracking-widest text-[10px] active:scale-95 transition-all"
+                className="px-6 py-4 bg-bg-main text-slate-400 rounded-2xl font-bold uppercase tracking-widest text-[10px] active:scale-95 transition-all"
               >
                 Pular
               </button>

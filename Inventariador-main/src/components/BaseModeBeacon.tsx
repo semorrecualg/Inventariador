@@ -86,7 +86,7 @@ const SYNC_APPEARANCE: Record<SyncLight, { label: (pending: number) => string; d
   local: {
     label: () => 'Nuvem desligada',
     dot: 'bg-slate-400',
-    text: 'text-slate-500',
+    text: 'text-ink-muted',
     border: 'border-slate-300',
     pulse: false
   }
@@ -144,7 +144,7 @@ export const BaseModeBeacon: React.FC<BaseModeBeaconProps> = ({
             ? 'Base ativa neste aparelho: Base Oficial (Supabase) — os dados sincronizam pela internet.'
             : 'Base ativa neste aparelho: Base Local — nada sai deste aparelho.'
         }
-        className={`flex items-center gap-1.5 rounded-full border bg-white/85 px-2 py-0.5 shadow-sm backdrop-blur-sm ${
+        className={`flex items-center gap-1.5 rounded-full border bg-surface/85 px-2 py-0.5 shadow-sm backdrop-blur-sm ${
           isOnlineMode ? 'border-emerald-300' : 'border-red-300'
         }`}
       >
@@ -175,7 +175,7 @@ export const BaseModeBeacon: React.FC<BaseModeBeaconProps> = ({
                     ? 'Sem internet: nada está a sincronizar.'
                     : 'Envio parado — verifique a fila no Gestor de Base de Dados.'
         }
-        className={`flex items-center gap-1.5 rounded-full border bg-white/85 px-2 py-0.5 shadow-sm backdrop-blur-sm ${sync.border}`}
+        className={`flex items-center gap-1.5 rounded-full border bg-surface/85 px-2 py-0.5 shadow-sm backdrop-blur-sm ${sync.border}`}
       >
         <span
           data-testid="beacon-sync-dot"

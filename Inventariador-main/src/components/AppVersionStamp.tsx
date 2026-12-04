@@ -16,9 +16,9 @@ const AppVersionStamp: React.FC<{ className?: string }> = ({ className }) => (
     data-testid="app-version-stamp"
     data-gbr-version-stamp=""
     title={`Versão do app ${APP_VERSION_LABEL} — lida de package.json`}
-    className={`pointer-events-none fixed right-2 z-[9000] select-none rounded-full border border-slate-200/70 bg-white/75 px-2 py-0.5 shadow-sm backdrop-blur-sm ${className ?? ''}`}
+    className={`pointer-events-none fixed right-2 z-[9000] select-none rounded-full border border-border/70 bg-surface/75 px-2 py-0.5 shadow-sm backdrop-blur-sm ${className ?? ''}`}
   >
-    <span className="text-[8px] font-black uppercase tracking-[0.2em] text-slate-500">
+    <span className="text-[8px] font-black uppercase tracking-[0.2em] text-ink-muted">
       {APP_VERSION_LABEL}
     </span>
   </div>

@@ -16,6 +16,11 @@
 // - `recordScanAttempt` / `recentScanAttempts` / `resetScanDiagnostics` —
 //   ring buffer de no máximo 30 tentativas, em memória, sem persistir em
 //   storage (para não separar o histórico de qualquer limpeza).
+// - `recordReadLatency` — tempo até ler (captura 2).
+// - `recordConfirmationLatency` — tempo entre a descodificação e a confirmação
+//   (captura 2b), o número que mede o ganho dos índices em campo.
+// - `recordConfirmationPhase` — leitura/gravação/auditoria/callback (captura
+//   2c), para a próxima optimização ser medida e não inferida.
 //
 // O que STAY-OUT, propositalmente:
 // - nenhum UI nem `console` neste módulo: o `Scanner.tsx` é que lê
@@ -221,6 +226,107 @@ export const readLatencySamples = (): readonly number[] => [..._readLatencies];
 /** A mediana de amostras em ms — a mesma conta para a leitura e o térmico. */
 export const readLatencyMedian = (): number | null => medianOf(_readLatencies);
 
+// Captura 2b — tempo entre a descodificação e a confirmação da leitura (ms):
+// o intervalo que o operador espera entre o código lido e o «Ativo Conferido com
+// Sucesso». É este número que mede o ganho dos índices da v13 em campo, sem
+// guardar nada do código lido.
+export const SCAN_CONFIRMATION_SAMPLES = 30;
+
+let _confirmationLatencies: number[] = [];
+
+export const recordConfirmationLatency = (ms: number): void => {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  _confirmationLatencies.push(Math.round(ms));
+  while (_confirmationLatencies.length > SCAN_CONFIRMATION_SAMPLES) {
+    _confirmationLatencies.shift();
+  }
+};
+
+export const confirmationLatencySamples = (): readonly number[] => [..._confirmationLatencies];
+
+export const confirmationLatencyMedian = (): number | null => medianOf(_confirmationLatencies);
+
+// Captura 2c — as fases do tempo de confirmação, para a optimização seguinte
+// ser medida NO APARELHO e não inferida: leitura (`scanAsset`), gravação
+// (`update` dos dois espelhos), auditoria (log CONFERENCIA) e callback
+// (`onUpdateAsset`, o estado global do app). A soma das fases pode ser menor
+// que o total: há trabalho entre elas.
+export type ConfirmationPhase = 'lookup' | 'write' | 'audit' | 'callback';
+
+export const CONFIRMATION_PHASES: readonly ConfirmationPhase[] = [
+  'lookup',
+  'write',
+  'audit',
+  'callback'
+];
+
+export const CONFIRMATION_PHASE_LABEL: Record<ConfirmationPhase, string> = {
+  lookup: 'leitura',
+  write: 'gravação',
+  audit: 'auditoria',
+  callback: 'callback'
+};
+
+const _confirmationPhases: Record<ConfirmationPhase, number[]> = {
+  lookup: [],
+  write: [],
+  audit: [],
+  callback: []
+};
+
+type PendingConfirmation = { startedAt: number; phases: Record<ConfirmationPhase, number> };
+const emptyPhases = (): Record<ConfirmationPhase, number> => ({
+  lookup: 0,
+  write: 0,
+  audit: 0,
+  callback: 0
+});
+
+// A medição é ABERTA na descodificação (`beginConfirmationMeasure`) e só é
+// CONFIRMADA quando o consumidor devolve `true` (`commitConfirmationMeasure`).
+// As fases ficam num buffer até lá: um descarte, uma recusa ou uma leitura sem
+// gravação não deixa amostras — o total e as fases têm, por construção, o
+// mesmo n (era o defeito das amostras sobre populações diferentes).
+let _pendingConfirmation: PendingConfirmation | null = null;
+
+export const beginConfirmationMeasure = (startedAt: number): void => {
+  _pendingConfirmation = { startedAt, phases: emptyPhases() };
+};
+
+export const recordConfirmationPhase = (phase: ConfirmationPhase, ms: number): void => {
+  if (!_pendingConfirmation) return;
+  if (!Number.isFinite(ms) || ms < 0) return;
+  _pendingConfirmation.phases[phase] += Math.round(ms);
+};
+
+export const discardConfirmationMeasure = (): void => {
+  _pendingConfirmation = null;
+};
+
+/** Fecha a medição e grava total + fases juntos; sem medida aberta, não grava nada. */
+export const commitConfirmationMeasure = (finishedAt: number): boolean => {
+  const pending = _pendingConfirmation;
+  _pendingConfirmation = null;
+  if (!pending) return false;
+
+  recordConfirmationLatency(finishedAt - pending.startedAt);
+  for (const phase of CONFIRMATION_PHASES) {
+    const samples = _confirmationPhases[phase];
+    samples.push(pending.phases[phase]);
+    while (samples.length > SCAN_CONFIRMATION_SAMPLES) {
+      samples.shift();
+    }
+  }
+  return true;
+};
+
+export const confirmationPhaseSamples = (phase: ConfirmationPhase): readonly number[] => [
+  ..._confirmationPhases[phase]
+];
+
+export const confirmationPhaseMedian = (phase: ConfirmationPhase): number | null =>
+  medianOf(_confirmationPhases[phase]);
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
@@ -228,6 +334,12 @@ export const resetScanDiagnostics = (): void => {
   _cameraRescans = 0;
   _manualCameraRetries = 0;
   _readLatencies = [];
+  _confirmationLatencies = [];
+  _confirmationPhases.lookup = [];
+  _confirmationPhases.write = [];
+  _confirmationPhases.audit = [];
+  _confirmationPhases.callback = [];
+  _pendingConfirmation = null;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

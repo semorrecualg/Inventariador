@@ -63,7 +63,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
             placeholder="Buscar por nome, grupo ou conta..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+            className="w-full pl-10 pr-4 py-2 bg-surface border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
           />
         </div>
         <button 
@@ -87,10 +87,10 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
         </button>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+      <div className="bg-surface border border-border rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
         <table className="w-full text-left border-collapse min-w-[1000px]">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
+            <tr className="bg-bg-main border-b border-border">
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Grupo (4)</th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Descrição</th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Conta Ativo</th>
@@ -101,7 +101,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
               <th className="px-4 py-4 text-right text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ações</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-border">
             {isAdding && (
               <tr className="bg-emerald-50/30">
                 <td className="px-4 py-3">
@@ -169,7 +169,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
                   <select
                     value={editForm.depreciation_method || DepreciationMethod.LINEAR}
                     onChange={(e) => setEditForm({...editForm, depreciation_method: e.target.value as DepreciationMethod})}
-                    className="w-full px-2 py-1 border border-emerald-200 rounded-lg text-sm bg-white"
+                    className="w-full px-2 py-1 border border-emerald-200 rounded-lg text-sm bg-surface"
                   >
                     {Object.entries(methodLabels).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
@@ -181,7 +181,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
                     <button onClick={handleSave} className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded-lg transition-colors">
                       <Save className="w-4 h-4" />
                     </button>
-                    <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+                    <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-accent-soft rounded-lg transition-colors">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -190,7 +190,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
             )}
 
             {filteredGroups.map(group => (
-              <tr key={group.id} className="hover:bg-slate-50 transition-colors">
+              <tr key={group.id} className="hover:bg-bg-main transition-colors">
                 {editingId === group.id ? (
                   <>
                     <td className="px-4 py-3">
@@ -253,7 +253,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
                       <select
                         value={editForm.depreciation_method || DepreciationMethod.LINEAR}
                         onChange={(e) => setEditForm({...editForm, depreciation_method: e.target.value as DepreciationMethod})}
-                        className="w-full px-2 py-1 border border-emerald-200 rounded-lg text-sm bg-white"
+                        className="w-full px-2 py-1 border border-emerald-200 rounded-lg text-sm bg-surface"
                       >
                         {Object.entries(methodLabels).map(([value, label]) => (
                           <option key={value} value={value}>{label}</option>
@@ -265,7 +265,7 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
                         <button onClick={handleSave} className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded-lg transition-colors">
                           <Save className="w-4 h-4" />
                         </button>
-                        <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+                        <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-accent-soft rounded-lg transition-colors">
                           <X className="w-4 h-4" />
                         </button>
                       </div>
@@ -274,15 +274,15 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
                 ) : (
                   <>
                     <td className="px-4 py-4">
-                      <span className="px-2 py-1 bg-slate-100 text-slate-600 rounded-md text-[10px] font-bold">
+                      <span className="px-2 py-1 bg-accent-soft text-ink-muted rounded-md text-[10px] font-bold">
                         {group.group_code}
                       </span>
                     </td>
-                    <td className="px-4 py-4 text-sm font-medium text-slate-700">{group.name}</td>
-                    <td className="px-4 py-4 text-xs font-mono text-slate-500">{group.asset_account}</td>
-                    <td className="px-4 py-4 text-xs font-mono text-slate-500">{group.accumulated_depreciation_account || '----'}</td>
-                    <td className="px-4 py-4 text-xs font-mono text-slate-500">{group.depreciation_expense_account || '----'}</td>
-                    <td className="px-4 py-4 text-sm text-slate-600 font-bold">{group.annual_depreciation_rate}%</td>
+                    <td className="px-4 py-4 text-sm font-medium text-ink">{group.name}</td>
+                    <td className="px-4 py-4 text-xs font-mono text-ink-muted">{group.asset_account}</td>
+                    <td className="px-4 py-4 text-xs font-mono text-ink-muted">{group.accumulated_depreciation_account || '----'}</td>
+                    <td className="px-4 py-4 text-xs font-mono text-ink-muted">{group.depreciation_expense_account || '----'}</td>
+                    <td className="px-4 py-4 text-sm text-ink-muted font-bold">{group.annual_depreciation_rate}%</td>
                     <td className="px-4 py-4">
                       <span className="text-[10px] px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full font-medium">
                         {methodLabels[group.depreciation_method]}
@@ -305,11 +305,11 @@ const AssetGroupsTable: React.FC<AssetGroupsTableProps> = ({
           </tbody>
         </table>
       </div>
-      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+      <div className="bg-bg-main p-4 rounded-xl border border-border">
         <div className="flex items-start gap-3">
           <BookOpen className="w-5 h-5 text-slate-400 mt-0.5" />
-          <div className="text-xs text-slate-500 leading-relaxed">
-            <p className="font-bold text-slate-600 mb-1">Sobre os Métodos de Depreciação:</p>
+          <div className="text-xs text-ink-muted leading-relaxed">
+            <p className="font-bold text-ink-muted mb-1">Sobre os Métodos de Depreciação:</p>
             <p><strong>Linear:</strong> Alocação uniforme do custo ao longo da vida útil.</p>
             <p><strong>Acelerada:</strong> Maior perda de valor nos primeiros anos (Soma dos Dígitos ou Saldo Decrescente).</p>
             <p><strong>Unidades de Produção:</strong> Baseado no uso efetivo do ativo.</p>

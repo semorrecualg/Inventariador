@@ -14,6 +14,10 @@ import {
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   recentScanAttempts,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
+  recordConfirmationLatency,
+  recordConfirmationPhase,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
@@ -128,6 +132,59 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
     render(<ScanDiagnosticsPanel />);
 
     expect(screen.getByText(/Mediana até ler: sem amostra/)).toBeTruthy();
+  });
+
+  it('mostra a mediana entre a descodificação e a confirmação', () => {
+    recordConfirmationLatency(80);
+    recordConfirmationLatency(20);
+    recordConfirmationLatency(50);
+
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Confirmação após descodificar: 50 ms · n=3/)).toBeTruthy();
+  });
+
+  it('sem confirmações medidas diz «sem amostra»', () => {
+    render(<ScanDiagnosticsPanel />);
+
+    expect(screen.getByText(/Confirmação após descodificar: sem amostra/)).toBeTruthy();
+  });
+
+  it('mostra as quatro fases da confirmação, cada uma com a sua mediana', () => {
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('lookup', 3);
+    recordConfirmationPhase('write', 120);
+    recordConfirmationPhase('audit', 6);
+    recordConfirmationPhase('callback', 30);
+    commitConfirmationMeasure(0);
+    beginConfirmationMeasure(0);
+    recordConfirmationPhase('lookup', 1);
+    recordConfirmationPhase('write', 80);
+    recordConfirmationPhase('audit', 4);
+    recordConfirmationPhase('callback', 20);
+    commitConfirmationMeasure(0);
+
+    render(<ScanDiagnosticsPanel />);
+
+    const phases = screen
+      .getAllByTestId('scan-diagnostics-confirmation-phase')
+      .map(node => node.textContent);
+    expect(phases).toEqual([
+      'Confirmação — leitura: 2 ms · n=2',
+      'Confirmação — gravação: 100 ms · n=2',
+      'Confirmação — auditoria: 5 ms · n=2',
+      'Confirmação — callback: 25 ms · n=2'
+    ]);
+  });
+
+  it('sem fases medidas mostra «sem amostra» em cada uma', () => {
+    render(<ScanDiagnosticsPanel />);
+
+    const phases = screen
+      .getAllByTestId('scan-diagnostics-confirmation-phase')
+      .map(node => node.textContent);
+    expect(phases).toHaveLength(4);
+    expect(phases.every(text => text?.includes('sem amostra'))).toBe(true);
   });
 
   it('«Limpar» também repõe o contador de rearmes', () => {

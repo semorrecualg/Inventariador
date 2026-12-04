@@ -7,6 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o scanner não confirma ativo de outra campanha
+
+- `components/Inventory`: antes de confirmar, o scanner compara o
+  `currentCampaignId` do registo devolvido pelo Dexie com a campanha ativa.
+  Um activo que existe na base mas é de **outra** campanha passa a ser tratado
+  como «não encontrado para esta campanha» — a mesma regra da inclusão manual
+  (`saveManualEntry`): não se confere, não se atualiza o estado e não se abre a
+  ficha de confirmação; a recusa fica na Trilha como `DIVERGENCIA_CAMPANHA`
+  (`local_assets`) e o ecrã mostra o aviso «Ativo de Outra Campanha».
+- `currentCampaignId` entra nas dependências do `useCallback` do scanner —
+  sem isso a leitura continuava a ver a campanha do primeiro render.
+- Provas: `src/__tests__/inventoryScanConfirmation.test.tsx` (+2) — com a
+  auto-confirmação ligada e desligada, o activo da outra campanha não é
+  confirmado; a prova é a leitura de volta no Dexie (`_conferido: 0` e `status`
+  inalterado), não o contrato do mock.
+
+### Corrigido — a ficha do ativo abre com o histórico gravado como texto
+
+- `utils/historicoDoAtivo` passa a ser a **única** regra do campo `_history`:
+  lê a string JSON da coluna TEXT (SQLite/Postgres) como array de entradas,
+  traduz a grafia da conferência de campo (`novo_status`/`obs`/`data`/`auditor`)
+  e devolve `[]` para lixo (`[object Object]`, texto livre antigo), de modo
+  que a ficha nunca chame `.slice().reverse()` numa string — era isso que
+  derrubava a ficha («`ce._history.slice(...).reverse is not a function`») e
+  registava `APP_CRASH` na Trilha.
+- A gravação deixa de corromper a coluna: `sqliteService` grava o array em
+  JSON (antes `String(array)` dava `[object Object]`) e a ficha acrescenta a
+  entrada de auditoria ao fim do histórico lido, não aos caracteres da string.
+- Provas: `src/__tests__/historicoDoAtivo.test.ts`.
+
+### Corrigido — «Vibrar» vibra pelo Haptics nativo do APK
+
+- `utils/scanFeedback`: no APK o toque passa a ir pelo Haptics **nativo**
+  (`Haptics.vibrate` com a duração de cada passo), não pela
+  `navigator.vibrate` primeiro. A WebView expõe a API da Web mas descarta a
+  chamada sem um toque de confiança do utilizador — o operador aponta a câmara
+  e não toca no ecrã —, por isso «Vibrar» ficava mudo com o modo gravado e o
+  bip a funcionar. Os tempos são os mesmos dos dois caminhos (`100`, `25`,
+  `[40, 70, 40]`), e um APK antigo sem o plugin cai no `impact` do Haptics e,
+  por fim, na Vibration API.
+- O manifesto do APK (workflow «Build Android APK») passa a declarar
+  `android.permission.VIBRATE` — sem ela a WebView ignora a vibração em
+  silêncio.
+- Provas: `src/__tests__/scanFeedbackNativo.test.ts` (2) — no nativo o toque
+  não passa pela API da Web, e um APK sem o plugin não fica mudo.
+
+### Corrigido — a leitura do scanner deixa de varrer a tabela inteira
+
+- `scanAsset` comparava a etiqueta em memória sobre `db.ativos.toArray()` (a
+  tabela toda) e o fallback do `handleScan` repetia a varredura 2 a 4 vezes por
+  etiqueta. O schema local passa à **v13** com `etiqueta`, `[etiqueta+filial]` e
+  `[etiqueta+_unitid]` como índices nas duas tabelas de ativos (nenhuma chave
+  primária muda e nenhum dado é reescrito) e a leitura passa a ser uma consulta
+  de chave: `[etiqueta+filial]`/`[etiqueta+_unitid]`, `primarykey` e `etiqueta`,
+  com **uma** varredura só como último recurso para etiquetas gravadas fora do
+  índice (espaços/minúsculas antigas). A filial continua a ser comparada com a
+  tolerância de `_`/espaço/caixa, e o padding de 6 zeros é mantido.
+- A segunda consulta do `handleScan` (`assetRepository.findByEtiquetaInUnit`)
+  saiu do caminho da leitura: procurava as mesmas tabelas e repetia a varredura
+  que o `scanAsset` já cobre.
+
+### Adicionado — o tempo entre a descodificação e a confirmação passa a ser medido
+
+- O `Scanner` guarda, por leitura confirmada, o intervalo entre o código lido e
+  o «Ativo Conferido com Sucesso» (`recordConfirmationLatency`, ring de 30
+  amostras, só em memória). O painel do Gestor de Base e o texto exportado
+  mostram a mediana — «Confirmação após descodificar: 42 ms · n=5», ou «sem
+  amostra» —, e uma leitura descartada ou recusada não entra. É este número
+  que mede o ganho dos índices da v13 em campo (protocolo em
+  `docs/TELA_INVENTARIO.md`, captura 2b).
+- O total é desdobrado nas quatro fases onde é gasto — leitura (`scanAsset`),
+  gravação (`update` dos espelhos), auditoria (`auditLogs.add`) e callback
+  (`onUpdateAsset`) —, cada uma com mediana e `n` no painel e no export
+  (`recordConfirmationPhase`, captura 2c). É este desdobramento, lido no
+  aparelho, que escolhe a próxima optimização em vez de a inferir.
+- Total e fases são fechados **juntos**: a medição abre na descodificação e só
+  as cinco amostras são gravadas quando o `handleScan` devolve `true`
+  (gravação confirmada). Uma leitura descartada, recusada ou resolvida sem
+  gravação não deixa nenhuma amostra, e uma repetição de gravação não abre
+  medição — o `n` do total e o de cada fase são sempre iguais e as medianas
+  comparam a mesma população (antes, uma leitura divergente podia entrar no
+  total sem entrar em fase nenhuma).
+
+### Alterado — a confirmação da leitura aparece dentro do leitor
+
+- O `Scanner` recebe `scanConfirmation` e mostra a confirmação da gravação
+  (conferido, baixado, divergente) dentro do ecrã cheio, em vez de a faixa ficar
+  na página por baixo do portal: o operador não a via enquanto a câmara estava
+  aberta. Fechado o leitor, a faixa da página volta a ser a única.
+
 ### Alterado — o `thermalStatus` passa a ler-se na faixa de telemetria
 
 - A faixa de telemetria do inventário (a do *bypass* de homologação) passa a

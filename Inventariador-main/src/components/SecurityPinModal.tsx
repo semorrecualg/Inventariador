@@ -95,14 +95,14 @@ const SecurityPinModal: React.FC<SecurityPinModalProps> = ({
         initial={{ scale: 0.9, opacity: 0, y: 20 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.9, opacity: 0, y: 20 }}
-        className="relative w-full max-w-xs bg-white rounded-[2rem] shadow-2xl overflow-hidden border border-slate-200"
+        className="relative w-full max-w-xs bg-surface rounded-[2rem] shadow-2xl overflow-hidden border border-border"
       >
         <div className="p-6 text-center">
           <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-emerald-100 shadow-sm">
             <Lock size={24} />
           </div>
           
-          <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight leading-tight mb-1">
+          <h3 className="text-lg font-black text-ink uppercase tracking-tight leading-tight mb-1">
             {title}
           </h3>
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-relaxed px-4">
@@ -116,7 +116,7 @@ const SecurityPinModal: React.FC<SecurityPinModalProps> = ({
                 className={`w-4 h-4 rounded-full border-2 transition-all duration-300 ${
                   pin.length > i 
                     ? 'bg-emerald-500 border-emerald-500 scale-110 shadow-[0_0_10px_rgba(16,185,129,0.4)]' 
-                    : 'bg-transparent border-slate-200'
+                    : 'bg-transparent border-border'
                 } ${error ? 'border-red-500 bg-red-50' : ''}`}
               />
             ))}
@@ -139,7 +139,7 @@ const SecurityPinModal: React.FC<SecurityPinModalProps> = ({
                 key={num}
                 onClick={() => handleNumberClick(num)}
                 disabled={isVerifying}
-                className="h-14 bg-slate-50 border border-slate-100 rounded-2xl text-xl font-black text-slate-700 active:bg-emerald-500 active:text-white active:scale-95 transition-all flex items-center justify-center shadow-sm"
+                className="h-14 bg-bg-main border border-border rounded-2xl text-xl font-black text-ink active:bg-emerald-500 active:text-white active:scale-95 transition-all flex items-center justify-center shadow-sm"
               >
                 {num}
               </button>
@@ -148,7 +148,7 @@ const SecurityPinModal: React.FC<SecurityPinModalProps> = ({
             <button
               onClick={() => handleNumberClick('0')}
               disabled={isVerifying}
-              className="h-14 bg-slate-50 border border-slate-100 rounded-2xl text-xl font-black text-slate-700 active:bg-emerald-500 active:text-white active:scale-95 transition-all flex items-center justify-center shadow-sm"
+              className="h-14 bg-bg-main border border-border rounded-2xl text-xl font-black text-ink active:bg-emerald-500 active:text-white active:scale-95 transition-all flex items-center justify-center shadow-sm"
             >
               0
             </button>
@@ -163,14 +163,14 @@ const SecurityPinModal: React.FC<SecurityPinModalProps> = ({
           
           <button 
             onClick={onClose}
-            className="mt-6 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] hover:text-slate-600 transition-colors"
+            className="mt-6 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] hover:text-ink-muted transition-colors"
           >
             Cancelar Operação
           </button>
         </div>
         
         {isVerifying && (
-          <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] flex flex-col items-center justify-center z-10">
+          <div className="absolute inset-0 bg-surface/60 backdrop-blur-[1px] flex flex-col items-center justify-center z-10">
             <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-3" />
             <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">Validando...</span>
           </div>

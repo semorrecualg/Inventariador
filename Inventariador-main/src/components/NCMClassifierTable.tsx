@@ -56,7 +56,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
             placeholder="Buscar por NCM, descrição ou grupo..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+            className="w-full pl-10 pr-4 py-2 bg-surface border border-border rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
           />
         </div>
         <button 
@@ -77,10 +77,10 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
         </button>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+      <div className="bg-surface border border-border rounded-2xl overflow-hidden shadow-sm">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
+            <tr className="bg-bg-main border-b border-border">
               <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Código NCM</th>
               <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Descrição do Bem</th>
               <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Grupo (4)</th>
@@ -89,7 +89,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
               <th className="px-6 py-4 text-right text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ações</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-border">
             {isAdding && (
               <tr className="bg-emerald-50/30">
                 <td className="px-6 py-3">
@@ -148,7 +148,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
                     <button onClick={handleSave} className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded-lg transition-colors">
                       <Save className="w-4 h-4" />
                     </button>
-                    <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+                    <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-accent-soft rounded-lg transition-colors">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -157,7 +157,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
             )}
 
             {filteredClassifiers.map(cls => (
-              <tr key={cls.id} className="hover:bg-slate-50 transition-colors">
+              <tr key={cls.id} className="hover:bg-bg-main transition-colors">
                 {editingId === cls.id ? (
                   <>
                     <td className="px-6 py-3">
@@ -213,7 +213,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
                         <button onClick={handleSave} className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded-lg transition-colors">
                           <Save className="w-4 h-4" />
                         </button>
-                        <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+                        <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-accent-soft rounded-lg transition-colors">
                           <X className="w-4 h-4" />
                         </button>
                       </div>
@@ -221,15 +221,15 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
                   </>
                 ) : (
                   <>
-                    <td className="px-6 py-4 text-sm font-mono text-slate-700">{cls.ncm_code}</td>
-                    <td className="px-6 py-4 text-sm font-medium text-slate-700">{cls.description}</td>
+                    <td className="px-6 py-4 text-sm font-mono text-ink">{cls.ncm_code}</td>
+                    <td className="px-6 py-4 text-sm font-medium text-ink">{cls.description}</td>
                     <td className="px-6 py-4">
-                      <span className="px-2 py-1 bg-slate-100 text-slate-600 rounded-md text-[10px] font-bold">
+                      <span className="px-2 py-1 bg-accent-soft text-ink-muted rounded-md text-[10px] font-bold">
                         {cls.group_code}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-600 font-bold">{cls.annual_depreciation_rate}%</td>
-                    <td className="px-6 py-4 text-sm text-slate-500">{cls.useful_life_months} meses</td>
+                    <td className="px-6 py-4 text-sm text-ink-muted font-bold">{cls.annual_depreciation_rate}%</td>
+                    <td className="px-6 py-4 text-sm text-ink-muted">{cls.useful_life_months} meses</td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => handleStartEdit(cls)} className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors">
@@ -250,7 +250,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
       <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-100">
         <div className="flex items-start gap-3">
           <FileText className="w-5 h-5 text-emerald-500 mt-0.5" />
-          <div className="text-xs text-slate-600 leading-relaxed">
+          <div className="text-xs text-ink-muted leading-relaxed">
             <p className="font-bold text-emerald-700 mb-1">Classificação Automática por NCM:</p>
             <p>O código NCM (Nomenclatura Comum do Mercosul) permite classificar automaticamente os ativos importados via Nota Fiscal, vinculando-os ao grupo contábil e taxas de depreciação corretas.</p>
           </div>

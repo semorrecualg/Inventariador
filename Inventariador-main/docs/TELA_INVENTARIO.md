@@ -294,9 +294,12 @@ ainda não tem recorte e não apita) e nunca duas vezes em menos de 2,5 s: a
 motivo não pode virar uma metralhadora de bips. `regionTooSmall` fica **sem**
 estímulo próprio — continua no rodapé, e o zoom é uma decisão do operador. O
 modo «Silencioso» e a economia de bateria continuam a mandar (o padrão encurta
-para metade). O que só um aparelho valida: o timbre e o padrão táctil
-distinguirem-se com o telemóvel na mão; no jsdom provam-se as chamadas, não o
-estímulo.
+para metade). No APK o toque vai pelo Haptics **nativo**, não pela
+`navigator.vibrate`: a WebView expõe a API da Web mas descarta a chamada sem um
+toque de confiança do utilizador, e o operador aponta a câmara sem tocar no
+ecrã. Os tempos são os mesmos (`100`/`25`/`[40, 70, 40]`). O que só um aparelho
+valida: o timbre e o padrão táctil distinguirem-se com o telemóvel na mão; no
+jsdom provam-se as chamadas, não o estímulo.
 
 **Orçamento térmico medido antes do degrau (captura 7a).** O bloqueio dos 48 °C
 (regra térmica) pára as leituras, e a captura 7 é baixar os fps antes de ele
@@ -378,6 +381,37 @@ descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
 `noRegion` **não** abrem o relógio (aí o problema é zoom/pipeline, e já tem
 contador próprio), e um rearme reinicia-o: o tempo de arranque não pode entrar
 na conta como se fosse o operador a demorar.
+
+**Tempo até confirmar (captura 2b).** Por leitura confirmada, o Scanner guarda
+também o intervalo entre a descodificação e a confirmação — o tempo que o
+operador espera entre o código lido e o «Ativo Conferido com Sucesso» (consulta
+à base, regra de ouro e log de auditoria). O painel mostra a mediana —
+«Confirmação após descodificar: 42 ms · n=5», ou «sem amostra» quando ainda
+não há —, e o texto exportado leva a mesma linha. Uma leitura descartada
+(`handleScan` devolve `false`) ou **recusada** pelo banco não entra: não houve
+confirmação. É este número, lido antes e depois da v13 com as mesmas etiquetas
+reais, que mede o ganho dos índices: 20 leituras seguidas de «Atualizar» dão a
+mediana da versão instalada, e a mesma ronda na versão anterior dá a linha de
+base. O que só um aparelho valida é a comparação entre as duas versões —
+não o formato das linhas.
+
+**As fases do tempo de confirmação (captura 2c).** O total da 2b é desdobrado
+em quatro linhas — `Confirmação — leitura`, `— gravação`, `— auditoria` e
+`— callback` —, cada uma com a sua mediana e `n`, no painel e no export. A
+leitura é o `scanAsset`; a gravação é o `update` dos dois espelhos (`ativos` e
+`local_assets`, com a manutenção dos índices); a auditoria é o `auditLogs.add`
+da conferência; o callback é o `onUpdateAsset`, que actualiza o estado global.
+Só o caminho que grava entra, e o total e as fases são fechados **juntos**,
+só quando o `handleScan` devolve `true` (gravação confirmada): o Scanner abre a
+medição na descodificação, o `handleScan` acumula as fases e o fecho grava as
+cinco amostras — ou nenhuma, se a leitura for descartada, recusada ou resolvida
+sem confirmar a gravação. Assim o `n` do total e o `n` de cada fase são os
+mesmos, e as medianas comparam a mesma população (antes, uma leitura sem
+gravação entrava no total e ficava fora das fases). Repetir uma gravação
+(captura 3) não abre medição, logo também não entra. A soma das fases pode ser
+menor que o total porque há trabalho entre elas. É este desdobramento que
+decide a próxima optimização: sem números de aparelho, qualquer escolha é uma
+inferência.
 
 **Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
 já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código

@@ -22,6 +22,9 @@
 // v12 = reparação ÚNICA da fila da conta 131105001 (etapa de dados, sem
 // mudança estrutural): os ativos carimbados como sincronizados sem envio
 // voltam a pendentes para subirem normalmente.
+// v13 = índices da ETIQUETA (`etiqueta`, `[etiqueta+filial]`,
+// `[etiqueta+_unitid]`) nas 2 tabelas de ativos — a leitura do scanner deixou
+// de varrer a tabela inteira. Nenhuma chave/coluna muda; só índices novos.
 // Referência congelada: docs/SCHEMA_BASELINE.md.
 // Qualquer evolução do schema exige nova version(n) no InventoryDexieDatabase,
 // atualização do doc E deste contrato.
@@ -56,12 +59,13 @@ function normalize(sig: string): string {
     .join(', ');
 }
 
-// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v12: chave primária
-// composta `[tenantid+primarykey]` nas 2 tabelas de ativos; `primarykey` virou
-// índice. `assets` saiu na v11 (A.3a.4; a v10 resgatou o que só lá existia).
+// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v13: chave primária
+// composta `[tenantid+primarykey]` nas 2 tabelas de ativos; `primarykey` e
+// `etiqueta` (`[etiqueta+filial]`, `[etiqueta+_unitid]`) são índices. `assets`
+// saiu na v11 (A.3a.4; a v10 resgatou o que só lá existia).
 const BASELINE: Record<string, string> = {
-  local_assets: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced',
-  ativos: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced',
+  local_assets: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced, etiqueta, [etiqueta+filial], [etiqueta+_unitid]',
+  ativos: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced, etiqueta, [etiqueta+filial], [etiqueta+_unitid]',
   audit_logs: 'id, updated_at',
   campaigns: 'id, tenantid',
   SYSTEM_CONTEXT: 'key',
@@ -82,9 +86,9 @@ const LOADER_CONTRACT_21 = [
 ];
 
 describe('schemaBaseline — congelamento do InventoryLocalStore (Fase 0)', () => {
-  it('banco canônico `InventoryLocalStore` na versão de schema v12', () => {
+  it('banco canônico `InventoryLocalStore` na versão de schema v13', () => {
     expect(db.name).toBe('InventoryLocalStore');
-    expect(db.verno).toBe(12);
+    expect(db.verno).toBe(13);
   });
 
   it('conjunto exato de 10 tabelas (sem tabelas órfãs nem faltantes)', () => {

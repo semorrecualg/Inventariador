@@ -36,7 +36,7 @@ const ImpairmentTestModal: React.FC<ImpairmentTestModalProps> = ({ isOpen, onClo
       <motion.div 
         initial={{ opacity: 0, scale: 0.9, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-100"
+        className="bg-surface rounded-[2.5rem] shadow-2xl w-full max-w-2xl overflow-hidden border border-border"
       >
         <div className="bg-slate-900 p-8 text-white">
           <div className="flex items-center gap-4 mb-2">
@@ -64,7 +64,7 @@ const ImpairmentTestModal: React.FC<ImpairmentTestModalProps> = ({ isOpen, onClo
                   type="number" 
                   value={justValue}
                   onChange={(e) => setJustValue(Number(e.target.value))}
-                  className="w-full pl-12 pr-4 py-4 bg-slate-50 border-none rounded-2xl text-sm font-bold focus:ring-2 focus:ring-amber-500 transition-all"
+                  className="w-full pl-12 pr-4 py-4 bg-bg-main border-none rounded-2xl text-sm font-bold focus:ring-2 focus:ring-amber-500 transition-all"
                   placeholder="0,00"
                 />
               </div>
@@ -79,7 +79,7 @@ const ImpairmentTestModal: React.FC<ImpairmentTestModalProps> = ({ isOpen, onClo
                   type="number" 
                   value={useValue}
                   onChange={(e) => setUseValue(Number(e.target.value))}
-                  className="w-full pl-12 pr-4 py-4 bg-slate-50 border-none rounded-2xl text-sm font-bold focus:ring-2 focus:ring-amber-500 transition-all"
+                  className="w-full pl-12 pr-4 py-4 bg-bg-main border-none rounded-2xl text-sm font-bold focus:ring-2 focus:ring-amber-500 transition-all"
                   placeholder="0,00"
                 />
               </div>
@@ -87,21 +87,21 @@ const ImpairmentTestModal: React.FC<ImpairmentTestModalProps> = ({ isOpen, onClo
             </div>
           </div>
 
-          <div className="p-6 bg-slate-50 rounded-3xl border border-slate-100 space-y-4">
+          <div className="p-6 bg-bg-main rounded-3xl border border-border space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 uppercase">Valor Contábil Líquido (VCL)</span>
-              <span className="text-sm font-black text-slate-900">
+              <span className="text-xs font-bold text-ink-muted uppercase">Valor Contábil Líquido (VCL)</span>
+              <span className="text-sm font-black text-ink">
                 {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(netBookValue)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 uppercase">Valor Recuperável (Maior)</span>
+              <span className="text-xs font-bold text-ink-muted uppercase">Valor Recuperável (Maior)</span>
               <span className="text-sm font-black text-blue-600">
                 {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(recoverableValue)}
               </span>
             </div>
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
-              <span className="text-sm font-black text-slate-900 uppercase tracking-tight">Perda por Impairment</span>
+            <div className="pt-4 border-t border-border flex items-center justify-between">
+              <span className="text-sm font-black text-ink uppercase tracking-tight">Perda por Impairment</span>
               <span className={`text-lg font-black ${impairmentLoss > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                 {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(impairmentLoss)}
               </span>
@@ -129,7 +129,7 @@ const ImpairmentTestModal: React.FC<ImpairmentTestModalProps> = ({ isOpen, onClo
           <div className="flex items-center gap-4 pt-4">
             <button 
               onClick={onClose}
-              className="flex-1 px-6 py-4 bg-slate-100 text-slate-600 rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-slate-200 transition-all"
+              className="flex-1 px-6 py-4 bg-accent-soft text-ink-muted rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-border transition-all"
             >
               Cancelar
             </button>

@@ -73,7 +73,7 @@ const StatCard = React.memo(function StatCard({
   return (
     <div
       onClick={onClick}
-      className="bg-white border border-border rounded-xl p-3 shadow-sm hover:shadow-md transition-all cursor-pointer active:scale-[0.98] group"
+      className="bg-surface border border-border rounded-xl p-3 shadow-sm hover:shadow-md transition-all cursor-pointer active:scale-[0.98] group"
     >
       <div className="flex items-center justify-between mb-2">
         <div className={`w-8 h-8 rounded-lg ${colorClass} bg-opacity-20 flex items-center justify-center`}>
@@ -453,7 +453,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Header com layout Flexbox rigoroso */}
       <div 
-        className="pt-12 pb-4 px-4 bg-white border-b border-border shadow-sm z-20"
+        className="pt-12 pb-4 px-4 bg-surface border-b border-border shadow-sm z-20"
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
       >
         {/* Lado Esquerdo: Nome da Unidade perfeitamente alinhado */}
@@ -519,7 +519,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center px-4 py-2 bg-white border-b border-border space-x-4 overflow-x-auto no-scrollbar">
+      <div className="flex items-center px-4 py-2 bg-surface border-b border-border space-x-4 overflow-x-auto no-scrollbar">
         {[
           { id: 'overview', label: 'Visão Geral', icon: Activity },
           { id: 'financial', label: 'Financeiro', icon: DollarSign },
@@ -545,7 +545,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
             className={`flex items-center space-x-2 px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all whitespace-nowrap border ${
               filterByCampaign 
                 ? 'bg-amber-500 text-white border-amber-600 shadow-lg shadow-amber-200' 
-                : 'bg-white text-amber-600 border-amber-200 hover:bg-amber-50'
+                : 'bg-surface text-amber-600 border-amber-200 hover:bg-amber-50'
             }`}
           >
             <Activity size={14} />
@@ -583,7 +583,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
 
               {/* GBR Expert v25: Quick Action - ETIQUETAR (Card Branco) */}
               <div className="relative group cursor-pointer active:scale-[0.98] transition-all" onClick={onOpenLabeling}>
-                <div className="absolute inset-0 bg-white rounded-[2.5rem] shadow-sm border border-border overflow-hidden">
+                <div className="absolute inset-0 bg-surface rounded-[2.5rem] shadow-sm border border-border overflow-hidden">
                   <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:scale-110 transition-transform text-accent">
                      <AlertTriangle size={120} />
                   </div>
@@ -614,7 +614,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                   </div>
                   <div>
                     <h3 className="text-xs font-black uppercase tracking-widest text-[#94A3B8]">Conectividade e Governança</h3>
-                    <p className="text-[7px] font-black text-slate-500 uppercase tracking-widest mt-0.5">Laudos CPC & Malha de Auditoria</p>
+                    <p className="text-[7px] font-black text-ink-muted uppercase tracking-widest mt-0.5">Laudos CPC & Malha de Auditoria</p>
                   </div>
                 </div>
                 <div className="px-2.5 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-[7px] font-black uppercase text-emerald-400 tracking-widest">
@@ -671,10 +671,10 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                       </div>
                       <div>
                         <span className="text-[9px] font-black text-slate-200 uppercase tracking-widest block">Sincronização Delta</span>
-                        <span className="text-[7px] text-slate-500 uppercase font-bold mt-0.5">Fila de nuvem (Supabase)</span>
+                        <span className="text-[7px] text-ink-muted uppercase font-bold mt-0.5">Fila de nuvem (Supabase)</span>
                       </div>
                     </div>
-                    <ArrowUpRight size={14} className="text-slate-500" />
+                    <ArrowUpRight size={14} className="text-ink-muted" />
                   </button>
                 )}
 
@@ -690,10 +690,10 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                       </div>
                       <div>
                         <span className="text-[9px] font-black text-slate-200 uppercase tracking-widest block">Trilha de Auditoria</span>
-                        <span className="text-[7px] text-slate-500 uppercase font-bold mt-0.5">Logs atômicos de mudanças</span>
+                        <span className="text-[7px] text-ink-muted uppercase font-bold mt-0.5">Logs atômicos de mudanças</span>
                       </div>
                     </div>
-                    <ArrowUpRight size={14} className="text-slate-500" />
+                    <ArrowUpRight size={14} className="text-ink-muted" />
                   </button>
                 )}
               </div>
@@ -705,14 +705,14 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                   className="w-full py-3 bg-slate-900 hover:bg-slate-850 text-slate-300 border border-slate-800 rounded-xl text-[8px] font-black uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer"
                   id="dashboard-btn-gps"
                 >
-                  <MapPin size={12} className="text-slate-500" />
+                  <MapPin size={12} className="text-ink-muted" />
                   Ajustar Perímetro Virtual (GPS Geofencing)
                 </button>
               )}
             </div>
 
             {/* Main KPI Card */}
-            <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm relative overflow-hidden">
+            <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm relative overflow-hidden">
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h3 className="text-[10px] font-bold text-ink uppercase tracking-[0.2em] mb-1">Eficiência de Inventário</h3>
@@ -759,7 +759,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                   </div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
-                      <div className="w-2 h-2 rounded-full bg-slate-200" />
+                      <div className="w-2 h-2 rounded-full bg-border" />
                       <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">Pendentes</span>
                     </div>
                     <span className="text-xs font-bold text-ink">{stats.totalAtivos - stats.conferidoAtivos}</span>
@@ -772,7 +772,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
             </div>
 
             {/* Status Distribution Chart */}
-            <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+            <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center space-x-2">
                   <PieChartIcon size={18} className="text-accent" />
@@ -803,7 +803,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
             </div>
 
             {/* Audit Activity Chart */}
-            <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+            <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center space-x-2">
                   <History size={18} className="text-accent" />
@@ -869,7 +869,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
           <div className="space-y-6 animate-slideUp">
             {/* Financial Summary Cards */}
             <div className="grid grid-cols-1 gap-4">
-              <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+              <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                   <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600">
                     <DollarSign size={20} />
@@ -884,7 +884,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+                <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-2">
                     <div className="w-8 h-8 bg-amber-50 rounded-lg flex items-center justify-center text-amber-600">
                       <ArrowDownRight size={16} />
@@ -893,7 +893,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                   <h4 className="text-lg font-bold text-ink mb-1">{formatCurrency(stats.depreciatedValue)}</h4>
                   <p className="text-[7px] font-bold text-ink-muted uppercase tracking-widest">Depreciação Acumulada</p>
                 </div>
-                <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+                <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-2">
                     <div className="w-8 h-8 bg-indigo-50 rounded-lg flex items-center justify-center text-indigo-600">
                       <TrendingUp size={16} />
@@ -906,7 +906,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
             </div>
 
             {/* Value Composition Chart */}
-            <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+            <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
               <h3 className="text-[10px] font-bold text-ink uppercase tracking-widest mb-6">Composição de Valor</h3>
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -934,7 +934,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
         {activeTab === 'units' && (
           <div className="space-y-6 animate-slideUp">
             {/* Unit Progress Chart */}
-            <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm">
+            <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm">
               <h3 className="text-[10px] font-bold text-ink uppercase tracking-widest mb-6">Progresso por Unidade (Top 10)</h3>
               <div className="h-80 w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -952,14 +952,14 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
             </div>
 
             {/* Detailed Unit List */}
-            <div className="bg-white border border-border rounded-[2rem] p-6 shadow-sm space-y-4">
+            <div className="bg-surface border border-border rounded-[2rem] p-6 shadow-sm space-y-4">
               <h3 className="text-[10px] font-bold text-ink uppercase tracking-widest mb-2">Ranking de Performance</h3>
               {stats.unitData.map((unit, idx) => {
                 const perc = Math.round((unit.conferido / unit.total) * 100);
                 return (
                   <div key={idx} className="flex items-center justify-between p-3 bg-bg-main rounded-2xl border border-border/50">
                     <div className="flex items-center space-x-3">
-                      <div className="w-8 h-8 bg-white border border-border rounded-lg flex items-center justify-center text-[10px] font-bold text-ink">
+                      <div className="w-8 h-8 bg-surface border border-border rounded-lg flex items-center justify-center text-[10px] font-bold text-ink">
                         {idx + 1}
                       </div>
                       <div>
@@ -978,7 +978,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
         )}
 
         {/* Recent Activity (Always visible at bottom) */}
-        <section className="bg-white border border-border rounded-[2.5rem] p-8 shadow-sm modern-card space-y-6">
+        <section className="bg-surface border border-border rounded-[2.5rem] p-8 shadow-sm modern-card space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
               <div className="w-10 h-10 bg-accent/10 rounded-2xl flex items-center justify-center text-accent border border-accent/20 shadow-sm">
@@ -1026,7 +1026,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
           onClick={() => setHintOverlay(null)}
         >
           <div 
-            className="bg-white w-full max-w-sm rounded-[2.5rem] p-10 shadow-2xl animate-slideUp relative overflow-hidden modern-card"
+            className="bg-surface w-full max-w-sm rounded-[2.5rem] p-10 shadow-2xl animate-slideUp relative overflow-hidden modern-card"
             onClick={e => e.stopPropagation()}
           >
             <div className="absolute top-0 left-0 w-full h-2.5 bg-accent" />

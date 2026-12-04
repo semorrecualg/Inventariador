@@ -68,7 +68,7 @@ const JsonDiff = ({ oldData, newData }: { oldData: any, newData: any }) => { // 
     if (diffs.length === 0) return <p className="text-[10px] text-ink-muted italic">Alterações em campos técnicos ou internos.</p>;
 
     return (
-      <div className="space-y-1.5 mt-2 bg-white/50 p-3 rounded-lg border border-line/50">
+      <div className="space-y-1.5 mt-2 bg-surface/50 p-3 rounded-lg border border-line/50">
         <div className="grid grid-cols-12 gap-2 text-[9px] font-black uppercase tracking-widest text-ink-muted mb-1 border-b border-line pb-1">
           <div className="col-span-3">Campo</div>
           <div className="col-span-4">Anterior</div>
@@ -266,7 +266,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
   };
 
   return (
-    <div className="flex flex-col h-full flex-1 min-h-0 bg-[#F8FAFC] text-slate-900 font-sans overflow-hidden">
+    <div className="flex flex-col h-full flex-1 min-h-0 bg-[#F8FAFC] text-ink font-sans overflow-hidden">
       {/* Header Profissional */}
       <header className="bg-slate-900 text-white px-6 py-5 flex items-center justify-between shadow-xl z-20">
         <div className="flex items-center gap-5">
@@ -307,7 +307,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="bg-white border-b border-slate-200 shadow-inner overflow-hidden"
+            className="bg-surface border-b border-border shadow-inner overflow-hidden"
           >
             <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
@@ -316,7 +316,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                 </label>
                 <input 
                   type="date"
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 outline-none transition-all"
+                  className="w-full p-3 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 outline-none transition-all"
                   value={dateRange.start}
                   onChange={(e) => setDateRange(prev => ({ ...prev, start: e.target.value }))}
                 />
@@ -327,7 +327,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                 </label>
                 <input 
                   type="date"
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 outline-none transition-all"
+                  className="w-full p-3 bg-bg-main border border-border rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 outline-none transition-all"
                   value={dateRange.end}
                   onChange={(e) => setDateRange(prev => ({ ...prev, end: e.target.value }))}
                 />
@@ -339,7 +339,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                 <div className="flex gap-2">
                   <button 
                     onClick={() => setDateRange({ start: '', end: '' })}
-                    className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all"
+                    className="flex-1 py-3 bg-accent-soft hover:bg-border text-ink-muted rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all"
                   >
                     Limpar Datas
                   </button>
@@ -360,19 +360,19 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
       </AnimatePresence>
 
       {/* Barra de Busca e Tipo de Log */}
-      <div className="bg-white border-b border-slate-200 p-4 space-y-4 shadow-sm z-10">
+      <div className="bg-surface border-b border-border p-4 space-y-4 shadow-sm z-10">
         <div className="flex flex-col sm:flex-row gap-4">
           {/* Log Type Toggle */}
-          <div className="flex p-1 bg-slate-100 rounded-xl border border-slate-200 w-full sm:w-72">
+          <div className="flex p-1 bg-accent-soft rounded-xl border border-border w-full sm:w-72">
             <button
               onClick={() => { setLogType('ASSET'); setFilterAction('ALL'); setOnlyFailures(false); }}
-              className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${logType === 'ASSET' ? 'bg-white text-slate-900 shadow-md' : 'text-slate-400 hover:text-slate-600'}`}
+              className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${logType === 'ASSET' ? 'bg-surface text-ink shadow-md' : 'text-slate-400 hover:text-ink-muted'}`}
             >
               Ativos
             </button>
             <button
               onClick={() => { setLogType('SYSTEM'); setFilterAction('ALL'); setOnlyFailures(false); }}
-              className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${logType === 'SYSTEM' ? 'bg-white text-slate-900 shadow-md' : 'text-slate-400 hover:text-slate-600'}`}
+              className={`flex-1 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${logType === 'SYSTEM' ? 'bg-surface text-ink shadow-md' : 'text-slate-400 hover:text-ink-muted'}`}
             >
               Sistema
             </button>
@@ -386,7 +386,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
               className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl border-2 text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${
                 onlyFailures
                   ? 'bg-red-600 text-white border-red-600 shadow-lg shadow-red-900/20'
-                  : 'bg-white text-slate-400 border-slate-100 hover:border-red-200 hover:text-red-600'
+                  : 'bg-surface text-slate-400 border-border hover:border-red-200 hover:text-red-600'
               }`}
             >
               <AlertTriangle className="w-4 h-4" />
@@ -399,7 +399,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
             <input 
               type="text"
               placeholder="BUSCAR POR USUÁRIO, TAG, ID OU DETALHE..."
-              className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/10 transition-all uppercase placeholder:text-slate-400"
+              className="w-full pl-12 pr-4 py-3 bg-bg-main border border-border rounded-xl text-sm font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/10 transition-all uppercase placeholder:text-slate-400"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -436,7 +436,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
               className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all border-2 ${
                 filterAction === action 
                 ? 'bg-slate-900 text-white border-slate-900 shadow-lg shadow-slate-900/20' 
-                : 'bg-white text-slate-400 border-slate-100 hover:border-slate-300 hover:text-slate-600'
+                : 'bg-surface text-slate-400 border-border hover:border-slate-300 hover:text-ink-muted'
               }`}
             >
               {action}
@@ -450,17 +450,17 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full space-y-6">
             <div className="relative">
-              <div className="w-16 h-16 border-4 border-slate-200 border-t-blue-600 rounded-full animate-spin"></div>
+              <div className="w-16 h-16 border-4 border-border border-t-blue-600 rounded-full animate-spin"></div>
               <Activity className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 text-blue-600 animate-pulse" />
             </div>
             <div className="text-center">
-              <p className="text-sm font-black uppercase tracking-[0.3em] text-slate-900">Processando Trilha</p>
+              <p className="text-sm font-black uppercase tracking-[0.3em] text-ink">Processando Trilha</p>
               <p className="text-[10px] text-slate-400 uppercase tracking-widest mt-1">Recuperando registros de governança...</p>
             </div>
           </div>
         ) : filteredLogs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full space-y-4 opacity-30 grayscale">
-            <div className="w-24 h-24 bg-slate-100 rounded-full flex items-center justify-center">
+            <div className="w-24 h-24 bg-accent-soft rounded-full flex items-center justify-center">
               <AlertTriangle className="w-12 h-12 text-slate-400" />
             </div>
             <div className="text-center">
@@ -481,7 +481,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: Math.min(index * 0.05, 0.5) }}
-                    className={`bg-white border rounded-2xl overflow-hidden transition-all duration-300 ${expandedLogId === log.id ? 'ring-2 ring-blue-500/20 shadow-xl border-blue-200' : 'border-slate-200 shadow-sm hover:shadow-md hover:border-slate-300'}`}
+                    className={`bg-surface border rounded-2xl overflow-hidden transition-all duration-300 ${expandedLogId === log.id ? 'ring-2 ring-blue-500/20 shadow-xl border-blue-200' : 'border-border shadow-sm hover:shadow-md hover:border-slate-300'}`}
                   >
                     <div 
                       className="p-4 cursor-pointer flex items-center justify-between gap-4"
@@ -499,14 +499,14 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                             <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border ${getActionColor(log.action)}`}>
                               {log.action}
                             </span>
-                            <span className="text-xs font-black text-slate-900 truncate">
+                            <span className="text-xs font-black text-ink truncate">
                               {log.user_email}
                             </span>
                             {log.origem && (
                               <span
                                 className={`text-[8px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded border ${
                                   log.origem === 'NUVEM'
-                                    ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                    ? 'bg-accent-soft text-ink-muted border-border'
                                     : log.confirmadoNaNuvem
                                       ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
                                       : 'bg-amber-50 text-amber-600 border-amber-200'
@@ -536,10 +536,10 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                       </div>
                       <div className="shrink-0">
                         {expandedLogId === log.id ? 
-                          <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+                          <div className="w-8 h-8 rounded-full bg-accent-soft flex items-center justify-center text-ink-muted">
                             <ChevronDown className="w-5 h-5" />
                           </div> : 
-                          <div className="w-8 h-8 rounded-full hover:bg-slate-50 flex items-center justify-center text-slate-300 transition-colors">
+                          <div className="w-8 h-8 rounded-full hover:bg-bg-main flex items-center justify-center text-slate-300 transition-colors">
                             <ChevronRight className="w-5 h-5" />
                           </div>
                         }
@@ -552,28 +552,28 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                           initial={{ height: 0, opacity: 0 }}
                           animate={{ height: 'auto', opacity: 1 }}
                           exit={{ height: 0, opacity: 0 }}
-                          className="px-5 pb-6 border-t border-slate-100 bg-slate-50/50 space-y-5 pt-5"
+                          className="px-5 pb-6 border-t border-border bg-bg-main/50 space-y-5 pt-5"
                         >
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                            <div className="bg-surface p-3 rounded-xl border border-border shadow-sm">
                               <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">Entidade</p>
-                              <p className="text-xs font-black text-slate-700 flex items-center gap-2">
+                              <p className="text-xs font-black text-ink flex items-center gap-2">
                                 <FileText className="w-3 h-3 text-blue-500" />
                                 {log.table_name || 'SISTEMA'}
                               </p>
                             </div>
-                            <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm sm:col-span-2">
+                            <div className="bg-surface p-3 rounded-xl border border-border shadow-sm sm:col-span-2">
                               <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">ID do Registro</p>
-                              <p className="text-xs font-mono text-slate-600 break-all">{log.record_id || 'N/A'}</p>
+                              <p className="text-xs font-mono text-ink-muted break-all">{log.record_id || 'N/A'}</p>
                             </div>
                           </div>
 
                           {log.details && (
-                            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                            <div className="bg-surface p-4 rounded-xl border border-border shadow-sm">
                               <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 flex items-center gap-2">
                                 <Info className="w-3 h-3 text-blue-500" /> Narrativa do Evento
                               </p>
-                              <p className="text-xs text-slate-600 leading-relaxed font-medium">{log.details}</p>
+                              <p className="text-xs text-ink-muted leading-relaxed font-medium">{log.details}</p>
                             </div>
                           )}
 
@@ -612,7 +612,7 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
                             </div>
                           )}
                           
-                          <div className="flex items-center justify-between pt-4 border-t border-slate-200/50">
+                          <div className="flex items-center justify-between pt-4 border-t border-border/50">
                             <div className="flex items-center gap-2">
                               <span className="text-[8px] font-black text-slate-300 uppercase tracking-widest">ID LOG: {log.id}</span>
                             </div>
@@ -647,13 +647,13 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
       </div>
 
       {/* Footer de Governança */}
-      <footer className="bg-white border-t border-slate-200 p-5 flex items-center gap-4">
+      <footer className="bg-surface border-t border-border p-5 flex items-center gap-4">
         <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
           <Info className="w-5 h-5" />
         </div>
         <div className="flex-1">
-          <p className="text-[10px] text-slate-500 leading-relaxed font-medium">
-            <span className="font-black text-slate-900 uppercase tracking-tighter mr-1">Aviso de Integridade:</span>
+          <p className="text-[10px] text-ink-muted leading-relaxed font-medium">
+            <span className="font-black text-ink uppercase tracking-tighter mr-1">Aviso de Integridade:</span>
             Esta trilha de auditoria é protegida por políticas de imutabilidade. 
             Todas as mutações de estado no Ativo Imobilizado são registradas com carimbo de tempo atômico para fins de compliance fiscal e contábil (CPC 27).
           </p>

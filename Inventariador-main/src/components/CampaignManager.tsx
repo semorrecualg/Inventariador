@@ -575,15 +575,15 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
 
               <div className="grid grid-cols-3 gap-3 mb-8">
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5">
-                  <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1">Total</p>
+                  <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest mb-1">Total</p>
                   <p className="text-xl font-bold text-white">{statsLoading ? '...' : stats?.total || 0}</p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5">
-                  <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1">Conferidos</p>
+                  <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest mb-1">Conferidos</p>
                   <p className="text-xl font-bold text-blue-500">{statsLoading ? '...' : stats?.inventoried || 0}</p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5">
-                  <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1">Divergências</p>
+                  <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest mb-1">Divergências</p>
                   <p className="text-xl font-bold text-rose-500">{statsLoading ? '...' : stats?.divergences || 0}</p>
                 </div>
               </div>
@@ -601,7 +601,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                     }}
                     className={`w-full py-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 ${
                       updatingStatusId === selectedCampaign.id
-                        ? 'bg-slate-700 text-slate-500 cursor-wait'
+                        ? 'bg-slate-700 text-ink-muted cursor-wait'
                         : selectedCampaign.status === CampaignStatus.CREATED
                           ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/20 hover:bg-amber-500'
                           : currentCampaignId === selectedCampaign.id 
@@ -657,7 +657,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                       }}
                       className={`py-3.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2 flex-1 ${
                         updatingStatusId === selectedCampaign.id
-                          ? 'bg-slate-700/50 border-slate-700 text-slate-500 animate-pulse'
+                          ? 'bg-slate-700/50 border-slate-700 text-ink-muted animate-pulse'
                           : 'bg-orange-500/10 border-orange-500/20 text-orange-500 hover:bg-orange-500/20'
                       }`}
                     >
@@ -670,7 +670,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                       onClick={() => handleUpdateStatus(selectedCampaign.id, CampaignStatus.ACTIVE)}
                       className={`py-3.5 rounded-xl border font-bold text-xs transition-all flex-1 ${
                         updatingStatusId === selectedCampaign.id
-                          ? 'bg-slate-700/50 border-slate-700 text-slate-500 animate-pulse'
+                          ? 'bg-slate-700/50 border-slate-700 text-ink-muted animate-pulse'
                           : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
                       }`}
                     >
@@ -682,7 +682,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                     onClick={() => handleUpdateStatus(selectedCampaign.id, CampaignStatus.ARCHIVED)}
                     className={`py-3.5 rounded-xl border font-bold text-xs transition-all flex-1 ${
                       updatingStatusId === selectedCampaign.id
-                        ? 'bg-slate-700/50 border-slate-700 text-slate-500 animate-pulse'
+                        ? 'bg-slate-700/50 border-slate-700 text-ink-muted animate-pulse'
                         : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
                     }`}
                   >
@@ -718,7 +718,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
             </h2>
             {localCampaigns.length === 0 ? (
               <div className="py-20 flex flex-col items-center text-center space-y-6">
-                <div className="w-20 h-20 rounded-3xl bg-white/5 flex items-center justify-center text-slate-700">
+                <div className="w-20 h-20 rounded-3xl bg-white/5 flex items-center justify-center text-ink">
                   <BarChart3 size={40} strokeWidth={1} />
                 </div>
                 <div className="space-y-2">
@@ -772,7 +772,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                             <span className="text-[9px] bg-slate-800 text-slate-400 font-mono px-1.5 py-0.5 rounded border border-slate-700/50">
                               {campaign._unitid || campaign.unit_id || 'TODAS'}
                             </span>
-                            <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold uppercase tracking-wide">
+                            <div className="flex items-center gap-1 text-[10px] text-ink-muted font-bold uppercase tracking-wide">
                               <Clock size={10} />
                               <span>{new Date(campaign.start_date).toLocaleDateString('pt-BR')}</span>
                             </div>
@@ -781,7 +781,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                       </div>
                       
                       {/* Chevron para ver detalhes */}
-                      <div className="text-slate-600 group-hover:text-blue-500 p-1 rounded-lg hover:bg-slate-800 transition-all">
+                      <div className="text-ink-muted group-hover:text-blue-500 p-1 rounded-lg hover:bg-slate-800 transition-all">
                         <ChevronRight size={18} />
                       </div>
                     </div>
@@ -876,7 +876,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                     value={newCampaignName}
                     onChange={(e) => setNewCampaignName(e.target.value)}
                     placeholder="Ex: INVENTÁRIO GERAL 2026"
-                    className="w-full px-5 py-3.5 bg-slate-950/60 border border-slate-800 rounded-2xl text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all placeholder:text-slate-600 appearance-none uppercase"
+                    className="w-full px-5 py-3.5 bg-slate-950/60 border border-slate-800 rounded-2xl text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all placeholder:text-ink-muted appearance-none uppercase"
                   />
                 </div>
 
@@ -886,7 +886,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                     value={newCampaignDesc}
                     onChange={(e) => setNewCampaignDesc(e.target.value)}
                     placeholder="E.g., Auditoria de ativos com etiquetas NFC/QRCode nas linhas..."
-                    className="w-full px-5 py-4 bg-slate-950/60 border border-slate-800 rounded-2xl text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 h-28 transition-all placeholder:text-slate-600 resize-none uppercase"
+                    className="w-full px-5 py-4 bg-slate-950/60 border border-slate-800 rounded-2xl text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 h-28 transition-all placeholder:text-ink-muted resize-none uppercase"
                   />
                 </div>
 
@@ -903,7 +903,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                         <option key={unit} value={unit}>{unit}</option>
                       ))}
                     </select>
-                    <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-slate-500">
+                    <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-ink-muted">
                       <ChevronDown size={16} />
                     </div>
                   </div>
@@ -915,7 +915,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                   className={`w-full py-4 rounded-2xl font-black text-xs uppercase tracking-[0.18em] transition-all flex items-center justify-center gap-2 ${
                     (newCampaignName.trim() && newCampaignDesc.trim())
                       ? 'bg-[#22C55E] text-white hover:bg-[#16A34A] border border-[#4ADE80]/40 shadow-[0_8px_25px_rgba(34,197,94,0.35)] active:scale-[0.98]'
-                      : 'bg-slate-800 text-slate-500 border border-slate-700/50 cursor-not-allowed opacity-60'
+                      : 'bg-slate-800 text-ink-muted border border-slate-700/50 cursor-not-allowed opacity-60'
                   }`}
                 >
                   {isSaving ? (
@@ -954,7 +954,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
                 <p className="text-xs text-slate-300 font-bold leading-normal">
                   Atenção: Deseja realmente excluir esta campanha? Todos os dados coletados localmente serão apagados permanentemente!
                 </p>
-                <p className="text-[9px] text-slate-500 italic">
+                <p className="text-[9px] text-ink-muted italic">
                   Esta ação executará uma instrução SQL DELETE atômica no armazenamento físico SQLite (.db) do dispositivo e não poderá ser desfeita.
                 </p>
               </div>

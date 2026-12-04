@@ -133,50 +133,50 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
       case TagInventario.FALTA_ETIQUETAR: 
         return { bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-700', badge: 'bg-amber-400', hex: '#fbbf24' };
       default:
-        return { bg: 'bg-white', border: 'border-slate-200', text: 'text-slate-900', badge: 'bg-slate-400', hex: '#94a3b8' };
+        return { bg: 'bg-surface', border: 'border-border', text: 'text-ink', badge: 'bg-slate-400', hex: '#94a3b8' };
     }
   };
 
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Header Fixo Blindado */}
-      <div className="bg-white border-b border-slate-200 px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0">
+      <div className="bg-surface border-b border-border px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0">
         <div className="flex items-center justify-between mb-4">
           <button 
             onClick={onBack}
             className="flex items-center space-x-3 group"
           >
-            <div className="p-3 bg-slate-50 text-slate-800 rounded-2xl group-active:scale-90 transition-all border border-slate-100 shadow-sm">
+            <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-border shadow-sm">
               <ArrowLeft size={20} strokeWidth={3} />
             </div>
             <div className="text-left">
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-slate-900 uppercase tracking-tight leading-none">Etiquetagem</p>
+              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none">Etiquetagem</p>
             </div>
           </button>
 
           <div className="flex items-center space-x-2">
-            <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-full">
+            <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted bg-accent-soft border border-border px-2.5 py-1 rounded-full">
               {assetsToLabel.length} itens
             </span>
-            <button onClick={() => setIsFilterOpen(!isFilterOpen)} className={`p-3 rounded-xl border transition-all shadow-sm active:scale-95 ${isFilterOpen ? 'bg-accent text-white' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
+            <button onClick={() => setIsFilterOpen(!isFilterOpen)} className={`p-3 rounded-xl border transition-all shadow-sm active:scale-95 ${isFilterOpen ? 'bg-accent text-white' : 'bg-bg-main border-border text-slate-400'}`}>
               <Filter size={20} />
             </button>
-            <button onClick={() => { setIsBatchMode(!isBatchMode); setSelectedIds(new Set()); }} className={`p-3 rounded-xl border transition-all shadow-sm active:scale-95 ${isBatchMode ? 'bg-amber-400 text-white shadow-lg' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
+            <button onClick={() => { setIsBatchMode(!isBatchMode); setSelectedIds(new Set()); }} className={`p-3 rounded-xl border transition-all shadow-sm active:scale-95 ${isBatchMode ? 'bg-amber-400 text-white shadow-lg' : 'bg-bg-main border-border text-slate-400'}`}>
               <ListChecks size={20} />
             </button>
           </div>
         </div>
 
         <div className="flex space-x-2">
-          <button onClick={() => setActiveTab('pending')} className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${activeTab === 'pending' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>Pendentes</button>
-          <button onClick={() => setActiveTab('checked')} className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${activeTab === 'checked' ? 'bg-indigo-500 text-white border-indigo-500 shadow-lg' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>Concluídos</button>
+          <button onClick={() => setActiveTab('pending')} className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${activeTab === 'pending' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-bg-main text-slate-400 border-border'}`}>Pendentes</button>
+          <button onClick={() => setActiveTab('checked')} className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${activeTab === 'checked' ? 'bg-indigo-500 text-white border-indigo-500 shadow-lg' : 'bg-bg-main text-slate-400 border-border'}`}>Concluídos</button>
         </div>
       </div>
 
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto bg-bg-main relative">
         {isFilterOpen && (
-          <div className="p-6 bg-white border-b border-slate-100 shadow-sm shrink-0">
+          <div className="p-6 bg-surface border-b border-border shadow-sm shrink-0">
             <div className="space-y-4">
                <div>
                  <label className="text-[8px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">Critério de Busca</label>
@@ -186,7 +186,7 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
                      value={advDesc} 
                      onChange={(e) => setAdvDesc(e.target.value)} 
                      placeholder="PESQUISAR..." 
-                     className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl text-[11px] font-bold uppercase text-slate-900 outline-none focus:border-accent" 
+                     className="w-full bg-bg-main border border-border p-4 rounded-2xl text-[11px] font-bold uppercase text-ink outline-none focus:border-accent" 
                    />
                    <button 
                      onClick={() => setIsScannerOpen(true)}
@@ -237,20 +237,20 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
                     <div className="pt-8 flex flex-col space-y-3">
                       <div className="flex items-center space-x-2">
                         <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Patrimônio:</span>
-                        <span className="text-xl font-bold font-mono tracking-tighter text-slate-900">{formatEtiqueta(asset.etiqueta) || 'SEM ETIQUETA'}</span>
+                        <span className="text-xl font-bold font-mono tracking-tighter text-ink">{formatEtiqueta(asset.etiqueta) || 'SEM ETIQUETA'}</span>
                         {asset._photoUrl && (
                           <div className="bg-amber-100 p-1 rounded-lg animate-pulse">
                             <Camera size={12} className="text-amber-600" />
                           </div>
                         )}
                       </div>
-                      <p className="text-[11px] font-bold text-slate-600 uppercase leading-relaxed tracking-tight line-clamp-3 italic">{fullDescription}</p>
+                      <p className="text-[11px] font-bold text-ink-muted uppercase leading-relaxed tracking-tight line-clamp-3 italic">{fullDescription}</p>
                       
                       {asset._camposAlterados && asset._camposAlterados.length > 0 && (
-                        <div className="mt-4 pt-4 border-t border-slate-100 space-y-2">
+                        <div className="mt-4 pt-4 border-t border-border space-y-2">
                           <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Auditoria DE/PARA:</p>
                           {asset._camposAlterados.map((field: string) => (
-                            <div key={field} className="flex flex-col bg-slate-50 p-2 rounded-xl border border-slate-100">
+                            <div key={field} className="flex flex-col bg-bg-main p-2 rounded-xl border border-border">
                               <div className="flex items-center justify-between">
                                 <span className="text-[8px] font-bold text-slate-400 uppercase">{String(field)}</span>
                                 <span className="text-[10px] font-bold text-emerald-600 uppercase">PARA: {String(asset[field] || '---')}</span>

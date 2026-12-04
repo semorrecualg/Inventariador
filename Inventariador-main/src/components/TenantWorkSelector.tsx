@@ -63,7 +63,7 @@ const TenantWorkSelector: React.FC<TenantWorkSelectorProps> = ({
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Header Slim Fixo */}
-      <div className="pt-7 pb-4 px-4 bg-white border-b border-gray-100 flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
+      <div className="pt-7 pb-4 px-4 bg-surface border-b border-border flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
         <div className="flex items-center justify-between w-full h-12">
           <div className="flex-shrink-0 flex items-center">
             <BackButton
@@ -163,7 +163,7 @@ const TenantWorkSelector: React.FC<TenantWorkSelectorProps> = ({
                       key={filial || group.tenantid}
                       type="button"
                       onClick={() => onSelect({ tenantid: group.tenantid, filial })}
-                      className="w-full bg-white rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border border-gray-100 active:scale-[0.98] active:border-accent hover:border-accent/40 transition-all cursor-pointer min-h-[60px]"
+                      className="w-full bg-surface rounded-2xl px-4 py-4 flex items-center justify-between shadow-sm border border-border active:scale-[0.98] active:border-accent hover:border-accent/40 transition-all cursor-pointer min-h-[60px]"
                     >
                       <div className="flex items-center space-x-3 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-accent/10 text-accent flex items-center justify-center flex-shrink-0">
@@ -191,7 +191,7 @@ const TenantWorkSelector: React.FC<TenantWorkSelectorProps> = ({
       </div>
 
       {/* Barra inferior: sair da conta */}
-      <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/95 backdrop-blur-xl border-t border-border z-50 shadow-lg">
+      <div className="fixed bottom-0 left-0 right-0 p-4 bg-surface/95 backdrop-blur-xl border-t border-border z-50 shadow-lg">
         <button
           type="button"
           onClick={onLogout}

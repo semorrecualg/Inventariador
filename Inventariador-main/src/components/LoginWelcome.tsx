@@ -24,7 +24,7 @@ export const LoginWelcome: React.FC<LoginWelcomeProps> = ({
         transition={{ duration: 0.6 }}
         className="mb-8"
       >
-        <div className="w-24 h-24 bg-white rounded-3xl shadow-lg shadow-blue-200/40 flex items-center justify-center p-2 border border-blue-100">
+        <div className="w-24 h-24 bg-surface rounded-3xl shadow-lg shadow-blue-200/40 flex items-center justify-center p-2 border border-blue-100">
           <img 
             src={appLogo}
             alt="Logo"
@@ -41,7 +41,7 @@ export const LoginWelcome: React.FC<LoginWelcomeProps> = ({
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.6, delay: 0.2 }}
-        className="text-4xl font-bold text-slate-900 text-center mb-3 leading-tight"
+        className="text-4xl font-bold text-ink text-center mb-3 leading-tight"
       >
         Bem-vindo ao
         <br />
@@ -53,7 +53,7 @@ export const LoginWelcome: React.FC<LoginWelcomeProps> = ({
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.6, delay: 0.3 }}
-        className="text-lg text-slate-600 text-center mb-12 max-w-xs leading-relaxed"
+        className="text-lg text-ink-muted text-center mb-12 max-w-xs leading-relaxed"
       >
         Sistema inteligente de gestão de ativos e inventário em tempo real
       </motion.p>
@@ -75,14 +75,14 @@ export const LoginWelcome: React.FC<LoginWelcomeProps> = ({
             initial={{ x: -20, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             transition={{ duration: 0.5, delay: 0.5 + idx * 0.1 }}
-            className="flex items-start gap-3 p-3 rounded-xl bg-white/60 backdrop-blur-sm border border-blue-100/50"
+            className="flex items-start gap-3 p-3 rounded-xl bg-surface/60 backdrop-blur-sm border border-blue-100/50"
           >
             <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center flex-shrink-0">
               <feature.icon className="w-5 h-5 text-blue-600" />
             </div>
             <div className="flex-1">
-              <div className="font-semibold text-slate-900">{feature.title}</div>
-              <div className="text-sm text-slate-600">{feature.desc}</div>
+              <div className="font-semibold text-ink">{feature.title}</div>
+              <div className="text-sm text-ink-muted">{feature.desc}</div>
             </div>
           </motion.div>
         ))}
@@ -116,7 +116,7 @@ export const LoginWelcome: React.FC<LoginWelcomeProps> = ({
         <button
           onClick={onDemoMode}
           disabled={isLoading}
-          className="w-full py-4 px-6 bg-white border-2 border-slate-200 text-slate-900 font-bold rounded-2xl hover:bg-slate-50 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full py-4 px-6 bg-surface border-2 border-border text-ink font-bold rounded-2xl hover:bg-bg-main transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Modo Demonstração
         </button>
@@ -127,7 +127,7 @@ export const LoginWelcome: React.FC<LoginWelcomeProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.8, delay: 1 }}
-        className="text-xs text-slate-500 text-center mt-8 px-4"
+        className="text-xs text-ink-muted text-center mt-8 px-4"
       >
         Versão 2.6.0 | GBR Auditoria © 2024
       </motion.p>

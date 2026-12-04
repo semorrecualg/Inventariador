@@ -12,6 +12,7 @@ import { canonicalKey } from '../utils/normalize';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { mesmoEnderecoAuditado } from '../utils/assetAddress';
 import { syncFailureInfo } from '../utils/syncFalha';
+import { adicionarAoHistorico, entradasDoHistorico } from '../utils/historicoDoAtivo';
 
 import { 
   Edit2, 
@@ -556,6 +557,13 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   // tentar outra vez sem sair do ativo (ver utils/syncFalha).
   const falhaEnvio = syncFailureInfo(workingAsset);
 
+  // A coluna `_history` é TEXT (string JSON) e a ficha trabalha com array:
+  // sem normalizar, `_history.slice().reverse()` rebentava a ficha.
+  const historicoDoAtivo = useMemo(
+    () => entradasDoHistorico(workingAsset._history),
+    [workingAsset._history]
+  );
+
   const handleRetrySync = async () => {
     if (isRetryingSync) return;
     setIsRetryingSync(true);
@@ -620,7 +628,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
       _valor_recuperavel: valorRecuperavel,
       _perda_impairment: perda,
       _data_impairment: timestamp,
-      _history: [...(workingAsset._history || []), auditEntry],
+      _history: adicionarAoHistorico(workingAsset._history, auditEntry),
       _origemTransacao: TransactionOrigin.IMPAIRMENT_AUTOMATION
     };
 
@@ -633,22 +641,22 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   if (isDexieLoading && assets.length === 0 && !effectiveAssets.length) {
     return (
       <div className="flex flex-col h-full bg-bg-main animate-fadeIn">
-        <div className="px-5 pt-12 pb-6 bg-slate-200 relative shadow-md z-20">
+        <div className="px-5 pt-12 pb-6 bg-border relative shadow-md z-20">
           <div className="flex items-center justify-between mb-8">
-            <div className="h-10 w-32 bg-white/60 rounded-xl animate-pulse" />
-            <div className="h-10 w-36 bg-white/60 rounded-xl animate-pulse" />
+            <div className="h-10 w-32 bg-surface/60 rounded-xl animate-pulse" />
+            <div className="h-10 w-36 bg-surface/60 rounded-xl animate-pulse" />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="h-24 bg-white/60 rounded-xl animate-pulse" />
-            <div className="h-24 bg-white/60 rounded-xl animate-pulse" />
+            <div className="h-24 bg-surface/60 rounded-xl animate-pulse" />
+            <div className="h-24 bg-surface/60 rounded-xl animate-pulse" />
           </div>
         </div>
         <div className="flex-1 p-4 space-y-4">
           {[1,2,3,4,5].map((i) => (
-            <div key={i} className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm space-y-3">
-              <div className="h-4 bg-slate-100 rounded-lg w-1/3 animate-pulse" />
-              <div className="h-6 bg-slate-100 rounded-lg w-2/3 animate-pulse" />
-              <div className="h-3 bg-slate-50 rounded-lg w-1/2 animate-pulse" />
+            <div key={i} className="bg-surface rounded-2xl p-5 border border-border shadow-sm space-y-3">
+              <div className="h-4 bg-accent-soft rounded-lg w-1/3 animate-pulse" />
+              <div className="h-6 bg-accent-soft rounded-lg w-2/3 animate-pulse" />
+              <div className="h-3 bg-bg-main rounded-lg w-1/2 animate-pulse" />
             </div>
           ))}
           <div className="flex items-center justify-center py-8">
@@ -741,7 +749,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                     type="button"
                     onClick={() => photoInputRef.current?.click()}
                     disabled={isUploadingPhoto}
-                    className="px-3 py-2 bg-white text-slate-900 rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-lg active:scale-95 transition-all disabled:opacity-60 disabled:active:scale-100"
+                    className="px-3 py-2 bg-surface text-ink rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-lg active:scale-95 transition-all disabled:opacity-60 disabled:active:scale-100"
                   >
                     <Camera size={13} />
                     <span>{workingAsset._photoUrl ? 'Trocar foto' : 'Adicionar foto'}</span>
@@ -859,7 +867,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
           {/* SITUAÇÃO DO ATIVO (REGRA DE OURO) */}
           {(isAdopted || workingAsset._is_divergent_baixa || conferido) && (
-            <div className="bg-white border border-border rounded-2xl p-5 shadow-sm space-y-4 animate-slideIn">
+            <div className="bg-surface border border-border rounded-2xl p-5 shadow-sm space-y-4 animate-slideIn">
               <div className="flex items-center justify-between mb-1">
                 <h4 className="text-[10px] font-black text-ink-muted uppercase tracking-[0.2em] flex items-center">
                   <ShieldCheck size={14} className="mr-2 text-accent" /> Situação da Auditoria
@@ -871,15 +879,15 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
               <div className="grid grid-cols-1 gap-3">
                 {/* LOCAL DE ORIGEM VS NOVO LOCAL */}
-                <div className={`p-4 rounded-2xl border ${isAdopted ? 'bg-blue-50 border-blue-100' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`p-4 rounded-2xl border ${isAdopted ? 'bg-blue-50 border-blue-100' : 'bg-bg-main border-border'}`}>
                   <div className="flex flex-col space-y-3">
                     <div className="flex items-start">
-                      <div className="w-8 h-8 rounded-xl bg-slate-200 flex items-center justify-center mr-3 shrink-0">
-                        <MapPin size={14} className="text-slate-500" />
+                      <div className="w-8 h-8 rounded-xl bg-border flex items-center justify-center mr-3 shrink-0">
+                        <MapPin size={14} className="text-ink-muted" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[8px] font-bold text-slate-500 uppercase tracking-widest mb-0.5">Local de Origem (Base)</p>
-                        <p className="text-xs font-black text-slate-700 uppercase leading-snug break-words">
+                        <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mb-0.5">Local de Origem (Base)</p>
+                        <p className="text-xs font-black text-ink uppercase leading-snug break-words">
                           {workingAsset.endereco || 'LOCAL NÃO INFORMADO NA BASE'}
                         </p>
                       </div>
@@ -925,7 +933,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           )}
 
           {isBatch && (
-            <div className="bg-white border border-border rounded-xl p-4 shadow-sm modern-card">
+            <div className="bg-surface border border-border rounded-xl p-4 shadow-sm modern-card">
               <div className="flex items-center justify-between mb-3">
                 <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.1em] flex items-center">
                   <AlertCircle size={12} className="mr-1.5 text-warning" /> REGISTROS NO LOTE
@@ -947,7 +955,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           )}
 
           {fieldGroups.map((group) => (
-            <div key={group.title} className="bg-white border border-border rounded-xl overflow-hidden shadow-sm modern-card">
+            <div key={group.title} className="bg-surface border border-border rounded-xl overflow-hidden shadow-sm modern-card">
               <div className="bg-bg-main px-4 py-2 border-b border-border">
                 <span className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.2em]">{group.title}</span>
               </div>
@@ -996,7 +1004,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                               value={editValue} 
                               onChange={(e) => setEditValue(e.target.value)} 
                               onKeyDown={(e) => e.key === 'Enter' && applyFieldEdit()} 
-                              className="flex-1 bg-white px-3 py-2 border border-accent/30 rounded-lg text-xs font-bold uppercase text-ink outline-none shadow-sm focus:ring-2 focus:ring-accent/20" 
+                              className="flex-1 bg-surface px-3 py-2 border border-accent/30 rounded-lg text-xs font-bold uppercase text-ink outline-none shadow-sm focus:ring-2 focus:ring-accent/20" 
                               placeholder={`NOVO VALOR (PARA) ${label}`}
                             />
                             {(key === 'ENDERECO' || key === '_localMaster') && (
@@ -1051,7 +1059,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                               <button 
                                 key={s} 
                                 onClick={(e) => { e.stopPropagation(); applyFieldEdit(s); }} 
-                                className="px-3 py-1.5 rounded-xl bg-white border border-border text-[10px] font-bold text-ink uppercase active:bg-accent active:text-white active:border-accent transition-all shadow-sm hover:border-accent"
+                                className="px-3 py-1.5 rounded-xl bg-surface border border-border text-[10px] font-bold text-ink uppercase active:bg-accent active:text-white active:border-accent transition-all shadow-sm hover:border-accent"
                               >
                                 {s}
                               </button>
@@ -1067,7 +1075,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           ))}
 
           {/* TESTE DE IMPAIRMENT (CPC 01) */}
-          <div className="bg-white border border-border rounded-xl overflow-hidden shadow-sm modern-card">
+          <div className="bg-surface border border-border rounded-xl overflow-hidden shadow-sm modern-card">
             <div className="bg-bg-main px-4 py-2 border-b border-border flex items-center justify-between">
               <span className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.2em]">TESTE DE IMPAIRMENT (CPC 01)</span>
               <button 
@@ -1079,9 +1087,9 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
             </div>
             <div className="p-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                <div className="p-2 rounded-lg bg-bg-main border border-border">
                   <p className="text-[7px] font-bold text-slate-400 uppercase tracking-widest mb-1">Valor Recuperável</p>
-                  <p className="text-xs font-bold text-slate-900">{formatCurrency(workingAsset._valor_recuperavel || 0)}</p>
+                  <p className="text-xs font-bold text-ink">{formatCurrency(workingAsset._valor_recuperavel || 0)}</p>
                 </div>
                 <div className={`p-2 rounded-lg border ${Number(workingAsset._perda_impairment || 0) > 0 ? 'bg-red-50 border-red-100 text-red-700' : 'bg-emerald-50 border-emerald-100 text-emerald-700'}`}>
                   <p className="text-[7px] font-bold uppercase tracking-widest mb-1 opacity-70">Perda Estimada</p>
@@ -1098,7 +1106,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
       </div>
       
       {/* AUDIT HISTORY SECTION */}
-      {workingAsset._history && workingAsset._history.length > 0 && (
+      {historicoDoAtivo.length > 0 && (
         <div className="mt-6 mb-32 px-4">
           <div className="flex items-center space-x-2 mb-4">
             <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center">
@@ -1108,15 +1116,17 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           </div>
           
           <div className="space-y-3">
-            {workingAsset._history.slice().reverse().map((entry, index) => (
+            {historicoDoAtivo.map((entry, index) => (
               <div key={index} className="relative pl-6 border-l-2 border-border pb-4 last:pb-0">
-                <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-white border-2 border-accent flex items-center justify-center">
+                <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-surface border-2 border-accent flex items-center justify-center">
                    <div className="w-1.5 h-1.5 rounded-full bg-accent" />
                 </div>
-                <div className="bg-white border border-border rounded-xl p-3 shadow-sm">
+                <div className="bg-surface border border-border rounded-xl p-3 shadow-sm">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[8px] font-bold text-accent uppercase tracking-wider">{entry.action}</span>
-                    <span className="text-[7px] font-medium text-ink-muted">{new Date(entry.timestamp).toLocaleString('pt-BR')}</span>
+                    <span className="text-[7px] font-medium text-ink-muted">
+                      {entry.timestamp ? new Date(entry.timestamp).toLocaleString('pt-BR') : '—'}
+                    </span>
                   </div>
                   <p className="text-[10px] font-bold text-ink mb-1">{entry.details}</p>
                   <div className="flex items-center space-x-1">
@@ -1132,7 +1142,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
       {/* KARDEX FOOTER */}
       {!readOnly && (
-        <div className="fixed bottom-0 left-0 right-0 p-4 bg-white border-t border-border flex flex-col space-y-3 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+        <div className="fixed bottom-0 left-0 right-0 p-4 bg-surface border-t border-border flex flex-col space-y-3 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
           {protheusIntegrationEnabled && !isBatch && (
             <div className="flex flex-col space-y-2">
               {protheusSyncResult && (
@@ -1194,9 +1204,9 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
       {isQrModalOpen && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-8 bg-slate-950/80 backdrop-blur-md animate-fadeIn" onClick={() => setIsQrModalOpen(false)}>
-          <div className="bg-white w-full max-w-sm rounded-[3rem] border border-border shadow-2xl p-10 flex flex-col items-center text-center modern-card" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-surface w-full max-w-sm rounded-[3rem] border border-border shadow-2xl p-10 flex flex-col items-center text-center modern-card" onClick={(e) => e.stopPropagation()}>
             <p className="text-xl font-bold text-ink uppercase tracking-tight font-mono mb-6">{workingAsset.filial || workingAsset._unitid}</p>
-            <div className="bg-white p-6 border-2 border-ink rounded-3xl shadow-inner mb-8">
+            <div className="qr-paper p-6 border-2 border-ink rounded-3xl shadow-inner mb-8">
               <QRCodeSVG 
                 value={qrCodeData} 
                 size={280} 
@@ -1248,7 +1258,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
       {isImpairmentModalOpen && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-sm rounded-3xl border border-border shadow-2xl p-6 flex flex-col space-y-6">
+          <div className="bg-surface w-full max-w-sm rounded-3xl border border-border shadow-2xl p-6 flex flex-col space-y-6">
             <div className="text-center">
               <h3 className="text-lg font-bold text-ink uppercase tracking-tight">Teste de Impairment</h3>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest mt-1">CPC 01 / IAS 36</p>
@@ -1277,8 +1287,8 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
               </div>
             </div>
 
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-3">
-              <div className="flex justify-between text-[10px] font-bold text-slate-500 uppercase">
+            <div className="p-4 bg-bg-main rounded-2xl border border-border space-y-3">
+              <div className="flex justify-between text-[10px] font-bold text-ink-muted uppercase">
                 <span>Valor Contábil Líquido:</span>
                 <span>{formatCurrency(
                   (Number(workingAsset._valor_aquisicao || 0) || parseFloat(String(workingAsset.vlraquisic || '0').replace(',', '.'))) - 
@@ -1289,8 +1299,8 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                 <span>Valor Recuperável Estimado:</span>
                 <span>{formatCurrency(Math.max(Number(impairmentData.valorJusto), Number(impairmentData.valorEmUso)))}</span>
               </div>
-              <div className="pt-2 border-t border-dashed border-slate-200 flex justify-between items-center">
-                <span className="text-[10px] font-bold text-slate-700 uppercase">Perda Estimada:</span>
+              <div className="pt-2 border-t border-dashed border-border flex justify-between items-center">
+                <span className="text-[10px] font-bold text-ink uppercase">Perda Estimada:</span>
                 <span className={`text-sm font-black ${
                   ((Number(workingAsset._valor_aquisicao || 0) || parseFloat(String(workingAsset.vlraquisic || '0').replace(',', '.'))) - Number(workingAsset._depreciacao_acumulada || 0)) > 
                   Math.max(Number(impairmentData.valorJusto), Number(impairmentData.valorEmUso))
@@ -1324,7 +1334,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
       {isUnitizeModalOpen && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-sm rounded-3xl border border-border shadow-2xl p-6 flex flex-col space-y-6 max-h-[90vh] overflow-y-auto">
+          <div className="bg-surface w-full max-w-sm rounded-3xl border border-border shadow-2xl p-6 flex flex-col space-y-6 max-h-[90vh] overflow-y-auto">
             <div className="text-center">
               <h3 className="text-lg font-bold text-ink uppercase tracking-tight">Unitarizar Ativo</h3>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest mt-1">Desmembramento de Ativo em Lote</p>
@@ -1333,13 +1343,13 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
             <div className="flex bg-bg-main p-1 rounded-xl border border-border">
               <button 
                 onClick={() => setUnitizeMethod('EQUAL')}
-                className={`flex-1 py-2 text-[9px] font-bold uppercase tracking-widest rounded-lg transition-all ${unitizeMethod === 'EQUAL' ? 'bg-white shadow-sm text-accent' : 'text-ink-muted'}`}
+                className={`flex-1 py-2 text-[9px] font-bold uppercase tracking-widest rounded-lg transition-all ${unitizeMethod === 'EQUAL' ? 'bg-surface shadow-sm text-accent' : 'text-ink-muted'}`}
               >
                 Rateio Igual
               </button>
               <button 
                 onClick={() => setUnitizeMethod('PERCENT')}
-                className={`flex-1 py-2 text-[9px] font-bold uppercase tracking-widest rounded-lg transition-all ${unitizeMethod === 'PERCENT' ? 'bg-white shadow-sm text-accent' : 'text-ink-muted'}`}
+                className={`flex-1 py-2 text-[9px] font-bold uppercase tracking-widest rounded-lg transition-all ${unitizeMethod === 'PERCENT' ? 'bg-surface shadow-sm text-accent' : 'text-ink-muted'}`}
               >
                 Por Percentual
               </button>

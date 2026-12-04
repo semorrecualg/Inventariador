@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Asset } from '../types';
-import { rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
+import { duplicadoDaInclusaoManual, rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
 
 // Inclusão manual de um item que não está no cadastro: o texto digitado tem de
 // ficar no registo, em vez de ser barrado como «etiqueta duplicada» e perdido.
@@ -71,5 +71,38 @@ describe('rascunhoDaInclusaoManual — o texto digitado completa o registo em br
   it('sem etiqueta ou sem unidade não completa nada', () => {
     expect(rascunhoDaInclusaoManual([ativo()], { ...alvo, etiqueta: '  ' })).toBeUndefined();
     expect(rascunhoDaInclusaoManual([ativo()], { ...alvo, unidade: '' })).toBeUndefined();
+  });
+});
+
+describe('duplicadoDaInclusaoManual — a etiqueta é única por unidade', () => {
+  it('barra a mesma etiqueta e unidade mesmo com descrição e série diferentes', () => {
+    const existente = ativo({
+      id: 'EXISTENTE',
+      descricaodoativo: 'CADEIRA GIRATÓRIA',
+      serial: 'SN-123',
+      endereco: 'SALAS'
+    });
+    const encontrado = duplicadoDaInclusaoManual([existente], {
+      ...alvo,
+      endereco: 'CORREDOR B'
+    });
+    expect(encontrado?.id).toBe('EXISTENTE');
+  });
+
+  it('barra mesmo quando o registro existente não tem descrição nem série', () => {
+    expect(duplicadoDaInclusaoManual([ativo()], alvo)?.id).toBe('A1');
+  });
+
+  it('não compara outra unidade, o próprio registo em edição nem apagados', () => {
+    const outraUnidade = ativo({ id: 'UNIDADE', filial: '020202' });
+    const emEdicao = ativo({ id: 'A1' });
+    const apagado = ativo({ id: 'APAGADO', _is_deleted: true });
+    expect(duplicadoDaInclusaoManual([outraUnidade, apagado], alvo)).toBeUndefined();
+    expect(duplicadoDaInclusaoManual([emEdicao], { ...alvo, exceptoId: 'A1' })).toBeUndefined();
+  });
+
+  it('sem etiqueta ou sem unidade não acusa duplicado', () => {
+    expect(duplicadoDaInclusaoManual([ativo()], { ...alvo, etiqueta: '  ' })).toBeUndefined();
+    expect(duplicadoDaInclusaoManual([ativo()], { ...alvo, unidade: '' })).toBeUndefined();
   });
 });

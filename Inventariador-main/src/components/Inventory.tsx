@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { Asset, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, User } from '../types';
 import Scanner from './Scanner';
-import { resetScanDiagnostics } from '../utils/scanDiagnostics';
+import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress } from '../utils/assetAddress';
@@ -32,8 +32,8 @@ import { isConferido, marcarConferido } from '../utils/conferencia';
 import { canonicalKey } from '../utils/normalize';
 import { formatDateBR, formatCurrency, formatEtiqueta } from '../utils/formatUtils';
 import { findSerialDuplicates } from '../utils/assetDuplicates';
-import { rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
-import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey } from '../utils/etiquetaGroup';
+import { duplicadoDaInclusaoManual, rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
+import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey, plaquetaKey, unitKey } from '../utils/etiquetaGroup';
 import {
   buildCopyForNewItem,
   getDeviceCode,
@@ -621,17 +621,75 @@ const Inventory: React.FC<InventoryProps> = ({
 
       // 1. COMPORTAMENTO E CAPTURA DE LEITURA (SCANNER CONTRATO)
       // Executa consulta parametrizada de forma fluente e nativa no IndexedDB
+      // `scanAsset` já cobre etiqueta, `primarykey`, `_unitid`, padding e
+      // filial com `_`/espaço/caixa: as consultas indexadas são as MESMAS.
+      // A segunda busca (`findByEtiquetaInUnit`) procurava as mesmas tabelas e
+      // repetia a varredura — saiu do caminho da leitura.
+      const lookupStartedAt = Date.now();
       let foundAsset = await localDb.assets.scanAsset(term, currentUnit);
+      const lookupMs = Date.now() - lookupStartedAt;
 
-      // Se não encontrou na local_assets, fazemos a busca nas tabelas normais para máxima tolerância e segurança
+      // A LISTA EM MEMÓRIA É O MESMO CADASTRO QUE O OPERADOR VÊ. Se o Dexie
+      // não devolveu o bem mas ele está na lista (ex.: linha vinda da nuvem que
+      // ainda não foi espelhada nesta consulta), a leitura não pode dizer «não
+      // consta» e abrir a inclusão de um duplicado. O desfecho é o mesmo da
+      // leitura encontrada, com a actualização a tentar o registo real.
       if (!foundAsset) {
-        const foundAssetRepo = await assetRepository.findByEtiquetaInUnit(term, currentUnit);
-        if (foundAssetRepo) {
-          foundAsset = foundAssetRepo;
+        const etiquetaLida = plaquetaKey({ etiqueta: extractedEtiqueta });
+        const unidadeLida = unitKey({ filial: currentUnit });
+        if (etiquetaLida && unidadeLida) {
+          foundAsset = allAssetsRef.current.find(
+            (a) =>
+              !a._is_deleted &&
+              plaquetaKey(a) === etiquetaLida &&
+              unitKey(a) === unidadeLida
+          ) ?? null;
+          if (foundAsset) {
+            logger.warn(
+              '>>> [Inventory] Leitura não veio do Dexie; o bem existe na lista em memória — a usar o mesmo caminho de confirmação.'
+            );
+          }
         }
       }
 
       if (foundAsset) {
+        // Campanha activa: o scanner só confirma activos desta campanha. Um
+        // registo que o Dexie devolve com `currentCampaignId` definido e
+        // diferente da campanha activa é tratado como «não encontrado para esta
+        // campanha» — igual à regra da inclusão manual (`saveManualEntry`):
+        // nem se completa, nem se barra, nem se confirmou pelo scan.
+        const campanhaDoActivo = String(foundAsset.currentCampaignId ?? '').trim();
+        const campanhaActiva = String(currentCampaignId ?? '').trim();
+        const eOutraCampanha = campanhaDoActivo && campanhaActiva && campanhaDoActivo !== campanhaActiva;
+
+        if (eOutraCampanha) {
+          setIsHierarchyLoading(false);
+          logger.info(
+            `>>> [Inventory] Leitura não confirmada — activo ${String(foundAsset.id || foundAsset.primarykey)} é de outra campanha (${campanhaDoActivo}) que não a activa (${campanhaActiva}).`
+          );
+          // Campanha diferente: o scanner não confirma nem atualiza. O terminal
+          // do scanner (`Scanner.tsx onScanSuccess`) trata `false` como «não houve
+          // gravação: janela de guarda, cooldown, modal aberto, ficha de confirmação
+          // à espera do toque ou ativo divergente». Por isso o scanner devolve o
+          // mesmo sinal de «não gravado» que já usa noutros descartes, e não um
+          // valor separado.
+          await localDb.auditLogs.add({
+            timestamp: new Date().toISOString(),
+            user: user?.email || 'operador',
+            action: 'DIVERGENCIA_CAMPANHA',
+            table_name: 'local_assets',
+            record_id: String(foundAsset.id || foundAsset.primarykey),
+            details: `Ativo de outra campanha não confirmado via scanner: ${extractedEtiqueta} (campanha do Dexie: ${campanhaDoActivo}, campanha activa: ${campanhaActiva})`,
+            tenantid: user?.tenantid || ''
+          });
+          setSreNotification({
+            type: 'warning',
+            message: 'Ativo de Outra Campanha',
+            subText: `Etiqueta ${extractedEtiqueta} consta na base, mas não nesta campanha.`
+          });
+          return false;
+        }
+
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
         // de confirmação e só grava depois do toque do auditor. A persistência
         // fica a cargo do modal, que reutiliza o mesmo fluxo de atualização.
@@ -661,6 +719,13 @@ const Inventory: React.FC<InventoryProps> = ({
           currentUnit
         );
 
+        // Captura 2c — fases da confirmação, medidas no aparelho. Só este
+        // caminho conta (a ficha à espera do toque e a divergência não gravam,
+        // logo não têm confirmação — a mesma regra do total da 2b). A soma
+        // pode ser menor que o total: há trabalho entre as fases.
+        recordConfirmationPhase('lookup', lookupMs);
+
+        const writeStartedAt = Date.now();
         await localDb.assets.update(id, {
           ...marcarConferido(),
           ...(isBaixado ? {} : { status: 'CONFERIDO' }),
@@ -668,7 +733,9 @@ const Inventory: React.FC<InventoryProps> = ({
           _localMaster: auditLocation,
           ...marcarAlteracaoLocal()
         }, user?.email || 'operador');
+        recordConfirmationPhase('write', Date.now() - writeStartedAt);
 
+        const auditStartedAt = Date.now();
         // Adiciona um log de auditoria de conferência
         await localDb.auditLogs.add({
           timestamp: new Date().toISOString(),
@@ -679,6 +746,7 @@ const Inventory: React.FC<InventoryProps> = ({
           details: `Ativo conferido via scanner: ${extractedEtiqueta}`,
           tenantid: user?.tenantid || ''
         });
+        recordConfirmationPhase('audit', Date.now() - auditStartedAt);
 
         setIsHierarchyLoading(false);
 
@@ -691,7 +759,9 @@ const Inventory: React.FC<InventoryProps> = ({
           ...marcarAlteracaoLocal(),
           _localMaster: auditLocation
         });
+        const callbackStartedAt = Date.now();
         await onUpdateAssetRef.current(cleanAsset);
+        recordConfirmationPhase('callback', Date.now() - callbackStartedAt);
 
         setSreNotification({
           type: isBaixado ? 'warning' : 'success',
@@ -702,7 +772,9 @@ const Inventory: React.FC<InventoryProps> = ({
         // SEMPRE auto-confirma ativos conhecidos — sem modal, agilidade total
         setCommittedSearch('');
         setDisplayValue('');
-        return;
+        // `true` é o sinal explícito de gravação confirmada: só com ele o
+        // leitor fecha as amostras do total e das fases (capturas 2b/2c).
+        return true;
       }
 
       // Se o ativo NÃO for localizado (Item sem plaqueta/Divergente):
@@ -767,7 +839,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, cleanAndCapitalizeAsset, resetActivity]);
+  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, resetActivity]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
@@ -854,7 +926,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
     return createPortal(
       <div className="fixed inset-0 z-[11000] flex items-center justify-center p-6 bg-slate-950/60 backdrop-blur-md animate-fadeIn">
-        <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn flex flex-col max-h-[90vh]">
+        <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn flex flex-col max-h-[90vh]">
           {/* Header */}
           <div className="bg-slate-900 p-8 text-white text-center relative shrink-0">
              <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-white/20">
@@ -896,7 +968,7 @@ const Inventory: React.FC<InventoryProps> = ({
                 <div className="pt-4">
                   <button 
                     onClick={() => setShowGlobalSearchResolution(null)}
-                    className="w-full py-4 text-slate-400 font-black uppercase text-[9px] tracking-[0.2em] hover:text-slate-600 transition-colors"
+                    className="w-full py-4 text-slate-400 font-black uppercase text-[9px] tracking-[0.2em] hover:text-ink-muted transition-colors"
                   >
                     Cancelar / Voltar
                   </button>
@@ -909,11 +981,11 @@ const Inventory: React.FC<InventoryProps> = ({
                 
                 <div className="space-y-2">
                   {globalSearchResults.map((asset) => (
-                    <div key={String(asset.id)} className="bg-slate-50 border border-slate-100 p-4 rounded-2xl space-y-3">
+                    <div key={String(asset.id)} className="bg-bg-main border border-border p-4 rounded-2xl space-y-3">
                       <div className="flex justify-between items-start">
                         <div className="min-w-0 flex-1">
                           <p className="text-[8px] font-black text-blue-600 uppercase tracking-widest">{asset.filial || asset._unitid || 'SEM UNIDADE'}</p>
-                          <h4 className="text-[11px] font-bold text-slate-800 line-clamp-2 mt-0.5">{asset.descricaodoativo}</h4>
+                          <h4 className="text-[11px] font-bold text-ink line-clamp-2 mt-0.5">{asset.descricaodoativo}</h4>
                         </div>
                         <span className="text-[9px] font-black text-slate-400 ml-2">#{String(asset.registro || '').slice(-4)}</span>
                       </div>
@@ -977,7 +1049,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
     return createPortal(
       <div className="fixed inset-0 z-[12000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-fadeIn">
-        <div className="bg-white w-full max-w-md rounded-[2rem] border border-border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="bg-surface w-full max-w-md rounded-[2rem] border border-border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
           <div className="bg-slate-900 p-5 text-white shrink-0">
             <div className="flex items-center gap-2">
               <Database size={16} />
@@ -1435,7 +1507,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
     // Registo da mesma etiqueta que ficou sem descrição nem série: o texto
     // digitado completa-o em vez de ser barrado como «etiqueta duplicada».
-    const rascunho = descricao || serial
+    let rascunho = descricao || serial
       ? rascunhoDaInclusaoManual(allAssets, {
           etiqueta,
           unidade: selectedUnit,
@@ -1443,6 +1515,62 @@ const Inventory: React.FC<InventoryProps> = ({
           exceptoId: manualAsset.id,
         })
       : undefined;
+
+    // A ETIQUETA É ÚNICA POR UNIDADE: se já existe o mesmo código na mesma
+    // unidade, não entra um segundo — a mensagem «o primeiro registro foi
+    // mantido» tem de ser verdade. Antes o segundo era gravado.
+    let existente = rascunho
+      ? undefined
+      : duplicadoDaInclusaoManual(allAssets, {
+          etiqueta,
+          unidade: selectedUnit,
+          endereco: selectedLocation,
+          exceptoId: manualAsset.id,
+        });
+
+    // A lista em memória pode estar desactualizada (sync, filtro ou consulta
+    // aberta antes de outro registo chegar). A base local é a fonte que a
+    // leitura usa: sem esta consulta, a etiqueta ainda duplicava quando só o
+    // Dexie tinha o registo.
+    if (!existente && !rascunho && etiqueta && selectedUnit) {
+      const noBanco = await localDb.assets.scanAsset(etiqueta, selectedUnit);
+      // Um registo de OUTRA campanha não é este código de inventário: não se
+      // completa nem se barra à conta dele. O `scanAsset` lê a etiqueta na
+      // unidade sem filtrar a campanha, por isso a campanha é comparada aqui
+      // com a mesma tolerância das leituras do inventário (`getMapData`): só é
+      // de outra campanha o registo que TEM campanha gravada e diferente da
+      // activa. Completá-lo perdia o texto digitado e barrava a inclusão que a
+      // campanha activa ainda não tem.
+      const campanhaDoBanco = String(noBanco?.currentCampaignId ?? '').trim();
+      const deOutraCampanha = !!noBanco && !!campanhaDoBanco && !!currentCampaignId
+        && campanhaDoBanco !== String(currentCampaignId);
+      const noBancoDaCampanha = deOutraCampanha ? null : noBanco;
+      const idBanco = String(noBancoDaCampanha?.id ?? noBancoDaCampanha?.primarykey ?? '');
+      if (noBancoDaCampanha && idBanco !== String(manualAsset.id ?? '')) {
+        // O rascunho em branco pode existir só na base local (a gente em
+        // memória pode não ter esse registo ainda): completa-se da mesma
+        // forma, em vez de o barrar e perder o texto digitado.
+        const rascunhoNoBanco = descricao || serial
+          ? rascunhoDaInclusaoManual([noBancoDaCampanha], {
+              etiqueta,
+              unidade: selectedUnit,
+              endereco: selectedLocation,
+              exceptoId: manualAsset.id,
+            })
+          : undefined;
+        if (rascunhoNoBanco) {
+          rascunho = rascunhoNoBanco;
+        } else {
+          existente = noBancoDaCampanha;
+        }
+      }
+    }
+
+    if (existente) {
+      setDuplicateAsset(existente);
+      setIsManualEntryOpen(false);
+      return;
+    }
 
     const rawAsset: Asset = {
         ...(rascunho || {}),
@@ -1523,7 +1651,7 @@ const Inventory: React.FC<InventoryProps> = ({
         {/* Modal de Item Duplicado */}
         {duplicateAsset && createPortal(
           <div className="fixed inset-0 z-[10001] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-            <div className="bg-white w-full max-w-sm rounded-[3rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+            <div className="bg-surface w-full max-w-sm rounded-[3rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
               <button 
                 onClick={() => setDuplicateAsset(null)}
                 className="absolute top-4 right-4 z-10 p-2 bg-white/20 hover:bg-white/30 rounded-full text-white transition-colors"
@@ -1532,6 +1660,7 @@ const Inventory: React.FC<InventoryProps> = ({
               </button>
               {(() => {
                 const isSameLocation = normalizeKey(duplicateAsset._localMaster || "") === normalizeKey(selectedLocation || "");
+                const isAlreadyChecked = isConferido(duplicateAsset);
                 return (
                   <React.Fragment>
                     <div className={`${isSameLocation ? 'bg-success' : 'bg-warning'} p-8 text-white text-center transition-colors`}>
@@ -1539,10 +1668,14 @@ const Inventory: React.FC<InventoryProps> = ({
                         {isSameLocation ? <Check size={40} className="text-white" /> : <AlertTriangle size={40} className="text-white" />}
                       </div>
                       <h3 className="text-2xl font-black uppercase italic tracking-tighter leading-none">
-                        {isSameLocation ? 'Item já Conferido' : 'Conflito de Localização'}
+                        {!isAlreadyChecked
+                          ? 'Item já Cadastrado'
+                          : isSameLocation ? 'Item já Conferido' : 'Conflito de Localização'}
                       </h3>
                       <p className="text-[10px] font-bold text-white/70 uppercase tracking-widest mt-2">
-                        {isSameLocation ? 'Registro Confirmado neste Local' : 'Bloqueio: Item em outro endereço'}
+                        {!isAlreadyChecked
+                          ? 'Duplicado barrado — primeiro registro mantido'
+                          : isSameLocation ? 'Registro Confirmado neste Local' : 'Bloqueio: Item em outro endereço'}
                       </p>
                     </div>
                     
@@ -1561,9 +1694,11 @@ const Inventory: React.FC<InventoryProps> = ({
 
                       <div className={`${isSameLocation ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} p-4 rounded-2xl border`}>
                         <p className={`text-[10px] font-bold uppercase tracking-tight leading-relaxed text-center ${isSameLocation ? 'text-success' : 'text-warning'}`}>
-                          {isSameLocation 
-                            ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
-                            : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
+                          {!isAlreadyChecked
+                            ? "Este item já existe na base com a mesma etiqueta e os mesmos dados. O primeiro registro foi mantido para não duplicar o cadastro."
+                            : isSameLocation 
+                              ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
+                              : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
                           }
                         </p>
                       </div>
@@ -1590,10 +1725,10 @@ const Inventory: React.FC<InventoryProps> = ({
       {/* Modal de Conferência em Lote — mesma ETIQUETA consultada (clique e leitura) */}
       {batchGroup.length > 0 && createPortal(
         <div className="fixed inset-0 z-[10001] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-md rounded-[2rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn flex flex-col max-h-[90vh]">
+          <div className="bg-surface w-full max-w-md rounded-[2rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn flex flex-col max-h-[90vh]">
             <button
               onClick={() => { setBatchGroup([]); setBatchCheckedIds(new Set()); }}
-              className="absolute top-3 right-3 z-10 p-2 rounded-full text-ink-muted hover:bg-slate-100 transition-colors"
+              className="absolute top-3 right-3 z-10 p-2 rounded-full text-ink-muted hover:bg-accent-soft transition-colors"
             >
               <X size={18} />
             </button>
@@ -1695,9 +1830,9 @@ const Inventory: React.FC<InventoryProps> = ({
         {/* Modal de Confirmação de Item Lido */}
         {scannedAsset && createPortal(
           <div className="fixed inset-0 z-[10001] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-            <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+            <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
               <div className={`${scannedAsset._is_divergent_baixa ? 'bg-red-600' : 'bg-accent'} p-8 text-white text-center transition-colors`}>
-                <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center mx-auto mb-4 border border-white/30 overflow-hidden p-2">
+                <div className="w-20 h-20 bg-surface rounded-full flex items-center justify-center mx-auto mb-4 border border-white/30 overflow-hidden p-2">
                   {scannedAsset._is_divergent_baixa ? (
                     <AlertTriangle className="text-red-600" size={40} />
                   ) : (
@@ -1722,10 +1857,10 @@ const Inventory: React.FC<InventoryProps> = ({
                       <span className="text-[9px] font-black uppercase tracking-widest">Local de Origem (Base)</span>
                     </div>
                     <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-slate-700 uppercase">
+                      <p className="text-[10px] font-bold text-ink uppercase">
                         {scannedAsset.filial || 'Unidade não informada'}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium uppercase italic">
+                      <p className="text-[9px] text-ink-muted font-medium uppercase italic">
                         {scannedAsset.endereco || 'Endereço não informado'}
                       </p>
                     </div>
@@ -1867,7 +2002,7 @@ const Inventory: React.FC<InventoryProps> = ({
         {/* Modal de Item Não Localizado */}
         {scannedResult && !scannedAsset && createPortal(
           <div className="fixed inset-0 z-[10001] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-            <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+            <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
               <div className="bg-warning p-8 text-white text-center">
                 <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-white/30">
                   <AlertTriangle size={40} className="text-white" />
@@ -1939,7 +2074,9 @@ const Inventory: React.FC<InventoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
-      {sreNotification && (
+      {/* A confirmação vive DENTRO do leitor enquanto ele está aberto
+          (`scanConfirmation`): aqui só aparece quando o scanner está fechado. */}
+      {sreNotification && !isScannerOpen && (
         <div className={`mx-6 mt-4 p-4 rounded-2xl border flex items-start space-x-3 shadow-lg transition-all animate-slideDown z-[11000] relative shrink-0 ${
           sreNotification.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
           sreNotification.type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-800' :
@@ -1954,7 +2091,7 @@ const Inventory: React.FC<InventoryProps> = ({
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold leading-tight">{sreNotification.message}</p>
-            {sreNotification.subText && <p className="text-xs text-slate-500 mt-1 font-mono leading-tight">{sreNotification.subText}</p>}
+            {sreNotification.subText && <p className="text-xs text-ink-muted mt-1 font-mono leading-tight">{sreNotification.subText}</p>}
           </div>
           <button onClick={() => setSreNotification(null)} className="shrink-0 p-1 hover:bg-black/5 rounded-lg active:scale-90">
             <X className="w-4 h-4 text-slate-400" />
@@ -1965,15 +2102,15 @@ const Inventory: React.FC<InventoryProps> = ({
       <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Endereço e progresso sobem para cima da barra de comandos: bypass →
           endereço → progresso → busca, que fecha a seção do topo. */}
-      <div className="bg-white px-6 pt-3 pb-2 shrink-0 space-y-2.5">
+      <div className="bg-surface px-6 pt-3 pb-2 shrink-0 space-y-2.5">
         {/* Endereço — uma única linha: o texto completo rola em marquee
             em vez de ser truncado (antes repetia-se em duas linhas). */}
-        <div className="flex items-center bg-slate-50/50 p-2 rounded-2xl border border-slate-100">
+        <div className="flex items-center bg-bg-main/50 p-2 rounded-2xl border border-border">
           <div className="flex-1 min-w-0 px-2 flex items-center space-x-2">
             <MapPin size={12} className={currentSelectedAddress ? "text-accent shrink-0" : "text-slate-400 shrink-0"} />
             <span className="text-[7.5px] font-black text-accent uppercase tracking-widest leading-none shrink-0 select-none">Endereço:</span>
             <Marquee className="flex-1 min-w-0" speed={38}>
-              <span className="text-[9px] font-extrabold text-slate-700 uppercase tracking-tight whitespace-nowrap">
+              <span className="text-[9px] font-extrabold text-ink uppercase tracking-tight whitespace-nowrap">
                 {currentSelectedAddress || selectedLocation || 'TODAS AS LOCALIDADES'}
               </span>
             </Marquee>
@@ -1988,7 +2125,7 @@ const Inventory: React.FC<InventoryProps> = ({
               {locationStats.checked} / {locationStats.total} · {locationProgress}%
             </span>
           </div>
-          <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+          <div className="h-1.5 w-full bg-accent-soft rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${locationProgress === 100 ? 'bg-emerald-500' : 'bg-accent'}`}
               style={{ width: `${locationProgress}%` }}
@@ -1998,20 +2135,20 @@ const Inventory: React.FC<InventoryProps> = ({
       </div>
 
       {/* Header Fixo Blindado */}
-      <div className="bg-white border-b border-slate-100 px-3 py-3 sticky top-0 z-50 shrink-0">
+      <div className="bg-surface border-b border-border px-3 py-3 sticky top-0 z-50 shrink-0">
         <div className="flex items-center gap-2">
           <button
             onClick={onBack}
             className="flex items-center shrink-0 group"
             title="Voltar ao inventário"
           >
-            <div className="p-2.5 bg-slate-50 text-slate-800 rounded-xl group-active:scale-90 transition-all border border-slate-100 shadow-sm">
+            <div className="p-2.5 bg-bg-main text-ink rounded-xl group-active:scale-90 transition-all border border-border shadow-sm">
               <ArrowLeft size={18} strokeWidth={3} />
             </div>
             {/* Texto só em telas largas: no telemóvel o espaço é da consulta. */}
             <div className="hidden sm:block text-left ml-2">
               <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-slate-900 uppercase tracking-tight leading-none">Inventário</p>
+              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none">Inventário</p>
             </div>
           </button>
 
@@ -2036,7 +2173,7 @@ const Inventory: React.FC<InventoryProps> = ({
               {displayValue && (
                 <button
                   onClick={() => { setDisplayValue(''); setCommittedSearch(''); }}
-                  className="p-1.5 text-[#64748B] hover:bg-white rounded-lg transition-all"
+                  className="p-1.5 text-[#64748B] hover:bg-surface rounded-lg transition-all"
                   title="Limpar consulta"
                 >
                   <X size={16} />
@@ -2049,7 +2186,7 @@ const Inventory: React.FC<InventoryProps> = ({
             {isBatchMode && (
               <button
                 onClick={toggleSelectAll}
-                className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${selectedIds.size === filteredAssets.length && filteredAssets.length > 0 ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}
+                className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${selectedIds.size === filteredAssets.length && filteredAssets.length > 0 ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-bg-main'}`}
                 title="Selecionar todos"
               >
                 {selectedIds.size === filteredAssets.length && filteredAssets.length > 0 ? <CheckSquare size={18} /> : <Square size={18} />}
@@ -2062,7 +2199,7 @@ const Inventory: React.FC<InventoryProps> = ({
                 setIsBatchMode(next);
                 if (!next) setSelectedIds(new Set());
               }}
-              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${isBatchMode ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}
+              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${isBatchMode ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-bg-main'}`}
               title={isBatchMode ? 'Sair da seleção manual' : 'Seleção manual (marcar vários ativos)'}
               aria-label={isBatchMode ? 'Sair da seleção manual' : 'Seleção manual' }
             >
@@ -2071,7 +2208,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
             <button
               onClick={onOpenConsultation}
-              className="w-9 h-9 flex items-center justify-center text-slate-400 hover:bg-slate-50 rounded-xl transition-colors"
+              className="w-9 h-9 flex items-center justify-center text-slate-400 hover:bg-bg-main rounded-xl transition-colors"
               title="Consulta de ativos"
             >
               <Database size={18} />
@@ -2079,7 +2216,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
             <button
               onClick={handleScannerOpen}
-              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${searchMode === InventorySearchMode.SCANNER ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}
+              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${searchMode === InventorySearchMode.SCANNER ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-bg-main'}`}
               title="Leitor de código de barras / QR"
             >
               <Camera size={18} />
@@ -2088,7 +2225,7 @@ const Inventory: React.FC<InventoryProps> = ({
             {/* Ajustes de campo: preferências de leitura, conferência e energia */}
             <button
               onClick={() => setIsSettingsOpen(true)}
-              className="relative w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-50 transition-colors"
+              className="relative w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-bg-main transition-colors"
               title="Ajustes de campo"
               aria-label="Abrir ajustes de campo"
             >
@@ -2102,19 +2239,19 @@ const Inventory: React.FC<InventoryProps> = ({
       </div>
 
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
-        <div className="bg-white px-6 py-3 border-b border-slate-50 shrink-0">
+        <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">
           <div className="space-y-3">
             {/* Segmented Control */}
-            <div className="flex bg-slate-100/50 p-1 rounded-xl border border-slate-100">
+            <div className="flex bg-accent-soft/50 p-1 rounded-xl border border-border">
               <button 
                 onClick={() => { setActiveFilter('pending'); setCommittedSearch(''); setDisplayValue(''); }} 
-                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-white text-accent shadow-sm' : 'text-[#64748B]'}`}
+                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-surface text-accent shadow-sm' : 'text-[#64748B]'}`}
               >
                 Ativos
               </button>
               <button 
                 onClick={() => { setActiveFilter('checked'); setCommittedSearch(''); setDisplayValue(''); }} 
-                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-white text-accent shadow-sm' : 'text-[#64748B]'}`}
+                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-surface text-accent shadow-sm' : 'text-[#64748B]'}`}
               >
                 Conferidos
               </button>
@@ -2207,7 +2344,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
       {/* Barra de ação: progresso + encerramento (ou confirmação em lote) */}
       {!isBatchMode ? (
-        <div className="bg-white border-t border-slate-100 px-4 py-3 flex items-center gap-3 shrink-0">
+        <div className="bg-surface border-t border-border px-4 py-3 flex items-center gap-3 shrink-0">
           <div className="flex-1 min-w-0">
             <p className="text-[8px] font-black uppercase tracking-widest text-[#64748B]">Conferidos no local</p>
             <p className="text-sm font-black text-[#1E293B] leading-tight">
@@ -2271,6 +2408,7 @@ const Inventory: React.FC<InventoryProps> = ({
           onScan={handleScan}
           onClose={closeScannerForTyping}
           scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
+          scanConfirmation={sreNotification}
           // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
           // câmara a cada leitura e obrigava a um ciclo completo de
           // stop/start (libertação + reabertura do sensor) por item — caro em
@@ -2312,7 +2450,7 @@ const Inventory: React.FC<InventoryProps> = ({
               </p>
               <button 
                 onClick={resetActivity}
-                className="mt-6 px-8 py-3 bg-white text-black rounded-xl font-black uppercase tracking-widest text-[10px] active:scale-95 transition-all"
+                className="mt-6 px-8 py-3 bg-surface text-black rounded-xl font-black uppercase tracking-widest text-[10px] active:scale-95 transition-all"
               >
                 Retomar
               </button>
@@ -2321,7 +2459,7 @@ const Inventory: React.FC<InventoryProps> = ({
           {/* Sem `backdrop-blur`: o desfoque sobre o vídeo em direto é recalculado
               a cada frame pelo GPU. O fundo já é 80% opaco, o efeito não se nota. */}
           <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isScannerPaused ? 'bg-amber-500/80' : 'bg-success/80'}`}>
-                <div className="w-2.5 h-2.5 bg-white rounded-full animate-pulse"></div>
+                <div className="w-2.5 h-2.5 bg-surface rounded-full animate-pulse"></div>
                 <span className="text-xs font-black text-white uppercase tracking-[0.2em]">
                   {isScannerPaused ? 'Scanner Pausado' : 'Scanner Ativo'}
                 </span>
@@ -2340,18 +2478,18 @@ const Inventory: React.FC<InventoryProps> = ({
 
       {qrModalAsset && createPortal(
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+          <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
             <button 
               onClick={() => setQrModalAsset(null)}
-              className="absolute top-4 right-4 z-10 p-2 bg-slate-200 hover:bg-slate-300 rounded-full text-slate-600 transition-colors"
+              className="absolute top-4 right-4 z-10 p-2 bg-border hover:bg-slate-300 rounded-full text-ink-muted transition-colors"
             >
               <X size={20} />
             </button>
-            <div className="bg-slate-100 p-8 text-center border-b border-slate-200">
-               <div className="bg-white p-6 rounded-3xl shadow-xl inline-block mb-4 border border-slate-200">
+            <div className="bg-accent-soft p-8 text-center border-b border-border">
+               <div className="qr-paper p-6 rounded-3xl shadow-xl inline-block mb-4 border border-border">
                  <QRCodeSVG value={qrModalData || String(qrModalAsset.etiqueta || qrModalAsset.id || '')} size={180} />
                </div>
-               <h3 className="text-xl font-black text-slate-800 uppercase tracking-tighter leading-none mb-1">{qrModalAsset.etiqueta}</h3>
+               <h3 className="text-xl font-black text-ink uppercase tracking-tighter leading-none mb-1">{qrModalAsset.etiqueta}</h3>
                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{qrModalAsset.descricaodoativo}</p>
                {/* Campos definidos em "Configurar QR Code" — o que está no QR. */}
                {qrModalFieldValues.some(item => item.field.toUpperCase() !== 'ETIQUETA') && (
@@ -2359,15 +2497,15 @@ const Inventory: React.FC<InventoryProps> = ({
                    {qrModalFieldValues
                      .filter(item => item.field.toUpperCase() !== 'ETIQUETA')
                      .map(item => (
-                       <div key={item.field} className="flex items-start justify-between gap-3 border-b border-slate-200/70 pb-1">
+                       <div key={item.field} className="flex items-start justify-between gap-3 border-b border-border/70 pb-1">
                          <span className="text-[8px] font-black uppercase tracking-widest text-slate-400 shrink-0">{item.field}</span>
-                         <span className="text-[10px] font-bold text-slate-700 text-right break-words min-w-0">{item.value}</span>
+                         <span className="text-[10px] font-bold text-ink text-right break-words min-w-0">{item.value}</span>
                        </div>
                      ))}
                  </div>
                )}
             </div>
-            <div className="p-6 bg-white">
+            <div className="p-6 bg-surface">
                <button 
                  onClick={() => setQrModalAsset(null)}
                  className="w-full py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-xs tracking-widest active:scale-95 transition-all shadow-lg"
@@ -2382,7 +2520,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
       {scannedAsset && createPortal(
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+          <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
             <button 
               onClick={() => setScannedAsset(null)}
               className="absolute top-4 right-4 z-10 p-2 bg-white/20 hover:bg-white/30 rounded-full text-white transition-colors"
@@ -2390,7 +2528,7 @@ const Inventory: React.FC<InventoryProps> = ({
               <X size={20} />
             </button>
             <div className="bg-accent p-8 text-white text-center">
-              <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center mx-auto mb-4 border border-white/30 overflow-hidden p-2">
+              <div className="w-20 h-20 bg-surface rounded-full flex items-center justify-center mx-auto mb-4 border border-white/30 overflow-hidden p-2">
                 <Check className="text-accent" size={40} />
               </div>
               <h3 className="text-2xl font-black uppercase italic tracking-tighter leading-none">Confirmar Inventário</h3>
@@ -2478,7 +2616,7 @@ const Inventory: React.FC<InventoryProps> = ({
 
       {scannedResult && !scannedAsset && createPortal(
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+          <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
             <button 
               onClick={() => setScannedResult(null)}
               className="absolute top-4 right-4 z-10 p-2 bg-white/20 hover:bg-white/30 rounded-full text-white transition-colors"
@@ -2552,7 +2690,7 @@ const Inventory: React.FC<InventoryProps> = ({
       {isManualEntryOpen && createPortal(
         <div className="fixed inset-0 z-[10000] flex items-start justify-center p-4 sm:p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn overflow-y-auto pt-10 sm:pt-20">
           <div className="absolute inset-0" onClick={() => setIsManualEntryOpen(false)} />
-          <div className="bg-white w-full max-w-md rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative z-10 animate-scaleIn flex flex-col mb-20">
+          <div className="bg-surface w-full max-w-md rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative z-10 animate-scaleIn flex flex-col mb-20">
             <div className="bg-accent px-8 py-6 text-white shrink-0">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center space-x-2 bg-white/20 px-4 py-2 rounded-full border border-white/10">
@@ -2578,7 +2716,7 @@ const Inventory: React.FC<InventoryProps> = ({
                       />
                       <button 
                         onClick={() => handleVoiceTyping('etiqueta')}
-                        className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all ${isListening === 'etiqueta' ? 'bg-danger text-white animate-pulse' : 'bg-white text-accent shadow-sm'}`}
+                        className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all ${isListening === 'etiqueta' ? 'bg-danger text-white animate-pulse' : 'bg-surface text-accent shadow-sm'}`}
                       >
                         <Mic size={18} />
                       </button>
@@ -2596,7 +2734,7 @@ const Inventory: React.FC<InventoryProps> = ({
                       />
                       <button 
                         onClick={() => handleVoiceTyping('descricaodoativo')}
-                        className={`absolute right-2 top-2 p-2 rounded-lg transition-all ${isListening === 'descricaodoativo' ? 'bg-danger text-white animate-pulse' : 'bg-white text-accent shadow-sm'}`}
+                        className={`absolute right-2 top-2 p-2 rounded-lg transition-all ${isListening === 'descricaodoativo' ? 'bg-danger text-white animate-pulse' : 'bg-surface text-accent shadow-sm'}`}
                       >
                         <Mic size={18} />
                       </button>
@@ -2614,7 +2752,7 @@ const Inventory: React.FC<InventoryProps> = ({
                         />
                         <button 
                           onClick={() => handleVoiceTyping('serial')}
-                          className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all ${isListening === 'serial' ? 'bg-danger text-white animate-pulse' : 'bg-white text-accent shadow-sm'}`}
+                          className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg transition-all ${isListening === 'serial' ? 'bg-danger text-white animate-pulse' : 'bg-surface text-accent shadow-sm'}`}
                         >
                           <Mic size={18} />
                         </button>
@@ -2691,7 +2829,7 @@ const Inventory: React.FC<InventoryProps> = ({
                </div>
             </div>
 
-            <div className="p-8 bg-white border-t border-accent/10 shrink-0 sticky bottom-0">
+            <div className="p-8 bg-surface border-t border-accent/10 shrink-0 sticky bottom-0">
                <button 
                  onClick={saveManualEntry}
                  disabled={manualSerialConflicts.length > 0 || isSavingManualEntry}

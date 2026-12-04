@@ -6,6 +6,7 @@ import { saveCollectedAssetAtomic } from '../services/persistenceService';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { showRecoveryToast } from '../services/NavigationGuardService';
 import { isConferido, marcarConferido } from '../utils/conferencia';
+import { adicionarAoHistorico, serializarHistorico } from '../utils/historicoDoAtivo';
 import { 
   ArrowLeft, 
   MapPin, 
@@ -303,16 +304,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         status: novoStatusLocal || ativoDetalhado.status,
         ...marcarConferido(), // Marcar como conferido
         ...marcarAlteracaoLocal(), // Pendente de nuvem até o envio ser aceite
-        _history: JSON.stringify([
-          ...(JSON.parse(ativoDetalhado._history || '[]')),
-          {
-            data: new Date().toISOString(),
-            auditor: userEmail,
-            status_anterior: ativoDetalhado.status,
-            novo_status: novoStatusLocal,
-            obs: novaObservacao
-          }
-        ]),
+        _history: serializarHistorico(adicionarAoHistorico(ativoDetalhado._history, {
+          data: new Date().toISOString(),
+          auditor: userEmail,
+          status_anterior: ativoDetalhado.status,
+          novo_status: novoStatusLocal,
+          obs: novaObservacao
+        })),
         _auditor: userEmail
       };
 
@@ -470,16 +468,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         ...marcarConferido(),
         ...marcarAlteracaoLocal(),
         status: 'CONFERIDO_TRANSFERIDO',
-        _history: JSON.stringify([
-          ...(JSON.parse(pendingAssetToTransfer._history || '[]')),
-          {
-            data: new Date().toISOString(),
-            auditor: userEmail,
-            status_anterior: pendingAssetToTransfer.status || 'PENDENTE',
-            novo_status: 'CONFERIDO_TRANSFERIDO',
-            obs: `Transferido da filial ${pendingAssetToTransfer.filial} para ${unidadeSelecionada} via Coletor SRE.`
-          }
-        ])
+        _history: serializarHistorico(adicionarAoHistorico(pendingAssetToTransfer._history, {
+          data: new Date().toISOString(),
+          auditor: userEmail,
+          status_anterior: pendingAssetToTransfer.status || 'PENDENTE',
+          novo_status: 'CONFERIDO_TRANSFERIDO',
+          obs: `Transferido da filial ${pendingAssetToTransfer.filial} para ${unidadeSelecionada} via Coletor SRE.`
+        }))
       };
 
       await saveCollectedAssetAtomic(updatedAsset);
@@ -526,13 +521,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         ...marcarAlteracaoLocal(),
         observacao: surplusObservation.trim(),
         _auditor: userEmail,
-        _history: JSON.stringify([{
+        _history: serializarHistorico(adicionarAoHistorico(undefined, {
           data: new Date().toISOString(),
           auditor: userEmail,
           status_anterior: 'NÃO CADASTRADO',
           novo_status: 'SOBRA_FISICA',
           obs: 'Cadastrado como Sobra Física (Surplus) de campo via Coletor SRE.'
-        }]) ?? null
+        }))
       } as unknown as DexieAsset;
 
       await saveCollectedAssetAtomic(newSurplus);
@@ -632,7 +627,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 Coletor Ativo de Código de Barras / RFID Tag (SRE)
               </label>
             </div>
-            <div className="text-[9px] text-slate-500 uppercase tracking-widest font-mono font-bold">
+            <div className="text-[9px] text-ink-muted uppercase tracking-widest font-mono font-bold">
               CONEXÃO ATÔMICA ACID
             </div>
           </div>
@@ -646,19 +641,19 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 value={barcodeInput}
                 disabled={isSaving}
                 onChange={(e) => setBarcodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
-                className="w-full bg-slate-900 border border-slate-800 text-white rounded-xl pl-11 pr-4 py-3.5 text-xs font-mono font-bold tracking-widest placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 transition-all uppercase"
+                className="w-full bg-slate-900 border border-slate-800 text-white rounded-xl pl-11 pr-4 py-3.5 text-xs font-mono font-bold tracking-widest placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 transition-all uppercase"
                 autoComplete="off"
                 autoFocus
               />
-              <div className="absolute inset-y-0 left-0 flex items-center pl-4 text-slate-500">
-                <Search size={15} className="text-slate-500" />
+              <div className="absolute inset-y-0 left-0 flex items-center pl-4 text-ink-muted">
+                <Search size={15} className="text-ink-muted" />
               </div>
             </div>
             <button
               id="btn-submit-scanned-code"
               type="submit"
               disabled={isSaving || !barcodeInput}
-              className="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-600 text-white rounded-xl font-black uppercase tracking-wider text-[10px] transition-colors shrink-0"
+              className="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-ink-muted text-white rounded-xl font-black uppercase tracking-wider text-[10px] transition-colors shrink-0"
             >
               CONFERIR
             </button>
@@ -756,7 +751,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Ativos Totais</span>
               <div className="flex items-baseline space-x-1.5 mt-2">
                 <span className="text-xl font-black text-white">{stats.total}</span>
-                <span className="text-[10px] font-mono text-slate-500">itens</span>
+                <span className="text-[10px] font-mono text-ink-muted">itens</span>
               </div>
             </div>
 
@@ -798,9 +793,9 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 placeholder="Buscar por Etiqueta, Descrição, Chave Primária ou Serial..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 text-white rounded-xl pl-10 pr-4 py-3 text-xs placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+                className="w-full bg-slate-900 border border-slate-800 text-white rounded-xl pl-10 pr-4 py-3 text-xs placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
               />
-              <div className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500">
+              <div className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-ink-muted">
                 <Search size={14} />
               </div>
             </div>
@@ -835,7 +830,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
           </div>
 
           <div className="flex items-center justify-end pt-2 border-t border-slate-900">
-            <div className="text-[10px] text-slate-500 font-medium">
+            <div className="text-[10px] text-ink-muted font-medium">
               Mostrando {Math.min(filteredAtivos.length, itemsPerPage)} de {filteredAtivos.length} registros correspondentes
             </div>
           </div>
@@ -850,7 +845,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             </div>
           ) : paginatedAtivos.length === 0 ? (
             <div className="p-16 text-center">
-              <AlertTriangle className="mx-auto text-slate-600 mb-3" size={32} />
+              <AlertTriangle className="mx-auto text-ink-muted mb-3" size={32} />
               <h3 className="text-sm font-black text-white uppercase tracking-wider">Nenhum Ativo Localizado</h3>
               <p className="text-xs text-slate-400 mt-1">Nenhum registro corresponde aos filtros ou à filial selecionada.</p>
             </div>
@@ -883,7 +878,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                         {ativo.descricaodoativo || 'SEM DESCRIÇÃO COMPATÍVEL'}
                       </h3>
 
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-1 text-[10px] font-mono text-slate-500">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-1 text-[10px] font-mono text-ink-muted">
                         <div>S/N: <span className="text-slate-300">{ativo.serial || 'N/A'}</span></div>
                         <div>C.Custo: <span className="text-slate-300">{ativo.centrodecusto || 'N/A'}</span></div>
                         <div>Conta: <span className="text-slate-300">{ativo.contacontabil || 'N/A'}</span></div>
@@ -893,14 +888,14 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
 
                     <div className="flex items-center justify-between md:justify-end gap-3 border-t md:border-t-0 border-slate-900 pt-3 md:pt-0">
                       <div className="text-right">
-                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block">VALOR CONTÁBIL</span>
+                        <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted block">VALOR CONTÁBIL</span>
                         <span className="text-xs font-bold text-slate-200 font-mono">
                           R$ {(ativo.vlraquisic || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
 
                       <div className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors ${
-                        conferido ? 'bg-emerald-950 border-emerald-800 text-emerald-400' : 'bg-slate-900 border-slate-800 text-slate-600 hover:text-white'
+                        conferido ? 'bg-emerald-950 border-emerald-800 text-emerald-400' : 'bg-slate-900 border-slate-800 text-ink-muted hover:text-white'
                       }`}>
                         <Check size={14} className={conferido ? 'stroke-[3]' : 'stroke-[2]'} />
                       </div>
@@ -976,12 +971,12 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
                   <div className="space-y-1.5">
-                    <div className="text-slate-500 text-[10px]">DESCRIÇÃO COMPLETA:</div>
+                    <div className="text-ink-muted text-[10px]">DESCRIÇÃO COMPLETA:</div>
                     <div className="text-slate-200 font-sans font-bold leading-relaxed">{ativoDetalhado.descricaodoativo || 'Não especificada'}</div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="text-slate-500 text-[10px]">VALOR DE AQUISIÇÃO:</div>
+                    <div className="text-ink-muted text-[10px]">VALOR DE AQUISIÇÃO:</div>
                     <div className="text-slate-200 font-bold text-sm text-blue-400">
                       R$ {(ativoDetalhado.vlraquisic || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
@@ -989,32 +984,32 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
 
                   <div className="grid grid-cols-2 gap-2 col-span-1 md:col-span-2">
                     <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850">
-                      <div className="text-slate-500 text-[9px]">SÉRIAL NUMBER</div>
+                      <div className="text-ink-muted text-[9px]">SÉRIAL NUMBER</div>
                       <div className="text-slate-300 font-bold uppercase tracking-wider mt-0.5">{ativoDetalhado.serial || 'N/A'}</div>
                     </div>
 
                     <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850">
-                      <div className="text-slate-500 text-[9px]">DATA AQUISIÇÃO</div>
+                      <div className="text-ink-muted text-[9px]">DATA AQUISIÇÃO</div>
                       <div className="text-slate-300 font-bold uppercase tracking-wider mt-0.5">{ativoDetalhado.dataaqusic || 'N/A'}</div>
                     </div>
 
                     <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850">
-                      <div className="text-slate-500 text-[9px]">CONTA CONTÁBIL</div>
+                      <div className="text-ink-muted text-[9px]">CONTA CONTÁBIL</div>
                       <div className="text-slate-300 font-bold uppercase tracking-wider mt-0.5">{ativoDetalhado.contacontabil || 'N/A'}</div>
                     </div>
 
                     <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850">
-                      <div className="text-slate-500 text-[9px]">CENTRO DE CUSTO</div>
+                      <div className="text-ink-muted text-[9px]">CENTRO DE CUSTO</div>
                       <div className="text-slate-300 font-bold uppercase tracking-wider mt-0.5">{ativoDetalhado.centrodecusto || 'N/A'}</div>
                     </div>
 
                     <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850">
-                      <div className="text-slate-500 text-[9px]">FORNECEDOR</div>
+                      <div className="text-ink-muted text-[9px]">FORNECEDOR</div>
                       <div className="text-slate-300 font-semibold truncate mt-0.5">{ativoDetalhado.nomefornecedor || 'N/A'}</div>
                     </div>
 
                     <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850">
-                      <div className="text-slate-500 text-[9px]">NOTA FISCAL</div>
+                      <div className="text-ink-muted text-[9px]">NOTA FISCAL</div>
                       <div className="text-slate-300 font-bold uppercase tracking-wider mt-0.5">{ativoDetalhado.notafiscal || 'N/A'}</div>
                     </div>
                   </div>
@@ -1051,7 +1046,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     value={novaObservacao}
                     onChange={(e) => setNovaObservacao(e.target.value)}
                     rows={3}
-                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-4 py-3 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium placeholder:text-slate-600"
+                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-4 py-3 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium placeholder:text-ink-muted"
                   />
                 </div>
 
@@ -1160,7 +1155,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     placeholder="Ex: CADEIRA DE ESCRITÓRIO PRETA"
                     value={surplusDescription}
                     onChange={(e) => setSurplusDescription(e.target.value.toUpperCase())}
-                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium placeholder:text-slate-700 uppercase"
+                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium placeholder:text-ink uppercase"
                   />
                 </div>
 
@@ -1173,7 +1168,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     placeholder="Ex: SN-12345-XYZ"
                     value={surplusSerial}
                     onChange={(e) => setSurplusSerial(e.target.value.toUpperCase())}
-                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium placeholder:text-slate-700 uppercase"
+                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium placeholder:text-ink uppercase"
                   />
                 </div>
 
@@ -1186,7 +1181,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     value={surplusObservation}
                     onChange={(e) => setSurplusObservation(e.target.value)}
                     rows={3}
-                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium placeholder:text-slate-700"
+                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium placeholder:text-ink"
                   />
                 </div>
               </div>

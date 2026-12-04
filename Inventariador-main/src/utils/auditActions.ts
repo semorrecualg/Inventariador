@@ -29,6 +29,7 @@ export const ehFalhaDeEnvio = (acao: unknown): boolean =>
 const ASSET_LOG_ACTIONS = new Set([
   'CREATE', 'INSERT', 'UPDATE', 'DELETE', 'IMPAIRMENT', 'UNITARIZAÇÃO',
   'ACQUISITION', 'TRANSFER', 'SALE', 'WRITE_OFF', 'RECONCILIAÇÃO',
+  'DIVERGENCIA_CAMPANHA',
   ...ACOES_DE_FALHA_DE_ENVIO
 ]);
 
@@ -66,6 +67,6 @@ export const getActionColor = (action: string): string => {
     case 'UNITARIZAÇÃO':
       return 'bg-amber-100 text-amber-700 border-amber-200';
     default:
-      return 'bg-slate-100 text-slate-700 border-slate-200';
+      return 'bg-accent-soft text-ink border-border';
   }
 };

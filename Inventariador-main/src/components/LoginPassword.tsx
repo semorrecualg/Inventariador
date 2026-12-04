@@ -61,12 +61,12 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
         <button
           onClick={onBack}
           disabled={isLoading}
-          className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          className="w-10 h-10 rounded-full bg-surface border border-border flex items-center justify-center text-ink-muted hover:bg-bg-main transition-colors disabled:opacity-50"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div className="text-center flex-1">
-          <div className="text-sm font-semibold text-slate-500 uppercase tracking-wide">Passo 2 de 2</div>
+          <div className="text-sm font-semibold text-ink-muted uppercase tracking-wide">Passo 2 de 2</div>
         </div>
         <div className="w-10" />
       </motion.div>
@@ -78,7 +78,7 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
         transition={{ duration: 0.5, delay: 0.1 }}
         className="flex justify-center mb-8"
       >
-        <div className="w-16 h-16 bg-white rounded-2xl shadow-md flex items-center justify-center p-1 border border-blue-100">
+        <div className="w-16 h-16 bg-surface rounded-2xl shadow-md flex items-center justify-center p-1 border border-blue-100">
           <img 
             src={appLogo}
             alt="Logo"
@@ -97,8 +97,8 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
         transition={{ duration: 0.5, delay: 0.2 }}
         className="text-center mb-2"
       >
-        <h2 className="text-3xl font-bold text-slate-900 mb-2">Agora sua senha</h2>
-        <p className="text-slate-600 text-sm break-all">{email}</p>
+        <h2 className="text-3xl font-bold text-ink mb-2">Agora sua senha</h2>
+        <p className="text-ink-muted text-sm break-all">{email}</p>
       </motion.div>
 
       {/* Form */}
@@ -112,8 +112,8 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
         {/* Input Group */}
         <div className="mb-6">
           <div
-            className={`relative flex items-center bg-white rounded-2xl border-2 transition-all ${
-              isFocused ? 'border-blue-500 shadow-lg shadow-blue-500/10' : 'border-slate-200'
+            className={`relative flex items-center bg-surface rounded-2xl border-2 transition-all ${
+              isFocused ? 'border-blue-500 shadow-lg shadow-blue-500/10' : 'border-border'
             }`}
           >
             <Lock className={`w-5 h-5 ml-4 transition-colors ${isFocused ? 'text-blue-600' : 'text-slate-400'}`} />
@@ -124,12 +124,12 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
               placeholder="Digite sua senha"
-              className="flex-1 px-4 py-4 bg-transparent border-0 outline-none text-slate-900 placeholder-slate-400 text-base"
+              className="flex-1 px-4 py-4 bg-transparent border-0 outline-none text-ink placeholder-ink-muted text-base"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="mr-4 text-slate-600 hover:text-slate-900 transition-colors"
+              className="mr-4 text-ink-muted hover:text-ink transition-colors"
             >
               {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
@@ -198,7 +198,7 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
             type="button"
             onClick={onBack}
             disabled={isLoading}
-            className="w-full py-3 px-6 bg-white border-2 border-slate-200 text-slate-900 font-semibold rounded-2xl hover:bg-slate-50 transition-all active:scale-95 disabled:opacity-50"
+            className="w-full py-3 px-6 bg-surface border-2 border-border text-ink font-semibold rounded-2xl hover:bg-bg-main transition-all active:scale-95 disabled:opacity-50"
           >
             Voltar
           </button>
@@ -212,7 +212,7 @@ export const LoginPassword: React.FC<LoginPasswordProps> = ({
         transition={{ duration: 0.6, delay: 0.5 }}
         className="text-center mt-8 px-4"
       >
-        <p className="text-xs text-slate-500 flex items-center justify-center gap-1">
+        <p className="text-xs text-ink-muted flex items-center justify-center gap-1">
           🔒 Sua senha é criptografada e segura
         </p>
       </motion.div>

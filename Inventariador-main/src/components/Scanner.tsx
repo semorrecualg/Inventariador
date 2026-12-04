@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, Flashlight } from 'lucide-react';
+import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
@@ -23,6 +23,9 @@ import {
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordCameraRescan,
+  beginConfirmationMeasure,
+  commitConfirmationMeasure,
+  discardConfirmationMeasure,
   recordManualCameraRetry,
   recordReadLatency,
   recordScanAttempt,
@@ -37,7 +40,10 @@ interface ScannerProps {
    * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
    * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
    * que falta é a superfície que o consumidor abre por cima do leitor.
-   * Qualquer outro valor conta como gravado.
+   * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
+   * amostras do tempo total e das fases (capturas 2b/2c), para as duas
+   * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
+   * «gravado» mantém o feedback dele, mas não entra nessas amostras.
    */
   onScan: (result: string) => void | boolean | Promise<void | boolean>;
   onClose: () => void;
@@ -56,6 +62,12 @@ interface ScannerProps {
    * gravaria o item no inventário errado.
    */
   scanContext?: string;
+  /**
+   * Confirmação da gravação (ativo conferido, baixado, divergente). Vive
+   * DENTRO do leitor: a faixa da página ficava por baixo do portal de ecrã
+   * cheio e o operador não a via enquanto a câmara estava aberta.
+   */
+  scanConfirmation?: { type: 'success' | 'warning' | 'error' | 'info'; message: string; subText?: string } | null;
 }
 
 /**
@@ -129,7 +141,8 @@ const Scanner: React.FC<ScannerProps> = ({
   batterySaver = false,
   torch = 'off',
   onTorchToggle,
-  scanContext = ''
+  scanContext = '',
+  scanConfirmation = null
 }) => {
   const isMounted = useRef(true);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -703,6 +716,11 @@ const Scanner: React.FC<ScannerProps> = ({
           && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
         if (isRepeat) return;
         lastReadRef.current = { text: decodedText, at: now };
+        // Captura 2b/2c — a medição abre na descodificação e só é fechada
+        // quando o consumidor confirmar a gravação com `true`. As fases que o
+        // `handleScan` marcar ficam em buffer até lá: total e fases têm o
+        // mesmo n, mesmo quando a leitura é descartada ou recusada.
+        beginConfirmationMeasure(Date.now());
         isHandlingScanRef.current = true;
         // A9b — leitura confirmada prova que há recorte: a série sem recorte
         // terminou e uma próxima pode voltar a rearmar.
@@ -733,7 +751,18 @@ const Scanner: React.FC<ScannerProps> = ({
             // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
             // sobre um registo que não entrou na base — a mesma mentira que o
             // cartão de aviso existe para evitar.
+            discardConfirmationMeasure();
             return;
+          }
+
+          // Captura 2b/2c — só `true` é gravação confirmada. Um consumidor que
+          // resolva sem o dizer (leitura sem gravação, ex.: consulta ou
+          // rotulagem) mantém o feedback dele, mas não entra nas amostras: o
+          // total e as fases ficam com o mesmo n.
+          if (desfecho === true) {
+            commitConfirmationMeasure(Date.now());
+          } else {
+            discardConfirmationMeasure();
           }
 
           // FEEDBACK CONFIRMADO PELO BANCO
@@ -748,6 +777,7 @@ const Scanner: React.FC<ScannerProps> = ({
           }, 150);
         } catch (err) {
           logger.error(">>> [SCAN] Falha na persistência pós-scan:", err);
+          discardConfirmationMeasure();
           if (!isMounted.current) return;
           // O código foi descodificado mas o banco recusou a gravação. Um
           // "Lido!" verde aqui faria o operador seguir para o próximo item com
@@ -1168,6 +1198,39 @@ const Scanner: React.FC<ScannerProps> = ({
       {/* Leitura recusada pelo banco: flash vermelho, o oposto do «Lido!» */}
       {isFailureFlashing && !isPaused && (
         <div id="scanner-save-failure-flash" className="absolute inset-0 bg-red-600/50 z-[100] pointer-events-none animate-pulse"></div>
+      )}
+
+      {/* Confirmação da gravação DENTRO do leitor: a faixa da página
+          ficava por baixo do portal de ecrã cheio (`z-[9999]`) e o operador
+          não a via enquanto apontava a câmara. */}
+      {scanConfirmation && !isPaused && !error && (
+        <div
+          id="scanner-scan-confirmation"
+          role="status"
+          className={`absolute ${isInline ? 'bottom-4' : ''} left-6 right-6 z-[120] p-4 rounded-2xl text-center shadow-2xl pointer-events-none border-2 backdrop-blur-md ${
+            scanConfirmation.type === 'success' ? 'bg-emerald-500/25 border-emerald-400' :
+            scanConfirmation.type === 'warning' ? 'bg-amber-500/25 border-amber-400' :
+            scanConfirmation.type === 'error' ? 'bg-rose-500/25 border-rose-400' :
+            'bg-blue-500/25 border-blue-400'
+          }`}
+          style={isInline ? undefined : { top: 'calc(var(--ion-safe-area-top, 0px) + 9rem)' }}
+        >
+          <div className="flex items-center justify-center gap-2 mb-1">
+            {scanConfirmation.type === 'success' ? (
+              <ShieldCheck size={16} className="text-emerald-300 shrink-0" />
+            ) : (
+              <AlertTriangle size={16} className="text-amber-300 shrink-0" />
+            )}
+            <p className="text-white text-xs font-black uppercase tracking-widest break-words">
+              {scanConfirmation.message}
+            </p>
+          </div>
+          {scanConfirmation.subText && (
+            <p className="text-white/80 text-[9px] font-bold uppercase tracking-wider break-words">
+              {scanConfirmation.subText}
+            </p>
+          )}
+        </div>
       )}
 
       {/* Success Feedback */}

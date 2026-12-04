@@ -1062,7 +1062,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
               <Loader2 className="text-blue-500 animate-spin" size={32} />
             </div>
             <h2 className="text-white text-xs font-black uppercase tracking-[0.2em] mb-3">Motor Nativo Offline</h2>
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight leading-relaxed max-w-[240px]">
+            <p className="text-[10px] font-bold text-ink-muted uppercase tracking-tight leading-relaxed max-w-[240px]">
               Inicializando MapLibre GL (estilo local, zero rede)...
             </p>
           </div>
@@ -1149,7 +1149,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
               placeholder="BUSCAR CIDADE OU ENDEREÇO..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
-              className="flex-1 bg-transparent text-[10px] font-bold uppercase tracking-wider text-white focus:outline-none placeholder:text-slate-500 animate-none"
+              className="flex-1 bg-transparent text-[10px] font-bold uppercase tracking-wider text-white focus:outline-none placeholder:text-ink-muted animate-none"
             />
             {searchQuery && (
               <button
@@ -1187,7 +1187,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
 
         {/* Zoom + / - (controles nativos reativos via onClick → map.zoomIn/zoomOut) */}
         <div className="flex flex-col items-center bg-[#0F172A]/95 backdrop-blur-md border border-slate-800 rounded-2xl p-1.5 shadow-2xl pointer-events-auto space-y-1">
-          <span className="text-[7px] font-black text-slate-500 uppercase tracking-widest leading-none text-center block pt-0.5 px-0.5">
+          <span className="text-[7px] font-black text-ink-muted uppercase tracking-widest leading-none text-center block pt-0.5 px-0.5">
             Zoom
           </span>
           <button
@@ -1219,7 +1219,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
 
         {/* Geofence Radius +/- controls */}
         <div className="flex flex-col items-center bg-[#0F172A]/95 backdrop-blur-md border border-slate-800 rounded-2xl p-1.5 shadow-2xl pointer-events-auto space-y-1">
-          <span className="text-[7px] font-black text-slate-500 uppercase tracking-widest leading-none text-center block pt-0.5 px-0.5">
+          <span className="text-[7px] font-black text-ink-muted uppercase tracking-widest leading-none text-center block pt-0.5 px-0.5">
             Raio
           </span>
           <button
@@ -1239,7 +1239,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
             <span className="text-[9px] font-black text-blue-400 block leading-none">
               {currentConfig.radius_meters || 500}
             </span>
-            <span className="text-[6.5px] font-black text-slate-500 block mt-0.5">
+            <span className="text-[6.5px] font-black text-ink-muted block mt-0.5">
               m
             </span>
           </div>
@@ -1292,13 +1292,13 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         {/* Linha 1 (Labels menores): Latitude e Longitude atuais lidas pelo dispositivo */}
         <div className="grid grid-cols-2 gap-3 bg-slate-950/40 border border-slate-800/60 p-2 rounded-xl">
           <div className="flex flex-col items-center">
-            <span className="text-[7.5px] font-black text-slate-500 uppercase tracking-widest leading-none mb-1">Latitude</span>
+            <span className="text-[7.5px] font-black text-ink-muted uppercase tracking-widest leading-none mb-1">Latitude</span>
             <span className="text-[11px] font-mono font-bold text-slate-200 tracking-tight leading-none">
               {currentConfig.lat !== undefined ? Number(currentConfig.lat).toFixed(6) : 'AGUARDANDO GPS'}
             </span>
           </div>
           <div className="flex flex-col items-center border-l border-slate-800/80">
-            <span className="text-[7.5px] font-black text-slate-500 uppercase tracking-widest leading-none mb-1">Longitude</span>
+            <span className="text-[7.5px] font-black text-ink-muted uppercase tracking-widest leading-none mb-1">Longitude</span>
             <span className="text-[11px] font-mono font-bold text-slate-200 tracking-tight leading-none">
               {currentConfig.lng !== undefined ? Number(currentConfig.lng).toFixed(6) : 'AGUARDANDO GPS'}
             </span>

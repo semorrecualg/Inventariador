@@ -59,7 +59,7 @@ const FieldConfigurator: React.FC<FieldConfiguratorProps> = ({ assets, currentEd
 
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
-      <div className="px-6 pt-12 pb-8 bg-white border-b border-accent/10 relative z-20 shadow-sm">
+      <div className="px-6 pt-12 pb-8 bg-surface border-b border-accent/10 relative z-20 shadow-sm">
         <div className="flex items-center justify-between mb-6">
           <BackButton onClick={onBack} label="Voltar" subLabel="Autoridade de Escrita" />
           <div className="bg-accent-soft px-4 py-2 rounded-full border border-accent/10 text-accent shadow-sm">
@@ -81,9 +81,9 @@ const FieldConfigurator: React.FC<FieldConfiguratorProps> = ({ assets, currentEd
         {availableFields.map(field => {
           const isEditable = selectedFields.includes(field);
           return (
-            <button key={field} onClick={() => toggleField(field)} className={`w-full p-6 rounded-[2.5rem] border transition-all flex items-center justify-between modern-card active:scale-[0.98] ${isEditable ? 'bg-accent-soft border-accent/20 shadow-sm' : 'bg-white border-slate-200 opacity-60'}`}>
+            <button key={field} onClick={() => toggleField(field)} className={`w-full p-6 rounded-[2.5rem] border transition-all flex items-center justify-between modern-card active:scale-[0.98] ${isEditable ? 'bg-accent-soft border-accent/20 shadow-sm' : 'bg-surface border-border opacity-60'}`}>
               <div className="flex items-center space-x-5 text-left">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-all ${isEditable ? 'bg-accent text-white border-accent shadow-md' : 'bg-slate-50 text-slate-300 border-slate-100'}`}>
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-all ${isEditable ? 'bg-accent text-white border-accent shadow-md' : 'bg-bg-main text-slate-300 border-border'}`}>
                   {isEditable ? <Unlock size={20} /> : <Lock size={20} />}
                 </div>
                 <div>
@@ -97,7 +97,7 @@ const FieldConfigurator: React.FC<FieldConfiguratorProps> = ({ assets, currentEd
         })}
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 p-8 bg-white/80 backdrop-blur-md border-t border-accent/10 z-30 flex items-center justify-between shadow-2xl">
+      <div className="fixed bottom-0 left-0 right-0 p-8 bg-surface/80 backdrop-blur-md border-t border-accent/10 z-30 flex items-center justify-between shadow-2xl">
          <div className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.5em]">Field Guard {APP_VERSION_LABEL}</div>
          <button onClick={() => { onSave(selectedFields); onBack(); }} className="bg-accent text-white px-10 py-5 rounded-2xl text-[11px] font-bold uppercase tracking-widest shadow-xl active:scale-95 transition-all flex items-center space-x-3 shadow-accent/20">
             <Save size={20} />
