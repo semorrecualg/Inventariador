@@ -6,6 +6,7 @@ import { saveCollectedAssetAtomic } from '../services/persistenceService';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { showRecoveryToast } from '../services/NavigationGuardService';
 import { isConferido, marcarConferido } from '../utils/conferencia';
+import { adicionarAoHistorico, serializarHistorico } from '../utils/historicoDoAtivo';
 import { 
   ArrowLeft, 
   MapPin, 
@@ -303,16 +304,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         status: novoStatusLocal || ativoDetalhado.status,
         ...marcarConferido(), // Marcar como conferido
         ...marcarAlteracaoLocal(), // Pendente de nuvem até o envio ser aceite
-        _history: JSON.stringify([
-          ...(JSON.parse(ativoDetalhado._history || '[]')),
-          {
-            data: new Date().toISOString(),
-            auditor: userEmail,
-            status_anterior: ativoDetalhado.status,
-            novo_status: novoStatusLocal,
-            obs: novaObservacao
-          }
-        ]),
+        _history: serializarHistorico(adicionarAoHistorico(ativoDetalhado._history, {
+          data: new Date().toISOString(),
+          auditor: userEmail,
+          status_anterior: ativoDetalhado.status,
+          novo_status: novoStatusLocal,
+          obs: novaObservacao
+        })),
         _auditor: userEmail
       };
 
@@ -470,16 +468,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         ...marcarConferido(),
         ...marcarAlteracaoLocal(),
         status: 'CONFERIDO_TRANSFERIDO',
-        _history: JSON.stringify([
-          ...(JSON.parse(pendingAssetToTransfer._history || '[]')),
-          {
-            data: new Date().toISOString(),
-            auditor: userEmail,
-            status_anterior: pendingAssetToTransfer.status || 'PENDENTE',
-            novo_status: 'CONFERIDO_TRANSFERIDO',
-            obs: `Transferido da filial ${pendingAssetToTransfer.filial} para ${unidadeSelecionada} via Coletor SRE.`
-          }
-        ])
+        _history: serializarHistorico(adicionarAoHistorico(pendingAssetToTransfer._history, {
+          data: new Date().toISOString(),
+          auditor: userEmail,
+          status_anterior: pendingAssetToTransfer.status || 'PENDENTE',
+          novo_status: 'CONFERIDO_TRANSFERIDO',
+          obs: `Transferido da filial ${pendingAssetToTransfer.filial} para ${unidadeSelecionada} via Coletor SRE.`
+        }))
       };
 
       await saveCollectedAssetAtomic(updatedAsset);
@@ -526,13 +521,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         ...marcarAlteracaoLocal(),
         observacao: surplusObservation.trim(),
         _auditor: userEmail,
-        _history: JSON.stringify([{
+        _history: serializarHistorico(adicionarAoHistorico(undefined, {
           data: new Date().toISOString(),
           auditor: userEmail,
           status_anterior: 'NÃO CADASTRADO',
           novo_status: 'SOBRA_FISICA',
           obs: 'Cadastrado como Sobra Física (Surplus) de campo via Coletor SRE.'
-        }]) ?? null
+        }))
       } as unknown as DexieAsset;
 
       await saveCollectedAssetAtomic(newSurplus);
