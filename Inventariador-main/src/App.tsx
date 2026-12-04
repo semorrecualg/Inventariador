@@ -7890,7 +7890,7 @@ useEffect(() => {
     const fromAssets = inventory.assets
       .map(a => getAssetUnit(a))
       .filter(u => u && u !== 'UNIT_UNDEFINED');
-    const fromCompanies = inventory.companies.map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
+    const fromCompanies = (inventory.companies || []).map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
     const fromUsers = users.flatMap(u => {
       const t = [];
       if (u.unitid) t.push(u.unitid);
