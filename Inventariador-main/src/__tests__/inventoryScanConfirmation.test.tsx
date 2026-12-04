@@ -108,7 +108,8 @@ const baseAsset = {
   status: 'EM USO',
   endereco: 'SALA 1',
   descricao: 'CADEIRA',
-  qt: 1
+  qt: 1,
+  _conferido: 0
 } as unknown as Asset;
 
 const renderInventory = (
@@ -196,6 +197,90 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     for (const phase of CONFIRMATION_PHASES) {
       expect(confirmationPhaseMedian(phase), `mediana da fase: ${phase}`).not.toBeNull();
     }
+  });
+
+  it('não confirma por scanner um activo da base que é de outra campanha', async () => {
+    const outroCampanha = {
+      ...baseAsset,
+      id: 'AT-SCANNER-CAMP',
+      primarykey: 'AT-SCANNER-CAMP',
+      etiqueta: 'SCAN-CAMP',
+      descricaodoativo: 'CADEIRA DA OUTRA CAMPANHA',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outroCampanha as never]);
+
+    renderInventory();
+
+    // O leitor abre e devolve o código que existe no Dexie, mas em outra
+    // campanha. Antes da protecção, esse código era tratado como encontrado e
+    // confirmado; com a protecção, o scanner trata-o como não encontrado para
+    // esta campanha: não confirma, não atualiza, não abre a ficha de confirmação.
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('SCAN-CAMP');
+    });
+
+    // O scanner não grava quando o activo achado é de outra campanha: o
+    // register da mesma campanha (base) não foi conferido, não foi atualizado
+    // e não se abriu ficha para ele. A forma fiel de afirmar o desfecho é o
+    // Dexie readback em db.ativos, não o contrato do mock (que trata false
+    // como «não gravado»).
+    const baseNoDexieRaw = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-1');
+    expect(baseNoDexieRaw).not.toBeUndefined();
+    expect(String(baseNoDexieRaw!.id)).toBe('AT-1');
+    expect(baseNoDexieRaw!._conferido).toBe(0);
+    expect(baseNoDexieRaw!.status).toBe('EM USO');
+
+    const noDexie = await localDb.assets.scanAsset('SCAN-CAMP', 'F1');
+    expect(noDexie).not.toBeNull();
+    expect(String(noDexie!.id)).toBe('AT-SCANNER-CAMP');
+    expect(noDexie!.currentCampaignId).toBe('C2');
+
+    const noDexieRaw = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-SCANNER-CAMP');
+    expect(noDexieRaw).not.toBeUndefined();
+    expect(String(noDexieRaw!.id)).toBe('AT-SCANNER-CAMP');
+    expect(noDexieRaw!.currentCampaignId).toBe('C2');
+    expect(noDexieRaw!._conferido).toBe(0);
+    expect(noDexieRaw!.status).toBe('EM USO');
+  });
+
+  it('não abre ficha de confirmação por scanner para um activo de outra campanha com auto-confirmação desligada', async () => {
+    const outroCampanha = {
+      ...baseAsset,
+      id: 'AT-SCANNER-CAMP-NOCONF',
+      primarykey: 'AT-SCANNER-CAMP-NOCONF',
+      etiqueta: 'SCAN-CAMP-NOCONF',
+      descricaodoativo: 'CADEIRA DA OUTRA CAMPANHA',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outroCampanha as never]);
+
+    const { onUpdateAsset } = renderInventory(undefined, { autoConfirmOnScan: false });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('SCAN-CAMP-NOCONF');
+    });
+
+    // Com auto-confirmação desligada, o scanner abre a ficha de confirmação
+    // apenas para activos desta campanha. Um activo de outra campanha não é
+    // confirmado, não atualiza o estado e não abre a ficha para ele.
+    expect(desfecho).toBe(false);
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Confirmar/i })).toBeNull();
+
+    const noDexieRaw = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-SCANNER-CAMP-NOCONF');
+    expect(noDexieRaw).not.toBeUndefined();
+    expect(String(noDexieRaw!.id)).toBe('AT-SCANNER-CAMP-NOCONF');
+    expect(noDexieRaw!.currentCampaignId).toBe('C2');
+    expect(noDexieRaw!._conferido).toBe(0);
+    expect(noDexieRaw!.status).toBe('EM USO');
   });
 
   it('não grava segunda inclusão quando o registo só existe no Dexie', async () => {

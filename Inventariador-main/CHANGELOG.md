@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o scanner não confirma ativo de outra campanha
+
+- `components/Inventory`: antes de confirmar, o scanner compara o
+  `currentCampaignId` do registo devolvido pelo Dexie com a campanha ativa.
+  Um activo que existe na base mas é de **outra** campanha passa a ser tratado
+  como «não encontrado para esta campanha» — a mesma regra da inclusão manual
+  (`saveManualEntry`): não se confere, não se atualiza o estado e não se abre a
+  ficha de confirmação; a recusa fica na Trilha como `DIVERGENCIA_CAMPANHA`
+  (`local_assets`) e o ecrã mostra o aviso «Ativo de Outra Campanha».
+- `currentCampaignId` entra nas dependências do `useCallback` do scanner —
+  sem isso a leitura continuava a ver a campanha do primeiro render.
+- Provas: `src/__tests__/inventoryScanConfirmation.test.tsx` (+2) — com a
+  auto-confirmação ligada e desligada, o activo da outra campanha não é
+  confirmado; a prova é a leitura de volta no Dexie (`_conferido: 0` e `status`
+  inalterado), não o contrato do mock.
+
 ### Corrigido — a ficha do ativo abre com o histórico gravado como texto
 
 - `utils/historicoDoAtivo` passa a ser a **única** regra do campo `_history`:
