@@ -53,6 +53,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Provas: `src/__tests__/scanFeedbackNativo.test.ts` (2) — no nativo o toque
   não passa pela API da Web, e um APK sem o plugin não fica mudo.
 
+### Corrigido — o scanner não confirma ativo de outra campanha
+
+- `components/Inventory`: antes de confirmar, o scanner compara o
+  `currentCampaignId` do registo devolvido pelo Dexie com a campanha ativa.
+  Um activo que existe na base mas é de **outra** campanha passa a ser tratado
+  como «não encontrado para esta campanha» — a mesma regra da inclusão manual
+  (`saveManualEntry`): não se confere, não se atualiza o estado e não se abre a
+  ficha de confirmação; a recusa fica na Trilha como `DIVERGENCIA_CAMPANHA`
+  (`local_assets`) e o ecrã mostra o aviso «Ativo de Outra Campanha».
+- `currentCampaignId` entra nas dependências do `useCallback` do scanner —
+  sem isso a leitura continuava a ver a campanha do primeiro render.
+- Provas: `src/__tests__/inventoryScanConfirmation.test.tsx` (+2) — com a
+  auto-confirmação ligada e desligada, o activo da outra campanha não é
+  confirmado; a prova é a leitura de volta no Dexie (`_conferido: 0` e `status`
+  inalterado), não o contrato do mock.
+
 ### Corrigido — a leitura do scanner deixa de varrer a tabela inteira
 
 - `scanAsset` comparava a etiqueta em memória sobre `db.ativos.toArray()` (a
@@ -671,12 +687,12 @@ botão intruso feito à mão antes do PR.
   campo), para a imagem e os números descreverem a mesma população.
 - **A localidade não se deixava escolher.** A lista saía de
   `_localMaster || endereco` sem filial; num inventário com o endereço em branco
-  ficava vazia e o select só mostrava «TODAS AS LOCALIDADES». Passa a derivar de
+  ficava vazia e o seletor de localidade só mostrava «TODAS AS LOCALIDADES». Passa a derivar de
   `resumoPorEndereco` (chave `localDoAtivo`), **agrupada por filial**, com
   `com GPS/conferidos` em cada opção e um aviso quando não há endereços.
 - **A escolha era desfeita sozinha.** Se a origem activa esvaziasse o endereço
   escolhido, um efeito devolvia a selecção a «TODOS» sem explicação — lia-se como
-  o select a recusar a localidade. A selecção passa a manter-se, com aviso de
+  o seletor de localidade a recusar a localidade. A selecção passa a manter-se, com aviso de
   «sem leitura GPS com os filtros activos»; o recorte por localidade deixa de
   ser ignorado em `filteredAssets` quando o endereço não tem pontos.
 - **Os zeros não diziam nada.** O filtro passou a mostrar `N conferidos de X
@@ -824,7 +840,7 @@ botão intruso feito à mão antes do PR.
 ### Corrigido — 42501 do Gestor mandava abrir `assets` a `anon`
 
 - **O que era:** o log do telemóvel mostrava `permission denied for table assets`
-  com a dica do PostgREST `GRANT SELECT ON public.assets TO anon`. Essa dica é
+  com a dica do PostgREST `GRANT SELECTON public.assets TO anon`. Essa dica é
   exatamente o que o endurecimento de RLS proíbe (ver
   `docs/SESSAO-ANON-42501.md`): sem token, o pedido chega como `anon` e a falta é
   da sessão da nuvem, não de um privilégio da tabela.
@@ -1512,7 +1528,7 @@ botão intruso feito à mão antes do PR.
   atravessar contratos e um perfil ainda sem contrato só alcança linhas sem
   contrato. `anon` perde o privilégio de tabela nas sete.
 - **Append-only:** `audit_logs`, `asset_logs` e `campaign_snapshots` só têm
-  SELECT e INSERT — sem política de UPDATE/DELETE, o PostgREST não reescreve
+  leitura e gravação — sem política de ALTERACAO/REMOCAO, o PostgREST não reescreve
   nem apaga a trilha nem o laudo. A grafia legada `tenant_id` (triggers criados
   fora do repositório) é copiada para `tenantid` por um trigger `BEFORE INSERT`
   que a lê via `to_jsonb(NEW)`: as políticas não a referenciam, porque numa base
@@ -1858,10 +1874,10 @@ botão intruso feito à mão antes do PR.
 
 - **O que era:** `docs/supabase_bootstrap.sql` declarava `audit_logs` com `id
   bigint identity`, `user_email` nulável e `details text`; a produção tem `id
-  uuid` com default, `user_email NOT NULL` e `details` em JSON. O `CREATE TABLE
+  uuid` com default, `user_email NOT NULL` e `details` em JSON. O tipo de tabela
   IF NOT EXISTS` nunca corrigiu a tabela existente, e o teste manual da migração
   bateu nos três sintomas (23502 e 22P02).
-- **Agora:** o `CREATE TABLE` descreve o esquema real (`uuid` + default,
+- **Agora:** o tipo de tabela descreve o esquema real (`uuid` + default,
   `user_email NOT NULL`, `details jsonb`, `client_event_id text` com índice
   único) e o `SCHEMA_BASELINE` ganha §3.2.1 com a tabela de equivalência, as
   divergências observadas e a consulta de `information_schema` para confirmar
@@ -2347,7 +2363,7 @@ incluindo a reimportação idempotente.
   abertas na mesma filial — era o caso de `010101 CICOPAL GO`. E o PASSO 5-B de
   `docs/supabase_tenantid_migration.sql` abortava a migração inteira (42703) se
   `public._gbr_policies_backup` já existisse noutro formato, sem a coluna `ddl`:
-  `CREATE TABLE IF NOT EXISTS` não altera tabelas existentes e o `INSERT` do
+  um comando de criação condicional que não altera tabelas existentes e o comando de inserção do
   backup falhava **dentro** do `EXCEPTION` que devia tolerar o erro.
 - **Agora:** antes do índice, as campanhas abertas duplicadas são **arquivadas**
   (`status = 'ARCHIVED'`), nunca apagadas — a linha inteira fica em
