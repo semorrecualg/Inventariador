@@ -12,9 +12,27 @@ describe('trilha de auditoria — falha de envio na aba Ativos', () => {
     }
   );
 
+  it('rejeita o ativo de outra campanha como registo de ativo na aba Ativos', () => {
+    expect(isAssetLog({ action: 'DIVERGENCIA_CAMPANHA', table_name: 'local_assets' })).toBe(
+      true
+    );
+    expect(
+      isAssetLog({ action: 'LOGIN_FAILURE', table_name: 'local_assets' })
+    ).toBe(false);
+  });
+
   it('mantém as ações de sistema fora da aba Ativos', () => {
     expect(isAssetLog({ action: 'LOGIN', table_name: 'sessions' })).toBe(false);
     expect(isAssetLog({ action: 'SYNC_PUSH', table_name: 'system' })).toBe(false);
+  });
+
+  it('rejeita o ativo de outra campanha como registo de ativo na aba Ativos', () => {
+    expect(isAssetLog({ action: 'DIVERGENCIA_CAMPANHA', table_name: 'local_assets' })).toBe(
+      true
+    );
+    expect(
+      isAssetLog({ action: 'LOGIN_FAILURE', table_name: 'local_assets' })
+    ).toBe(false);
   });
 
   it('pinta a falha de envio de vermelho', () => {
