@@ -653,6 +653,43 @@ const Inventory: React.FC<InventoryProps> = ({
       }
 
       if (foundAsset) {
+        // Campanha activa: o scanner só confirma activos desta campanha. Um
+        // registo que o Dexie devolve com `currentCampaignId` definido e
+        // diferente da campanha activa é tratado como «não encontrado para esta
+        // campanha» — igual à regra da inclusão manual (`saveManualEntry`):
+        // nem se completa, nem se barra, nem se confirmou pelo scan.
+        const campanhaDoActivo = String(foundAsset.currentCampaignId ?? '').trim();
+        const campanhaActiva = String(currentCampaignId ?? '').trim();
+        const eOutraCampanha = campanhaDoActivo && campanhaActiva && campanhaDoActivo !== campanhaActiva;
+
+        if (eOutraCampanha) {
+          setIsHierarchyLoading(false);
+          logger.info(
+            `>>> [Inventory] Leitura não confirmada — activo ${String(foundAsset.id || foundAsset.primarykey)} é de outra campanha (${campanhaDoActivo}) que não a activa (${campanhaActiva}).`
+          );
+          // Campanha diferente: o scanner não confirma nem atualiza. O terminal
+          // do scanner (`Scanner.tsx onScanSuccess`) trata `false` como «não houve
+          // gravação: janela de guarda, cooldown, modal aberto, ficha de confirmação
+          // à espera do toque ou ativo divergente». Por isso o scanner devolve o
+          // mesmo sinal de «não gravado» que já usa noutros descartes, e não um
+          // valor separado.
+          await localDb.auditLogs.add({
+            timestamp: new Date().toISOString(),
+            user: user?.email || 'operador',
+            action: 'DIVERGENCIA_CAMPANHA',
+            table_name: 'local_assets',
+            record_id: String(foundAsset.id || foundAsset.primarykey),
+            details: `Ativo de outra campanha não confirmado via scanner: ${extractedEtiqueta} (campanha do Dexie: ${campanhaDoActivo}, campanha activa: ${campanhaActiva})`,
+            tenantid: user?.tenantid || ''
+          });
+          setSreNotification({
+            type: 'warning',
+            message: 'Ativo de Outra Campanha',
+            subText: `Etiqueta ${extractedEtiqueta} consta na base, mas não nesta campanha.`
+          });
+          return false;
+        }
+
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
         // de confirmação e só grava depois do toque do auditor. A persistência
         // fica a cargo do modal, que reutiliza o mesmo fluxo de atualização.
@@ -802,7 +839,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, cleanAndCapitalizeAsset, resetActivity]);
+  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, resetActivity]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
