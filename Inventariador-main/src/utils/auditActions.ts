@@ -29,6 +29,7 @@ export const ehFalhaDeEnvio = (acao: unknown): boolean =>
 const ASSET_LOG_ACTIONS = new Set([
   'CREATE', 'INSERT', 'UPDATE', 'DELETE', 'IMPAIRMENT', 'UNITARIZAÇÃO',
   'ACQUISITION', 'TRANSFER', 'SALE', 'WRITE_OFF', 'RECONCILIAÇÃO',
+  'DIVERGENCIA_CAMPANHA',
   ...ACOES_DE_FALHA_DE_ENVIO
 ]);
 
