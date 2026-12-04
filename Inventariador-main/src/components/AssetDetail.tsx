@@ -12,6 +12,7 @@ import { canonicalKey } from '../utils/normalize';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { mesmoEnderecoAuditado } from '../utils/assetAddress';
 import { syncFailureInfo } from '../utils/syncFalha';
+import { adicionarAoHistorico, entradasDoHistorico } from '../utils/historicoDoAtivo';
 
 import { 
   Edit2, 
@@ -556,6 +557,13 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   // tentar outra vez sem sair do ativo (ver utils/syncFalha).
   const falhaEnvio = syncFailureInfo(workingAsset);
 
+  // A coluna `_history` é TEXT (string JSON) e a ficha trabalha com array:
+  // sem normalizar, `_history.slice().reverse()` rebentava a ficha.
+  const historicoDoAtivo = useMemo(
+    () => entradasDoHistorico(workingAsset._history),
+    [workingAsset._history]
+  );
+
   const handleRetrySync = async () => {
     if (isRetryingSync) return;
     setIsRetryingSync(true);
@@ -620,7 +628,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
       _valor_recuperavel: valorRecuperavel,
       _perda_impairment: perda,
       _data_impairment: timestamp,
-      _history: [...(workingAsset._history || []), auditEntry],
+      _history: adicionarAoHistorico(workingAsset._history, auditEntry),
       _origemTransacao: TransactionOrigin.IMPAIRMENT_AUTOMATION
     };
 
@@ -1098,7 +1106,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
       </div>
       
       {/* AUDIT HISTORY SECTION */}
-      {workingAsset._history && workingAsset._history.length > 0 && (
+      {historicoDoAtivo.length > 0 && (
         <div className="mt-6 mb-32 px-4">
           <div className="flex items-center space-x-2 mb-4">
             <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center">
@@ -1108,7 +1116,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           </div>
           
           <div className="space-y-3">
-            {workingAsset._history.slice().reverse().map((entry, index) => (
+            {historicoDoAtivo.map((entry, index) => (
               <div key={index} className="relative pl-6 border-l-2 border-border pb-4 last:pb-0">
                 <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-surface border-2 border-accent flex items-center justify-center">
                    <div className="w-1.5 h-1.5 rounded-full bg-accent" />
@@ -1116,7 +1124,9 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                 <div className="bg-surface border border-border rounded-xl p-3 shadow-sm">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[8px] font-bold text-accent uppercase tracking-wider">{entry.action}</span>
-                    <span className="text-[7px] font-medium text-ink-muted">{new Date(entry.timestamp).toLocaleString('pt-BR')}</span>
+                    <span className="text-[7px] font-medium text-ink-muted">
+                      {entry.timestamp ? new Date(entry.timestamp).toLocaleString('pt-BR') : '—'}
+                    </span>
                   </div>
                   <p className="text-[10px] font-bold text-ink mb-1">{entry.details}</p>
                   <div className="flex items-center space-x-1">

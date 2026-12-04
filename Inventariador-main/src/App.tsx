@@ -118,6 +118,7 @@ import { resolveUnitFilter, resolveBootUnitFilter, resolveBootPullPlan, resolveS
 import { buildAccessDiagnostic, sessaoPersistidaNasChaves } from './utils/accessDiagnostics';
 import { clearPersistedSession, hasLocalSessionInCache, resolveInitialScreenHistory, resolveSessionAfterCloudCheck, restorePersistedSession, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
 import { shouldForceUnitOnEmptyBase } from './utils/bootRedirects';
+import { entradasDoHistorico } from './utils/historicoDoAtivo';
 import { screenToPath, telaDoEstado } from './router/routes';
 import { escreverHash, historicoDeAncoragem, proximaPilha } from './utils/navegacaoHash';
 // import TrustOnboarding from './components/TrustOnboarding';
@@ -6313,7 +6314,7 @@ useEffect(() => {
         return;
       }
       const andar = convertAltitudeToFloor(loc.altitude);
-      const history: AuditLogEntry[] = [...(baseAsset._history || [])];
+      const history: AuditLogEntry[] = entradasDoHistorico(baseAsset._history);
       const lastIndex = history.length - 1;
       if (lastIndex >= 0) {
         history[lastIndex] = {
@@ -6413,7 +6414,7 @@ useEffect(() => {
       ...marcarAlteracaoLocal(),
       currentCampaignId: inventory.currentCampaignId || assetWithGps.currentCampaignId,
       _version: nextVersion,
-      _history: [...(assetWithGps._history || []), auditEntry],
+      _history: [...entradasDoHistorico(assetWithGps._history), auditEntry],
       _auditor: user?.email || assetWithGps._auditor,
       _dataLeitura: new Date().toISOString()
     };
@@ -6484,7 +6485,7 @@ useEffect(() => {
       _auditor: auditor,
       TAG_INVENTARIO: TagInventario.CONFERIDO,
       _history: [
-        ...(parentAsset._history || []),
+        ...entradasDoHistorico(parentAsset._history),
         {
           timestamp,
           user: auditor,
@@ -6588,7 +6589,7 @@ useEffect(() => {
       ...marcarAlteracaoLocal(),
       _version: (assetToRestore._version || 1) + 1,
       _history: [
-        ...(assetToRestore._history || []),
+        ...entradasDoHistorico(assetToRestore._history),
         {
           timestamp: new Date().toISOString(),
           user: user?.email || 'unknown',
@@ -6666,7 +6667,7 @@ useEffect(() => {
       details: 'Exclusão lógica (Soft Delete) do ativo',
       tenantid: user?.tenantid
     };
-    deletedAsset._history = [...(deletedAsset._history || []), auditEntry];
+    deletedAsset._history = [...entradasDoHistorico(deletedAsset._history), auditEntry];
 
     setIsProcessing(true);
     try {
