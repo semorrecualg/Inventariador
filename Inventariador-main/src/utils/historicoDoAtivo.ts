@@ -9,9 +9,36 @@
  * function`» e o app registava `APP_CRASH`. Na escrita oposta, `String(array)`
  * gravava `[object Object]` na coluna.
  *
- * Duas grafias de entrada existem no repositório: a ficha grava
- * `action`/`details`/`timestamp`/`user` (`AssetDetail`) e a conferência de campo
- * grava `novo_status`/`obs`/`data`/`auditor` (`InventoryCard`).
+ * Duas grafias de entrada existem no repositório, e o util as normaliza para
+ * uma forma comum (`action`, `details`, `timestamp`, `user`, e campos extras):
+ *
+ * 1. AssetDetail (ficha do ativo) grava:
+ *    - `action`:tipo da ação de auditoria
+ *    - `details`:detalhes da ação (podem ser objeto ou texto)
+ *    - `timestamp`:data da ação
+ *    - `user`:utilizador que realizou a ação
+ *
+ * 2. InventoryCard (conferência de campo) grava:
+ *    - `novo_status`:novo status do ativo
+ *    - `obs`:observação da ação
+ *    - `data`:data da ação
+ *    - `auditor`:utilizador que realizou a ação
+ *
+ * O util mapeia os campos da grafia 2 para os da grafia 1, preservando
+ * campos extras (como `status_anterior`) que não são sobrescritos.
+ *
+ * NOTA: dados existentes com `_history` contendo `[object Object]` (devido à
+ * gravação antiga `String(array)`) precisam ser purgados ou migrados para que
+ * o util funcione corretamente em todos os registros. Isso é uma tarefa
+ * separada de limpeza de dados.
+ *
+ * ### Campos extras preservados
+ *
+ * O util preserva campos extras que não são mapeados explicitamente, como
+ * `status_anterior`. Isso é feito através do spread `...entrada` em
+ * `normalizarEntrada`, que inclui todos os campos do objeto original antes de
+ * aplicar os mapeamentos específicos. Campos como `status_anterior` não são
+ * sobrescritos, portanto são mantidos na entrada normalizada.
  */
 import { textoDoDetails } from './auditDetails';
 
