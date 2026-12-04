@@ -75,8 +75,12 @@ quando a sessão acaba.
 - **Temperatura e bateria:** faixa do cabeçalho do inventário —
   `TELEMETRIA: 35 °C | BAT: 98%`. É o mesmo número da ponte, arredondado na UI;
   se precisares do decimal, lê a ponte (ponto seguinte).
-- **`thermalStatus`:** a UI **ainda não mostra** o estado do sistema. O APK é
-  *debug*, por isso lê-se a ponte num portátil com USB:
+- **`thermalStatus`:** a faixa de telemetria (a do *bypass* de homologação)
+  mostra-o a seguir à bateria — `Térmico: light` — por isso a 7a já **não precisa
+  de portátil em campo**. Quando a ponte não o devolve, a faixa mostra `—` (é
+  dado, não é `none`); nesse caso o cruzamento apoia-se só no momento `lento`.
+  O portátil com `chrome://inspect` fica como verificação de recurso (temperatura
+  com decimal e o JSON cru):
   `chrome://inspect` → a WebView do app → consola →
   `window.ThermalModule.getDeviceMetrics()` devolve
   `{"temp":35.2,"battery":98,"source":"battery","thermalStatus":"none"}`.
@@ -85,8 +89,9 @@ quando a sessão acaba.
   `android-overlay/MainActivity.java`); quem normaliza `battery` para
   `source: "device"` é o app, em `src/services/telemetryService.ts`. No registo,
   `battery` e `device` são a mesma medição — só `unavailable` se descarta (D1).
-  Sem portátil em campo, a coluna fica `—` e o cruzamento apoia-se só no momento
-  `lento` (marcado à mão) — nesse caso valem as exigências duplas do § 7.
+  Sem a faixa (por exemplo, *bypass* inativo), a coluna fica `—` e o cruzamento
+  apoia-se só no momento `lento` (marcado à mão) — nesse caso valem as
+  exigências duplas do § 7.
 - **Orçamento térmico:** Gestor de Base → «Diagnóstico de Leitura (Scanner)» →
   linha «Leitor até 48 °C: …», e o botão «COPIAR DIAGNÓSTICO» para levar o bloco
   de texto (`thermal { samples, median }`).
