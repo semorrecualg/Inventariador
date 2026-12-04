@@ -70,7 +70,7 @@ class ErrorBoundary extends Component<Props, State> {
 
       return (
         <div className="min-h-screen bg-bg-main flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white rounded-[2.5rem] p-8 shadow-2xl border border-border relative overflow-hidden">
+          <div className="max-w-md w-full bg-surface rounded-[2.5rem] p-8 shadow-2xl border border-border relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-2 bg-red-500" />
 
             <div className="w-20 h-20 bg-red-50 rounded-3xl flex items-center justify-center mb-6 mx-auto">

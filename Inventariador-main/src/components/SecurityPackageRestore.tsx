@@ -118,7 +118,7 @@ export const SecurityPackageRestore: React.FC<SecurityPackageRestoreProps> = ({
         </div>
         <div className="flex-1">
           <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Restauro do Pacote de Backup</h3>
-          <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+          <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
             Seleciona o .json/.dat do pacote: o relatório de verificação aparece antes de qualquer escrita
           </p>
         </div>
@@ -137,7 +137,7 @@ export const SecurityPackageRestore: React.FC<SecurityPackageRestoreProps> = ({
         type="button"
         disabled={busy}
         onClick={() => inputRef.current?.click()}
-        className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all border border-slate-600/30 cursor-pointer"
+        className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all border border-slate-600/30 cursor-pointer"
       >
         <UploadCloud size={14} />
         <span>{busy ? 'LENDO PACOTE...' : 'SELECIONAR PACOTE (.json/.dat)'}</span>
@@ -162,7 +162,7 @@ export const SecurityPackageRestore: React.FC<SecurityPackageRestoreProps> = ({
                   <p className="text-[9px] font-mono text-slate-400 break-all">
                     schema v{manifest.schemaVersion} · exportado {new Date(manifest.exportedAt).toLocaleString('pt-BR')} · {packageTotal(manifest)} registos
                   </p>
-                  <p className="text-[9px] font-mono text-slate-500 break-all">
+                  <p className="text-[9px] font-mono text-ink-muted break-all">
                     SHA-256 do pacote: {String(manifest.packageChecksum).slice(0, 32)}…
                   </p>
                   <div className="space-y-0.5 max-h-32 overflow-y-auto no-scrollbar">
@@ -187,7 +187,7 @@ export const SecurityPackageRestore: React.FC<SecurityPackageRestoreProps> = ({
           type="button"
           disabled={busy}
           onClick={() => setConfirming(true)}
-          className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-rose-800/80 hover:bg-rose-700 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all border border-rose-600/40 cursor-pointer"
+          className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-rose-800/80 hover:bg-rose-700 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all border border-rose-600/40 cursor-pointer"
         >
           <RotateCcw size={14} />
           <span>RESTAURAR PACOTE</span>

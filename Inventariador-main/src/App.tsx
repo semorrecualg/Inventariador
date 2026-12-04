@@ -118,6 +118,7 @@ import { resolveUnitFilter, resolveBootUnitFilter, resolveBootPullPlan, resolveS
 import { buildAccessDiagnostic, sessaoPersistidaNasChaves } from './utils/accessDiagnostics';
 import { clearPersistedSession, hasLocalSessionInCache, resolveInitialScreenHistory, resolveSessionAfterCloudCheck, restorePersistedSession, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
 import { shouldForceUnitOnEmptyBase } from './utils/bootRedirects';
+import { entradasDoHistorico } from './utils/historicoDoAtivo';
 import { screenToPath, telaDoEstado } from './router/routes';
 import { escreverHash, historicoDeAncoragem, proximaPilha } from './utils/navegacaoHash';
 // import TrustOnboarding from './components/TrustOnboarding';
@@ -299,7 +300,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
     if (this.state.hasError) {
       return (
         <div className="h-screen w-full flex flex-col items-center justify-center p-8 bg-bg-main text-center">
-          <div className="w-32 h-32 bg-white border border-border rounded-full flex items-center justify-center mb-6 shadow-2xl shadow-red-500/10 overflow-hidden p-1">
+          <div className="w-32 h-32 bg-surface border border-border rounded-full flex items-center justify-center mb-6 shadow-2xl shadow-red-500/10 overflow-hidden p-1">
             <img 
               src={APP_LOGO} 
               alt="GBR Auditoria Logo" 
@@ -323,12 +324,12 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
                 localStorage.clear();
                 window.location.href = '/';
               }} 
-              className="w-full py-4 bg-white border border-border text-ink-muted rounded-2xl font-bold uppercase tracking-widest active:scale-95 transition-all"
+              className="w-full py-4 bg-surface border border-border text-ink-muted rounded-2xl font-bold uppercase tracking-widest active:scale-95 transition-all"
             >
               Limpar Tudo e Sair
             </button>
           </div>
-          <pre className="mt-8 p-4 bg-white border border-border rounded-lg text-[10px] text-ink-muted overflow-auto max-w-full text-left">
+          <pre className="mt-8 p-4 bg-surface border border-border rounded-lg text-[10px] text-ink-muted overflow-auto max-w-full text-left">
             {String(this.state.error)}
             {this.state.error && this.state.error.stack ? "\n\n--- STACK ---\n" + this.state.error.stack : ""}
             {this.state.componentStack ? '\n\n--- COMPONENT STACK ---\n' + this.state.componentStack : ''}
@@ -6313,7 +6314,7 @@ useEffect(() => {
         return;
       }
       const andar = convertAltitudeToFloor(loc.altitude);
-      const history: AuditLogEntry[] = [...(baseAsset._history || [])];
+      const history: AuditLogEntry[] = entradasDoHistorico(baseAsset._history);
       const lastIndex = history.length - 1;
       if (lastIndex >= 0) {
         history[lastIndex] = {
@@ -6413,7 +6414,7 @@ useEffect(() => {
       ...marcarAlteracaoLocal(),
       currentCampaignId: inventory.currentCampaignId || assetWithGps.currentCampaignId,
       _version: nextVersion,
-      _history: [...(assetWithGps._history || []), auditEntry],
+      _history: [...entradasDoHistorico(assetWithGps._history), auditEntry],
       _auditor: user?.email || assetWithGps._auditor,
       _dataLeitura: new Date().toISOString()
     };
@@ -6484,7 +6485,7 @@ useEffect(() => {
       _auditor: auditor,
       TAG_INVENTARIO: TagInventario.CONFERIDO,
       _history: [
-        ...(parentAsset._history || []),
+        ...entradasDoHistorico(parentAsset._history),
         {
           timestamp,
           user: auditor,
@@ -6588,7 +6589,7 @@ useEffect(() => {
       ...marcarAlteracaoLocal(),
       _version: (assetToRestore._version || 1) + 1,
       _history: [
-        ...(assetToRestore._history || []),
+        ...entradasDoHistorico(assetToRestore._history),
         {
           timestamp: new Date().toISOString(),
           user: user?.email || 'unknown',
@@ -6666,7 +6667,7 @@ useEffect(() => {
       details: 'Exclusão lógica (Soft Delete) do ativo',
       tenantid: user?.tenantid
     };
-    deletedAsset._history = [...(deletedAsset._history || []), auditEntry];
+    deletedAsset._history = [...entradasDoHistorico(deletedAsset._history), auditEntry];
 
     setIsProcessing(true);
     try {
@@ -7957,7 +7958,7 @@ useEffect(() => {
         </div>
         <div className="flex flex-col items-center space-y-2">
           <p className="text-[10px] font-black uppercase tracking-[0.4em] text-emerald-400">Inventariador GBR {APP_VERSION_LABEL}</p>
-          <p className="text-[9px] text-slate-500 font-medium uppercase tracking-[0.2em] animate-pulse">
+          <p className="text-[9px] text-ink-muted font-medium uppercase tracking-[0.2em] animate-pulse">
             Carregando Ecossistema GBR...
           </p>
         </div>
@@ -8120,13 +8121,13 @@ useEffect(() => {
 
   return (
     <ErrorBoundary>
-      <div className={`w-full h-full min-h-[100dvh] ${screen === AppScreen.LOGIN ? 'bg-white' : 'bg-bg-main'} overflow-hidden relative font-sans max-w-full flex flex-col ${screen === AppScreen.LOGIN ? '' : 'safe-area-p'}`}>
+      <div className={`w-full h-full min-h-[100dvh] ${screen === AppScreen.LOGIN ? 'bg-surface' : 'bg-bg-main'} overflow-hidden relative font-sans max-w-full flex flex-col ${screen === AppScreen.LOGIN ? '' : 'safe-area-p'}`}>
         {showCompanyHeader && (
-          <div className="bg-white border-b border-slate-100 z-[200] flex-shrink-0">
+          <div className="bg-surface border-b border-border z-[200] flex-shrink-0">
             <div className="px-5 py-3 flex items-center justify-between">
                <div className="flex flex-col">
                  <div className="flex items-center space-x-2">
-                   <div className="w-5 h-5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-600 shrink-0">
+                   <div className="w-5 h-5 rounded-lg bg-bg-main border border-border flex items-center justify-center text-ink-muted shrink-0">
                      <Building2 size={10} />
                    </div>
                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-[0.2em]">Auditoria Inteligente</p>
@@ -8138,7 +8139,7 @@ useEffect(() => {
                
                <div className="flex items-center space-x-2">
                  <SyncBadge />
-                 <div className="flex items-center space-x-1 bg-slate-50 p-1 rounded-xl border border-slate-100">
+                 <div className="flex items-center space-x-1 bg-bg-main p-1 rounded-xl border border-border">
                   <div 
                     className={`flex items-center space-x-1 px-2 py-0.5 rounded-lg border transition-all ${isSafeMode ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-red-50 border-red-100 text-red-600'}`} 
                     title={isSafeMode ? "Banco de Dados Protegido" : `Ameaças Detectadas: ${securityThreats.join(', ')}`}
@@ -8164,11 +8165,11 @@ useEffect(() => {
         )}
 
         {showSlimHeader && (
-          <div className="bg-white border-b border-slate-100 z-[200] flex-shrink-0 animate-fadeIn">
+          <div className="bg-surface border-b border-border z-[200] flex-shrink-0 animate-fadeIn">
             <div className="px-5 py-2.5 flex items-center justify-between">
               <button
                 onClick={popScreen}
-                className="flex items-center space-x-1 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center space-x-1 px-3 py-1.5 bg-bg-main hover:bg-accent-soft border border-border text-ink font-bold rounded-xl text-xs transition-all active:scale-95 cursor-pointer"
                 id="slim-header-back-btn"
               >
                 <span>←</span>
@@ -8176,7 +8177,7 @@ useEffect(() => {
               </button>
               
               <div className="flex-1 text-center font-sans px-4">
-                <span className="text-xs font-black text-slate-700 uppercase tracking-tight">
+                <span className="text-xs font-black text-ink uppercase tracking-tight">
                   {selectedUnit}
                 </span>
               </div>
@@ -9021,11 +9022,11 @@ useEffect(() => {
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="bg-white border border-border rounded-[2.5rem] shadow-2xl w-full max-w-5xl relative max-h-[90vh] overflow-y-auto"
+            className="bg-surface border border-border rounded-[2.5rem] shadow-2xl w-full max-w-5xl relative max-h-[90vh] overflow-y-auto"
           >
             <button 
               onClick={() => setIsPaletteOpen(false)}
-              className="absolute top-6 right-6 z-[2001] p-3 bg-white border border-border text-ink rounded-full shadow-lg active:scale-95 transition-all"
+              className="absolute top-6 right-6 z-[2001] p-3 bg-surface border border-border text-ink rounded-full shadow-lg active:scale-95 transition-all"
             >
               <X size={20} />
             </button>
@@ -9073,7 +9074,7 @@ useEffect(() => {
       />
 
       {isSyncing && (
-        <div className="fixed inset-0 z-[10000] bg-white/80 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn px-8 text-center">
+        <div className="fixed inset-0 z-[10000] bg-surface/80 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn px-8 text-center">
           <div className="relative w-24 h-24 mb-6">
             <div className="absolute inset-0 border-4 border-accent/10 rounded-full"></div>
             <div className="absolute inset-0 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
@@ -9115,7 +9116,7 @@ useEffect(() => {
       )}
 
       {isLoading && (
-        <div className="fixed inset-0 z-[10000] bg-white/80 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn">
+        <div className="fixed inset-0 z-[10000] bg-surface/80 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn">
           <div className="relative w-24 h-24 mb-6">
             <div className="absolute inset-0 border-4 border-accent/10 rounded-full"></div>
             <div className="absolute inset-0 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
@@ -9203,7 +9204,7 @@ useEffect(() => {
             Desvincular e Reiniciar Sistema
           </button>
           
-          <p className="mt-8 text-[10px] text-slate-500 font-bold uppercase tracking-widest opacity-50">
+          <p className="mt-8 text-[10px] text-ink-muted font-bold uppercase tracking-widest opacity-50">
             Soberania de Dados Ativa (Modo Interno)
           </p>
         </div>

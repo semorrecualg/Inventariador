@@ -23,6 +23,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirmado; a prova é a leitura de volta no Dexie (`_conferido: 0` e `status`
   inalterado), não o contrato do mock.
 
+### Corrigido — a ficha do ativo abre com o histórico gravado como texto
+
+- `utils/historicoDoAtivo` passa a ser a **única** regra do campo `_history`:
+  lê a string JSON da coluna TEXT (SQLite/Postgres) como array de entradas,
+  traduz a grafia da conferência de campo (`novo_status`/`obs`/`data`/`auditor`)
+  e devolve `[]` para lixo (`[object Object]`, texto livre antigo), de modo
+  que a ficha nunca chame `.slice().reverse()` numa string — era isso que
+  derrubava a ficha («`ce._history.slice(...).reverse is not a function`») e
+  registava `APP_CRASH` na Trilha.
+- A gravação deixa de corromper a coluna: `sqliteService` grava o array em
+  JSON (antes `String(array)` dava `[object Object]`) e a ficha acrescenta a
+  entrada de auditoria ao fim do histórico lido, não aos caracteres da string.
+- Provas: `src/__tests__/historicoDoAtivo.test.ts`.
+
+### Corrigido — «Vibrar» vibra pelo Haptics nativo do APK
+
+- `utils/scanFeedback`: no APK o toque passa a ir pelo Haptics **nativo**
+  (`Haptics.vibrate` com a duração de cada passo), não pela
+  `navigator.vibrate` primeiro. A WebView expõe a API da Web mas descarta a
+  chamada sem um toque de confiança do utilizador — o operador aponta a câmara
+  e não toca no ecrã —, por isso «Vibrar» ficava mudo com o modo gravado e o
+  bip a funcionar. Os tempos são os mesmos dos dois caminhos (`100`, `25`,
+  `[40, 70, 40]`), e um APK antigo sem o plugin cai no `impact` do Haptics e,
+  por fim, na Vibration API.
+- O manifesto do APK (workflow «Build Android APK») passa a declarar
+  `android.permission.VIBRATE` — sem ela a WebView ignora a vibração em
+  silêncio.
+- Provas: `src/__tests__/scanFeedbackNativo.test.ts` (2) — no nativo o toque
+  não passa pela API da Web, e um APK sem o plugin não fica mudo.
+
 ### Corrigido — a leitura do scanner deixa de varrer a tabela inteira
 
 - `scanAsset` comparava a etiqueta em memória sobre `db.ativos.toArray()` (a

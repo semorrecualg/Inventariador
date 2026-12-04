@@ -294,9 +294,12 @@ ainda não tem recorte e não apita) e nunca duas vezes em menos de 2,5 s: a
 motivo não pode virar uma metralhadora de bips. `regionTooSmall` fica **sem**
 estímulo próprio — continua no rodapé, e o zoom é uma decisão do operador. O
 modo «Silencioso» e a economia de bateria continuam a mandar (o padrão encurta
-para metade). O que só um aparelho valida: o timbre e o padrão táctil
-distinguirem-se com o telemóvel na mão; no jsdom provam-se as chamadas, não o
-estímulo.
+para metade). No APK o toque vai pelo Haptics **nativo**, não pela
+`navigator.vibrate`: a WebView expõe a API da Web mas descarta a chamada sem um
+toque de confiança do utilizador, e o operador aponta a câmara sem tocar no
+ecrã. Os tempos são os mesmos (`100`/`25`/`[40, 70, 40]`). O que só um aparelho
+valida: o timbre e o padrão táctil distinguirem-se com o telemóvel na mão; no
+jsdom provam-se as chamadas, não o estímulo.
 
 **Orçamento térmico medido antes do degrau (captura 7a).** O bloqueio dos 48 °C
 (regra térmica) pára as leituras, e a captura 7 é baixar os fps antes de ele

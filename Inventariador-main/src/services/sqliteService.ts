@@ -11,6 +11,7 @@ import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
+import { serializarHistorico } from '../utils/historicoDoAtivo';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
@@ -1018,7 +1019,9 @@ export class SqliteService {
       _isNew: asset._isNew ? 1 : 0,
       _is_unitized: asset._is_unitized ? 1 : 0,
       _is_divergent_baixa: asset._is_divergent_baixa ? 1 : 0,
-      _history: asset._history !== undefined && asset._history !== null ? String(asset._history) : null,
+      // `_history` é TEXT: um array gravado com `String(...)` virava
+      // `[object Object]` e a ficha abria com o histórico rebentado.
+      _history: serializarHistorico(asset._history),
       DE_PARA: asset.DE_PARA !== undefined && asset.DE_PARA !== null ? String(asset.DE_PARA) : null,
       _photoUrl: asset._photoUrl !== undefined && asset._photoUrl !== null ? String(asset._photoUrl) : null,
       // PONTE GPS: a linha que desce da nuvem traz `gps_lat`/`gps_lng` e

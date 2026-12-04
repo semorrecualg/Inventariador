@@ -917,9 +917,9 @@ const Login: React.FC<LoginProps> = ({
   // aparelho antes de mostrar o formulário (evita o flash da senha).
   if (unlockChecking) {
     return (
-      <div className="w-full min-h-screen bg-white flex flex-col items-center justify-center gap-4 px-6">
+      <div className="w-full min-h-screen bg-surface flex flex-col items-center justify-center gap-4 px-6">
         <Loader2 size={28} className="animate-spin text-accent" />
-        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest text-center">
+        <p className="text-[10px] font-bold text-ink-muted uppercase tracking-widest text-center">
           A verificar a segurança do aparelho...
         </p>
       </div>
@@ -992,7 +992,7 @@ const Login: React.FC<LoginProps> = ({
   };
 
   return (
-    <div className="w-full min-h-screen bg-white text-slate-900 flex flex-col justify-start animate-fadeIn overflow-y-auto no-scrollbar pt-safe pb-safe px-6">
+    <div className="w-full min-h-screen bg-surface text-ink flex flex-col justify-start animate-fadeIn overflow-y-auto no-scrollbar pt-safe pb-safe px-6">
       {/* Header com Logotipo - Ocultado quando teclado está aberto para preservar espaço */}
       {!isKeyboardVisible && (
         <div className="mb-4 text-center relative flex flex-col items-center animate-fadeIn">
@@ -1001,12 +1001,12 @@ const Login: React.FC<LoginProps> = ({
             className="absolute top-0 right-0 bg-accent/10 border border-accent/20 px-2.5 py-1 rounded-full flex items-center gap-1.5 z-[100] select-none"
           >
             <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${isInternalMode ? 'bg-amber-500' : 'bg-emerald-500'}`}></span>
-            <span className="text-[7px] font-black text-slate-900 uppercase tracking-wider">
+            <span className="text-[7px] font-black text-ink uppercase tracking-wider">
               AMBIENTE: {isInternalMode ? 'MOBILE (LOCAL)' : 'SUPABASE (WEB)'}
             </span>
             {!isInternalMode && projectRef && (
               <span
-                className="text-[7px] font-black text-slate-500 uppercase tracking-wider pl-1.5 border-l border-accent/20"
+                className="text-[7px] font-black text-ink-muted uppercase tracking-wider pl-1.5 border-l border-accent/20"
                 title={`Projeto Supabase em uso: ${projectRef}`}
               >
                 PROJETO: {projectRef}
@@ -1015,11 +1015,11 @@ const Login: React.FC<LoginProps> = ({
           </div>
 
           <div 
-            className="w-20 h-20 bg-white border border-slate-100 rounded-full flex items-center justify-center mb-2.5 shadow-md ring-4 ring-white select-none transition-all duration-300 border-border"
+            className="w-20 h-20 bg-surface border border-border rounded-full flex items-center justify-center mb-2.5 shadow-md ring-4 ring-white select-none transition-all duration-300 border-border"
           >
             <div className="flex flex-col items-center justify-center">
               <ShieldCheck size={28} className="text-accent animate-pulse-slow" />
-              <span className="text-[11px] font-black tracking-wider text-slate-900 -mt-0.5">GBR</span>
+              <span className="text-[11px] font-black tracking-wider text-ink -mt-0.5">GBR</span>
             </div>
           </div>
           
@@ -1028,14 +1028,14 @@ const Login: React.FC<LoginProps> = ({
             onClick={handleTitleClick}
             className="flex flex-col items-center select-none cursor-pointer active:scale-95 transition-all"
           >
-            <h1 className="text-lg font-black text-slate-900 tracking-[0.2em] uppercase leading-none ml-[0.2em]">
+            <h1 className="text-lg font-black text-ink tracking-[0.2em] uppercase leading-none ml-[0.2em]">
               GBR
             </h1>
-            <p className="text-[9px] font-light text-slate-500 uppercase tracking-[0.3em] mt-1 leading-none ml-[0.3em]">
+            <p className="text-[9px] font-light text-ink-muted uppercase tracking-[0.3em] mt-1 leading-none ml-[0.3em]">
               AUDITORIA
             </p>
           </div>
-          <p className="text-slate-500 text-[7px] font-bold uppercase tracking-[0.2em] mt-2.5 opacity-70">
+          <p className="text-ink-muted text-[7px] font-bold uppercase tracking-[0.2em] mt-2.5 opacity-70">
             INVENTÁRIO DE ATIVO IMOBILIZADO
           </p>
         </div>
@@ -1044,7 +1044,7 @@ const Login: React.FC<LoginProps> = ({
       {/* Se o teclado estiver visível, mostramos uma versão compacta do título */}
       {isKeyboardVisible && (
         <div className="mb-3 text-center animate-slideUp">
-           <h1 className="text-sm font-black text-slate-900 tracking-[0.15em] uppercase">
+           <h1 className="text-sm font-black text-ink tracking-[0.15em] uppercase">
             GBR <span className="text-accent font-extrabold text-xs">AUDITORIA</span>
           </h1>
         </div>
@@ -1062,11 +1062,11 @@ const Login: React.FC<LoginProps> = ({
 
           {ultimaRecusa && (
             <div
-              className="mb-4 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[9px] font-bold text-slate-500 tracking-wider flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
+              className="mb-4 px-3 py-2 rounded-xl bg-bg-main border border-border text-[9px] font-bold text-ink-muted tracking-wider flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
               data-testid="ultima-recusa"
             >
               <span className="uppercase">Última recusa:</span>
-              <span className="text-slate-900">{ultimaRecusa.codigo || 'sem código'}</span>
+              <span className="text-ink">{ultimaRecusa.codigo || 'sem código'}</span>
               <span className="text-slate-300">·</span>
               <span className="uppercase">Projeto {ultimaRecusa.projeto}</span>
               <span className="text-slate-300">·</span>
@@ -1075,14 +1075,14 @@ const Login: React.FC<LoginProps> = ({
           )}
         
         <div className="space-y-1.5">
-          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">{config.userLabel}</label>
+          <label className="block text-[10px] font-black text-ink-muted uppercase tracking-widest ml-1">{config.userLabel}</label>
           <div className="relative group">
             <input 
               type="text" 
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-200 bg-white ${config.focusColor} outline-none transition-all text-slate-900 font-bold shadow-sm hover:shadow-md text-sm focus:ring-2 focus:ring-accent/10`}
+              className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border border-border bg-surface ${config.focusColor} outline-none transition-all text-ink font-bold shadow-sm hover:shadow-md text-sm focus:ring-2 focus:ring-accent/10`}
               placeholder={config.userPlaceholder}
             />
             <UserCircle className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-accent transition-colors" size={20} />
@@ -1090,14 +1090,14 @@ const Login: React.FC<LoginProps> = ({
         </div>
         
         <div className="space-y-1.5 animate-fadeIn">
-          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">{config.passLabel}</label>
+          <label className="block text-[10px] font-black text-ink-muted uppercase tracking-widest ml-1">{config.passLabel}</label>
           <div className="relative group">
             <input 
               type={showPassword ? "text" : "password"} 
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className={`w-full px-4 py-3.5 rounded-2xl border border-slate-200 bg-white ${config.focusColor} outline-none transition-all text-slate-900 font-bold shadow-sm hover:shadow-md text-sm pr-12 focus:ring-2 focus:ring-accent/10`}
+              className={`w-full px-4 py-3.5 rounded-2xl border border-border bg-surface ${config.focusColor} outline-none transition-all text-ink font-bold shadow-sm hover:shadow-md text-sm pr-12 focus:ring-2 focus:ring-accent/10`}
               placeholder={config.passPlaceholder}
             />
             <button
@@ -1116,7 +1116,7 @@ const Login: React.FC<LoginProps> = ({
               type="button"
               onClick={handleForgotPassword}
               disabled={isSendingReset || isLoading}
-              className="text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-accent transition-colors disabled:opacity-60 cursor-pointer"
+              className="text-[10px] font-bold uppercase tracking-wider text-ink-muted hover:text-accent transition-colors disabled:opacity-60 cursor-pointer"
             >
               {isSendingReset ? 'A enviar...' : 'Esqueci a senha'}
             </button>
@@ -1142,7 +1142,7 @@ const Login: React.FC<LoginProps> = ({
           <button 
             type="button"
             onClick={handleBiometricLogin}
-            className="w-full bg-white border-2 border-accent text-accent font-bold py-3.5 rounded-2xl shadow-sm active:scale-[0.98] transition-all mt-2.5 uppercase tracking-[0.1em] text-xs flex items-center justify-center space-x-2 cursor-pointer"
+            className="w-full bg-surface border-2 border-accent text-accent font-bold py-3.5 rounded-2xl shadow-sm active:scale-[0.98] transition-all mt-2.5 uppercase tracking-[0.1em] text-xs flex items-center justify-center space-x-2 cursor-pointer"
           >
             <Fingerprint size={18} />
             <span>Entrar com Biometria</span>
@@ -1153,7 +1153,7 @@ const Login: React.FC<LoginProps> = ({
           <button 
             type="button"
             onClick={handleDemoMode}
-            className="w-full bg-transparent border border-slate-300 hover:border-accent hover:bg-slate-50 text-slate-700 hover:text-accent font-bold py-3.5 rounded-2xl shadow-sm active:scale-[0.98] transition-all mt-2.5 uppercase tracking-[0.12em] text-[11px] flex items-center justify-center space-x-2 group cursor-pointer"
+            className="w-full bg-transparent border border-slate-300 hover:border-accent hover:bg-bg-main text-ink hover:text-accent font-bold py-3.5 rounded-2xl shadow-sm active:scale-[0.98] transition-all mt-2.5 uppercase tracking-[0.12em] text-[11px] flex items-center justify-center space-x-2 group cursor-pointer"
           >
             <Sparkles size={14} className="text-slate-400 group-hover:text-accent transition-colors animate-pulse" />
             <span>Experimentar Grátis (Modo Demo)</span>
@@ -1161,18 +1161,18 @@ const Login: React.FC<LoginProps> = ({
         )}
       </form>
 
-      <div className="mt-8 text-center space-y-4 max-w-sm mx-auto w-full border-t border-slate-100 pt-5">
+      <div className="mt-8 text-center space-y-4 max-w-sm mx-auto w-full border-t border-border pt-5">
         {databaseMode === DatabaseMode.INTERNAL ? (
-          <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+          <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">
             <span className="text-accent font-extrabold">Auditores:</span> Solicitem suas credenciais ao Administrador.
           </p>
         ) : (
-          <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+          <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">
             Acesso restrito. <span className="text-accent font-extrabold">Consulte seu Administrador.</span>
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
           <button 
             onClick={onOpenPrivacyCenter}
             className="hover:text-accent transition-colors flex items-center gap-1 cursor-pointer"
@@ -1195,7 +1195,7 @@ const Login: React.FC<LoginProps> = ({
         </div>
 
         <div className="pt-2">
-          <p className="text-[9px] font-black text-slate-600 uppercase tracking-[0.3em]">
+          <p className="text-[9px] font-black text-ink-muted uppercase tracking-[0.3em]">
             AUDITORIA INTELIGENTE
           </p>
           <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-semibold">

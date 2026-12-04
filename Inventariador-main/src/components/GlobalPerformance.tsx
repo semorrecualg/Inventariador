@@ -86,7 +86,7 @@ const GlobalPerformance: React.FC<GlobalPerformanceProps> = ({ assets, onBack })
   return (
     <div className="h-[100dvh] flex flex-col bg-bg-main overflow-hidden">
       {/* Header */}
-      <div className="bg-white px-6 pt-12 pb-6 border-b border-slate-200 shadow-sm shrink-0">
+      <div className="bg-surface px-6 pt-12 pb-6 border-b border-border shadow-sm shrink-0">
         <div className="flex items-center justify-between mb-4">
           <BackButton onClick={onBack} label="Voltar" subLabel="Análise de Rendimento" />
           <div className="w-10" />
@@ -120,17 +120,17 @@ const GlobalPerformance: React.FC<GlobalPerformanceProps> = ({ assets, onBack })
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
         {/* Calendário */}
-        <div className="bg-white rounded-[2.5rem] border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-            <h2 className="text-xs font-black text-slate-900 uppercase tracking-widest flex items-center space-x-2">
+        <div className="bg-surface rounded-[2.5rem] border border-border shadow-sm overflow-hidden">
+          <div className="p-6 border-b border-border flex items-center justify-between bg-bg-main/50">
+            <h2 className="text-xs font-black text-ink uppercase tracking-widest flex items-center space-x-2">
               <Calendar size={16} className="text-blue-600" />
               <span>{monthName}</span>
             </h2>
             <div className="flex space-x-2">
-              <button onClick={prevMonth} className="p-2 bg-white border border-slate-200 rounded-xl text-slate-400 active:scale-90 transition-all">
+              <button onClick={prevMonth} className="p-2 bg-surface border border-border rounded-xl text-slate-400 active:scale-90 transition-all">
                 <ChevronLeft size={16} />
               </button>
-              <button onClick={nextMonth} className="p-2 bg-white border border-slate-200 rounded-xl text-slate-400 active:scale-90 transition-all">
+              <button onClick={nextMonth} className="p-2 bg-surface border border-border rounded-xl text-slate-400 active:scale-90 transition-all">
                 <ChevronRight size={16} />
               </button>
             </div>
@@ -145,7 +145,7 @@ const GlobalPerformance: React.FC<GlobalPerformanceProps> = ({ assets, onBack })
             <div className="grid grid-cols-7 gap-1">
               {calendarDays.map((day, i) => (
                 <div key={i} className={`aspect-square rounded-xl flex flex-col items-center justify-center relative border ${
-                  day ? 'bg-white border-slate-100' : 'bg-transparent border-transparent'
+                  day ? 'bg-surface border-border' : 'bg-transparent border-transparent'
                 }`}>
                   {day && (
                     <>

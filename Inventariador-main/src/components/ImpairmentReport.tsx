@@ -70,7 +70,7 @@ const ImpairmentReport: React.FC<ImpairmentReportProps> = ({ assets, onBack, onS
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn">
       {/* HEADER */}
-      <div className="bg-white border-b border-border px-4 py-6 sticky top-0 z-10">
+      <div className="bg-surface border-b border-border px-4 py-6 sticky top-0 z-10">
         <div className="flex items-center justify-between mb-6">
           <button onClick={onBack} className="p-2 -ml-2 text-ink active:scale-90 transition-all">
             <ArrowLeft size={24} />
@@ -90,12 +90,12 @@ const ImpairmentReport: React.FC<ImpairmentReportProps> = ({ assets, onBack, onS
 
         {/* SUMMARY CARDS */}
         <div className="grid grid-cols-2 gap-3 mb-6">
-          <div className="bg-slate-50 border border-slate-100 p-3 rounded-2xl">
+          <div className="bg-bg-main border border-border p-3 rounded-2xl">
             <div className="flex items-center space-x-2 mb-1">
               <FileText size={12} className="text-slate-400" />
               <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Ativos Testados</span>
             </div>
-            <p className="text-lg font-black text-slate-900">{impairmentAssets.length}</p>
+            <p className="text-lg font-black text-ink">{impairmentAssets.length}</p>
           </div>
           <div className="bg-red-50 border border-red-100 p-3 rounded-2xl">
             <div className="flex items-center space-x-2 mb-1">
@@ -131,7 +131,7 @@ const ImpairmentReport: React.FC<ImpairmentReportProps> = ({ assets, onBack, onS
             <button 
               key={asset.id}
               onClick={() => onSelectAsset(asset)}
-              className="w-full bg-white border border-border rounded-2xl p-4 text-left active:scale-[0.98] transition-all shadow-sm hover:border-accent"
+              className="w-full bg-surface border border-border rounded-2xl p-4 text-left active:scale-[0.98] transition-all shadow-sm hover:border-accent"
             >
               <div className="flex justify-between items-start mb-3">
                 <div>

@@ -54,7 +54,7 @@ const SummaryCard = ({ s, expanded, onToggle }: {
         </div>
         <div className="min-w-0">
           <h3 className="text-sm font-black uppercase tracking-wide text-slate-100 truncate">{s.tenant}</h3>
-          <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+          <p className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">
             {s.totalEventos} evento{s.totalEventos === 1 ? '' : 's'} · {s.ultimaOcorrencia ? formatLoadTimestamp(s.ultimaOcorrencia) : '—'}
           </p>
         </div>
@@ -62,9 +62,9 @@ const SummaryCard = ({ s, expanded, onToggle }: {
       <div className="flex items-center gap-2 shrink-0">
         <div className="text-right">
           <p className="text-lg font-black text-emerald-400 leading-none">{s.totalAtivos.toLocaleString('pt-BR')}</p>
-          <p className="text-[8px] font-bold text-slate-500 uppercase tracking-widest">ativos</p>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">ativos</p>
         </div>
-        {expanded ? <ChevronDown size={16} className="text-slate-500" /> : <ChevronRight size={16} className="text-slate-500" />}
+        {expanded ? <ChevronDown size={16} className="text-ink-muted" /> : <ChevronRight size={16} className="text-ink-muted" />}
       </div>
     </div>
     <div className="mt-3 flex flex-wrap gap-1.5">
@@ -145,7 +145,7 @@ export const LoadHistoryScreen: React.FC<LoadHistoryScreenProps> = ({ onBack, te
             <h1 className="text-sm font-black tracking-wider uppercase text-slate-100">
               Histórico de Cargas & Sincronizações
             </h1>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
+            <p className="text-[10px] text-ink-muted font-bold uppercase tracking-widest">
               Rastreio de IMPORT / SYNC por contrato · audit_logs
             </p>
           </div>
@@ -172,11 +172,11 @@ export const LoadHistoryScreen: React.FC<LoadHistoryScreenProps> = ({ onBack, te
       {/* Filtro por contrato + totais */}
       <div className="mb-6 grid grid-cols-2 gap-4">
         <div className="p-4 bg-slate-900/30 border border-slate-800/50 rounded-xl">
-          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Eventos registrados</span>
+          <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">Eventos registrados</span>
           <p className="mt-1 text-2xl font-black text-slate-100">{totals.eventos}</p>
         </div>
         <div className="p-4 bg-slate-900/30 border border-slate-800/50 rounded-xl">
-          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Ativos movimentados</span>
+          <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">Ativos movimentados</span>
           <p className="mt-1 text-2xl font-black text-emerald-400">{totals.ativos.toLocaleString('pt-BR')}</p>
         </div>
       </div>
@@ -211,7 +211,7 @@ export const LoadHistoryScreen: React.FC<LoadHistoryScreenProps> = ({ onBack, te
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center space-y-4">
           <RefreshCw size={28} className="text-blue-400 animate-spin" />
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Carregando histórico da nuvem...</p>
+          <p className="text-[10px] font-bold text-ink-muted uppercase tracking-widest">Carregando histórico da nuvem...</p>
         </div>
       ) : error ? (
         <div className="flex-1 flex flex-col items-center justify-center space-y-4">
@@ -220,11 +220,11 @@ export const LoadHistoryScreen: React.FC<LoadHistoryScreenProps> = ({ onBack, te
         </div>
       ) : events.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center space-y-4 opacity-60">
-          <History size={32} className="text-slate-600" />
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest text-center">
+          <History size={32} className="text-ink-muted" />
+          <p className="text-[10px] font-bold text-ink-muted uppercase tracking-widest text-center">
             Nenhuma carga ou sincronização registrada ainda.
           </p>
-          <p className="text-[9px] text-slate-600 uppercase tracking-widest text-center max-w-sm">
+          <p className="text-[9px] text-ink-muted uppercase tracking-widest text-center max-w-sm">
             As cargas de planilha (IMPORT) e os pulls do boot (SYNC_PULL) passam a ser registrados no audit_logs com o contrato e a contagem.
           </p>
         </div>
@@ -277,12 +277,12 @@ export const LoadHistoryScreen: React.FC<LoadHistoryScreenProps> = ({ onBack, te
                                 {normalizeTenantLabel(e.tenantid)}
                               </span>
                             </div>
-                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest shrink-0">
+                            <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest shrink-0">
                               {formatLoadTimestamp(e.timestamp)}
                             </span>
                           </div>
                           <p className="mt-2 text-[11px] text-slate-300 break-words">{textoDoDetails(e.details) || '(sem detalhes)'}</p>
-                          <p className="mt-1 text-[9px] font-bold text-slate-500 uppercase tracking-widest">
+                          <p className="mt-1 text-[9px] font-bold text-ink-muted uppercase tracking-widest">
                             {e.user_email || 'unknown'}
                           </p>
                         </div>

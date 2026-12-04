@@ -129,7 +129,7 @@ const ModuleSelector: React.FC<ModuleSelectorProps> = ({ onSelect, onLogout, onO
         )}
         <button 
           onClick={onLogout}
-          className="mt-4 px-6 py-3 bg-white border border-slate-200 text-slate-500 rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-sm active:scale-95 transition-all hover:bg-slate-50 cursor-pointer"
+          className="mt-4 px-6 py-3 bg-surface border border-border text-ink-muted rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-sm active:scale-95 transition-all hover:bg-bg-main cursor-pointer"
         >
           Sair do Sistema
         </button>
@@ -152,7 +152,7 @@ const ModuleSelector: React.FC<ModuleSelectorProps> = ({ onSelect, onLogout, onO
         </div>
         <button 
           onClick={onLogout}
-          className="w-10 h-10 bg-white border border-slate-100 rounded-xl text-slate-400 flex items-center justify-center active:scale-90 transition-all hover:bg-red-50 hover:text-red-500"
+          className="w-10 h-10 bg-surface border border-border rounded-xl text-slate-400 flex items-center justify-center active:scale-90 transition-all hover:bg-red-50 hover:text-red-500"
         >
           <ArrowRight size={20} className="rotate-180" />
         </button>
@@ -178,7 +178,7 @@ const ModuleSelector: React.FC<ModuleSelectorProps> = ({ onSelect, onLogout, onO
             {isAdmin && onOpenDatabaseManager && (
               <button 
                 onClick={handleDatabaseManagerClick}
-                className="flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 transition-all border border-slate-200 active:scale-95 group"
+                className="flex items-center space-x-2 px-4 py-2 bg-accent-soft hover:bg-border rounded-xl text-ink-muted transition-all border border-border active:scale-95 group"
                 title="Gestor de Banco SQLite"
               >
                 <Database size={16} className="group-hover:text-accent" />
@@ -193,7 +193,7 @@ const ModuleSelector: React.FC<ModuleSelectorProps> = ({ onSelect, onLogout, onO
           <button 
             disabled={!canAccessModules}
             onClick={() => canAccessModules && onSelect(AppModule.INVENTORY)}
-            className={`group relative bg-white rounded-[2rem] p-8 text-left transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] overflow-hidden ${!canAccessModules ? 'opacity-40 cursor-not-allowed' : 'hover:shadow-[0_10px_30px_rgba(0,0,0,0.1)] active:scale-[0.98]'}`}
+            className={`group relative bg-surface rounded-[2rem] p-8 text-left transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] overflow-hidden ${!canAccessModules ? 'opacity-40 cursor-not-allowed' : 'hover:shadow-[0_10px_30px_rgba(0,0,0,0.1)] active:scale-[0.98]'}`}
           >
             <div className="relative z-10">
               <div className="w-16 h-16 bg-accent-soft rounded-2xl flex items-center justify-center text-accent mb-6 group-hover:bg-accent group-hover:text-white transition-all">
@@ -208,7 +208,7 @@ const ModuleSelector: React.FC<ModuleSelectorProps> = ({ onSelect, onLogout, onO
               <div className="flex items-center justify-between">
                 <div className="flex -space-x-2">
                   {['GPS', 'QR', 'IMG'].map(tag => (
-                    <div key={tag} className="px-3 py-1 rounded-full border-2 border-white bg-slate-50 text-[9px] font-bold text-ink-muted uppercase tracking-widest">
+                    <div key={tag} className="px-3 py-1 rounded-full border-2 border-white bg-bg-main text-[9px] font-bold text-ink-muted uppercase tracking-widest">
                       {tag}
                     </div>
                   ))}
@@ -226,10 +226,10 @@ const ModuleSelector: React.FC<ModuleSelectorProps> = ({ onSelect, onLogout, onO
             <button 
               disabled={!canAccessModules}
               onClick={() => canAccessModules && onSelect(AppModule.ASSET_CONTROL)}
-              className={`group relative bg-white rounded-[2rem] p-8 text-left transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] overflow-hidden ${!canAccessModules ? 'opacity-40 cursor-not-allowed' : 'hover:shadow-[0_10px_30px_rgba(0,0,0,0.1)] active:scale-[0.98]'}`}
+              className={`group relative bg-surface rounded-[2rem] p-8 text-left transition-all shadow-[0_2px_15px_rgba(0,0,0,0.05)] overflow-hidden ${!canAccessModules ? 'opacity-40 cursor-not-allowed' : 'hover:shadow-[0_10px_30px_rgba(0,0,0,0.1)] active:scale-[0.98]'}`}
             >
               <div className="relative z-10">
-                <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center text-slate-400 mb-6 group-hover:bg-ink group-hover:text-white transition-all">
+                <div className="w-16 h-16 bg-bg-main rounded-2xl flex items-center justify-center text-slate-400 mb-6 group-hover:bg-ink group-hover:text-white transition-all">
                   <Calculator size={32} />
                 </div>
                 

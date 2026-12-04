@@ -211,7 +211,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
         className={`fixed left-3 z-[9500] flex items-center gap-1.5 rounded-full border px-3 py-2 text-[9px] font-black uppercase tracking-widest shadow-lg active:scale-95 ${
           baseOficial
             ? 'border-amber-300 bg-amber-50 text-amber-800'
-            : 'border-slate-300 bg-white text-slate-700'
+            : 'border-slate-300 bg-surface text-ink'
         }`}
       >
         <Cloud size={12} />
@@ -304,10 +304,10 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
           botao: 'bg-amber-600 text-white shadow-amber-600/20'
         }
       : {
-          caixa: 'border-slate-300 bg-white',
-          icone: 'bg-slate-100 text-slate-600',
-          titulo: 'text-slate-800',
-          sub: 'text-slate-500',
+          caixa: 'border-slate-300 bg-surface',
+          icone: 'bg-accent-soft text-ink-muted',
+          titulo: 'text-ink',
+          sub: 'text-ink-muted',
           botao: 'bg-slate-800 text-white shadow-slate-800/20'
         };
 
@@ -360,7 +360,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
             <button
               type="button"
               onClick={onAbrirGestor}
-              className="rounded-xl border border-slate-200 bg-white/70 px-3 py-2.5 text-[9px] font-black uppercase tracking-widest text-slate-500 active:scale-95"
+              className="rounded-xl border border-border bg-surface/70 px-3 py-2.5 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95"
             >
               Detalhes
             </button>

@@ -56,7 +56,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
             placeholder="Buscar por código ou nome..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+            className="w-full pl-10 pr-4 py-2 bg-surface border border-border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
           />
         </div>
         <button 
@@ -79,10 +79,10 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
         </button>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+      <div className="bg-surface border border-border rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
         <table className="w-full text-left border-collapse min-w-[800px]">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
+            <tr className="bg-bg-main border-b border-border">
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Código (CÓD_CTA)</th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Descrição / Nome</th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Tipo (IND_CTA)</th>
@@ -93,7 +93,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
               <th className="px-4 py-4 text-right text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ações</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-border">
             {isAdding && (
               <tr className="bg-indigo-50/30">
                 <td className="px-4 py-3">
@@ -156,7 +156,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
                 <td className="px-4 py-3">
                   <button 
                     onClick={() => setEditForm({...editForm, is_active: !editForm.is_active})}
-                    className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${editForm.is_active ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}
+                    className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${editForm.is_active ? 'bg-emerald-100 text-emerald-600' : 'bg-accent-soft text-slate-400'}`}
                   >
                     {editForm.is_active ? 'Ativo' : 'Inativo'}
                   </button>
@@ -166,7 +166,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
                     <button onClick={handleSave} className="p-1.5 text-indigo-600 hover:bg-indigo-100 rounded-lg transition-colors">
                       <Save className="w-4 h-4" />
                     </button>
-                    <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+                    <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-accent-soft rounded-lg transition-colors">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -175,7 +175,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
             )}
 
             {filteredAccounts.map(acc => (
-              <tr key={acc.id} className="hover:bg-slate-50 transition-colors">
+              <tr key={acc.id} className="hover:bg-bg-main transition-colors">
                 {editingId === acc.id ? (
                   <>
                     <td className="px-4 py-3">
@@ -236,7 +236,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
                     <td className="px-4 py-3">
                       <button 
                         onClick={() => setEditForm({...editForm, is_active: !editForm.is_active})}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${editForm.is_active ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${editForm.is_active ? 'bg-emerald-100 text-emerald-600' : 'bg-accent-soft text-slate-400'}`}
                       >
                         {editForm.is_active ? 'Ativo' : 'Inativo'}
                       </button>
@@ -246,7 +246,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
                         <button onClick={handleSave} className="p-1.5 text-indigo-600 hover:bg-indigo-100 rounded-lg transition-colors">
                           <Save className="w-4 h-4" />
                         </button>
-                        <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg transition-colors">
+                        <button onClick={handleCancel} className="p-1.5 text-slate-400 hover:bg-accent-soft rounded-lg transition-colors">
                           <X className="w-4 h-4" />
                         </button>
                       </div>
@@ -254,10 +254,10 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
                   </>
                 ) : (
                   <>
-                    <td className="px-4 py-4 text-xs font-mono font-bold text-slate-600">{acc.code}</td>
+                    <td className="px-4 py-4 text-xs font-mono font-bold text-ink-muted">{acc.code}</td>
                     <td className="px-4 py-4">
                       <div className="flex items-center">
-                        <span className="text-sm font-medium text-slate-700" style={{ paddingLeft: `${(acc.level - 1) * 12}px` }}>
+                        <span className="text-sm font-medium text-ink" style={{ paddingLeft: `${(acc.level - 1) * 12}px` }}>
                           {acc.type === AccountType.SYNTHETIC ? (
                             <span className="font-bold">{acc.name}</span>
                           ) : (
@@ -271,13 +271,13 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
                         {acc.type === AccountType.SYNTHETIC ? 'Sintética' : 'Analítica'}
                       </span>
                     </td>
-                    <td className="px-4 py-4 text-xs text-slate-500 font-bold">{acc.level}</td>
-                    <td className="px-4 py-4 text-[10px] font-bold text-slate-500 uppercase">
+                    <td className="px-4 py-4 text-xs text-ink-muted font-bold">{acc.level}</td>
+                    <td className="px-4 py-4 text-[10px] font-bold text-ink-muted uppercase">
                       {acc.nature === AccountNature.DEBIT ? 'Devedora' : 'Credora'}
                     </td>
-                    <td className="px-4 py-4 text-[10px] font-bold text-slate-500 uppercase">{acc.classification}</td>
+                    <td className="px-4 py-4 text-[10px] font-bold text-ink-muted uppercase">{acc.classification}</td>
                     <td className="px-4 py-4">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${acc.is_active ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
+                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${acc.is_active ? 'bg-emerald-100 text-emerald-600' : 'bg-accent-soft text-slate-400'}`}>
                         {acc.is_active ? 'Ativo' : 'Inativo'}
                       </span>
                     </td>

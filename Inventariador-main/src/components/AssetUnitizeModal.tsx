@@ -37,7 +37,7 @@ const AssetUnitizeModal: React.FC<AssetUnitizeModalProps> = ({ isOpen, onClose, 
       <motion.div 
         initial={{ opacity: 0, scale: 0.9, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-xl overflow-hidden border border-slate-100"
+        className="bg-surface rounded-[2.5rem] shadow-2xl w-full max-w-xl overflow-hidden border border-border"
       >
         <div className="bg-emerald-600 p-8 text-white">
           <div className="flex items-center gap-4 mb-2">
@@ -63,30 +63,30 @@ const AssetUnitizeModal: React.FC<AssetUnitizeModalProps> = ({ isOpen, onClose, 
               <div className="flex items-center gap-3">
                 <button 
                   onClick={() => handleUnitChange(units - 1)}
-                  className="w-8 h-8 flex items-center justify-center bg-slate-100 rounded-lg text-slate-600 font-bold hover:bg-slate-200"
+                  className="w-8 h-8 flex items-center justify-center bg-accent-soft rounded-lg text-ink-muted font-bold hover:bg-border"
                 >
                   -
                 </button>
-                <span className="text-lg font-black text-slate-800 w-8 text-center">{units}</span>
+                <span className="text-lg font-black text-ink w-8 text-center">{units}</span>
                 <button 
                   onClick={() => handleUnitChange(units + 1)}
-                  className="w-8 h-8 flex items-center justify-center bg-slate-100 rounded-lg text-slate-600 font-bold hover:bg-slate-200"
+                  className="w-8 h-8 flex items-center justify-center bg-accent-soft rounded-lg text-ink-muted font-bold hover:bg-border"
                 >
                   +
                 </button>
               </div>
             </div>
 
-            <div className="flex p-1 bg-slate-100 rounded-xl">
+            <div className="flex p-1 bg-accent-soft rounded-xl">
               <button 
                 onClick={() => setMethod('EQUAL')}
-                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${method === 'EQUAL' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-500'}`}
+                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${method === 'EQUAL' ? 'bg-surface text-emerald-600 shadow-sm' : 'text-ink-muted'}`}
               >
                 Rateio Igual
               </button>
               <button 
                 onClick={() => setMethod('PERCENT')}
-                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${method === 'PERCENT' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-500'}`}
+                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${method === 'PERCENT' ? 'bg-surface text-emerald-600 shadow-sm' : 'text-ink-muted'}`}
               >
                 Por Percentual
               </button>
@@ -96,14 +96,14 @@ const AssetUnitizeModal: React.FC<AssetUnitizeModalProps> = ({ isOpen, onClose, 
           {method === 'PERCENT' && (
             <div className="space-y-3 max-h-40 overflow-y-auto pr-2 scrollbar-hide">
               {percentages.map((pct, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-4 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase">Unidade {idx + 1}</span>
+                <div key={idx} className="flex items-center justify-between gap-4 p-3 bg-bg-main rounded-xl border border-border">
+                  <span className="text-[10px] font-bold text-ink-muted uppercase">Unidade {idx + 1}</span>
                   <div className="flex items-center gap-2">
                     <input 
                       type="number" 
                       value={pct}
                       onChange={(e) => handlePercentageChange(idx, Number(e.target.value))}
-                      className="w-16 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-right focus:ring-2 focus:ring-emerald-500 outline-none"
+                      className="w-16 px-2 py-1 bg-surface border border-border rounded-lg text-xs font-bold text-right focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                     <span className="text-xs font-bold text-slate-400">%</span>
                   </div>
@@ -127,7 +127,7 @@ const AssetUnitizeModal: React.FC<AssetUnitizeModalProps> = ({ isOpen, onClose, 
           <div className="flex items-center gap-4 pt-2">
             <button 
               onClick={onClose}
-              className="flex-1 px-6 py-4 bg-slate-100 text-slate-600 rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-slate-200 transition-all"
+              className="flex-1 px-6 py-4 bg-accent-soft text-ink-muted rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-border transition-all"
             >
               Cancelar
             </button>

@@ -142,7 +142,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
   return (
     <div id="address-selector-container" className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Header Slim Fixo - Respiro do Cabeçalho e Altura Recomendados */}
-      <div id="address-header" className="pt-7 pb-4 px-4 bg-white border-b border-gray-100 flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
+      <div id="address-header" className="pt-7 pb-4 px-4 bg-surface border-b border-border flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
         <div className="flex items-center justify-between w-full h-12">
           {/* Back Button Alinhado à Esquerda */}
           <div className="flex-shrink-0 flex items-center">
@@ -227,13 +227,13 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
         {isImportingBatch || isLoading ? (
           <div className="flex flex-col items-center justify-center h-full py-16 px-6 text-center">
             <RefreshCw size={36} className="text-accent animate-spin mb-4" />
-            <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-slate-700">Carregando Endereços</h3>
+            <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-ink">Carregando Endereços</h3>
             <p className="text-[8px] text-slate-400 font-extrabold uppercase tracking-widest mt-1">SRE Sincronismo de I/O de Ativos</p>
           </div>
         ) : loadError ? (
-          <div id="address-load-error" role="alert" className="flex flex-col items-center justify-center h-full py-16 px-6 text-center bg-white rounded-2xl border-2 border-amber-300 p-8 shadow-sm">
+          <div id="address-load-error" role="alert" className="flex flex-col items-center justify-center h-full py-16 px-6 text-center bg-surface rounded-2xl border-2 border-amber-300 p-8 shadow-sm">
             <AlertTriangle size={40} className="text-amber-500 stroke-[1.5] mb-4" />
-            <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-slate-700">Falha ao Ler a Base Local</h3>
+            <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-ink">Falha ao Ler a Base Local</h3>
             <p className="text-[8px] text-slate-400 font-extrabold uppercase tracking-widest mt-1 leading-relaxed">
               Não foi possível consultar os endereços desta filial. Os endereços podem existir — a leitura é que falhou.
             </p>
@@ -250,9 +250,9 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
             </button>
           </div>
         ) : addresses?.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full py-16 px-6 text-center bg-white rounded-2xl border border-gray-100 p-8 shadow-sm">
+          <div className="flex flex-col items-center justify-center h-full py-16 px-6 text-center bg-surface rounded-2xl border border-border p-8 shadow-sm">
             <MapPin size={40} className="text-slate-300 stroke-[1.5] mb-4" />
-            <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-slate-700">Nenhum Endereço Cadastrado</h3>
+            <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-ink">Nenhum Endereço Cadastrado</h3>
             <p className="text-[8px] text-slate-400 font-extrabold uppercase tracking-widest mt-1 leading-relaxed">
               Não foram encontrados dados de endereços físicos para esta filial ou termo pesquisado.
             </p>
@@ -270,14 +270,14 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                   id={`address-item-${index}`}
                   onClick={() => handleSelect(item.displayName)}
                   disabled={isBlockedByAnchor}
-                  className={`w-full bg-white rounded-[16px] p-4 border border-gray-100 shadow-sm active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  className={`w-full bg-surface rounded-[16px] p-4 border border-border shadow-sm active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
                   <div className="flex items-center space-x-3.5 min-w-0 flex-1">
-                    <div className="p-3 bg-slate-50 text-slate-500 rounded-xl group-hover:bg-accent/10 group-hover:text-accent transition-colors">
+                    <div className="p-3 bg-bg-main text-ink-muted rounded-xl group-hover:bg-accent/10 group-hover:text-accent transition-colors">
                       <MapPin size={18} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-800 truncate mb-1">
+                      <h4 className="text-[11px] font-black uppercase tracking-wider text-ink truncate mb-1">
                         {item.displayName || 'GERAL - NÃO ESPECIFICADO'}
                       </h4>
                       <div className="flex items-center space-x-2 text-[8px] font-mono font-bold text-slate-400 uppercase tracking-widest">
@@ -289,7 +289,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                       </div>
                       
                       {/* Barra de Progresso Interna SRE */}
-                      <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2.5 overflow-hidden">
+                      <div className="w-full bg-accent-soft h-1.5 rounded-full mt-2.5 overflow-hidden">
                         <div 
                           className={`h-full rounded-full transition-all duration-500 ${checkedPercent === 100 ? 'bg-emerald-500' : 'bg-accent'}`}
                           style={{ width: `${checkedPercent}%` }}
@@ -314,7 +314,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
           id="address-new-location-fab"
           disabled={isBlockedByAnchor || !onAddNewLocation}
           onClick={() => { setCreateError(null); setIsNewLocationModalOpen(true); }}
-          className={`pointer-events-auto h-14 px-8 rounded-full flex items-center justify-center space-x-3 font-bold uppercase text-xs tracking-widest active:scale-95 transition-all shadow-xl shadow-blue-500/20 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
+          className={`pointer-events-auto h-14 px-8 rounded-full flex items-center justify-center space-x-3 font-bold uppercase text-xs tracking-widest active:scale-95 transition-all shadow-xl shadow-blue-500/20 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
         >
           <Plus size={20} strokeWidth={3} />
           <span>Nova Localidade</span>
@@ -323,7 +323,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
 
       {isNewLocationModalOpen && (
         <div id="address-new-location-modal" className="fixed inset-0 z-[500] flex items-center justify-center p-6 bg-slate-950/40 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
+          <div className="bg-surface w-full max-w-sm rounded-[2.5rem] border border-border shadow-2xl overflow-hidden relative animate-scaleIn">
             <div className="bg-accent p-8 text-white text-center">
               <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-white/30">
                 <MapPin size={40} className="text-white" />
@@ -384,7 +384,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
       )}
 
       {/* Margem inferior de estabilização do dispositivo */}
-      <div id="address-bottom-safety" className="pb-6 pt-2 px-4 bg-white border-t border-gray-100 flex items-center justify-between shrink-0">
+      <div id="address-bottom-safety" className="pb-6 pt-2 px-4 bg-surface border-t border-border flex items-center justify-between shrink-0">
         <div className="flex items-center space-x-1.5 text-slate-400 font-mono text-[8px] font-bold uppercase tracking-widest">
           <Lock size={10} className="text-slate-400" />
           <span>SRE Governança Física local</span>

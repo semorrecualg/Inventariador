@@ -171,8 +171,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-slate-700',
       badge: 'bg-slate-600 text-white border-slate-700',
       button: 'bg-slate-700 hover:bg-slate-600 text-white',
-      icon: 'text-slate-600',
-      softBg: 'bg-slate-100'
+      icon: 'text-ink-muted',
+      softBg: 'bg-accent-soft'
     },
     icon: Clock,
     priority: 7

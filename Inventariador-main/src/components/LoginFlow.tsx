@@ -108,7 +108,7 @@ export const LoginFlow: React.FC<LoginFlowProps> = ({
   };
 
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-slate-50">
+    <div className="relative w-full h-screen overflow-hidden bg-bg-main">
       <AnimatePresence mode="wait">
         {currentStep === 'welcome' && (
           <motion.div

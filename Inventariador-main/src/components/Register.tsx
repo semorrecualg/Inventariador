@@ -114,7 +114,7 @@ const Register: React.FC<RegisterProps> = ({ onRegister, onGoToLogin }) => {
             required
             value={tenantid}
             onChange={(e) => setTenantid(e.target.value.toLowerCase().replace(/\s/g, ''))}
-            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-white focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
+            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-surface focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
             placeholder="EX: NOME_DO_GRUPO"
           />
           <p className="text-[7px] text-ink-muted uppercase tracking-widest ml-1">
@@ -144,7 +144,7 @@ const Register: React.FC<RegisterProps> = ({ onRegister, onGoToLogin }) => {
                 setEmail(generated + "@gbr.com");
               }
             }}
-            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-white focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
+            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-surface focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
             placeholder="Ex: João Silva"
           />
         </div>
@@ -159,7 +159,7 @@ const Register: React.FC<RegisterProps> = ({ onRegister, onGoToLogin }) => {
               setUsername(val);
               setEmail(val + "@gbr.com");
             }}
-            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-white focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
+            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-surface focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
             placeholder="EX: joao.silva"
           />
         </div>
@@ -170,7 +170,7 @@ const Register: React.FC<RegisterProps> = ({ onRegister, onGoToLogin }) => {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-white focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
+            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-surface focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
             placeholder="usuario@gbr.com"
           />
         </div>
@@ -181,7 +181,7 @@ const Register: React.FC<RegisterProps> = ({ onRegister, onGoToLogin }) => {
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-white focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
+            className="w-full px-4 py-3.5 rounded-2xl border border-accent/10 bg-surface focus:border-accent outline-none transition-all text-ink font-bold shadow-sm text-sm"
             placeholder="••••••••"
           />
         </div>

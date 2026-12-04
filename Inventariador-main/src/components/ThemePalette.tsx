@@ -47,7 +47,7 @@ const ColorSection: React.FC<ColorSectionProps> = ({ title, description, colors 
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: idx * 0.05 }}
-          className="bg-white border border-border rounded-2xl p-4 flex items-start space-x-4 hover:shadow-lg transition-all"
+          className="bg-surface border border-border rounded-2xl p-4 flex items-start space-x-4 hover:shadow-lg transition-all"
         >
           <div 
             className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-sm"

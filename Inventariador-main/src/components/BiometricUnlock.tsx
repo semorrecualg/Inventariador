@@ -68,10 +68,10 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
 
   return (
     <div
-      className="w-full min-h-screen bg-white text-slate-900 flex flex-col items-center justify-center px-6 pb-safe pt-safe"
+      className="w-full min-h-screen bg-surface text-ink flex flex-col items-center justify-center px-6 pb-safe pt-safe"
       data-testid="biometric-unlock"
     >
-      <div className="w-24 h-24 bg-white border border-slate-100 rounded-full flex items-center justify-center shadow-md ring-4 ring-white mb-6">
+      <div className="w-24 h-24 bg-surface border border-border rounded-full flex items-center justify-center shadow-md ring-4 ring-white mb-6">
         {unlocked ? (
           <ShieldCheck size={44} className="text-emerald-500" />
         ) : (
@@ -82,11 +82,11 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
         )}
       </div>
 
-      <p className="text-[9px] font-black text-slate-500 uppercase tracking-[0.3em] mb-2">
+      <p className="text-[9px] font-black text-ink-muted uppercase tracking-[0.3em] mb-2">
         Desbloqueio biométrico
       </p>
       <h1
-        className="text-lg font-black text-slate-900 uppercase tracking-[0.12em] text-center break-all mb-4"
+        className="text-lg font-black text-ink uppercase tracking-[0.12em] text-center break-all mb-4"
         data-testid="biometric-unlock-user"
       >
         {username}
@@ -94,7 +94,7 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
 
       <div className="h-10 flex items-center justify-center mb-6">
         {prompting && (
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
+          <p className="text-[10px] font-bold text-ink-muted uppercase tracking-widest flex items-center gap-2">
             <Loader2 size={14} className="animate-spin text-accent" />
             Confirme a sua biometria
           </p>
@@ -131,7 +131,7 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
           type="button"
           onClick={onUsePassword}
           data-testid="biometric-unlock-password"
-          className="w-full bg-white border-2 border-slate-200 text-slate-700 font-bold py-3.5 rounded-2xl shadow-sm active:scale-[0.98] transition-all uppercase tracking-[0.12em] text-[11px] flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full bg-surface border-2 border-border text-ink font-bold py-3.5 rounded-2xl shadow-sm active:scale-[0.98] transition-all uppercase tracking-[0.12em] text-[11px] flex items-center justify-center gap-2 cursor-pointer"
         >
           <Lock size={16} />
           <span>Usar senha</span>
@@ -141,7 +141,7 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
           type="button"
           onClick={onUseAnotherAccount}
           data-testid="biometric-unlock-other-account"
-          className="w-full bg-transparent text-slate-500 hover:text-accent font-bold py-2.5 rounded-2xl active:scale-[0.98] transition-all uppercase tracking-[0.12em] text-[10px] flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full bg-transparent text-ink-muted hover:text-accent font-bold py-2.5 rounded-2xl active:scale-[0.98] transition-all uppercase tracking-[0.12em] text-[10px] flex items-center justify-center gap-2 cursor-pointer"
         >
           <UserRound size={14} />
           <span>Entrar com outra conta</span>

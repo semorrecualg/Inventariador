@@ -272,7 +272,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center p-8 bg-bg-main text-center animate-fadeIn">
         <Loader2 className="w-12 h-12 text-accent animate-spin mb-4" />
-        <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Validando Guarda de GPS</h3>
+        <h3 className="text-sm font-black text-ink uppercase tracking-widest">Validando Guarda de GPS</h3>
         <p className="text-[10px] text-accent font-bold uppercase tracking-widest animate-pulse mt-2">
           Verificando perímetro de conformidade...
         </p>
@@ -315,19 +315,19 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
         <div className="w-20 h-20 bg-amber-50 border border-amber-200 rounded-3xl flex items-center justify-center mb-6 shadow-lg shadow-amber-500/10">
           <ShieldAlert size={40} className="text-amber-500 animate-pulse" />
         </div>
-        <h2 className="text-xl font-bold text-slate-800 uppercase tracking-tight mb-2">Restrição de Localização (GPS)</h2>
-        <p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-6 max-w-sm leading-relaxed">
+        <h2 className="text-xl font-bold text-ink uppercase tracking-tight mb-2">Restrição de Localização (GPS)</h2>
+        <p className="text-xs text-ink-muted uppercase font-bold tracking-widest mb-6 max-w-sm leading-relaxed">
           O acesso ao GPS falhou devido a políticas de segurança da WebView, sandbox de visualização ou ausência de sinal de satélite.
         </p>
 
-        <div className="w-full max-w-xs bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left mb-6 space-y-2">
+        <div className="w-full max-w-xs bg-bg-main border border-border rounded-2xl p-4 text-left mb-6 space-y-2">
           <div className="flex flex-col gap-1">
             <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Filial Alvo:</span>
-            <span className="text-[10px] font-mono text-slate-600 font-bold">{unitConfig?.unit_id || 'Não Identificada'}</span>
+            <span className="text-[10px] font-mono text-ink-muted font-bold">{unitConfig?.unit_id || 'Não Identificada'}</span>
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Coordenadas de Referência:</span>
-            <span className="text-[10px] font-mono text-slate-600 font-bold">
+            <span className="text-[10px] font-mono text-ink-muted font-bold">
               {unitConfig?.lat ? `${Number(unitConfig.lat).toFixed(6)}, ${Number(unitConfig.lng).toFixed(6)}` : 'Não parametrizadas'}
             </span>
           </div>
@@ -352,7 +352,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
 
           <button
             onClick={() => window.history.back()}
-            className="w-full py-4 bg-slate-100 text-slate-500 rounded-2xl font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all cursor-pointer"
+            className="w-full py-4 bg-accent-soft text-ink-muted rounded-2xl font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all cursor-pointer"
           >
             Voltar
           </button>
@@ -367,28 +367,28 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
         <div className="w-20 h-20 bg-red-50 border border-red-150 rounded-3xl flex items-center justify-center mb-6 shadow-lg shadow-red-500/10">
           <ShieldAlert size={40} className="text-red-500 animate-pulse" />
         </div>
-        <h2 className="text-xl font-bold text-slate-800 uppercase tracking-tight mb-2">Bloqueio de Segurança</h2>
+        <h2 className="text-xl font-bold text-ink uppercase tracking-tight mb-2">Bloqueio de Segurança</h2>
         <p className="text-xs text-red-600 uppercase font-black tracking-wider mb-4">
           Dispositivo fora do perímetro permitido para esta filial.
         </p>
 
-        <div className="w-full max-w-xs bg-slate-50 border border-slate-200 rounded-2xl p-5 text-left mb-8 space-y-3">
-          <div className="flex items-center justify-between border-b pb-2 border-slate-200">
+        <div className="w-full max-w-xs bg-bg-main border border-border rounded-2xl p-5 text-left mb-8 space-y-3">
+          <div className="flex items-center justify-between border-b pb-2 border-border">
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Sua Distância:</span>
-            <span className="text-xs font-black text-slate-800">{currentDistance ? `${Math.round(currentDistance).toLocaleString('pt-BR')}m` : '---'}</span>
+            <span className="text-xs font-black text-ink">{currentDistance ? `${Math.round(currentDistance).toLocaleString('pt-BR')}m` : '---'}</span>
           </div>
-          <div className="flex items-center justify-between border-b pb-2 border-slate-200">
+          <div className="flex items-center justify-between border-b pb-2 border-border">
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Limite Permitido:</span>
-            <span className="text-xs font-black text-slate-800">{unitConfig?.radius_meters || 500}m</span>
+            <span className="text-xs font-black text-ink">{unitConfig?.radius_meters || 500}m</span>
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Coordenadas Âncora:</span>
-            <span className="text-[10px] font-mono text-slate-600 font-bold">{unitConfig?.lat ? `${Number(unitConfig.lat).toFixed(6)}, ${Number(unitConfig.lng).toFixed(6)}` : 'Não configuradas'}</span>
+            <span className="text-[10px] font-mono text-ink-muted font-bold">{unitConfig?.lat ? `${Number(unitConfig.lat).toFixed(6)}, ${Number(unitConfig.lng).toFixed(6)}` : 'Não configuradas'}</span>
           </div>
           {userLocation && (
-            <div className="flex flex-col gap-1 border-t pt-2 border-slate-200">
+            <div className="flex flex-col gap-1 border-t pt-2 border-border">
               <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Seu GPS Atual:</span>
-              <span className="text-[10px] font-mono text-slate-600 font-bold">{userLocation.lat.toFixed(6)}, {userLocation.lng.toFixed(6)}</span>
+              <span className="text-[10px] font-mono text-ink-muted font-bold">{userLocation.lat.toFixed(6)}, {userLocation.lng.toFixed(6)}</span>
             </div>
           )}
         </div>
@@ -401,7 +401,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
         </button>
         <button
           onClick={() => window.history.back()}
-          className="w-full max-w-xs py-4 bg-slate-100 text-slate-500 rounded-2xl font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all cursor-pointer"
+          className="w-full max-w-xs py-4 bg-accent-soft text-ink-muted rounded-2xl font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all cursor-pointer"
         >
           Voltar
         </button>

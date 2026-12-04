@@ -116,7 +116,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
 
   return (
     <div 
-      className={`mb-2.5 p-3.5 pl-4 bg-white rounded-2xl border border-[#F1F5F9] relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''} ${isSelected ? 'ring-2 ring-accent' : ''}`} 
+      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-[#F1F5F9] relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''} ${isSelected ? 'ring-2 ring-accent' : ''}`} 
       onClick={() => {
         if (isBatchMode && onToggleSelect) {
           if (!conferido) onToggleSelect(String(asset.id));
@@ -153,7 +153,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
                 <button
                   onClick={(e) => { e.stopPropagation(); onShowQr(asset); }}
                   aria-label={`Ver QR Code do ativo ${formatEtiqueta(asset.etiqueta)}`}
-                  className="w-8 h-8 flex items-center justify-center bg-slate-50 border border-slate-200 text-slate-400 rounded-lg shadow-sm active:scale-90 hover:text-blue-600 hover:border-blue-200 transition-colors"
+                  className="w-8 h-8 flex items-center justify-center bg-bg-main border border-border text-slate-400 rounded-lg shadow-sm active:scale-90 hover:text-blue-600 hover:border-blue-200 transition-colors"
                   id={`qr-btn-${asset.id}`}
                 >
                   <QrCode size={14} />
@@ -198,12 +198,12 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               </div>
               
               <div className="flex items-start">
-                <div className="w-5 h-5 rounded-lg bg-slate-200 flex items-center justify-center mr-2 shrink-0">
-                  <MapPin size={10} className="text-slate-500" />
+                <div className="w-5 h-5 rounded-lg bg-border flex items-center justify-center mr-2 shrink-0">
+                  <MapPin size={10} className="text-ink-muted" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[7px] font-bold text-slate-500 uppercase tracking-widest leading-none mb-0.5">Origem (Base)</p>
-                  <p className="text-[10px] font-black text-slate-700 uppercase leading-tight truncate">
+                  <p className="text-[7px] font-bold text-ink-muted uppercase tracking-widest leading-none mb-0.5">Origem (Base)</p>
+                  <p className="text-[10px] font-black text-ink uppercase leading-tight truncate">
                     {asset.endereco || 'NÃO INFORMADO'}
                   </p>
                 </div>
@@ -309,8 +309,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             className={`mt-2.5 w-full h-10 rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm text-[10px] font-black uppercase tracking-widest ${isSelected
               ? 'bg-accent text-white shadow-accent/20'
               : conferido
-                ? 'bg-slate-100 text-slate-400 border border-slate-200'
-                : 'border border-[#CBD5E1] bg-white text-slate-500'
+                ? 'bg-accent-soft text-slate-400 border border-border'
+                : 'border border-[#CBD5E1] bg-surface text-ink-muted'
             }`}
           >
             {isSelected && <Check size={16} strokeWidth={4} />}

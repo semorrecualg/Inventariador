@@ -115,8 +115,8 @@ const StressTestManager: React.FC<StressTestManagerProps> = ({ onBack, onShowMod
       <div className="mb-6 flex items-center justify-between relative z-10">
         <BackButton onClick={onBack} label="Sair do Modo Dev" />
         <div className="flex items-center space-x-2 bg-amber-500 px-3 py-1 rounded-full shadow-lg shadow-amber-500/20">
-          <Wrench size={12} className="text-slate-900" />
-          <span className="text-[9px] font-black text-slate-900 uppercase tracking-widest">Developer Mode</span>
+          <Wrench size={12} className="text-ink" />
+          <span className="text-[9px] font-black text-ink uppercase tracking-widest">Developer Mode</span>
         </div>
       </div>
 
@@ -125,34 +125,34 @@ const StressTestManager: React.FC<StressTestManagerProps> = ({ onBack, onShowMod
           <h1 className="text-2xl font-black text-white uppercase tracking-tighter italic">
             STRESS <span className="text-amber-500">TEST</span>
           </h1>
-          <p className="text-[8px] font-black text-slate-500 uppercase tracking-[0.4em] mt-1">
+          <p className="text-[8px] font-black text-ink-muted uppercase tracking-[0.4em] mt-1">
             Ambiente de Auditoria Técnica
           </p>
         </div>
 
         {/* Stats Card */}
         <div className="bg-slate-800 p-6 rounded-[2rem] border border-slate-700 shadow-2xl">
-          <h2 className="text-xs font-black text-slate-500 uppercase tracking-widest mb-4 flex items-center">
+          <h2 className="text-xs font-black text-ink-muted uppercase tracking-widest mb-4 flex items-center">
             <Database size={14} className="mr-2" /> Estatísticas do Banco
           </h2>
           
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 bg-slate-900/50 rounded-2xl border border-slate-700">
-              <p className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">Ativos (SQL)</p>
+              <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest mb-1">Ativos (SQL)</p>
               <p className="text-2xl font-black text-white">{stats?.assetCount.toLocaleString() || 0}</p>
             </div>
             <div className="p-4 bg-slate-900/50 rounded-2xl border border-slate-700">
-              <p className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">Logs (SQL)</p>
+              <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest mb-1">Logs (SQL)</p>
               <p className="text-2xl font-black text-white">{stats?.logCount.toLocaleString() || 0}</p>
             </div>
           </div>
 
           <div className="mt-4 p-4 bg-slate-900/50 rounded-2xl border border-slate-700">
-            <p className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-2">Chaves LocalStorage (Stress)</p>
+            <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest mb-2">Chaves LocalStorage (Stress)</p>
             <div className="flex flex-wrap gap-2">
               {stats && stats.stressKeys.length > 0 ? stats.stressKeys.map((k: string) => (
                 <span key={k} className="px-2 py-1 bg-amber-500/10 text-amber-500 text-[8px] font-bold rounded-md uppercase border border-amber-500/20">{k}</span>
-              )) : <span className="text-[8px] text-slate-600 italic">Nenhuma chave de teste encontrada</span>}
+              )) : <span className="text-[8px] text-ink-muted italic">Nenhuma chave de teste encontrada</span>}
             </div>
           </div>
         </div>
@@ -162,7 +162,7 @@ const StressTestManager: React.FC<StressTestManagerProps> = ({ onBack, onShowMod
           <button
             onClick={handlePopulate}
             disabled={isLoading}
-            className="w-full bg-white text-slate-900 font-black py-4 rounded-2xl shadow-lg active:scale-[0.98] transition-all uppercase tracking-[0.2em] text-xs flex items-center justify-center space-x-2 disabled:opacity-50"
+            className="w-full bg-surface text-ink font-black py-4 rounded-2xl shadow-lg active:scale-[0.98] transition-all uppercase tracking-[0.2em] text-xs flex items-center justify-center space-x-2 disabled:opacity-50"
           >
             {isLoading ? <RefreshCw className="animate-spin" size={16} /> : <Database size={16} />}
             <span>Gerar 10.000 Ativos + Logs</span>
@@ -171,7 +171,7 @@ const StressTestManager: React.FC<StressTestManagerProps> = ({ onBack, onShowMod
           <button
             onClick={handleSelectiveClear}
             disabled={isLoading}
-            className="w-full bg-amber-500 text-slate-900 font-black py-4 rounded-2xl shadow-lg shadow-amber-500/20 active:scale-[0.98] transition-all uppercase tracking-[0.2em] text-xs flex items-center justify-center space-x-2 disabled:opacity-50"
+            className="w-full bg-amber-500 text-ink font-black py-4 rounded-2xl shadow-lg shadow-amber-500/20 active:scale-[0.98] transition-all uppercase tracking-[0.2em] text-xs flex items-center justify-center space-x-2 disabled:opacity-50"
           >
             {isLoading ? <RefreshCw className="animate-spin" size={16} /> : <ShieldAlert size={16} />}
             <span>Executar Limpeza Seletiva</span>

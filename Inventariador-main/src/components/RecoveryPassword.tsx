@@ -72,13 +72,13 @@ const RecoveryPassword: React.FC<RecoveryPasswordProps> = ({ onDone, onCancel })
   };
 
   return (
-    <div className="fixed inset-0 z-[10002] bg-white overflow-y-auto animate-fadeIn">
+    <div className="fixed inset-0 z-[10002] bg-surface overflow-y-auto animate-fadeIn">
       <div className="min-h-full flex flex-col justify-center px-6 py-10 max-w-sm mx-auto w-full">
         <div className="text-center mb-8">
           <div className="w-20 h-20 bg-emerald-50 rounded-3xl flex items-center justify-center text-emerald-600 mx-auto mb-6 shadow-sm border border-emerald-100">
             <ShieldCheck size={40} />
           </div>
-          <h2 className="text-xl font-black text-slate-900 uppercase tracking-tight">Definir Nova Senha</h2>
+          <h2 className="text-xl font-black text-ink uppercase tracking-tight">Definir Nova Senha</h2>
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] mt-3 leading-relaxed">
             Link de recuperação confirmado. <br />
             Escolha a senha que vai usar a partir de agora.
@@ -94,7 +94,7 @@ const RecoveryPassword: React.FC<RecoveryPasswordProps> = ({ onDone, onCancel })
           )}
 
           <div className="space-y-1.5">
-            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nova Senha</label>
+            <label className="block text-[10px] font-black text-ink-muted uppercase tracking-widest ml-1">Nova Senha</label>
             <div className="relative group">
               <input
                 type={mostrar ? 'text' : 'password'}
@@ -102,7 +102,7 @@ const RecoveryPassword: React.FC<RecoveryPasswordProps> = ({ onDone, onCancel })
                 value={novaSenha}
                 onChange={(e) => setNovaSenha(e.target.value)}
                 placeholder="Mínimo 8 caracteres"
-                className="w-full pl-11 pr-12 py-3.5 rounded-2xl border border-slate-200 bg-white outline-none transition-all text-slate-900 font-bold shadow-sm hover:shadow-md text-sm focus:ring-2 focus:ring-accent/10"
+                className="w-full pl-11 pr-12 py-3.5 rounded-2xl border border-border bg-surface outline-none transition-all text-ink font-bold shadow-sm hover:shadow-md text-sm focus:ring-2 focus:ring-accent/10"
               />
               <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
               <button
@@ -116,7 +116,7 @@ const RecoveryPassword: React.FC<RecoveryPasswordProps> = ({ onDone, onCancel })
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Repetir Senha</label>
+            <label className="block text-[10px] font-black text-ink-muted uppercase tracking-widest ml-1">Repetir Senha</label>
             <div className="relative group">
               <input
                 type={mostrar ? 'text' : 'password'}
@@ -124,7 +124,7 @@ const RecoveryPassword: React.FC<RecoveryPasswordProps> = ({ onDone, onCancel })
                 value={confirmacao}
                 onChange={(e) => setConfirmacao(e.target.value)}
                 placeholder="Repita a nova senha"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-200 bg-white outline-none transition-all text-slate-900 font-bold shadow-sm hover:shadow-md text-sm focus:ring-2 focus:ring-accent/10"
+                className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-border bg-surface outline-none transition-all text-ink font-bold shadow-sm hover:shadow-md text-sm focus:ring-2 focus:ring-accent/10"
               />
               <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
             </div>
@@ -149,7 +149,7 @@ const RecoveryPassword: React.FC<RecoveryPasswordProps> = ({ onDone, onCancel })
             type="button"
             onClick={onCancel}
             disabled={aGravar}
-            className="w-full text-[10px] font-bold uppercase tracking-widest text-slate-500 hover:text-accent transition-colors py-2 cursor-pointer"
+            className="w-full text-[10px] font-bold uppercase tracking-widest text-ink-muted hover:text-accent transition-colors py-2 cursor-pointer"
           >
             Voltar ao login
           </button>

@@ -145,9 +145,9 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
       case TagInventario.DIVERGENCIA:
         return { bg: 'bg-rose-50', border: 'border-rose-200', text: 'text-rose-700', badge: 'bg-rose-600 text-white', btn: 'bg-rose-700', hex: '#e11d48', icon: AlertTriangle };
       case TagInventario.PENDENTE:
-        return { bg: 'bg-white', border: 'border-slate-200', text: 'text-slate-900', badge: 'bg-slate-200 text-slate-600', btn: 'bg-slate-600', hex: '#e2e8f0', icon: Check };
+        return { bg: 'bg-surface', border: 'border-border', text: 'text-ink', badge: 'bg-border text-ink-muted', btn: 'bg-slate-600', hex: '#e2e8f0', icon: Check };
       default: 
-        return { bg: 'bg-white', border: 'border-slate-200', text: 'text-slate-900', badge: 'bg-slate-200 text-slate-600', btn: 'bg-slate-600', hex: '#e2e8f0', icon: Check };
+        return { bg: 'bg-surface', border: 'border-border', text: 'text-ink', badge: 'bg-border text-ink-muted', btn: 'bg-slate-600', hex: '#e2e8f0', icon: Check };
     }
   };
 
@@ -185,14 +185,14 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
           className={`shrink-0 w-6 h-6 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
             isSelected 
               ? 'bg-accent border-accent text-white shadow-md shadow-accent/20' 
-              : 'bg-white border-slate-300 text-transparent hover:border-accent'
+              : 'bg-surface border-slate-300 text-transparent hover:border-accent'
           }`}
         >
           <Check size={14} strokeWidth={3} className={isSelected ? 'block' : 'hidden'} />
         </button>
       )}
       <div 
-        className={`flex-1 p-3 border-l-4 rounded-xl relative overflow-hidden transition-all modern-card shadow-sm ${isLocked ? 'opacity-60 grayscale-[0.5] cursor-not-allowed bg-slate-50 border-slate-200' : `active:scale-[0.99] cursor-pointer ${colors.bg} ${colors.border}`}`} 
+        className={`flex-1 p-3 border-l-4 rounded-xl relative overflow-hidden transition-all modern-card shadow-sm ${isLocked ? 'opacity-60 grayscale-[0.5] cursor-not-allowed bg-bg-main border-border' : `active:scale-[0.99] cursor-pointer ${colors.bg} ${colors.border}`}`} 
         style={{ borderLeftColor: isLocked ? '#94a3b8' : colors.hex }}
         onClick={() => !isLocked && onToggle(asset)}
       >
@@ -207,14 +207,14 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Patrimônio:</span>
-              <span className={`text-lg font-bold font-mono tracking-tight ${isLocked ? 'text-slate-500' : colors.text}`}>
+              <span className={`text-lg font-bold font-mono tracking-tight ${isLocked ? 'text-ink-muted' : colors.text}`}>
                 {formatEtiqueta(asset.etiqueta)}
               </span>
             </div>
             {isLocked ? (
-              <div className="px-2 py-1 bg-slate-200 rounded-lg flex items-center space-x-1">
-                <AlertTriangle size={10} className="text-slate-500" />
-                <span className="text-[7px] font-black text-slate-500 uppercase tracking-widest">
+              <div className="px-2 py-1 bg-border rounded-lg flex items-center space-x-1">
+                <AlertTriangle size={10} className="text-ink-muted" />
+                <span className="text-[7px] font-black text-ink-muted uppercase tracking-widest">
                   {isSixDigit ? 'USAR TELA INVENTÁRIO' : 'USAR TELA ETIQUETAR'}
                 </span>
               </div>
@@ -236,13 +236,13 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
             )}
           </div>
 
-          <p className="text-[11px] font-medium text-slate-600 uppercase leading-tight tracking-tight line-clamp-2">
+          <p className="text-[11px] font-medium text-ink-muted uppercase leading-tight tracking-tight line-clamp-2">
             {fullDescription}
           </p>
 
-          <div className="flex items-center space-x-2 pt-1 border-t border-slate-100 mt-1">
+          <div className="flex items-center space-x-2 pt-1 border-t border-border mt-1">
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">C. Custo:</span>
-            <span className="text-[10px] font-bold text-slate-700 uppercase truncate tracking-tight">
+            <span className="text-[10px] font-bold text-ink uppercase truncate tracking-tight">
               {asset.centrodecusto || '---'}
             </span>
           </div>
@@ -270,7 +270,7 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
           </div>
         </div>
 
-        <div className={`absolute bottom-3 right-3 w-8 h-8 ${conferido ? (isBaixado ? 'bg-red-400' : 'bg-accent') : 'bg-slate-100 text-slate-400 border border-slate-200'} rounded-lg flex items-center justify-center shadow-md transition-all`}>
+        <div className={`absolute bottom-3 right-3 w-8 h-8 ${conferido ? (isBaixado ? 'bg-red-400' : 'bg-accent') : 'bg-accent-soft text-slate-400 border border-border'} rounded-lg flex items-center justify-center shadow-md transition-all`}>
           {conferido ? <Check size={16} strokeWidth={3} className="text-white" /> : <Circle size={16} />}
         </div>
       </div>
@@ -439,29 +439,29 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
     return (
       <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
         {/* Header Fixo Blindado */}
-        <div className="bg-white border-b border-slate-200 px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0 shadow-sm">
+        <div className="bg-surface border-b border-border px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0 shadow-sm">
           <div className="flex items-center justify-between mb-4">
             <button 
               onClick={() => setSelectedAccount(null)}
               className="flex items-center space-x-3 group"
             >
-              <div className="p-3 bg-slate-50 text-slate-800 rounded-2xl group-active:scale-90 transition-all border border-slate-100 shadow-sm">
+              <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-border shadow-sm">
                 <ArrowLeft size={20} strokeWidth={3} />
               </div>
               <div className="text-left">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-                <p className="text-sm font-bold text-slate-900 uppercase tracking-tight leading-none italic">Conta Expert</p>
+                <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none italic">Conta Expert</p>
               </div>
             </button>
           </div>
           
           <div className="flex items-center justify-between">
             <div className="flex-1">
-              <h1 className="text-lg font-black text-slate-900 uppercase tracking-tight truncate leading-none mb-2">
+              <h1 className="text-lg font-black text-ink uppercase tracking-tight truncate leading-none mb-2">
                 {selectedAccount}
               </h1>
               <div className="flex items-center space-x-2">
-                <div className="flex-1 h-1 bg-slate-100 rounded-full overflow-hidden">
+                <div className="flex-1 h-1 bg-accent-soft rounded-full overflow-hidden">
                   <div 
                     className="h-full bg-accent transition-all duration-500" 
                     style={{ width: `${progress}%` }}
@@ -476,7 +476,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
         </div>
 
         <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
-          <div className="p-6 bg-white border-b border-slate-100 shrink-0 space-y-4">
+          <div className="p-6 bg-surface border-b border-border shrink-0 space-y-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
               <input 
@@ -484,16 +484,16 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
                 value={assetSearchTerm}
                 onChange={(e) => setAssetSearchTerm(e.target.value)}
                 placeholder="CONTA: FILTRAR ITEM..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3.5 text-xs font-bold text-slate-900 outline-none"
+                className="w-full bg-bg-main border border-border rounded-xl pl-10 pr-4 py-3.5 text-xs font-bold text-ink outline-none"
               />
             </div>
-            <div className="flex bg-slate-100/50 p-1 rounded-xl">
+            <div className="flex bg-accent-soft/50 p-1 rounded-xl">
               <button 
                 onClick={() => {
                   setActiveFilter('pending');
                   setSelectedAssetIds(new Set());
                 }}
-                className={`flex-1 py-2 text-[10px] font-black uppercase rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-white text-accent shadow-sm' : 'text-slate-400'}`}
+                className={`flex-1 py-2 text-[10px] font-black uppercase rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-surface text-accent shadow-sm' : 'text-slate-400'}`}
               >
                 Pendente
               </button>
@@ -502,7 +502,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
                   setActiveFilter('checked');
                   setSelectedAssetIds(new Set());
                 }}
-                className={`flex-1 py-2 text-[10px] font-black uppercase rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-white text-accent shadow-sm' : 'text-slate-400'}`}
+                className={`flex-1 py-2 text-[10px] font-black uppercase rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-surface text-accent shadow-sm' : 'text-slate-400'}`}
               >
                 Concluido
               </button>
@@ -610,18 +610,18 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
   return (
     <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
       {/* Header Fixo Blindado */}
-      <div className="bg-white border-b border-slate-200 px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0 shadow-sm">
+      <div className="bg-surface border-b border-border px-6 pt-12 pb-6 sticky top-0 z-50 shrink-0 shadow-sm">
         <div className="flex items-center justify-between">
           <button 
             onClick={onBack}
             className="flex items-center space-x-3 group"
           >
-            <div className="p-3 bg-slate-50 text-slate-800 rounded-2xl group-active:scale-90 transition-all border border-slate-110 shadow-sm">
+            <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-slate-110 shadow-sm">
               <ArrowLeft size={20} strokeWidth={3} />
             </div>
             <div className="text-left">
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-slate-900 uppercase tracking-tight leading-none italic">Conciliação</p>
+              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none italic">Conciliação</p>
             </div>
           </button>
         </div>
@@ -635,7 +635,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="PESQUISAR CONTA CONTÁBIL..."
-            className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-12 pr-4 py-4 text-sm font-bold text-slate-900 outline-none focus:border-blue-500 transition-all shadow-inner"
+            className="w-full bg-bg-main border border-border rounded-2xl pl-12 pr-4 py-4 text-sm font-bold text-ink outline-none focus:border-blue-500 transition-all shadow-inner"
           />
         </div>
 
@@ -648,7 +648,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
             <button 
               key={account}
               onClick={() => setSelectedAccount(account)}
-              className="w-full bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between active:scale-[0.98] transition-all shadow-sm hover:border-accent/20 group relative overflow-hidden"
+              className="w-full bg-surface border border-border rounded-2xl p-5 flex items-center justify-between active:scale-[0.98] transition-all shadow-sm hover:border-accent/20 group relative overflow-hidden"
             >
               {/* Progress Background */}
               <div 
@@ -660,17 +660,17 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
                 <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-all ${
                   isComplete 
                     ? 'bg-accent text-white border-accent/20 shadow-lg shadow-accent/10' 
-                    : 'bg-slate-50 text-slate-400 border-slate-200'
+                    : 'bg-bg-main text-slate-400 border-border'
                 }`}>
                   <Building2 size={22} />
                 </div>
                 <div className="text-left">
-                  <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight leading-none mb-2">
+                  <h3 className="text-sm font-black text-ink uppercase tracking-tight leading-none mb-2">
                     {account}
                   </h3>
                   <div className="flex items-center space-x-2">
                     <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
-                      isComplete ? 'bg-accent-soft text-accent' : 'bg-slate-100 text-slate-500'
+                      isComplete ? 'bg-accent-soft text-accent' : 'bg-accent-soft text-ink-muted'
                     }`}>
                       {stats.checked} / {stats.total} ITENS
                     </span>

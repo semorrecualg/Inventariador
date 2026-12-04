@@ -1332,7 +1332,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             <h1 className="text-sm font-black tracking-wider uppercase text-slate-100">
               Gestor de Base de Dados
             </h1>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
+            <p className="text-[10px] text-ink-muted font-bold uppercase tracking-widest">
               SRE & Controle de I/O Físico
             </p>
           </div>
@@ -1393,7 +1393,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             onClick={() => { void loadCloudCount(); }}
             disabled={cloudBase.state === 'loading' || cloudBase.state === 'local'}
             title={cloudBase.state === 'local' ? 'Base Local: a Nuvem não é consultada' : 'Reler o total da Nuvem (só leitura)'}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-900/40 hover:bg-sky-900/70 disabled:bg-slate-900 disabled:text-slate-600 text-sky-200 text-[8px] font-black uppercase tracking-widest border border-sky-800/60 transition-all cursor-pointer shrink-0"
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-900/40 hover:bg-sky-900/70 disabled:bg-slate-900 disabled:text-ink-muted text-sky-200 text-[8px] font-black uppercase tracking-widest border border-sky-800/60 transition-all cursor-pointer shrink-0"
           >
             <RefreshCw size={12} className={cloudBase.state === 'loading' ? 'animate-spin' : ''} />
             <span>Atualizar</span>
@@ -1401,19 +1401,19 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         </div>
         <div className="grid grid-cols-2 gap-2 mt-3">
           <div className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
-            <div className="text-[8px] font-bold text-slate-500 uppercase tracking-wider">Base local</div>
+            <div className="text-[8px] font-bold text-ink-muted uppercase tracking-wider">Base local</div>
             <div className="text-sm font-black font-mono text-emerald-300 mt-0.5">{assetCount}</div>
-            <div className="text-[8px] font-mono text-slate-500 uppercase tracking-wider">registos no aparelho</div>
+            <div className="text-[8px] font-mono text-ink-muted uppercase tracking-wider">registos no aparelho</div>
           </div>
           <div className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
-            <div className="text-[8px] font-bold text-slate-500 uppercase tracking-wider">Supabase</div>
+            <div className="text-[8px] font-bold text-ink-muted uppercase tracking-wider">Supabase</div>
             <div className="text-sm font-black font-mono text-sky-300 mt-0.5">
               {cloudBase.state === 'local' ? 'n/d' : (cloudBase.count ?? '—')}
             </div>
-            <div className="text-[8px] font-mono text-slate-500 uppercase tracking-wider">{CLOUD_STATE_LABEL[cloudBase.state]}</div>
+            <div className="text-[8px] font-mono text-ink-muted uppercase tracking-wider">{CLOUD_STATE_LABEL[cloudBase.state]}</div>
           </div>
         </div>
-        <p className="mt-2 text-[8px] font-mono uppercase tracking-wider break-all text-slate-500">
+        <p className="mt-2 text-[8px] font-mono uppercase tracking-wider break-all text-ink-muted">
           {formatBasesLine(assetCount, cloudBase)}
           {cloudBase.message ? ` · ${cloudBase.message}` : ''}
         </p>
@@ -1422,9 +1422,9 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       {/* 3. Painel de Status */}
       <div className="grid grid-cols-2 gap-4 mb-6">
         <div className="p-4 bg-slate-900/30 border border-slate-800/50 rounded-xl flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{activeTenantid ? 'Ativos do Contrato' : 'Ativos Locais'}</span>
+          <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">{activeTenantid ? 'Ativos do Contrato' : 'Ativos Locais'}</span>
           <span className="text-xl font-black text-emerald-400 mt-1 font-mono">{assetCount}</span>
-          <span className="text-[8px] font-mono text-slate-500 uppercase tracking-wider mt-1 leading-tight">
+          <span className="text-[8px] font-mono text-ink-muted uppercase tracking-wider mt-1 leading-tight">
             local_assets {mirrors.local_assets} · ativos {mirrors.ativos}
           </span>
           {virtualCount > 0 && (
@@ -1434,16 +1434,16 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           )}
         </div>
         <div className="p-4 bg-slate-900/30 border border-slate-800/50 rounded-xl flex flex-col justify-between">
-          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Registros de Auditoria (local)</span>
+          <span className="text-[9px] font-bold text-ink-muted uppercase tracking-widest">Registros de Auditoria (local)</span>
           <span className="text-xl font-black text-blue-400 mt-1 font-mono">{logCount}</span>
-          <span className="text-[8px] font-mono text-slate-500 uppercase tracking-wider mt-1 leading-tight">
+          <span className="text-[8px] font-mono text-ink-muted uppercase tracking-wider mt-1 leading-tight">
             audit_logs no Dexie deste aparelho
           </span>
           <span className="text-[8px] font-bold text-amber-400 uppercase tracking-wider mt-1 leading-tight">
             {pendingAuditCount} por subir para a nuvem
           </span>
           <span
-            className={`text-[8px] font-mono uppercase tracking-wider mt-1 leading-tight ${cloudAudit.estado === 'ok' ? 'text-sky-300' : 'text-slate-500'}`}
+            className={`text-[8px] font-mono uppercase tracking-wider mt-1 leading-tight ${cloudAudit.estado === 'ok' ? 'text-sky-300' : 'text-ink-muted'}`}
           >
             {cloudAudit.estado === 'ok'
               ? `${cloudAudit.total} na nuvem · contrato ${cloudAudit.tenantid}`
@@ -1459,7 +1459,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Linha de Base (F0)</h3>
-            <p className="text-[8px] font-mono text-slate-500 uppercase tracking-wider mt-1">
+            <p className="text-[8px] font-mono text-ink-muted uppercase tracking-wider mt-1">
               Cronômetro local · p50/p95 por métrica · últimas 200 amostras
             </p>
           </div>
@@ -1492,12 +1492,12 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         <div className="grid grid-cols-2 gap-2 mt-3">
           {PERF_METRICS.map(name => (
             <div key={name} className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
-              <div className="text-[8px] font-bold text-slate-500 uppercase tracking-wider">{PERF_LABELS[name]}</div>
+              <div className="text-[8px] font-bold text-ink-muted uppercase tracking-wider">{PERF_LABELS[name]}</div>
               <div className="text-[10px] font-mono font-black text-emerald-300 mt-0.5">{fmtPerf(perfSummaries[name])}</div>
             </div>
           ))}
         </div>
-        <div className="mt-2 text-[8px] font-mono text-slate-500 uppercase tracking-wider break-all">
+        <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider break-all">
           {baseline
             ? `Última: ${new Date(baseline.at).toLocaleString('pt-BR')} · ${baseline.trigger} · local_assets ${baseline.mirrors?.local_assets ?? '—'} · ativos ${baseline.mirrors?.ativos ?? '—'}`
             : 'Nenhuma linha de base registrada neste aparelho.'}
@@ -1531,14 +1531,14 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           </div>
           <div>
             <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Carga de Planilhabase</h3>
-            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+            <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
               Selecione o arquivo higienizado (.xls/.xlsx/.csv) para importar na base de dados
             </p>
           </div>
           <button 
             disabled={isUploading || isPurging}
             onClick={() => { void handleSpreadsheetPick(); }}
-            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-emerald-500/20"
+            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-emerald-500/20"
           >
             <UploadCloud size={14} />
             <span>{isUploading ? `CARREGANDO: ${progress}%` : "SELECIONAR E CARREGAR PLANILHA"}</span>
@@ -1555,7 +1555,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             </div>
             <div className="flex-1">
               <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Trilha de Diretório</h3>
-              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+              <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
                 Pasta física da planilha: é onde o app procura e grava os ficheiros no telemóvel
               </p>
             </div>
@@ -1564,7 +1564,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             className={`w-full rounded-lg border px-3 py-2 font-mono text-[10px] break-all ${
               trail
                 ? 'bg-indigo-950/30 border-indigo-900/40 text-indigo-100'
-                : 'bg-slate-950/50 border-slate-800/60 text-slate-500'
+                : 'bg-slate-950/50 border-slate-800/60 text-ink-muted'
             }`}
           >
             {trail ? trail.path : 'NENHUMA PASTA DEFINIDA — SELECIONE A PLANILHA PARA DEFINIR A TRILHA'}
@@ -1592,7 +1592,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               type="button"
               disabled={!trail}
               onClick={handleClearTrail}
-              className="flex items-center justify-center space-x-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 text-slate-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+              className="flex items-center justify-center space-x-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-ink-muted text-slate-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
             >
               <Trash2 size={14} />
               <span>LIMPAR TRILHA</span>
@@ -1608,7 +1608,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             </div>
             <div className="flex-1">
               <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Fila de Envio</h3>
-              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+              <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
                 Separa o que está por enviar: outro contrato/filial, recuo, recusa da nuvem, regra fiscal e nunca tentados. Só lê.
               </p>
             </div>
@@ -1617,7 +1617,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             type="button"
             disabled={filaRunning}
             onClick={() => { void handleFilaDiagnostico(); }}
-            className="flex items-center justify-center space-x-2 px-4 py-3 bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-600/20"
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-600/20"
           >
             <UploadCloud size={14} />
             <span>{filaRunning ? '...' : 'DIAGNOSTICAR FILA'}</span>
@@ -1627,7 +1627,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             disabled={relatorioRunning}
             onClick={() => { void handleRelatorioPendentes(); }}
             title="Lista nominal dos pendentes em CSV (só leitura)"
-            className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-950/60 hover:bg-slate-900 disabled:bg-slate-900 disabled:text-slate-600 text-sky-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-800/60"
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-950/60 hover:bg-slate-900 disabled:bg-slate-900 disabled:text-ink-muted text-sky-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-800/60"
           >
             <Download size={14} />
             <span>{relatorioRunning ? '...' : 'RELATÓRIO DOS PENDENTES (CSV)'}</span>
@@ -1665,7 +1665,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             </div>
             <div className="flex-1">
               <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Duplicidade por Recno</h3>
-              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+              <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
                 Mesmo contrato + filial + sn1_recno com etiqueta, descrição ou valor diferentes. Só avisa.
               </p>
             </div>
@@ -1674,7 +1674,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             type="button"
             disabled={recnoRunning}
             onClick={handleRecnoCheck}
-            className="flex items-center justify-center space-x-2 px-4 py-3 bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-cyan-600/20"
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-cyan-600/20"
           >
             <AlertTriangle size={14} />
             <span>{recnoRunning ? '...' : 'VERIFICAR RECNO'}</span>
@@ -1704,7 +1704,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               addLog(`[SRE_RECNO] CSV exportado: ${fileName}`);
               showRecoveryToast(`Relatório exportado: ${fileName}`, 'blue');
             }}
-            className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-ink-muted text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
           >
             <Download size={14} />
             <span>EXPORTAR CSV</span>
@@ -1732,7 +1732,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             </div>
             <div className="flex-1">
               <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Diagnóstico de Cópias</h3>
-              <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+              <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
                 Diagnóstico por etiqueta não apaga nada. A limpeza remove só a MESMA primarykey com conteúdo idêntico — bens distintos ficam.
               </p>
             </div>
@@ -1742,7 +1742,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               type="button"
               disabled={dedupRunning}
               onClick={() => handleDedupClick()}
-              className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-600/30"
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-600/30"
             >
               <Database size={14} />
               <span>{dedupRunning ? '...' : 'DIAGNOSTICAR'}</span>
@@ -1751,7 +1751,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               type="button"
               disabled={cleanupRunning}
               onClick={() => { void handleCleanupPreview(); }}
-              className="flex items-center justify-center space-x-2 px-4 py-3 bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-amber-600/30"
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-amber-600/30"
             >
               <Trash2 size={14} />
               <span>{cleanupRunning ? '...' : 'LIMPAR CÓPIAS EXATAS'}</span>
@@ -1761,7 +1761,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               disabled={!lastCleanup || cleanupRestoring || cleanupRunning}
               onClick={() => { void handleCleanupRestore(); }}
               title={lastCleanup ? `Limpeza ${lastCleanup.id} · ${lastCleanup.removedTotal} linha(s)` : 'Sem limpeza para desfazer'}
-              className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-ink-muted text-slate-100 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-slate-700/50"
             >
               <RefreshCw size={14} />
               <span>
@@ -1796,14 +1796,14 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           </div>
           <div>
             <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Pacote de Backup Verificado</h3>
-            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+            <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
               Todas as tabelas locais, com contagem e SHA-256 por tabela e do pacote. Restauro recusa hash que não confira
             </p>
           </div>
           <button
             disabled={isUploading || isPurging}
             onClick={() => { void handleSecurityPackageExport(); }}
-            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-emerald-500/30"
+            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-emerald-500/30"
           >
             <ShieldCheck size={14} />
             <span>EXPORTAR PACOTE VERIFICADO</span>
@@ -1859,14 +1859,14 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           </div>
           <div>
             <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Reconexão Física Sandbox</h3>
-            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+            <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
               Recarregue a base de dados instantaneamente a partir do arquivo JSON baixado
             </p>
           </div>
           <button 
             disabled={isUploading || isPurging}
             onClick={handleBackupButtonClick}
-            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-blue-500/20"
+            className="w-full flex items-center justify-center space-x-2 px-6 py-3 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg active:scale-98 cursor-pointer border border-blue-500/20"
           >
             <UploadCloud size={14} />
             <span>RECONECTAR BACKUP FÍSICO (SANDBOX)</span>
@@ -1880,7 +1880,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           </div>
           <div>
             <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Higienização Física</h3>
-            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wide mt-1">
+            <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
               Limpe todas as tabelas locais do dispositivo com segurança
             </p>
           </div>
@@ -1895,7 +1895,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             }}
             className={`w-full flex items-center justify-center space-x-2 px-6 py-3 font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg border ${
               assetCount === 0 
-                ? "bg-slate-950 text-slate-600 border-slate-900 cursor-not-allowed opacity-50" 
+                ? "bg-slate-950 text-ink-muted border-slate-900 cursor-not-allowed opacity-50" 
                 : "bg-red-650 hover:bg-red-700 text-white cursor-pointer border-red-500/30 active:scale-98"
             }`}
           >
@@ -1922,7 +1922,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               type="button"
               onClick={enviarBaseParaNuvem}
               disabled={isUploading || isPurging || isMirroring || !isAdmin || assetCount === 0 || isInternalMode || !navigator.onLine}
-              className="w-full flex items-center justify-center space-x-2 px-6 py-3 font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg border bg-sky-950/40 hover:bg-sky-900/60 disabled:bg-slate-950 disabled:text-slate-600 disabled:cursor-not-allowed text-sky-300 border-sky-800/60 active:scale-95"
+              className="w-full flex items-center justify-center space-x-2 px-6 py-3 font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg border bg-sky-950/40 hover:bg-sky-900/60 disabled:bg-slate-950 disabled:text-ink-muted disabled:cursor-not-allowed text-sky-300 border-sky-800/60 active:scale-95"
             >
               <UploadCloud size={14} />
               <span>
@@ -1988,7 +1988,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         {/* Protocolo fixo: a versão é sempre a PRIMEIRA linha do SRE. */}
         <div className="px-4 py-1.5 bg-slate-950 border-b border-slate-900 font-mono text-[9px] uppercase tracking-wider flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="font-black text-emerald-300 break-all">{SRE_PROTOCOL_LINE}</span>
-          <span className="text-slate-600">·</span>
+          <span className="text-ink-muted">·</span>
           <span className="text-sky-300 break-all">{formatBasesLine(assetCount, cloudBase)}</span>
         </div>
 
@@ -2009,7 +2009,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               </div>
               <div className="space-y-1">
                 <h3 className="text-xs font-black uppercase text-slate-100 tracking-wider">Higienização Física</h3>
-                <p className="text-[8px] text-slate-500 uppercase font-bold tracking-widest">SRE & Governança de I/O</p>
+                <p className="text-[8px] text-ink-muted uppercase font-bold tracking-widest">SRE & Governança de I/O</p>
               </div>
             </div>
             
@@ -2053,7 +2053,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               </div>
               <div className="space-y-1">
                 <h3 className="text-xs font-black uppercase text-slate-100 tracking-wider">Entrar na Nuvem para Enviar</h3>
-                <p className="text-[8px] text-slate-500 uppercase font-bold tracking-widest">
+                <p className="text-[8px] text-ink-muted uppercase font-bold tracking-widest">
                   O modo não muda — a nuvem só é contactada agora.
                 </p>
               </div>
@@ -2115,7 +2115,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               </div>
               <div className="space-y-1">
                 <h3 className="text-xs font-black uppercase text-slate-100 tracking-wider">Limpar cópias exatas</h3>
-                <p className="text-[8px] text-slate-500 uppercase font-bold tracking-widest">
+                <p className="text-[8px] text-ink-muted uppercase font-bold tracking-widest">
                   {cleanupPlan.tenantid || 'TODOS OS CONTRATOS (sem cruzar contratos)'}
                 </p>
               </div>

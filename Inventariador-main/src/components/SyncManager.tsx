@@ -132,7 +132,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
         type={feedback?.type || 'info'}
       />
       {/* Header */}
-      <div className="pt-12 pb-4 px-4 bg-white border-b border-border flex items-center justify-between shadow-sm z-20">
+      <div className="pt-12 pb-4 px-4 bg-surface border-b border-border flex items-center justify-between shadow-sm z-20">
         <div className="flex items-center space-x-3">
           <BackButton onClick={onBack} label="Voltar" subLabel="Gestão de Sincronização" />
         </div>
@@ -155,7 +155,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       </div>
 
       {/* Stats & Actions */}
-      <div className="p-4 bg-white border-b border-border space-y-4">
+      <div className="p-4 bg-surface border-b border-border space-y-4">
         {/* Field Mode Toggle */}
         <div className="bg-bg-main p-4 rounded-2xl border border-border flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -174,7 +174,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${isFieldMode ? 'bg-rose-500' : 'bg-emerald-500'}`}
           >
             <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isFieldMode ? 'translate-x-6' : 'translate-x-1'}`}
+              className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${isFieldMode ? 'translate-x-6' : 'translate-x-1'}`}
             />
           </button>
         </div>
@@ -202,7 +202,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           <button 
             onClick={() => setIsClearModalOpen(true)}
             disabled={items.length === 0 || isSyncing}
-            className="w-14 h-14 bg-white border border-border text-rose-500 rounded-2xl flex items-center justify-center active:scale-95 transition-all disabled:opacity-30"
+            className="w-14 h-14 bg-surface border border-border text-rose-500 rounded-2xl flex items-center justify-center active:scale-95 transition-all disabled:opacity-30"
           >
             <Trash2 size={20} />
           </button>
@@ -228,7 +228,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
               key={item.id}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-white border border-border rounded-2xl p-4 shadow-sm space-y-3"
+              className="bg-surface border border-border rounded-2xl p-4 shadow-sm space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-3">
@@ -281,7 +281,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       </div>
 
       {/* Info Footer */}
-      <div className="p-4 bg-white border-t border-border space-y-3">
+      <div className="p-4 bg-surface border-t border-border space-y-3">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
             <AlertCircle className="w-4 h-4" />

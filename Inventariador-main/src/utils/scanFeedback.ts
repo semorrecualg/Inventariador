@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { ScanFeedbackMode } from '../types';
 import { logger } from './logger';
 
@@ -70,6 +71,79 @@ const vibrationPattern = (
 };
 
 /**
+ * Toque tátil do aparelho.
+ *
+ * No APK o toque vai pelo Haptics NATIVO, não pela `navigator.vibrate`. A
+ * WebView até expõe a API da Web, mas descarta a chamada sem um toque de
+ * confiança do utilizador (Chrome 60+): o operador aponta a câmara e não toca
+ * no ecrã, e «VIBRAR» ficava mudo — o modo era gravado, o bip tocava e o
+ * aparelho não vibrava. O plugin chama o `Vibrator` do Android e não pede
+ * gesto nenhum.
+ *
+ * O padrão de tempos é o mesmo nos dois caminhos: um número é um toque
+ * contínuo e uma lista alterna vibrar/pausar, como na Vibration API.
+ */
+const vibrateDevice = (pattern: FeedbackPattern['vibration'], batterySaver: boolean): void => {
+  const durationMs = vibrationPattern(pattern, batterySaver);
+
+  if (Capacitor.isNativePlatform()) {
+    void vibrateNative(durationMs);
+    return;
+  }
+
+  // Navegador (PWA): só existe a Vibration API.
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(durationMs);
+    return;
+  }
+
+  // iOS (sem `navigator.vibrate`): o Haptics ainda toca, mesmo na web.
+  void vibrateNative(durationMs);
+};
+
+/**
+ * Toque no nativo, passo a passo.
+ *
+ * `Haptics.vibrate` não aceita um padrão: cada passo vibra ou espera a sua
+ * vez. Um APK antigo (sem o plugin) recusa a chamada, e aí o toque tenta o
+ * `impact` do próprio Haptics e, por fim, a API da WebView — o aparelho nunca
+ * fica mudo por uma versão antiga do APK. O iOS não implementa `vibrate` (só
+ * `impact`/`notification`), por isso o impacto é o segundo passo.
+ */
+const vibrateNative = async (durationMs: number | number[]): Promise<void> => {
+  const steps = Array.isArray(durationMs) ? durationMs : [durationMs];
+
+  try {
+    const { Haptics } = await import('@capacitor/haptics');
+    for (let passo = 0; passo < steps.length; passo += 1) {
+      const ms = steps[passo] ?? 0;
+      if (ms <= 0) continue;
+      if (passo % 2 === 0) {
+        await Haptics.vibrate({ duration: ms });
+      } else {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, ms);
+        });
+      }
+    }
+    return;
+  } catch (e) {
+    logger.warn('Native vibration unavailable; a tentar o impacto', e);
+  }
+
+  try {
+    const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
+    const totalMs = steps.reduce((sum, ms) => sum + ms, 0);
+    await Haptics.impact({ style: totalMs >= 60 ? ImpactStyle.Medium : ImpactStyle.Light });
+  } catch (e) {
+    logger.warn('Vibration unavailable on this device', e);
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(durationMs);
+    }
+  }
+};
+
+/**
  * Feedback de leitura do scanner: bip curto e/ou vibração, por desfecho.
  *
  * Centralizado aqui para que o leitor e o painel de ajustes (botão "Testar")
@@ -116,8 +190,8 @@ export const playScanFeedback = (
       }
     }
 
-    if (shouldVibrate && navigator.vibrate) {
-      navigator.vibrate(vibrationPattern(pattern.vibration, batterySaver));
+    if (shouldVibrate) {
+      vibrateDevice(pattern.vibration, batterySaver);
     }
   } catch (e) {
     logger.error('Feedback failed', e);
