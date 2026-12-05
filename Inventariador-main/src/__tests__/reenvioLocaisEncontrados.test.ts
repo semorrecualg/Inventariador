@@ -39,11 +39,14 @@ const ativo = (extra: Partial<LinhaDeReenvio> = {}): LinhaDeReenvio => ({
   filial: '010101',
   _localMaster: 'CORREDOR B',
   _is_synced: 1,
+  latitude: 41.1234,
+  longitude: -8.5678,
+  status: 'CONFERIDO',
   ...extra
 });
 
 describe('deveReenviarLocal — quem entra no reenvio', () => {
-  it('entra o ativo do contrato/filial da sessão que tem local encontrado', () => {
+  it('entra o ativo do contrato/filial da sessão que tem local encontrado, GPS e status inventariado', () => {
     expect(deveReenviarLocal(ativo(), SESSAO)).toBe(true);
   });
 
@@ -53,13 +56,38 @@ describe('deveReenviarLocal — quem entra no reenvio', () => {
     expect(deveReenviarLocal(ativo({ _localMaster: null }), SESSAO)).toBe(false);
   });
 
-  it('ativo de outro contrato fica de fora; sessão sem contrato não deixa passar ninguém', () => {
+  it('sem posição GPS não sobe (coordenadas vãs rejeitadas)', () => {
+    expect(deveReenviarLocal(ativo({ latitude: undefined, longitude: undefined }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ latitude: '', longitude: '' }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ latitude: 0, longitude: 0 }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ latitude: 0, longitude: 1 }), SESSAO)).toBe(true);
+  });
+
+  it('sem status inventariado não sobe (apenas estados não inventariados)', () => {
+    expect(deveReenviarLocal(ativo({ status: 'PENDENTE' }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ status: 'BAIXADO' }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ status: 'DIVERGÊNCIA' }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ status: 'FALTA ETIQUETAR' }), SESSAO)).toBe(false);
+  });
+
+  it('os status inventariados reconhecidos pelo app entram', () => {
+    expect(deveReenviarLocal(ativo({ status: 'CONFERIDO' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'ADOTADO' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'RE_ADOTADO' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'ADOTADO EXTERNO' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'NOVO ITEM' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'ETIQUETADO' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'conferido' }), SESSAO)).toBe(true);
+    expect(deveReenviarLocal(ativo({ status: 'CONFERIDO_TRANSFERIDO' }), SESSAO)).toBe(true);
+  });
+
+  it('outro contrato fica de fora; sessão sem contrato não deixa passar ninguém', () => {
     expect(deveReenviarLocal(ativo({ tenantid: 'OUTRO' }), SESSAO)).toBe(false);
     expect(deveReenviarLocal(ativo(), { tenantid: '', filial: '010101' })).toBe(false);
   });
 
   it('aceita as grafias legadas do contrato e da filial que o pull antigo deixou', () => {
-    const legado = { primarykey: 'AT-2', _tenantid: 'cicopal', _unitid: '010101 CICOPAL GO', _localMaster: 'X' };
+    const legado = { primarykey: 'AT-2', _tenantid: 'cicopal', _unitid: '010101 CICOPAL GO', _localMaster: 'X', latitude: 41.1, longitude: -8.5, status: 'CONFERIDO' };
     expect(deveReenviarLocal(legado, SESSAO)).toBe(true);
   });
 

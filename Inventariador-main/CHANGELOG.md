@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deixar o aparelho inteiro pintado de «Pendente Nuvem».
 - `components/SyncManager` ganha o botão «Reenviar Locais Encontrados», com o
   resultado em números (subiram, continuam pendentes, voltaram a sincronizado).
+- O reenvio passa a exigir, além do local encontrado, a **posição GPS**
+  (`latitude`/`longitude` numéricos, finitos, não `(0,0)`) e um **status
+  inventariado** reconhecido pelo app (`CONFERIDO`, `ADOTADO`, `RE_ADOTADO`,
+  `ADOTADO EXTERNO`, `NOVO ITEM`, `ETIQUETADO`, e o que `statusDeConferencia`
+  aceita). Sem GPS ou sem status inventariado o ativo fica no aparelho; um
+  ativo de outro contrato/filial, apagado ou sem chave também não entra.
 - Provas: `src/__tests__/reenvioLocaisEncontrados.test.ts`.
 
 ## [3.1.2] — 2026-12-05

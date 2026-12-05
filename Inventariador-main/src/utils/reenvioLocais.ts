@@ -19,7 +19,18 @@
  */
 import { normalizeFlag } from './normalize';
 import { matchUnitKeys } from './schema';
+import { statusDeConferencia } from './conferencia';
 import type { FeedbackEnvioManual } from './resultadoEnvioManual';
+
+// Valores de TagInventario que são prova de inventário/conferência.
+const STATUS_INVENTARIADO = [
+  'CONFERIDO',
+  'ADOTADO',
+  'RE_ADOTADO',
+  'ADOTADO EXTERNO',
+  'NOVO ITEM',
+  'ETIQUETADO',
+];
 
 export type LinhaDeReenvio = {
   _localMaster?: unknown;
@@ -32,6 +43,9 @@ export type LinhaDeReenvio = {
   _unitid?: unknown;
   primarykey?: unknown;
   id?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
+  status?: unknown;
 };
 
 export type SessaoDeReenvio = {
@@ -69,8 +83,13 @@ export const chaveDaLinha = (linha: LinhaDeReenvio | null | undefined): string =
 /**
  * A linha entra no reenvio dos locais encontrados?
  *
- * `sessao` vazia não deixa passar ninguém: sem contrato não há recorte, e um
- * reenvio «de tudo» mandaria ativos de outra sessão para a nuvem.
+ * Entra só quem já tem o local afirmado (`_localMaster`) E a posição GPS
+ * gravada (coordenadas numéricas, finitas, não (0,0)) E um status inventariado
+ * reconhecido pelo app. Sem GPS ou sem status inventariado não sobe: o reenvio
+ * vale só o ativo confirmado no campo, com a posição gravada.
+ *
+ * GPS e status são condições adicionais, não substituem `_localMaster`/contrato/
+ * filial/chave/ausência de exclusão.
  */
 export const deveReenviarLocal = (
   linha: LinhaDeReenvio | null | undefined,
@@ -84,10 +103,29 @@ export const deveReenviarLocal = (
   const tenant = String(sessao?.tenantid ?? '').trim().toUpperCase();
   if (!tenant || tenantDaLinha(linha) !== tenant) return false;
 
-  return matchUnitKeys(
+  if (!matchUnitKeys(
     String(linha.filial ?? linha._unitid ?? ''),
     String(sessao?.filial ?? '').trim()
-  );
+  )) {
+    return false;
+  }
+
+  // Posição GPS gravada: latitude/longitude numéricos, finitos, não (0,0).
+  const lat = Number(linha.latitude);
+  const lng = Number(linha.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+    return false;
+  }
+
+  // Status inventariado reconhecido pelo app.
+  const status = String(linha.status ?? '').trim().toUpperCase();
+  const inventariado =
+    STATUS_INVENTARIADO.includes(status) || statusDeConferencia(status);
+  if (!inventariado) {
+    return false;
+  }
+
+  return true;
 };
 
 /**
