@@ -314,31 +314,41 @@ describe('feedback com os bloqueados — o motivo aparece no aviso', () => {
   });
 });
 
-describe('uma só passagem — contar e marcar na mesma varredura', () => {
-  const corpoDoReenvio = (): string => {
+describe('uma só passagem — ler, contar e marcar sem efeitos escondidos', () => {
+  const corpoDe = (inicio: string, fim: string): string => {
     const codigo = semComentarios(fonte('services/syncService.ts'));
-    const inicio = codigo.indexOf('export const reenviarLocaisEncontrados');
-    expect(inicio, 'o reenvio desapareceu do serviço').toBeGreaterThan(-1);
-    const fim = codigo.indexOf('export const addToSyncQueue', inicio);
-    expect(fim, 'não achei o fim do reenvio').toBeGreaterThan(inicio);
-    return codigo.slice(inicio, fim);
+    const de = codigo.indexOf(inicio);
+    expect(de, `${inicio} desapareceu do serviço`).toBeGreaterThan(-1);
+    const ate = codigo.indexOf(fim, de);
+    expect(ate, `não achei ${fim}`).toBeGreaterThan(de);
+    return codigo.slice(de, ate);
   };
 
-  it('o filtro conta os motivos e a marcação só corre em quem entra', () => {
-    const corpo = corpoDoReenvio();
-    expect(corpo).toContain('classificarReenvioLocal(');
-    expect(corpo).toContain('diagnostico[motivo] += 1');
-    expect(corpo).toContain("return motivo === 'entra'");
-    expect(corpo).toContain('semGps: diagnostico.semGps');
-    expect(corpo).toContain('semStatus: diagnostico.semStatus');
+  it('a leitura classifica e conta, e não escreve nem chama a fila', () => {
+    const leitura = corpoDe(
+      'export const prepararMarcacaoDoReenvio',
+      'export const reenviarLocaisEncontrados'
+    );
+    expect(leitura).toContain('classificarReenvioLocal(');
+    expect(leitura).toContain('preparacao.resumo[motivo] += 1');
+    expect(leitura).not.toContain('.modify(');
+    expect(leitura).not.toContain('bulkPut(');
+    expect(leitura).not.toContain('processDataSyncQueue');
   });
 
-  it('o diagnóstico separado saiu: a tabela não é varrida duas vezes', () => {
-    const codigo = semComentarios(fonte('services/syncService.ts'));
-    expect(codigo).not.toContain('export const diagnosticoDoReenvio');
-    const corpo = corpoDoReenvio();
-    // Uma leitura (o `filter` que conta e escolhe) e o desfazer indexado por
-    // `_is_synced` só no caminho de excepção.
-    expect((corpo.match(/db\.local_assets/g) || []).length).toBe(2);
+  it('o reenvio escreve de forma explícita, sem contar dentro de um predicado', () => {
+    const reenvio = corpoDe(
+      'export const reenviarLocaisEncontrados',
+      'export const addToSyncQueue'
+    );
+    expect(reenvio).toContain('await prepararMarcacaoDoReenvio(sessao)');
+    expect(reenvio).toContain('bulkPut(paraMarcar');
+    expect(reenvio).toContain('semGps: diagnostico.semGps');
+    expect(reenvio).toContain('semStatus: diagnostico.semStatus');
+    // A contagem saiu do `filter`: o reenvio já não classifica linha a linha.
+    expect(reenvio).not.toContain('classificarReenvioLocal(');
+    expect(reenvio).not.toContain('diagnostico[motivo]');
+    // Duas referências: a escrita explícita e o desfazer indexado por `_is_synced`.
+    expect((reenvio.match(/db\.local_assets/g) || []).length).toBe(2);
   });
 });
