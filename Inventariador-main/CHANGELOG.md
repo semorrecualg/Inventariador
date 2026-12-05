@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — diagnóstico dos locais que não sobem por falta de GPS ou status
+
+- `utils/reenvioLocais` ganha `classificarReenvioLocal` (o motivo de cada
+  linha: `semLocal`, `outro`, `semGps`, `semStatus` ou `entra`),
+  `contarMotivosDoReenvio` e `ResumoDoReenvio`; `deveReenviarLocal` passa a
+  ser essa classificação, com a mesma ordem de recusas.
+- `services/syncService.diagnosticoDoReenvio` conta no Dexie a ler (`each`, sem
+  `modify` e sem chamar a fila) quantos ativos com «local onde foi
+  encontrado» ficam de fora por falta de GPS gravado ou de status
+  inventariado, pela mesma regra que decide o reenvio.
+- O feedback do reenvio diz os números dos bloqueados («3 sem GPS gravado e 1
+  sem status inventariado»), para o operador saber o que tem de corrigir no
+  campo em vez de só «continuam pendentes».
+- Provas: `src/__tests__/reenvioLocaisEncontrados.test.ts` (+13).
+
 ### Adicionado — reenvio único dos locais encontrados já guardados no aparelho
 
 - `utils/reenvioLocais` passa a ser a regra do reenvio: entra só o ativo do

@@ -17,6 +17,8 @@ import { join } from 'node:path';
 import {
   chaveDaLinha,
   cicloTentouEnviar,
+  classificarReenvioLocal,
+  contarMotivosDoReenvio,
   deveReenviarLocal,
   feedbackDoReenvioDeLocais,
   tenantDaLinha,
@@ -190,5 +192,124 @@ describe('ligação real — serviço e botão usam a mesma regra', () => {
     expect(codigo).toContain('reenviarLocaisEncontrados');
     expect(codigo).toContain('feedbackDoReenvioDeLocais');
     expect(codigo).toContain('handleReenviarLocais');
+  });
+});
+
+describe('classificarReenvioLocal — porque é que o ativo fica de fora', () => {
+  it('entra quando tem local, GPS e status inventariado', () => {
+    expect(classificarReenvioLocal(ativo(), SESSAO)).toBe('entra');
+  });
+
+  it('sem local é «semLocal»: não se inventa um local a afirmar', () => {
+    expect(classificarReenvioLocal(ativo({ _localMaster: undefined }), SESSAO)).toBe('semLocal');
+    expect(classificarReenvioLocal(ativo({ _localMaster: '   ' }), SESSAO)).toBe('semLocal');
+    expect(classificarReenvioLocal(null, SESSAO)).toBe('semLocal');
+  });
+
+  it('com local mas sem GPS é «semGps»: a posição vai buscar-se ao campo', () => {
+    expect(
+      classificarReenvioLocal(ativo({ latitude: undefined, longitude: undefined }), SESSAO)
+    ).toBe('semGps');
+    expect(classificarReenvioLocal(ativo({ latitude: 0, longitude: 0 }), SESSAO)).toBe('semGps');
+    expect(classificarReenvioLocal(ativo({ latitude: Number.NaN, longitude: -8.5 }), SESSAO)).toBe(
+      'semGps'
+    );
+    expect(classificarReenvioLocal(ativo({ latitude: null, longitude: null }), SESSAO)).toBe(
+      'semGps'
+    );
+    // Fora de faixa (91°) passa na regra do reenvio, que só exige números
+    // finitos e não (0,0): quem valida a faixa é `gpsCore.isValidCoordinate`.
+    expect(classificarReenvioLocal(ativo({ latitude: 91, longitude: -8.5 }), SESSAO)).toBe(
+      'entra'
+    );
+  });
+
+  it('com local e GPS mas sem status inventariado é «semStatus»', () => {
+    expect(classificarReenvioLocal(ativo({ status: 'PENDENTE' }), SESSAO)).toBe('semStatus');
+    expect(classificarReenvioLocal(ativo({ status: 'FALTA ETIQUETAR' }), SESSAO)).toBe('semStatus');
+  });
+
+  it('sem GPS e sem status conta uma só vez, como «semGps»', () => {
+    expect(
+      classificarReenvioLocal(ativo({ latitude: null, longitude: null, status: 'PENDENTE' }), SESSAO)
+    ).toBe('semGps');
+  });
+
+  it('exclusão, outro contrato, outra filial e sem chave são «outro»', () => {
+    expect(classificarReenvioLocal(ativo({ _is_deleted: true }), SESSAO)).toBe('outro');
+    expect(classificarReenvioLocal(ativo({ tenantid: 'OUTRO' }), SESSAO)).toBe('outro');
+    expect(classificarReenvioLocal(ativo({ filial: '020202' }), SESSAO)).toBe('outro');
+    expect(classificarReenvioLocal(ativo({ primarykey: '', id: '' }), SESSAO)).toBe('outro');
+    expect(classificarReenvioLocal(ativo(), { tenantid: '', filial: '010101' })).toBe('outro');
+  });
+});
+
+describe('contarMotivosDoReenvio — os números do diagnóstico', () => {
+  it('conta cada motivo, sem depender da ordem', () => {
+    expect(
+      contarMotivosDoReenvio(['entra', 'semGps', 'semGps', 'semStatus', 'outro', 'semLocal'])
+    ).toEqual({ entra: 1, semLocal: 1, semGps: 2, semStatus: 1, outro: 1 });
+  });
+
+  it('sem motivos, tudo a zero', () => {
+    expect(contarMotivosDoReenvio([])).toEqual({
+      entra: 0,
+      semLocal: 0,
+      semGps: 0,
+      semStatus: 0,
+      outro: 0
+    });
+  });
+});
+
+describe('feedback com os bloqueados — o motivo aparece no aviso', () => {
+  const resumo = (extra: Partial<ResultadoReenvioLocais> = {}): ResultadoReenvioLocais => ({
+    alvos: 10,
+    restantes: 0,
+    devolvidos: 0,
+    ...extra
+  });
+
+  it('o parcial diz quantos ficam por falta de GPS e de status', () => {
+    const feedback = feedbackDoReenvioDeLocais(resumo({ restantes: 4, semGps: 3, semStatus: 1 }));
+    expect(feedback.type).toBe('warning');
+    expect(feedback.message).toContain('6 de 10');
+    expect(feedback.message).toContain('3 sem GPS gravado');
+    expect(feedback.message).toContain('1 sem status inventariado');
+  });
+
+  it('nada a reenviar mas com locais presos: os números explicam o porquê', () => {
+    const feedback = feedbackDoReenvioDeLocais(resumo({ alvos: 0, semStatus: 5 }));
+    expect(feedback.type).toBe('warning');
+    expect(feedback.message).toContain('Nenhum ativo');
+    expect(feedback.message).toContain('5 sem status inventariado');
+  });
+
+  it('sem bloqueados não se promete um motivo que não existe', () => {
+    const feedback = feedbackDoReenvioDeLocais(resumo());
+    expect(feedback.message).not.toContain('sem GPS gravado');
+    expect(feedback.message).not.toContain('sem status inventariado');
+  });
+});
+
+describe('diagnóstico só-leitura — o serviço conta sem escrever', () => {
+  it('conta pela mesma regra e não chama a fila nem o modify', () => {
+    const codigo = semComentarios(fonte('services/syncService.ts'));
+    const inicio = codigo.indexOf('export const diagnosticoDoReenvio');
+    expect(inicio, 'o diagnóstico desapareceu do serviço').toBeGreaterThan(-1);
+    const fim = codigo.indexOf('export const reenviarLocaisEncontrados');
+    expect(fim).toBeGreaterThan(inicio);
+    const corpo = codigo.slice(inicio, fim);
+    expect(corpo).toContain('classificarReenvioLocal(');
+    expect(corpo).toContain('.each(');
+    expect(corpo).not.toContain('.modify(');
+    expect(corpo).not.toContain('processDataSyncQueue');
+  });
+
+  it('o reenvio leva o diagnóstico para contar os bloqueados', () => {
+    const codigo = semComentarios(fonte('services/syncService.ts'));
+    expect(codigo).toContain('await diagnosticoDoReenvio(sessao)');
+    expect(codigo).toContain('semGps: diagnostico.semGps');
+    expect(codigo).toContain('semStatus: diagnostico.semStatus');
   });
 });
