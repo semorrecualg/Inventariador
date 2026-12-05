@@ -10,7 +10,7 @@ import { startSecurityMonitor, checkRuntimeIntegrity } from './services/security
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
 import { getAssetUnit, pertenceAUnidade, normalizeKey } from './utils/schema';
-import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
+import { effectiveAssetAddress, localDaConferencia, pickAssetAddress, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
@@ -3729,6 +3729,12 @@ useEffect(() => {
         body.classList.add('theme-internal');
       }
     }
+
+    // Barra de estado do Android (PWA e casco Capacitor) e chrome do navegador
+    // seguem o tema ativo — sem isto a barra ficava clara sobre o ecrã escuro.
+    document
+      .getElementById('gbr-theme-color')
+      ?.setAttribute('content', inventory.darkMode ? '#070D18' : '#F8FAFC');
   }, [databaseMode, inventory.darkMode]);
 
   // Load inventory from IndexedDB on mount only after the user session is synchronously established
@@ -6837,6 +6843,16 @@ useEffect(() => {
           }
         }
         updates._localMaster = targetLoc;
+        // Quando o ativo é inventariado em outro endereço, o rótulo De/Para vem
+        // como 'COM ALTERAÇÃO' se essa decisão ainda não foi registada.
+        if (!isReconciliationWorkflow) {
+          const enderecoEfetivo = pickAssetAddress(updates);
+          if (normalizeKey(String(enderecoEfetivo || '')) !== normalizeKey(String(targetLoc || ''))) {
+            if (updates.DE_PARA === undefined || updates.DE_PARA === null) {
+              updates.DE_PARA = 'COM ALTERAÇÃO';
+            }
+          }
+        }
         // Alteração deste aparelho = pendente de nuvem. Sem este reset, um item
         // que veio do pull (_is_synced = 1) ficava marcado como "Sincronizado"
         // no cartão assim que fosse conferido — e continuava a mentir enquanto
@@ -7884,7 +7900,7 @@ useEffect(() => {
     const fromAssets = inventory.assets
       .map(a => getAssetUnit(a))
       .filter(u => u && u !== 'UNIT_UNDEFINED');
-    const fromCompanies = inventory.companies.map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
+    const fromCompanies = (inventory.companies || []).map(c => c.toLowerCase().replace(/\s/g, '_')).filter(Boolean);
     const fromUsers = users.flatMap(u => {
       const t = [];
       if (u.unitid) t.push(u.unitid);
