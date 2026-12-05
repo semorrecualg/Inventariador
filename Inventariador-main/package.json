@@ -22,7 +22,8 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
     "test:e2e:report": "playwright show-report",
-    "test:e2e:install": "npx playwright install --with-deps"
+    "test:e2e:install": "npx playwright install --with-deps",
+    "build:android": "npx cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "8.0.2",

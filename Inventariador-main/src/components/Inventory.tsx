@@ -652,11 +652,9 @@ const Inventory: React.FC<InventoryProps> = ({
         }
       }
 
-              if (foundAsset) {
-          // Lote por plaqueta: se a mesma etiqueta tem 2+ registos pendentes,
-          // a leitura abre o modal de lote em vez de confirmar à cegas. O grupo
-          // é formado pela plaqueta do código lido, igual à busca manual e ao
-          // clique no item.
+        if (foundAsset) {
+          // Lote por plaqueta: se a mesma etiqueta tem 2+ pendentes, aborta a
+          // confirmação à cegas.
           const etiquetaLida = normalizeKey(foundAsset.etiqueta || '');
           const grupoFiltrado = etiquetaLida && etiquetaLida !== 'ETIQUETAR'
             ? allAssetsRef.current.filter(a => {

@@ -463,25 +463,20 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
     await waitFor(() => expect(onScanCapturado).not.toBeNull());
 
-    // A mesma plaqueta tem 2+ pendentes no scanner: o handleScan abre o modal de
-    // lote em memória e aborts a confirmação à cegas (descarte). O contrato do
-    // scanner aqui é o callback de gravação: nada foi gravado, o leitor não pode
-    // dizer «Lido!».
+    // Lote com 2+ pendentes da mesma plaqueta: handleScan abre o modal de lote e
+    // aborts a confirmação à cegas — nada gravado, sem toque no callback.
     expect(onUpdateAsset).not.toHaveBeenCalled();
 
-    // O modal de lote é um portal (createPortal(document.body)), e o JSDOM
-    // test Library não expõe portals de corpo de fora do root por padrão; a
-    // asserção estável é o contrato do scanner + o readback do Dexie.
+    // Modal é portal; a prova do não-gravado fica no callback + readback do Dexie.
+    // Após a leitura, só o primeiro ativo continua lá:
     const lidoA = await localDb.assets.scanAsset('LOTE001', 'F1');
     expect(lidoA).not.toBeNull();
-    expect(String(lidoA!.id || lidoA!.primarykey)).toBe('AT-LOTE-A');
+    expect(String(lidoA!.primarykey)).toBe('AT-LOTE-A');
     expect(Number(lidoA!._conferido)).toBe(0);
     expect(String(lidoA!.status || '').toUpperCase()).toBe('EM USO');
     expect(String(lidoA!.etiqueta || '').toUpperCase()).toBe('LOTE001');
 
-    // O Dexie ainda tem os dois ativos inseridos, sem conferir: uma leitura
-    // brute pela chave primária confirma que o segundo (AT-LOTE-B) também não
-    // foi gravado.
+    // O segundo ativo ainda existe no Dexie sem ter sido gravado:
     const emDexieB = await db.ativos.where('[tenantid+primarykey]').equals(['T1', 'AT-LOTE-B']).first();
     expect(emDexieB).not.toBeUndefined();
     expect(Number(emDexieB!._conferido)).toBe(0);
