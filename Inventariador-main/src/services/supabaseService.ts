@@ -18,6 +18,7 @@ import { lerAncorasPendentes, registarAncoraPendente, removerAncoraPendente } fr
 import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
+import { assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
 import { buildUnitConfigRowPayload } from '../utils/unitConfigPayload';
 import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
@@ -1790,6 +1791,11 @@ export const syncAssetsToCloud = async (
         // linha subia sem coordenada. Sem leitura local as colunas ficam FORA
         // do payload: um ativo sem GPS não apaga o ponto que já está na nuvem.
         ...assetGpsColumns(cleanAsset),
+        // LOCAL ONDE FOI ENCONTRADO (`_localMaster` → `local_master`): sem esta
+        // coluna o local do «de → para» ficava só no aparelho e o pull/restauro
+        // devolvia o ativo com o campo vazio, enquanto a ficha repetia o
+        // endereço da base como «novo local».
+        ...assetLocalColumns(cleanAsset),
         // CONFERÊNCIA (quem e quando): viaja no schema quando as colunas existem
         // (scripts/assets-conferencia.sql). Se ainda não existirem, o sendBatch
         // remove a coluna e reenvia o lote — nunca derruba a sincronização.
@@ -3084,6 +3090,9 @@ export const mapCloudAssetRow = (row: Record<string, unknown>): Asset => {
     unitid: uId, // Legado
     ...(gps ? { latitude: gps.lat, longitude: gps.lng, gps_lat: gps.lat, gps_lng: gps.lng } : {}),
     ...camposDeConferencia(row),
+    // LOCAL ONDE FOI ENCONTRADO: `local_master` da nuvem → `_localMaster`.
+    // Sem esta ponte o pull/restauro descia o ativo sem o local auditado.
+    ...localMasterDaNuvem(row),
     // EXCLUSÃO: `is_deleted` da nuvem volta ao vocabulário local para que as
     // listas escondam o registo como escondem um apagado neste aparelho. A
     // linha continua a descer e a ficar gravada: o restauro e a auditoria
