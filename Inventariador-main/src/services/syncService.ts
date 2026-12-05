@@ -1524,38 +1524,6 @@ const contarPendentesDoReenvio = async (chaves: ReadonlySet<string>): Promise<nu
 };
 
 /**
- * DIAGNÓSTICO SÓ-LEITURA DO REENVIO DOS LOCAIS ENCONTRADOS
- * ============================================================================
- * Conta, no aparelho, porque é que os ativos com «local onde foi encontrado»
- * ficam de fora: sem posição GPS gravada ou sem status inventariado. Não marca
- * nada como pendente, não escreve no Dexie e não chama a fila — é só o número
- * que o operador lê antes (e depois) de reenviar.
- *
- * Lê por `each` para não materializar a tabela toda, e cada motivo vem da mesma
- * regra que decide o reenvio (`classificarReenvioLocal`): o diagnóstico não
- * pode divergir do que a ação faz.
- */
-export const diagnosticoDoReenvio = async (
-  sessao: SessaoDeReenvio
-): Promise<ResumoDoReenvio> => {
-  const resumo: ResumoDoReenvio = {
-    entra: 0,
-    semLocal: 0,
-    semGps: 0,
-    semStatus: 0,
-    outro: 0
-  };
-  await db.local_assets.each((linha) => {
-    const motivo = classificarReenvioLocal(
-      linha as unknown as LinhaDeReenvio,
-      sessao
-    );
-    resumo[motivo] += 1;
-  });
-  return resumo;
-};
-
-/**
  * REENVIO ÚNICO DOS LOCAIS ENCONTRADOS QUE JÁ ESTÃO NO APARELHO
  * ============================================================================
  * `local_master` nasceu vazia e o envio só leva `_is_synced = 0`: os ativos já
@@ -1589,10 +1557,16 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
     filial: String(rawFilial).trim()
   };
 
-  // Diagnóstico só-leitura: quantos ativos têm local encontrado mas ficam de
-  // fora por falta de GPS ou de status. Estes números explicam a razão ao
-  // operador; quem entra continua a ser decidido logo abaixo, pela mesma regra.
-  const diagnostico = await diagnosticoDoReenvio(sessao);
+  // UMA só passagem: o predicado do `filter` vê todas as linhas, por isso é
+  // ele que conta os motivos, e a marcação corre só nas que entram. Antes o
+  // diagnóstico varria a tabela outra vez só para dar estes mesmos números.
+  const diagnostico: ResumoDoReenvio = {
+    entra: 0,
+    semLocal: 0,
+    semGps: 0,
+    semStatus: 0,
+    outro: 0
+  };
 
   // `jaPendentes` guarda quem já ia subir de qualquer forma: o desfazer da
   // marcação não pode devolver a «sincronizado» uma edição que estava à espera.
@@ -1600,7 +1574,11 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
   const jaPendentes = new Set<string>();
 
   await db.local_assets
-    .filter((linha) => deveReenviarLocal(linha as unknown as LinhaDeReenvio, sessao))
+    .filter((linha) => {
+      const motivo = classificarReenvioLocal(linha as unknown as LinhaDeReenvio, sessao);
+      diagnostico[motivo] += 1;
+      return motivo === 'entra';
+    })
     .modify((linha) => {
       const registo = linha as unknown as Record<string, unknown>;
       const chave = chaveDaLinha(registo as LinhaDeReenvio);

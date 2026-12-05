@@ -292,24 +292,31 @@ describe('feedback com os bloqueados — o motivo aparece no aviso', () => {
   });
 });
 
-describe('diagnóstico só-leitura — o serviço conta sem escrever', () => {
-  it('conta pela mesma regra e não chama a fila nem o modify', () => {
+describe('uma só passagem — contar e marcar na mesma varredura', () => {
+  const corpoDoReenvio = (): string => {
     const codigo = semComentarios(fonte('services/syncService.ts'));
-    const inicio = codigo.indexOf('export const diagnosticoDoReenvio');
-    expect(inicio, 'o diagnóstico desapareceu do serviço').toBeGreaterThan(-1);
-    const fim = codigo.indexOf('export const reenviarLocaisEncontrados');
-    expect(fim).toBeGreaterThan(inicio);
-    const corpo = codigo.slice(inicio, fim);
+    const inicio = codigo.indexOf('export const reenviarLocaisEncontrados');
+    expect(inicio, 'o reenvio desapareceu do serviço').toBeGreaterThan(-1);
+    const fim = codigo.indexOf('export const addToSyncQueue', inicio);
+    expect(fim, 'não achei o fim do reenvio').toBeGreaterThan(inicio);
+    return codigo.slice(inicio, fim);
+  };
+
+  it('o filtro conta os motivos e a marcação só corre em quem entra', () => {
+    const corpo = corpoDoReenvio();
     expect(corpo).toContain('classificarReenvioLocal(');
-    expect(corpo).toContain('.each(');
-    expect(corpo).not.toContain('.modify(');
-    expect(corpo).not.toContain('processDataSyncQueue');
+    expect(corpo).toContain('diagnostico[motivo] += 1');
+    expect(corpo).toContain("return motivo === 'entra'");
+    expect(corpo).toContain('semGps: diagnostico.semGps');
+    expect(corpo).toContain('semStatus: diagnostico.semStatus');
   });
 
-  it('o reenvio leva o diagnóstico para contar os bloqueados', () => {
+  it('o diagnóstico separado saiu: a tabela não é varrida duas vezes', () => {
     const codigo = semComentarios(fonte('services/syncService.ts'));
-    expect(codigo).toContain('await diagnosticoDoReenvio(sessao)');
-    expect(codigo).toContain('semGps: diagnostico.semGps');
-    expect(codigo).toContain('semStatus: diagnostico.semStatus');
+    expect(codigo).not.toContain('export const diagnosticoDoReenvio');
+    const corpo = corpoDoReenvio();
+    // Uma leitura (o `filter` que conta e escolhe) e o desfazer indexado por
+    // `_is_synced` só no caminho de excepção.
+    expect((corpo.match(/db\.local_assets/g) || []).length).toBe(2);
   });
 });

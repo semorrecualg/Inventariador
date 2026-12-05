@@ -13,10 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   linha: `semLocal`, `outro`, `semGps`, `semStatus` ou `entra`),
   `contarMotivosDoReenvio` e `ResumoDoReenvio`; `deveReenviarLocal` passa a
   ser essa classificação, com a mesma ordem de recusas.
-- `services/syncService.diagnosticoDoReenvio` conta no Dexie a ler (`each`, sem
-  `modify` e sem chamar a fila) quantos ativos com «local onde foi
-  encontrado» ficam de fora por falta de GPS gravado ou de status
-  inventariado, pela mesma regra que decide o reenvio.
+- `services/syncService.reenviarLocaisEncontrados` conta e marca numa **só
+  passagem**: o predicado do `filter` vê todas as linhas e conta os motivos
+  (`classificarReenvioLocal`), e o `modify` só toca nas que entram (local, GPS
+  e status inventariado). Antes havia uma varredura só para o diagnóstico e
+  outra para marcar.
 - O feedback do reenvio diz os números dos bloqueados («3 sem GPS gravado e 1
   sem status inventariado»), para o operador saber o que tem de corrigir no
   campo em vez de só «continuam pendentes».
