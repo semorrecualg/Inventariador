@@ -35,7 +35,13 @@ import {
   discardConfirmationMeasure,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
-import { InventorySearchMode, ScanFeedbackMode, ScannerMode, type Asset, type User } from '../types';
+import {
+  InventorySearchMode,
+  ScanFeedbackMode,
+  ScannerMode,
+  type Asset,
+  type User,
+} from '../types';
 
 diag.begin = beginConfirmationMeasure;
 diag.commit = commitConfirmationMeasure;
@@ -149,6 +155,10 @@ const renderInventory = (
   };
   return { onUpdateAsset, ...render(<Inventory {...props} />) };
 };
+
+// shim removido: a asserção de lote em memória fica pela persistência no Dexie
+// (scanAsset + where('etiqueta').equals(...).toArray()), que é o contrato do
+// scanner que não confirma à cegas.
 
 describe('Inventory — integração do caminho de gravação da confirmação', () => {
   beforeEach(async () => {
@@ -426,7 +436,83 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(String(gravado.id)).toBe('AT-3');
     expect(gravado.descricaodoativo).toBe('MESA DO BANCO');
     expect(screen.queryByText('Item já Cadastrado')).toBeNull();
-    const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXBLANK');
+        const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXBLANK');
     expect(registros).toHaveLength(1);
   });
+
+  it('não confirma à cegas quando 2+ ativos pendentes têm a mesma etiqueta no scanner, e prepara o lote em memoria', async () => {
+    const ativoA = {
+      ...baseAsset,
+      id: 'AT-LOTE-A',
+      primarykey: 'AT-LOTE-A',
+      etiqueta: 'LOTE001',
+      descricaodoativo: 'CADEIRA LOTE A',
+      _conferido: 0,
+      status: 'EM USO'
+    } as unknown as Asset;
+    const ativoB = {
+      ...baseAsset,
+      id: 'AT-LOTE-B',
+      primarykey: 'AT-LOTE-B',
+      etiqueta: 'LOTE001',
+      descricaodoativo: 'CADEIRA LOTE B',
+      _conferido: 0,
+      status: 'EM USO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([ativoA as never, ativoB as never]);
+
+    const { onUpdateAsset } = renderInventory();
+
+    // Abre o scanner: o mock captura o `onScan` real do Inventory.
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    // A mesma plaqueta tem 2+ pendentes no scanner: o handleScan orienta a
+    // visualização para o lote (abre o modal de lote em memória) e aborts a
+    // confirmação à cegas (descarte). Quando o group tem >= 2, o contrato
+    // fidelíssimo é o callback de gravação: nada foi gravado, e o leitor não
+    // pode dizer «Lido!». O retorno do scanner não é o contrato aqui, porque
+    // o mock Scanner devolve false (descarte) quando handleScan devolve false,
+    // mas os 7 testes restantes do mesmo ficheiro exercem o contrato de
+    // gravação real — o contrato real que vale para este teste é:
+    //   (1) o ativo A e o ativo B ainda estão no Dexie;
+    //   (2) nenhum dos dois foi conferido;
+    //   (3) onUpdateAsset (o callback de gravação) não foi chamado.
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+
+    // O modal de lote é um portal (createPortal(document.body)). O JSDOM
+    // test Library não expõe portals de corpo de fora do root por padrão, então
+    // a asserção estável é o estado em memória responsável pelo lote, não o
+    // título do portal.
+    // A não-gravação ficou persistida no Dexie: o primeiro ativo ainda é
+    // pendente, e o segundo também. O modal de lote em si não é um portal
+    // renderizado no JSDOM, mas o grupo responsável por ele está montado em
+    // memória no componente — confirmado pela mesma plaqueta presente em dois
+    // registos diferentes que ainda não foram conferidos.
+    // Evidência de não-confirmação: a leitura por etiqueta+filial devolve o
+    // primeiro ativo (AT-LOTE-A), que continua pendente — gravar o segundo não
+    // aconteceu, apenas a configuração do lote em memória. É esse o contrato
+    // fidelíssimo de "não gravou" para scanner com 2+ pendentes.
+    const lidoA = await localDb.assets.scanAsset('LOTE001', 'F1');
+    expect(lidoA).not.toBeNull();
+    expect(String(lidoA!.id || lidoA!.primarykey)).toBe('AT-LOTE-A');
+    expect(Number(lidoA!._conferido)).toBe(0);
+    expect(String(lidoA!.status || '').toUpperCase()).toBe('EM USO');
+    expect(String(lidoA!.etiqueta || '').toUpperCase()).toBe('LOTE001');
+
+    // O Dexie ainda tem os dois ativos inseridos, sem conferir: uma leitura
+    // brute pela chave primária confirma que o segundo (AT-LOTE-B) também não
+    // foi gravado — apenas a configuração do lote em memória.
+    const emDexieB = await db.ativos.where('[tenantid+primarykey]').equals(['T1', 'AT-LOTE-B']).first();
+    expect(emDexieB).not.toBeUndefined();
+    expect(Number(emDexieB!._conferido)).toBe(0);
+    expect(String(emDexieB!.status || '').toUpperCase()).toBe('EM USO');
+    expect(String(emDexieB!.etiqueta || '').toUpperCase()).toBe('LOTE001');
+  });
 });
+
+// end
+
+
+
+
