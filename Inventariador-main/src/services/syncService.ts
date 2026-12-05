@@ -15,6 +15,14 @@ import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns } from '../utils/assetAddress';
+import {
+  chaveDaLinha,
+  cicloTentouEnviar,
+  deveReenviarLocal,
+  type LinhaDeReenvio,
+  type ResultadoReenvioLocais,
+  type SessaoDeReenvio
+} from '../utils/reenvioLocais';
 import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
 import { normalizeFlag } from '../utils/normalize';
 import { resolverConflitoDeSubida } from '../utils/conflitoSubida';
@@ -1497,6 +1505,101 @@ export const getUnsyncedAssetsCount = async (): Promise<number> => {
        return 0;
      }
    }
+};
+
+/** Quantos dos ativos deste reenvio continuam pendentes depois do ciclo. */
+const contarPendentesDoReenvio = async (chaves: ReadonlySet<string>): Promise<number> => {
+  if (chaves.size === 0) return 0;
+  let pendentes = 0;
+  await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .filter((linha) => chaves.has(chaveDaLinha(linha as unknown as LinhaDeReenvio)))
+    .each(() => {
+      pendentes += 1;
+    });
+  return pendentes;
+};
+
+/**
+ * REENVIO ÚNICO DOS LOCAIS ENCONTRADOS QUE JÁ ESTÃO NO APARELHO
+ * ============================================================================
+ * `local_master` nasceu vazia e o envio só leva `_is_synced = 0`: os ativos já
+ * sincronizados antes da coluna existir nunca voltariam a subir, e a nuvem
+ * seguiria a mostrar «---» em tudo o que foi inventariado noutro endereço.
+ *
+ * A acção marca como pendente só o que tem `_localMaster` no contrato/filial da
+ * sessão (`utils/reenvioLocais`), chama a fila normal — é ela que monta o
+ * payload, respeita conflito e recuo, e volta a marcar como sincronizado cada
+ * registo aceite — e conta o que sobrou. Se a fila não chegar a tentar nada
+ * (portão fechado, offline, sem sessão na nuvem, importação a correr, tudo em
+ * recuo), desfaz a marcação: um reenvio que não correu não pode deixar 12 mil
+ * ativos pintados de «Pendente Nuvem».
+ */
+export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocais> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) {
+    return {
+      alvos: 0,
+      restantes: 0,
+      devolvidos: 0,
+      erro: 'Sessão sem contrato/filial: entre de novo para reenviar os locais encontrados.'
+    };
+  }
+
+  const sessao: SessaoDeReenvio = {
+    tenantid: String(rawTenant).trim().toUpperCase(),
+    filial: String(rawFilial).trim()
+  };
+
+  // `jaPendentes` guarda quem já ia subir de qualquer forma: o desfazer da
+  // marcação não pode devolver a «sincronizado» uma edição que estava à espera.
+  const alvos = new Set<string>();
+  const jaPendentes = new Set<string>();
+
+  await db.local_assets
+    .filter((linha) => deveReenviarLocal(linha as unknown as LinhaDeReenvio, sessao))
+    .modify((linha) => {
+      const registo = linha as unknown as Record<string, unknown>;
+      const chave = chaveDaLinha(registo as LinhaDeReenvio);
+      alvos.add(chave);
+      if (Number(registo._is_synced) === 0) {
+        jaPendentes.add(chave);
+        return;
+      }
+      // A pendência é da COLUNA nova, não de um toque do operador: `_lastUpdated`
+      // fica como está para o selo não inventar uma idade que ninguém deu.
+      registo._is_synced = 0;
+    });
+
+  if (alvos.size === 0) {
+    return { alvos: 0, restantes: 0, devolvidos: 0 };
+  }
+
+  const resultado = await processDataSyncQueue();
+
+  let devolvidos = 0;
+  if (!cicloTentouEnviar(resultado)) {
+    const devolver = new Set(Array.from(alvos).filter((chave) => !jaPendentes.has(chave)));
+    if (devolver.size > 0) {
+      await db.local_assets
+        .filter((linha) => {
+          const registo = linha as unknown as LinhaDeReenvio;
+          return deveReenviarLocal(registo, sessao) && devolver.has(chaveDaLinha(registo));
+        })
+        .modify((linha) => {
+          (linha as unknown as Record<string, unknown>)._is_synced = 1;
+        });
+      devolvidos = devolver.size;
+    }
+  }
+
+  const restantes = await contarPendentesDoReenvio(alvos);
+
+  return { alvos: alvos.size, restantes, devolvidos, erro: resultado.error };
 };
 
 /**

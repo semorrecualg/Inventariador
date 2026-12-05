@@ -1,0 +1,166 @@
+// ============================================================================
+// reenvioLocaisEncontrados.test.ts — os locais já guardados no aparelho sobem
+// de uma só vez para `assets.local_master`.
+//
+// Depois de a coluna `local_master` existir, os ativos já sincronizados antes
+// dela continuam com `_is_synced = 1` e a fila só envia `_is_synced = 0`: o
+// local encontrado fica no Dexie e a nuvem mostra «---» em tudo.
+//
+// A regra do reenvio vive em `utils/reenvioLocais` (quem entra, quando a
+// marcação é desfeita e o que dizer); `services/syncService` marca, chama a
+// fila normal e conta o que sobrou; `components/SyncManager` liga o botão.
+// ============================================================================
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  chaveDaLinha,
+  cicloTentouEnviar,
+  deveReenviarLocal,
+  feedbackDoReenvioDeLocais,
+  tenantDaLinha,
+  type LinhaDeReenvio,
+  type ResultadoReenvioLocais
+} from '../utils/reenvioLocais';
+
+const srcRoot = join(process.cwd(), 'src');
+const fonte = (rel: string): string => readFileSync(join(srcRoot, rel), 'utf8');
+
+/** Código sem comentários: um comentário pode citar o padrão antigo. */
+const semComentarios = (codigo: string): string =>
+  codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+const SESSAO = { tenantid: 'CICOPAL', filial: '010101' };
+
+const ativo = (extra: Partial<LinhaDeReenvio> = {}): LinhaDeReenvio => ({
+  primarykey: 'AT-1',
+  tenantid: 'CICOPAL',
+  filial: '010101',
+  _localMaster: 'CORREDOR B',
+  _is_synced: 1,
+  ...extra
+});
+
+describe('deveReenviarLocal — quem entra no reenvio', () => {
+  it('entra o ativo do contrato/filial da sessão que tem local encontrado', () => {
+    expect(deveReenviarLocal(ativo(), SESSAO)).toBe(true);
+  });
+
+  it('sem local não há nada a afirmar (não se inventa um local)', () => {
+    expect(deveReenviarLocal(ativo({ _localMaster: undefined }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ _localMaster: '   ' }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ _localMaster: null }), SESSAO)).toBe(false);
+  });
+
+  it('ativo de outro contrato fica de fora; sessão sem contrato não deixa passar ninguém', () => {
+    expect(deveReenviarLocal(ativo({ tenantid: 'OUTRO' }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo(), { tenantid: '', filial: '010101' })).toBe(false);
+  });
+
+  it('aceita as grafias legadas do contrato e da filial que o pull antigo deixou', () => {
+    const legado = { primarykey: 'AT-2', _tenantid: 'cicopal', _unitid: '010101 CICOPAL GO', _localMaster: 'X' };
+    expect(deveReenviarLocal(legado, SESSAO)).toBe(true);
+  });
+
+  it('ativo de outra filial fica de fora', () => {
+    expect(deveReenviarLocal(ativo({ filial: '020202' }), SESSAO)).toBe(false);
+  });
+
+  it('apagado neste aparelho não sobe (a exclusão vence a edição pendente)', () => {
+    expect(deveReenviarLocal(ativo({ _is_deleted: true }), SESSAO)).toBe(false);
+    expect(deveReenviarLocal(ativo({ _is_deleted: 1 }), SESSAO)).toBe(false);
+  });
+
+  it('sem chave não há linha para casar no ON CONFLICT', () => {
+    expect(deveReenviarLocal(ativo({ primarykey: '', id: '' }), SESSAO)).toBe(false);
+  });
+});
+
+describe('chaveDaLinha / tenantDaLinha — as chaves da linha', () => {
+  it('a chave é o `primarykey`, com `id` como recuo', () => {
+    expect(chaveDaLinha({ primarykey: ' AT-9 ' })).toBe('AT-9');
+    expect(chaveDaLinha({ id: 'AT-8' })).toBe('AT-8');
+    expect(chaveDaLinha({ primarykey: 'AT-1', id: 'AT-8' })).toBe('AT-1');
+  });
+
+  it('o contrato aceita `tenantid`, `_tenantid` e `tenantId`', () => {
+    expect(tenantDaLinha({ tenantid: ' cicopal ' })).toBe('CICOPAL');
+    expect(tenantDaLinha({ _tenantid: 'CICOPAL' })).toBe('CICOPAL');
+    expect(tenantDaLinha({ tenantId: 'CICOPAL' })).toBe('CICOPAL');
+    expect(tenantDaLinha(null)).toBe('');
+  });
+});
+
+describe('cicloTentouEnviar — quando a marcação é desfeita', () => {
+  it('sem pedido nenhum ao ciclo, a marcação volta atrás', () => {
+    expect(cicloTentouEnviar({ processedCount: 0, failedCount: 0 })).toBe(false);
+    expect(cicloTentouEnviar({})).toBe(false);
+  });
+
+  it('um envio aceite ou uma recusa por registo contam como tentativa', () => {
+    expect(cicloTentouEnviar({ processedCount: 1, failedCount: 0 })).toBe(true);
+    expect(cicloTentouEnviar({ processedCount: 0, failedCount: 3 })).toBe(true);
+  });
+});
+
+describe('feedbackDoReenvioDeLocais — o que o operador lê', () => {
+  const resultado = (extra: Partial<ResultadoReenvioLocais> = {}): ResultadoReenvioLocais => ({
+    alvos: 10,
+    restantes: 0,
+    devolvidos: 0,
+    ...extra
+  });
+
+  it('tudo subiu: sucesso com o número de ativos', () => {
+    const feedback = feedbackDoReenvioDeLocais(resultado());
+    expect(feedback.type).toBe('success');
+    expect(feedback.message).toContain('10 ativo(s)');
+  });
+
+  it('parte subiu e parte ficou pendente: aviso com os dois números', () => {
+    const feedback = feedbackDoReenvioDeLocais(resultado({ restantes: 4 }));
+    expect(feedback.type).toBe('warning');
+    expect(feedback.message).toContain('6 de 10');
+    expect(feedback.message).toContain('4 continuam pendentes');
+  });
+
+  it('o ciclo não correu: nada subiu e a marcação foi desfeita', () => {
+    const feedback = feedbackDoReenvioDeLocais(
+      resultado({ restantes: 0, devolvidos: 10, erro: 'Sistema blindado (Pronto para Campo).' })
+    );
+    expect(feedback.type).toBe('error');
+    expect(feedback.message).toContain('Sistema blindado');
+    expect(feedback.message).toContain('voltaram a «sincronizado»');
+  });
+
+  it('nenhum ativo com local no aparelho: não se promete envio', () => {
+    const feedback = feedbackDoReenvioDeLocais(resultado({ alvos: 0 }));
+    expect(feedback.type).toBe('warning');
+    expect(feedback.message).toContain('Nenhum ativo');
+  });
+
+  it('nada subiu e nada foi desfeito: os pendentes continuam e o motivo aparece', () => {
+    const feedback = feedbackDoReenvioDeLocais(resultado({ restantes: 10, erro: 'Dispositivo em modo Offline' }));
+    expect(feedback.type).toBe('warning');
+    expect(feedback.message).toContain('10 ativo(s)');
+    expect(feedback.message).toContain('Offline');
+  });
+});
+
+describe('ligação real — serviço e botão usam a mesma regra', () => {
+  it('`syncService` marca, chama a fila normal e conta os pendentes', () => {
+    const codigo = semComentarios(fonte('services/syncService.ts'));
+    expect(codigo).toContain('export const reenviarLocaisEncontrados');
+    expect(codigo).toContain('deveReenviarLocal(');
+    expect(codigo).toContain('processDataSyncQueue()');
+    expect(codigo).toContain('contarPendentesDoReenvio(');
+  });
+
+  it('`SyncManager` liga o botão ao reenvio e ao feedback', () => {
+    const codigo = semComentarios(fonte('components/SyncManager.tsx'));
+    expect(codigo).toContain('reenviarLocaisEncontrados');
+    expect(codigo).toContain('feedbackDoReenvioDeLocais');
+    expect(codigo).toContain('handleReenviarLocais');
+  });
+});
