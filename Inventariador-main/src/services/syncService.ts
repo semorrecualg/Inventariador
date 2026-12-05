@@ -17,10 +17,12 @@ import { assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns } from '../utils/assetAddress';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
+  bloqueadoDoReenvio,
   chaveDaLinha,
   cicloTentouEnviar,
   classificarReenvioLocal,
   deveReenviarLocal,
+  type BloqueadoDoReenvio,
   type LinhaDeReenvio,
   type ResultadoReenvioLocais,
   type ResumoDoReenvio,
@@ -1534,6 +1536,48 @@ export type PreparacaoDoReenvio = {
   jaPendentes: Set<string>;
   /** Linhas a marcar como pendentes (`_is_synced = 0`), já copiadas. */
   paraMarcar: Array<Record<string, unknown>>;
+  /** Quem fica de fora: a chave, o motivo e o que tem gravado (para o campo). */
+  bloqueados: BloqueadoDoReenvio[];
+};
+
+/** O que a lista dos ativos que ficam de fora tem para mostrar. */
+export type ListaDoReenvio = {
+  /** A sessão usada, ou `null` quando não há contrato/filial. */
+  sessao: SessaoDeReenvio | null;
+  /** Quem fica no aparelho: a chave, o motivo e o local gravado. */
+  bloqueados: BloqueadoDoReenvio[];
+  erro?: string;
+};
+
+/**
+ * LISTA os ativos que ficam de fora do reenvio, com o motivo de cada um.
+ *
+ * O feedback do botão dá números («3 sem GPS gravado, 1 sem status
+ * inventariado»); o operador tem de saber *quais* são para os corrigir em
+ * campo. A lista sai da mesma passagem de leitura do
+ * `prepararMarcacaoDoReenvio` (sem escrever nada) e não chama a fila: ver não
+ * é enviar.
+ */
+export const listarBloqueadosDoReenvio = async (): Promise<ListaDoReenvio> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) {
+    return {
+      sessao: null,
+      bloqueados: [],
+      erro: 'Sessão sem contrato/filial: entre de novo para ver os ativos que ficam de fora.'
+    };
+  }
+
+  const sessao: SessaoDeReenvio = {
+    tenantid: String(rawTenant).trim().toUpperCase(),
+    filial: String(rawFilial).trim()
+  };
+
+  const { bloqueados } = await prepararMarcacaoDoReenvio(sessao);
+  return { sessao, bloqueados };
 };
 
 /**
@@ -1555,14 +1599,22 @@ export const prepararMarcacaoDoReenvio = async (
     resumo: { entra: 0, semLocal: 0, semGps: 0, semStatus: 0, outro: 0 },
     alvos: new Set<string>(),
     jaPendentes: new Set<string>(),
-    paraMarcar: []
+    paraMarcar: [],
+    bloqueados: []
   };
 
   await db.local_assets.each((linha) => {
     const registo = linha as unknown as Record<string, unknown>;
     const motivo = classificarReenvioLocal(registo as LinhaDeReenvio, sessao);
     preparacao.resumo[motivo] += 1;
-    if (motivo !== 'entra') return;
+    if (motivo !== 'entra') {
+      // Quem fica de fora é da lista do operador: a chave e o motivo, não
+      // só o número. A cópia é pequena e é feita na mesma passagem.
+      preparacao.bloqueados.push(
+        bloqueadoDoReenvio(registo as LinhaDeReenvio, motivo)
+      );
+      return;
+    }
 
     const chave = chaveDaLinha(registo as LinhaDeReenvio);
     preparacao.alvos.add(chave);
