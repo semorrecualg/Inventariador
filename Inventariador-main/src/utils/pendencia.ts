@@ -45,6 +45,9 @@ export type PendenciaPreservada = {
 const textoUtil = (valor: unknown): string | undefined =>
   typeof valor === 'string' && valor.trim() ? valor : undefined;
 
+/** GRAVAÇÃO LOCAL MARCADA COMO PENDENTE, COM DATA. Bytes públicos do helper de toque. */
+export const marcarPendenteLocal = marcarAlteracaoLocal;
+
 /**
  * MANTÉM A PENDÊNCIA QUE JÁ EXISTIA (não é um toque novo)
  * ============================================================================

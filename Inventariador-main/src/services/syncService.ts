@@ -15,12 +15,15 @@ import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns } from '../utils/assetAddress';
+import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,
   cicloTentouEnviar,
+  classificarReenvioLocal,
   deveReenviarLocal,
   type LinhaDeReenvio,
   type ResultadoReenvioLocais,
+  type ResumoDoReenvio,
   type SessaoDeReenvio
 } from '../utils/reenvioLocais';
 import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
@@ -1521,6 +1524,58 @@ const contarPendentesDoReenvio = async (chaves: ReadonlySet<string>): Promise<nu
   return pendentes;
 };
 
+/** O que uma passagem de leitura deixa pronto para o reenvio escrever. */
+export type PreparacaoDoReenvio = {
+  /** Contagem por motivo, para o feedback do operador. */
+  resumo: ResumoDoReenvio;
+  /** Chaves de quem entra no reenvio. */
+  alvos: Set<string>;
+  /** Quem já ia subir de qualquer forma: o desfazer não lhe toca. */
+  jaPendentes: Set<string>;
+  /** Linhas a marcar como pendentes (`_is_synced = 0`), já copiadas. */
+  paraMarcar: Array<Record<string, unknown>>;
+};
+
+/**
+ * UMA passagem de leitura do reenvio dos locais encontrados.
+ *
+ * Classifica cada linha, conta os motivos e separa as que precisam de ser
+ * marcadas — **sem escrever nada** e sem chamar a fila. A escrita é feita por
+ * quem chama (`reenviarLocaisEncontrados`), de forma explícita: dentro de um
+ * predicado de `filter` uma contagem seria um efeito escondido, e um predicado
+ * que muda estado externo é o tipo de coisa que passa despercebida numa revisão.
+ *
+ * Lê por `each` (não materializa a tabela toda) e copia só as linhas que vão
+ * mudar de estado.
+ */
+export const prepararMarcacaoDoReenvio = async (
+  sessao: SessaoDeReenvio
+): Promise<PreparacaoDoReenvio> => {
+  const preparacao: PreparacaoDoReenvio = {
+    resumo: { entra: 0, semLocal: 0, semGps: 0, semStatus: 0, outro: 0 },
+    alvos: new Set<string>(),
+    jaPendentes: new Set<string>(),
+    paraMarcar: []
+  };
+
+  await db.local_assets.each((linha) => {
+    const registo = linha as unknown as Record<string, unknown>;
+    const motivo = classificarReenvioLocal(registo as LinhaDeReenvio, sessao);
+    preparacao.resumo[motivo] += 1;
+    if (motivo !== 'entra') return;
+
+    const chave = chaveDaLinha(registo as LinhaDeReenvio);
+    preparacao.alvos.add(chave);
+    if (Number(registo._is_synced) === 0) {
+      preparacao.jaPendentes.add(chave);
+      return;
+    }
+    preparacao.paraMarcar.push({ ...registo, ...marcarPendenteLocal() });
+  });
+
+  return preparacao;
+};
+
 /**
  * REENVIO ÚNICO DOS LOCAIS ENCONTRADOS QUE JÁ ESTÃO NO APARELHO
  * ============================================================================
@@ -1555,28 +1610,26 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
     filial: String(rawFilial).trim()
   };
 
-  // `jaPendentes` guarda quem já ia subir de qualquer forma: o desfazer da
-  // marcação não pode devolver a «sincronizado» uma edição que estava à espera.
-  const alvos = new Set<string>();
-  const jaPendentes = new Set<string>();
-
-  await db.local_assets
-    .filter((linha) => deveReenviarLocal(linha as unknown as LinhaDeReenvio, sessao))
-    .modify((linha) => {
-      const registo = linha as unknown as Record<string, unknown>;
-      const chave = chaveDaLinha(registo as LinhaDeReenvio);
-      alvos.add(chave);
-      if (Number(registo._is_synced) === 0) {
-        jaPendentes.add(chave);
-        return;
-      }
-      // A pendência é da COLUNA nova, não de um toque do operador: `_lastUpdated`
-      // fica como está para o selo não inventar uma idade que ninguém deu.
-      registo._is_synced = 0;
-    });
+  // UMA passagem de leitura que classifica, conta e separa; a escrita vem
+  // depois, explícita. Nenhum predicado muda estado fora do Dexie.
+  const { resumo: diagnostico, alvos, jaPendentes, paraMarcar } =
+    await prepararMarcacaoDoReenvio(sessao);
 
   if (alvos.size === 0) {
-    return { alvos: 0, restantes: 0, devolvidos: 0 };
+    return {
+      alvos: 0,
+      restantes: 0,
+      devolvidos: 0,
+      semGps: diagnostico.semGps,
+      semStatus: diagnostico.semStatus
+    };
+  }
+
+  // A pendência é da COLUNA nova, não de um toque do operador: `_lastUpdated`
+  // fica como está para o selo não inventar uma idade que ninguém deu. Só as
+  // linhas que mudam de estado são escritas.
+  if (paraMarcar.length > 0) {
+    await db.local_assets.bulkPut(paraMarcar as never);
   }
 
   const resultado = await processDataSyncQueue();
@@ -1599,7 +1652,14 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
 
   const restantes = await contarPendentesDoReenvio(alvos);
 
-  return { alvos: alvos.size, restantes, devolvidos, erro: resultado.error };
+  return {
+    alvos: alvos.size,
+    restantes,
+    devolvidos,
+    semGps: diagnostico.semGps,
+    semStatus: diagnostico.semStatus,
+    erro: resultado.error
+  };
 };
 
 /**
