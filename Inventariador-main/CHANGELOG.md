@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — reenvio único dos locais encontrados já guardados no aparelho
+
+- `utils/reenvioLocais` passa a ser a regra do reenvio: entra só o ativo do
+  contrato/filial da sessão com `_localMaster` preenchido, vivo neste aparelho
+  e com chave; sem local não há nada a afirmar e não se inventa um. A filial é
+  comparada com a mesma tolerância do envio (`matchUnitKeys`).
+- `services/syncService.reenviarLocaisEncontrados` marca como pendente
+  (`_is_synced = 0`, sem mexer em `_lastUpdated`) só esses ativos, chama a fila
+  normal — que monta o payload com `local_master`, respeita conflito e recuo e
+  volta a marcar como sincronizado cada registo aceite — e conta o que sobrou.
+  Se a fila não chegar a tentar nada (portão fechado, offline, sem sessão na
+  nuvem, importação em curso, tudo em recuo), a marcação é desfeita para não
+  deixar o aparelho inteiro pintado de «Pendente Nuvem».
+- `components/SyncManager` ganha o botão «Reenviar Locais Encontrados», com o
+  resultado em números (subiram, continuam pendentes, voltaram a sincronizado).
+- O reenvio passa a exigir, além do local encontrado, a **posição GPS**
+  (`latitude`/`longitude` numéricos, finitos, não `(0,0)`) e um **status
+  inventariado** reconhecido pelo app (`CONFERIDO`, `ADOTADO`, `RE_ADOTADO`,
+  `ADOTADO EXTERNO`, `NOVO ITEM`, `ETIQUETADO`, e o que `statusDeConferencia`
+  aceita). Sem GPS ou sem status inventariado o ativo fica no aparelho; um
+  ativo de outro contrato/filial, apagado ou sem chave também não entra.
+- Provas: `src/__tests__/reenvioLocaisEncontrados.test.ts`.
+
+## [3.1.2] — 2026-12-05
+
 ### Corrigido — «LOCAL ONDE FOI ENCONTRADO» viaja com o ativo
 
 - `utils/assetAddress` passa a ser a ponte `_localMaster` ↔ `local_master`:
@@ -22,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   o local encontrado é o próprio endereço da base (ou não existe): antes o
   valor caía para `endereco` e a ficha repetia o LOCAL DE ORIGEM como se o
   bem tivesse sido inventariado lá.
+- `scripts/assets-local-encontrado.sql` cria a coluna `local_master` na tabela
+  `assets` (idempotente, sem backfill — o local não se inventa a partir do
+  `endereco`; o valor volta no próximo envio do aparelho que tem a leitura).
+  Sem a coluna, o local encontrado continua a viver só no telemóvel e perde-se
+  ao reinstalar.
 - Provas: `src/__tests__/localEncontradoNaNuvem.test.ts`.
 
 ### Corrigido — o scanner não confirma ativo de outra campanha
@@ -2220,7 +2250,9 @@ botão intruso feito à mão antes do PR.
   identifica o artefacto.
 - O APK continua a sair **só** do workflow oficial `android-build.yml` (em
   `main`), que é o único que recebe `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`
-  e `VITE_ADMIN_EMAIL` e o único que regista o módulo térmico nativo.
+  e `VITE_ADMIN_EMAIL` e o único que regista o módulo térmico nativo. O
+  workflow de teste `tmp/apk-build` foi apagado: gerava um APK em modo INTERNAL
+  (offline) porque o `vite build` corria sem as credenciais da nuvem.
 - O certificado de assinatura mantém-se (`keystore/debug.keystore` do
   repositório, SHA-256 `62:57:77:94:34:90:68:75:25:78:33:2F:ED:E8:F4:D2:70:
   63:80:68:DB:85:8F:B2:BC:CF:64:25:98:1D:75:16`), por isso a instalação é
