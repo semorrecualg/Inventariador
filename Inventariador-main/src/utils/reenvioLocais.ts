@@ -163,6 +163,31 @@ export const deveReenviarLocal = (
 ): boolean => classificarReenvioLocal(linha, sessao) === 'entra';
 
 /**
+ * Um ativo que fica de fora do reenvio, tal como o operador o vê no aparelho:
+ * a chave, o motivo da recusa e o que está gravado na linha (o «local onde
+ * foi encontrado» e o status). É o que se vai corrigir em campo — o feedback
+ * do botão só dá números, e um número não se vai buscar ao ativo.
+ */
+export type BloqueadoDoReenvio = {
+  chave: string;
+  motivo: Exclude<MotivoDoReenvio, 'entra'>;
+  /** «local onde foi encontrado» já gravado (vazio quando não há). */
+  localMaster: string;
+  /** Status gravado na linha, cru — o operador reconhece-o. */
+  status: string;
+};
+
+export const bloqueadoDoReenvio = (
+  linha: LinhaDeReenvio | null | undefined,
+  motivo: Exclude<MotivoDoReenvio, 'entra'>
+): BloqueadoDoReenvio => ({
+  chave: chaveDaLinha(linha),
+  motivo,
+  localMaster: String(linha?._localMaster ?? '').trim(),
+  status: String(linha?.status ?? '').trim()
+});
+
+/**
  * Conta os motivos de uma lista de linhas (o resumo do diagnóstico).
  *
  * Puro e sem base de dados: quem tiver as linhas conta-as aqui, e o resumo não

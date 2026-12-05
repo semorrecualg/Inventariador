@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — lista dos ativos que ficam de fora do reenvio
+
+- `utils/reenvioLocais` ganha `BloqueadoDoReenvio` e `bloqueadoDoReenvio`: a
+  chave, o motivo, o «local onde foi encontrado» gravado e o status, para o
+  operador corrigir o ativo em campo em vez de só ler um número.
+- `services/syncService.prepararMarcacaoDoReenvio` passa a devolver
+  `bloqueados` na mesma passagem de leitura (não escreve nem chama a fila), e
+  `listarBloqueadosDoReenvio` lê essa lista para o ecrã, sem tocar no disco.
+- `components/SyncManager` ganha «Ver ativos que ficam de fora»: mostra cada
+  ativo preso com o motivo («Sem GPS gravado», «Sem status inventariado»), o
+  local gravado e o status, e diz «Nada preso» quando não há nenhum.
+- Provas: `src/__tests__/reenvioListaBloqueados.test.ts`.
+
 ### Adicionado — diagnóstico dos locais que não sobem por falta de GPS ou status
 
 - `utils/reenvioLocais` ganha `classificarReenvioLocal` (o motivo de cada

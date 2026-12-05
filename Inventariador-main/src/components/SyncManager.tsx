@@ -16,10 +16,18 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, listarBloqueadosDoReenvio } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
-import { feedbackDoReenvioDeLocais } from '../utils/reenvioLocais';
+import { feedbackDoReenvioDeLocais, type BloqueadoDoReenvio } from '../utils/reenvioLocais';
 import Modal from './Modal';
+
+/** O motivo da recusa, na linguagem do campo (não o nome do código). */
+const ROTULOS_DO_BLOQUEIO: Record<BloqueadoDoReenvio['motivo'], string> = {
+  semGps: 'Sem GPS gravado',
+  semStatus: 'Sem status inventariado',
+  semLocal: 'Sem local encontrado',
+  outro: 'De outro contrato/filial, apagado ou sem chave'
+};
 
 interface SyncManagerProps {
   onBack: () => void;
@@ -41,6 +49,9 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
+  const [isLendoBloqueados, setIsLendoBloqueados] = useState(false);
+  const [bloqueados, setBloqueados] = useState<BloqueadoDoReenvio[]>([]);
+  const [leituraDosBloqueadosFeita, setLeituraDosBloqueadosFeita] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
 
   useEffect(() => {
@@ -121,6 +132,37 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsReenviandoLocais(false);
+    }
+  };
+
+  /**
+   * Lê quem fica de fora do reenvio: a chave, o motivo e o «local onde foi
+   * encontrado» gravado. O feedback do reenvio dá números; esta lista diz
+   * *quais* ativos o operador tem de corrigir em campo.
+   */
+  const handleListarBloqueados = async () => {
+    if (isLendoBloqueados) return;
+    setIsLendoBloqueados(true);
+    try {
+      const lista = await listarBloqueadosDoReenvio();
+      setBloqueados(lista.bloqueados);
+      setLeituraDosBloqueadosFeita(true);
+      if (lista.erro) {
+        setFeedback({
+          type: 'warning',
+          title: 'Sessão sem contrato/filial',
+          message: lista.erro
+        });
+      }
+    } catch (error) {
+      console.error('Erro ao listar os ativos que ficam de fora:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha ao ler os ativos presos',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      setIsLendoBloqueados(false);
     }
   };
 
@@ -249,6 +291,48 @@ const SyncManager: React.FC<SyncManagerProps> = ({
             Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
           </p>
         </div>
+      </div>
+
+      {/* Ativos que ficam de fora do reenvio */}
+      <div className="px-4 pb-4 bg-surface border-b border-border space-y-2">
+        <button
+          onClick={handleListarBloqueados}
+          disabled={isLendoBloqueados || isSyncing}
+          className="w-full py-3 bg-bg-main border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-30"
+        >
+          {isLendoBloqueados ? <Loader2 size={14} className="animate-spin" /> : <AlertCircle size={14} />}
+          <span>Ver ativos que ficam de fora</span>
+        </button>
+        {!leituraDosBloqueadosFeita ? (
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Mostra os ativos com local encontrado que não sobem, com o motivo e o local gravado.
+          </p>
+        ) : bloqueados.length === 0 ? (
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Nada preso: todos os locais encontrados deste contrato/filial têm GPS e status inventariado.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-64 overflow-y-auto no-scrollbar">
+            {bloqueados.map((bloqueado) => (
+              <div
+                key={`${bloqueado.chave}-${bloqueado.motivo}`}
+                className="bg-bg-main border border-border rounded-xl p-3 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold text-ink uppercase tracking-tight">
+                    {bloqueado.chave || '—'}
+                  </span>
+                  <span className="text-[8px] font-bold text-rose-600 uppercase tracking-widest text-right">
+                    {ROTULOS_DO_BLOQUEIO[bloqueado.motivo]}
+                  </span>
+                </div>
+                <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+                  Local onde foi encontrado: {bloqueado.localMaster || '—'} · Status: {bloqueado.status || '—'}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Queue List */}
