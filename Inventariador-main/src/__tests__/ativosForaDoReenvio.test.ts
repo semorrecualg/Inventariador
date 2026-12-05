@@ -159,4 +159,18 @@ describe('ligação real — serviço, ecrã e Base Local', () => {
       's === AppScreen.SYNC_MANAGER && databaseMode === DatabaseMode.INTERNAL'
     );
   });
+
+  it('o Gestor de Base tem a porta visível para o Gestor de Sincronização', () => {
+    // A topologia do PAINEL DE CONTROLE está congelada e o cartão flutuante
+    // só aparece com algo por enviar: sem esta porta o painel não se alcançava
+    // em Base Local.
+    const gestor = semComentarios(fonte('screens/DatabaseManagerScreen.tsx'));
+    expect(gestor).toContain('onOpenSyncManager');
+    expect(gestor).toContain('ABRIR O GESTOR DE SINCRONIZAÇÃO');
+
+    const app = semComentarios(fonte('App.tsx'));
+    expect(app).toContain(
+      'onOpenSyncManager={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}'
+    );
+  });
 });

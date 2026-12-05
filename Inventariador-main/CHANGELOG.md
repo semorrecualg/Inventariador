@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chave, o motivo em português e o `_localMaster` de cada ativo.
 - `App.tsx` deixa de bloquear `SYNC_MANAGER` em Base Local (`INTERNAL`): o
   ecrã abre também no modo offline, onde o painel é o que tem dados para ler.
+- `screens/DatabaseManagerScreen` ganha o botão «ABRIR O GESTOR DE
+  SINCRONIZAÇÃO» no cartão «Fila de Envio»: é a porta visível em Base Local
+  (a topologia do PAINEL DE CONTROLE está congelada e o cartão flutuante só
+  aparece com algo por enviar), ligado pelo `App` ao mesmo ecrã do `Detalhes`.
 - Provas: `src/__tests__/ativosForaDoReenvio.test.ts`.
 
 ### Adicionado — diagnóstico dos locais que não sobem por falta de GPS ou status

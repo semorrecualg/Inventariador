@@ -8391,6 +8391,7 @@ useEffect(() => {
           <Route path="/db-manager" element={<DatabaseManagerScreen
             onBack={popScreen}
             onLocalBaseLoaded={handleLocalBaseLoaded}
+            onOpenSyncManager={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
           />} />
           <Route path="/dashboard" element={<Dashboard
             assets={filteredAssetsByUnit}
