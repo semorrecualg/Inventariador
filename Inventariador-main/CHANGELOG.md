@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.2] — 2026-12-05
+
 ### Corrigido — «LOCAL ONDE FOI ENCONTRADO» viaja com o ativo
 
 - `utils/assetAddress` passa a ser a ponte `_localMaster` ↔ `local_master`:
