@@ -35,7 +35,13 @@ import {
   discardConfirmationMeasure,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
-import { InventorySearchMode, ScanFeedbackMode, ScannerMode, type Asset, type User } from '../types';
+import {
+  InventorySearchMode,
+  ScanFeedbackMode,
+  ScannerMode,
+  type Asset,
+  type User,
+} from '../types';
 
 diag.begin = beginConfirmationMeasure;
 diag.commit = commitConfirmationMeasure;
@@ -428,5 +434,53 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(screen.queryByText('Item já Cadastrado')).toBeNull();
     const registros = (await db.ativos.toArray()).filter(a => a.etiqueta === 'DEXBLANK');
     expect(registros).toHaveLength(1);
+  });
+
+  it('não confirma à cegas quando 2+ ativos pendentes têm a mesma etiqueta no scanner, e prepara o lote em memoria', async () => {
+    const ativoA = {
+      ...baseAsset,
+      id: 'AT-LOTE-A',
+      primarykey: 'AT-LOTE-A',
+      etiqueta: 'LOTE001',
+      descricaodoativo: 'CADEIRA LOTE A',
+      _conferido: 0,
+      status: 'EM USO'
+    } as unknown as Asset;
+    const ativoB = {
+      ...baseAsset,
+      id: 'AT-LOTE-B',
+      primarykey: 'AT-LOTE-B',
+      etiqueta: 'LOTE001',
+      descricaodoativo: 'CADEIRA LOTE B',
+      _conferido: 0,
+      status: 'EM USO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([ativoA as never, ativoB as never]);
+
+    const { onUpdateAsset } = renderInventory();
+
+    // Abre o scanner: o mock captura o `onScan` real do Inventory.
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    // Lote com 2+ pendentes da mesma plaqueta: handleScan abre o modal de lote e
+    // aborts a confirmação à cegas — nada gravado, sem toque no callback.
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+
+    // Modal é portal; a prova do não-gravado fica no callback + readback do Dexie.
+    // Após a leitura, só o primeiro ativo continua lá:
+    const lidoA = await localDb.assets.scanAsset('LOTE001', 'F1');
+    expect(lidoA).not.toBeNull();
+    expect(String(lidoA!.primarykey)).toBe('AT-LOTE-A');
+    expect(Number(lidoA!._conferido)).toBe(0);
+    expect(String(lidoA!.status || '').toUpperCase()).toBe('EM USO');
+    expect(String(lidoA!.etiqueta || '').toUpperCase()).toBe('LOTE001');
+
+    // O segundo ativo ainda existe no Dexie sem ter sido gravado:
+    const emDexieB = await db.ativos.where('[tenantid+primarykey]').equals(['T1', 'AT-LOTE-B']).first();
+    expect(emDexieB).not.toBeUndefined();
+    expect(Number(emDexieB!._conferido)).toBe(0);
+    expect(String(emDexieB!.status || '').toUpperCase()).toBe('EM USO');
+    expect(String(emDexieB!.etiqueta || '').toUpperCase()).toBe('LOTE001');
   });
 });
