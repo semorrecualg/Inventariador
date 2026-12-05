@@ -77,3 +77,29 @@ export const rotuloDePara = (a: AssetDeParaFields, conferido: boolean): string =
   if (!conferido) return 'PENDENTE';
   return mesmoEnderecoAuditado(a) ? 'SEM ALTERAÇÃO' : 'COM ALTERAÇÃO';
 };
+
+/**
+ * PONTE `_localMaster` ↔ `local_master` (a coluna da nuvem)
+ * ============================================================================
+ * O local onde o ativo foi encontrado é a única prova do «de → para»: sem ele
+ * a ficha mostra «LOCAL ONDE FOI ENCONTRADO» vazio e o bloco de adoção só
+ * sabia repetir o endereço da base. A coluna vivia apenas no aparelho — o
+ * pull/restauro devolvia o ativo sem ela, e a ficha dizia «---».
+ *
+ * Sem local devolve `{}` e não `{ local_master: null }`: no
+ * `ON CONFLICT DO UPDATE` a coluna ausente do payload fica como está, por
+ * isso um ativo conferido sem local não apaga o que outro aparelho gravou
+ * (a mesma regra do GPS em `utils/assetGps`).
+ */
+export const assetLocalColumns = (asset: unknown): { local_master?: string } => {
+  if (!asset || typeof asset !== 'object') return {};
+  const row = asset as Record<string, unknown>;
+  const local = String(row._localMaster ?? '').trim();
+  return local ? { local_master: local } : {};
+};
+
+/** O caminho inverso: `local_master` da nuvem → `_localMaster` do app. */
+export const localMasterDaNuvem = (row: Record<string, unknown>): { _localMaster?: string } => {
+  const local = String(row.local_master ?? '').trim();
+  return local ? { _localMaster: local } : {};
+};
