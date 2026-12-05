@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «LOCAL ONDE FOI ENCONTRADO» viaja com o ativo
+
+- `utils/assetAddress` passa a ser a ponte `_localMaster` ↔ `local_master`:
+  `assetLocalColumns` sobe o local encontrado no upsert (§ sem local devolve
+  `{}`, e a coluna ausente do payload não apaga a da nuvem) e
+  `localMasterDaNuvem` devolve-o à ficha no pull.
+- `services/syncService` e `services/supabaseService` chamam a ponte no payload
+  e em `mapCloudAssetRow`; sem ela o local do «de → para» ficava só no
+  aparelho e reinstalar/sincronizar abria o ativo com o campo vazio — o
+  «LOCAL ONDE FOI ENCONTRADO» mostrava «---» em tudo o que já tinha sido
+  inventariado noutro endereço.
+- `components/AssetDetail` deixa de mostrar «Novo Local (Inventariado)» quando
+  o local encontrado é o próprio endereço da base (ou não existe): antes o
+  valor caía para `endereco` e a ficha repetia o LOCAL DE ORIGEM como se o
+  bem tivesse sido inventariado lá.
+- Provas: `src/__tests__/localEncontradoNaNuvem.test.ts`.
+
 ### Corrigido — o scanner não confirma ativo de outra campanha
 
 - `components/Inventory`: antes de confirmar, o scanner compara o

@@ -14,6 +14,7 @@ import { UPSERT_TIMEOUT_MS, withUpsertTimeout, isSyncTimeoutError } from './sync
 import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
+import { assetLocalColumns } from '../utils/assetAddress';
 import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
 import { normalizeFlag } from '../utils/normalize';
 import { resolverConflitoDeSubida } from '../utils/conflitoSubida';
@@ -955,6 +956,9 @@ const _syncService = {
             // a coordenada que o operador acabou de capturar. Sem leitura local
             // as colunas ficam fora do payload e não apagam a da nuvem.
             ...assetGpsColumns(record),
+            // LOCAL ONDE FOI ENCONTRADO: sobe como `local_master` — a coluna
+            // ausente do payload não apaga a da nuvem (regra do GPS acima).
+            ...assetLocalColumns(record),
             currentCampaignId: record.currentCampaignId !== undefined && record.currentCampaignId !== null ? String(record.currentCampaignId).trim() : null,
             // CONFERÊNCIA (quem e quando): sem estas três colunas o ativo subia,
             // mas a nuvem nunca sabia que ele tinha sido conferido no aparelho.

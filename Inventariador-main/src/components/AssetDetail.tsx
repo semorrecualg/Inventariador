@@ -902,7 +902,15 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                       </div>
                     )}
 
-                    {(isAdopted || conferido) && (
+                    {/* «NOVO LOCAL» SÓ EXISTE QUANDO O LOCAL ENCONTRADO É OUTRO
+                        Antes o valor caía para `endereco` e a ficha repetia o
+                        LOCAL DE ORIGEM (BASE) como se o auditor tivesse
+                        inventariado lá — item inventariado noutro endereço
+                        aparecia com o endereço da base nos dois campos. Sem
+                        local encontrado não há «novo local» a mostrar. */}
+                    {(isAdopted || conferido) &&
+                      !!String(workingAsset._localMaster ?? '').trim() &&
+                      !mesmoEnderecoAuditado(workingAsset) && (
                       <div className="flex items-start">
                         <div className="w-8 h-8 rounded-xl bg-blue-500 text-white flex items-center justify-center mr-3 shrink-0 shadow-lg shadow-blue-500/20">
                           <MapPin size={14} />
@@ -910,7 +918,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                         <div className="flex-1 min-w-0">
                           <p className="text-[8px] font-bold text-blue-500 uppercase tracking-widest mb-0.5">Novo Local (Inventariado)</p>
                           <p className="text-xs font-black text-blue-900 uppercase leading-snug break-words">
-                            {workingAsset._localMaster || workingAsset.endereco}
+                            {String(workingAsset._localMaster || '').trim()}
                           </p>
                         </div>
                       </div>
