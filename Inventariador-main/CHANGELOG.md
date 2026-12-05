@@ -2203,9 +2203,7 @@ botão intruso feito à mão antes do PR.
   identifica o artefacto.
 - O APK continua a sair **só** do workflow oficial `android-build.yml` (em
   `main`), que é o único que recebe `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`
-  e `VITE_ADMIN_EMAIL` e o único que regista o módulo térmico nativo. O
-  workflow de teste `tmp/apk-build` foi apagado: gerava um APK em modo INTERNAL
-  (offline) porque o `vite build` corria sem as credenciais da nuvem.
+  e `VITE_ADMIN_EMAIL` e o único que regista o módulo térmico nativo.
 - O certificado de assinatura mantém-se (`keystore/debug.keystore` do
   repositório, SHA-256 `62:57:77:94:34:90:68:75:25:78:33:2F:ED:E8:F4:D2:70:
   63:80:68:DB:85:8F:B2:BC:CF:64:25:98:1D:75:16`), por isso a instalação é
