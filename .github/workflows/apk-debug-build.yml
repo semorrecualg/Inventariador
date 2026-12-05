@@ -1,9 +1,7 @@
 # Novo workflow: Build Android APK (debug)
 #
-# Este workflow é experimental — serve só para gerar um APK de teste
-# no contexto do ramo tmp/apk-build, sem misturar com o workflow
-# oficial android-build.yml nem com o PR #303.
-#
+# Experimental — serve só para gerar um APK de teste no ramo tmp/apk-build,
+# sem misturar com o workflow oficial android-build.yml nem com o PR #303.
 # Não é intencionado para main nem para uso em produção.
 name: Build Android APK (debug — tmp/apk-build)
 
@@ -44,10 +42,9 @@ jobs:
           distribution: 'zulu'
           java-version: '21'
 
-      # O Android SDK já vem no runner ubuntu-latest (ANDROID_SDK_ROOT aponta
-      # para ele). A action android-sdk/setup-android-sdk não existe — usá-la
-      # derrubava o job no "Set up job" (Unable to resolve action, repository
-      # not found). Se faltar alguma plataforma, instala-se aqui por sdkmanager.
+      # O SDK do Android já vem no runner (ANDROID_SDK_ROOT). Não há action
+      # android-sdk/setup-android-sdk — usá-la derrubava o job («Unable to
+      # resolve action, repository not found»). Aqui só se garante a plataforma.
       - name: Garantir Android SDK (platform 34 + build-tools)
         run: |
           set -euo pipefail
@@ -68,6 +65,10 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
+      # Sem heredocs: o conteúdo indentado dentro do bloco `run: |` deixa o
+      # terminador fora da coluna 0 e o shell falha com «unexpected end of
+      # file» (foi o erro do run 47474283900). Só printf/echo, indentação
+      # uniforme.
       - name: Sync Capacitor Android e gerar APK debug
         run: |
           set -euo pipefail
@@ -76,7 +77,6 @@ jobs:
           VERSION_CODE=$(echo "$APP_VERSION" | awk -F. '{ printf "%d%02d%02d", $1, $2, $3 }' | sed 's/^0*//')
           echo "Versão detectada: $APP_VERSION (versionCode: $VERSION_CODE)"
 
-          # Cria a pasta nativa apenas se não existir.
           if [ ! -d "android" ]; then
             echo "A pasta android/ não existe — corre cap add android."
             npx cap add android
@@ -84,79 +84,15 @@ jobs:
             echo "android/ já existe — sincroniza apenas."
           fi
 
-          # Atualiza wrapper do Gradle para 8.11.1 (compatível com Java 21).
-          sed -i 's|distributionUrl=.*gradle-[0-9.]*-.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.11.1-bin.zip|' android/gradle/wrapper/gradle-wrapper.properties
+          sed -i 's|distributionUrl=.*gradle-[0-9.]*-.*|distributionUrl=https\://services.gradle.org/distributions/gradle-8.11.1-bin.zip|' android/gradle/wrapper/gradle-wrapper.properties
 
-          # Sincroniza os ativos web com o Android.
           npx cap sync android
 
-          # Edita o build.gradle para injetar versão e namespace.
           sed -i "s/versionCode 1/versionCode ${VERSION_CODE}/g" android/app/build.gradle
           sed -i "s/versionName \"1.0\"/versionName \"${APP_VERSION}\"/g" android/app/build.gradle
           sed -i 's/io.ionic.starter/com.gbr.kardek/g' android/app/build.gradle
           sed -i 's/com.example.app/com.gbr.kardek/g' android/app/build.gradle
 
-          # Cria gradle.properties se não existir ou se precisar de ajustes.
-          if [ ! -f android/gradle.properties ]; then
-            cat > android/gradle.properties << 'GRADLE_EOF'
-            org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8
-            org.gradle.parallel=true
-            org.gradle.caching=true
-            android.useAndroidX=true
-            android.enableJetifier=true
-            GRADLE_EOF
-          fi
-
-          # Gera o manifesto com as permissões necessárias.
-          mkdir -p android/app/src/main
-          cat > android/app/src/main/AndroidManifest.xml << 'MANIFEST_EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.CAMERA" />
-              <uses-permission android:name="android.permission.VIBRATE" />
-              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-              <application
-                  android:allowBackup="true"
-                  android:icon="@mipmap/ic_launcher"
-                  android:label="GBR KARDEK"
-                  android:roundIcon="@mipmap/ic_launcher_round"
-                  android:supportsRtl="true"
-                  android:theme="@style/AppTheme"
-                  android:requestLegacyExternalStorage="true"
-                  android:usesCleartextTraffic="true">
-                  <activity
-                      android:name="com.gbr.kardek.MainActivity"
-                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-                      android:exported="true"
-                      android:label="GBR KARDEK"
-                      android:theme="@style/AppTheme.NoActionBarLaunch"
-                      android:launchMode="singleTop">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          MANIFEST_EOF
-
-          # Injeta a ponte térmica nativa (se este projeto a usar).
-          if [ -f android-overlay/MainActivity.java ]; then
-            MAIN="$(find android/app/src/main/java -name MainActivity.java | head -1)"
-            if [ -n "$MAIN" ]; then
-              PKG="$(sed -n 's/^package \(.*\);/\\1/p' "$MAIN" | head -1)"
-              echo "Injeta thermal module em $MAIN (package $PKG)"
-              cp android-overlay/MainActivity.java "$MAIN"
-              sed -i "s/^package .*;/package $PKG;/" "$MAIN"
-            fi
-          fi
-
-          # Assinatura debug com keystore do repositório (se existir).
           mkdir -p "$HOME/.android"
           if [ -s keystore/debug.keystore ]; then
             cp keystore/debug.keystore "$HOME/.android/debug.keystore"
@@ -175,16 +111,6 @@ jobs:
             -Pandroid.injected.signing.key.alias=androiddebugkey \
             -Pandroid.injected.signing.key.password=android
 
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -s "$APK_PATH" ]; then
-            echo "::error::APK não foi gerado."
-            exit 1
-          fi
-
-          NEW_NAME="gbr-kardek-v${APP_VERSION}-$(date +'%Y%m%d').apk"
-          cp "$APK_PATH" "app/build/outputs/apk/debug/${NEW_NAME}"
-          echo "APK gerado: ${NEW_NAME}"
-
       - name: Renomear APK com versão
         id: apk
         run: |
@@ -199,7 +125,7 @@ jobs:
           NEW_NAME="gbr-kardek-v${VERSION}-${DATE}.apk"
           cp "$APK_PATH" "android/app/build/outputs/apk/debug/${NEW_NAME}"
           echo "name=${NEW_NAME}" >> "$GITHUB_OUTPUT"
-          echo "✅ APK gerado: ${NEW_NAME}"
+          echo "APK gerado: ${NEW_NAME}"
 
       - name: Verificar APK
         run: |
@@ -211,22 +137,16 @@ jobs:
           fi
           unzip -t "$APK" > /dev/null
           echo "APK verificado (unzip -t): $APK"
-
           sha256sum "$APK" | tee "${APK}.sha256"
-          APK_SHA256="$(cut -d' ' -f1 "${APK}.sha256")"
           SIZE="$(stat -c %s "$APK")"
-
-          {
-            echo "### APK Android (debug — tmp/apk-build)"
-            echo ""
-            echo "| Campo | Valor |"
-            echo "|---|---|"
-            echo "| Ficheiro | \`$(basename "$APK")\` |"
-            echo "| Tamanho | ${SIZE} bytes |"
-            echo "| SHA-256 do APK | \`${APK_SHA256}\` |"
-            echo ""
-            echo "> Este build é experimental e não deve ser usado em produção."
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' \
+            "### APK Android (debug — tmp/apk-build)" \
+            "" \
+            "| Campo | Valor |" \
+            "|---|---|" \
+            "| Ficheiro | \`$(basename "$APK")\` |" \
+            "| Tamanho | ${SIZE} bytes |" \
+            "| SHA-256 do APK | \`$(cut -d' ' -f1 "${APK}.sha256")\` |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publicar artefacto
         uses: actions/upload-artifact@v4
