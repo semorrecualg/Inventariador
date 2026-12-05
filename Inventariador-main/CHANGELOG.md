@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O feedback do reenvio diz os números dos bloqueados («3 sem GPS gravado e 1
   sem status inventariado»), para o operador saber o que tem de corrigir no
   campo em vez de só «continuam pendentes».
+- A validação do GPS do reenvio passa a ser a do resto do app
+  (`gpsCore.isValidCoordinate`): além de numérico, finito e diferente de
+  `(0,0)`, rejeita coordenadas fora das faixas (latitude > 90 ou < -90,
+  longitude > 180 ou < -180), que antes entravam e só eram recusadas no
+  payload. Os extremos (90/180) continuam aceites.
 - Provas: `src/__tests__/reenvioLocaisEncontrados.test.ts` (+13).
 
 ### Adicionado — reenvio único dos locais encontrados já guardados no aparelho

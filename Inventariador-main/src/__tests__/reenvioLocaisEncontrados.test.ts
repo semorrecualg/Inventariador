@@ -211,17 +211,39 @@ describe('classificarReenvioLocal — porque é que o ativo fica de fora', () =>
       classificarReenvioLocal(ativo({ latitude: undefined, longitude: undefined }), SESSAO)
     ).toBe('semGps');
     expect(classificarReenvioLocal(ativo({ latitude: 0, longitude: 0 }), SESSAO)).toBe('semGps');
-    expect(classificarReenvioLocal(ativo({ latitude: Number.NaN, longitude: -8.5 }), SESSAO)).toBe(
-      'semGps'
-    );
+    expect(
+      classificarReenvioLocal(ativo({ latitude: Number.NaN, longitude: -8.5 }), SESSAO)
+    ).toBe('semGps');
     expect(classificarReenvioLocal(ativo({ latitude: null, longitude: null }), SESSAO)).toBe(
       'semGps'
     );
-    // Fora de faixa (91°) passa na regra do reenvio, que só exige números
-    // finitos e não (0,0): quem valida a faixa é `gpsCore.isValidCoordinate`.
+    expect(classificarReenvioLocal(ativo({ latitude: '', longitude: '' }), SESSAO)).toBe('semGps');
+  });
+
+  it('fora de faixa é «semGps»: a validação é a mesma do resto do app', () => {
     expect(classificarReenvioLocal(ativo({ latitude: 91, longitude: -8.5 }), SESSAO)).toBe(
+      'semGps'
+    );
+    expect(classificarReenvioLocal(ativo({ latitude: -91, longitude: -8.5 }), SESSAO)).toBe(
+      'semGps'
+    );
+    expect(classificarReenvioLocal(ativo({ latitude: -8.5, longitude: 181 }), SESSAO)).toBe(
+      'semGps'
+    );
+    expect(classificarReenvioLocal(ativo({ latitude: -8.5, longitude: -181 }), SESSAO)).toBe(
+      'semGps'
+    );
+    // Os extremos das faixas ainda são posições reais (não são ruído):
+    expect(classificarReenvioLocal(ativo({ latitude: 90, longitude: 180 }), SESSAO)).toBe('entra');
+    expect(classificarReenvioLocal(ativo({ latitude: -90, longitude: -180 }), SESSAO)).toBe(
       'entra'
     );
+  });
+
+  it('a regra usa `isValidCoordinate`, a mesma do resto do app', () => {
+    const codigo = semComentarios(fonte('utils/reenvioLocais.ts'));
+    expect(codigo).toContain("from './gpsCore'");
+    expect(codigo).toContain('isValidCoordinate(linha.latitude, linha.longitude)');
   });
 
   it('com local e GPS mas sem status inventariado é «semStatus»', () => {

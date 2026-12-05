@@ -20,6 +20,7 @@
 import { normalizeFlag } from './normalize';
 import { matchUnitKeys } from './schema';
 import { statusDeConferencia } from './conferencia';
+import { isValidCoordinate } from './gpsCore';
 import type { FeedbackEnvioManual } from './resultadoEnvioManual';
 
 // Valores de TagInventario que são prova de inventário/conferência.
@@ -127,10 +128,10 @@ export const classificarReenvioLocal = (
     return 'outro';
   }
 
-  // Posição GPS gravada: latitude/longitude numéricos, finitos, não (0,0).
-  const lat = Number(linha.latitude);
-  const lng = Number(linha.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+  // Posição GPS gravada: a mesma regra do resto do app
+  // (`isValidCoordinate`), que rejeita não numérico, NaN, infinito, fora das
+  // faixas de latitude/longitude e o par (0,0).
+  if (!isValidCoordinate(linha.latitude, linha.longitude)) {
     return 'semGps';
   }
 
