@@ -10,13 +10,15 @@ import {
   Clock, 
   Image as ImageIcon,
   Loader2,
+  MapPin,
   Wifi,
   WifiOff
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
+import { feedbackDoReenvioDeLocais } from '../utils/reenvioLocais';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -38,6 +40,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
 
   useEffect(() => {
@@ -93,6 +96,31 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  /**
+   * Sobe de uma vez o «local onde foi encontrado» que já está neste aparelho.
+   * Os ativos sincronizados antes da coluna `local_master` existir nunca
+   * voltariam a subir sozinhos, porque a fila só leva `_is_synced = 0`.
+   */
+  const handleReenviarLocais = async () => {
+    if (!isOnline || isSyncing || isReenviandoLocais) return;
+    setIsReenviandoLocais(true);
+    try {
+      const resultado = await reenviarLocaisEncontrados();
+      await loadItems();
+      setFeedback(feedbackDoReenvioDeLocais(resultado));
+      if (onSyncSuccess) onSyncSuccess();
+    } catch (error) {
+      console.error('Erro ao reenviar os locais encontrados:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha no reenvio dos locais',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      setIsReenviandoLocais(false);
     }
   };
 
@@ -206,6 +234,20 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           >
             <Trash2 size={20} />
           </button>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            onClick={handleReenviarLocais}
+            disabled={!isOnline || isSyncing || isReenviandoLocais}
+            className="w-full py-3 bg-surface border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-30"
+          >
+            {isReenviandoLocais ? <Loader2 size={14} className="animate-spin" /> : <MapPin size={14} />}
+            <span>Reenviar Locais Encontrados</span>
+          </button>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
+          </p>
         </div>
       </div>
 
