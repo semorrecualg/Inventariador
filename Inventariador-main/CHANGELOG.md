@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — «Ativos que ficam de fora» no Gestor de Sincronização
+
+- `utils/reenvioLocais` ganha `listarForaDoReenvio` (chave + motivo +
+  `_localMaster` de cada linha fora do reenvio), `ORDEM_DOS_MOTIVOS_FORA`,
+  `ROTULO_DO_MOTIVO_FORA` e `LIMITE_ATIVOS_FORA`.
+- `services/syncService.listarAtivosForaDoReenvio` lê o `local_assets` só para
+  leitura (não marca, não apaga, não chama a fila) e classifica cada linha com
+  `classificarReenvioLocal`, devolvendo a contagem por motivo e os primeiros
+  por corrigir.
+- `components/SyncManager` ganha o painel «Ver ativos que ficam de fora», com a
+  chave, o motivo em português e o `_localMaster` de cada ativo.
+- `App.tsx` deixa de bloquear `SYNC_MANAGER` em Base Local (`INTERNAL`): o
+  ecrã abre também no modo offline, onde o painel é o que tem dados para ler.
+- Provas: `src/__tests__/ativosForaDoReenvio.test.ts`.
+
 ### Adicionado — diagnóstico dos locais que não sobem por falta de GPS ou status
 
 - `utils/reenvioLocais` ganha `classificarReenvioLocal` (o motivo de cada

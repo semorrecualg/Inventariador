@@ -16,9 +16,15 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, listarAtivosForaDoReenvio } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
-import { feedbackDoReenvioDeLocais } from '../utils/reenvioLocais';
+import {
+  feedbackDoReenvioDeLocais,
+  ORDEM_DOS_MOTIVOS_FORA,
+  ROTULO_DO_MOTIVO_FORA,
+  type AtivoForaDoReenvio,
+  type ResumoDoReenvio
+} from '../utils/reenvioLocais';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -42,6 +48,12 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
+  const [painelForaAberto, setPainelForaAberto] = useState(false);
+  const [foraDoReenvio, setForaDoReenvio] = useState<AtivoForaDoReenvio[]>([]);
+  const [resumoFora, setResumoFora] = useState<ResumoDoReenvio | null>(null);
+  const [totalFora, setTotalFora] = useState(0);
+  const [carregandoFora, setCarregandoFora] = useState(false);
+  const [erroFora, setErroFora] = useState<string | null>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -86,6 +98,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       const restantes = await getUnsyncedAssetsCount();
       setUnsyncedAssets(restantes);
       setFeedback(feedbackDoEnvioManual(resultado, restantes));
+      if (painelForaAberto) void carregarFora();
       if (onSyncSuccess) onSyncSuccess();
     } catch (error) {
       console.error('Erro ao processar sincronização:', error);
@@ -100,6 +113,42 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   };
 
   /**
+   * Lê a base do aparelho e separa quem fica de fora do reenvio.
+   *
+   * Só leitura: nada é marcado, apagado ou enviado. Funciona em Base Local
+   * (`INTERNAL`), porque lê o Dexie e não precisa de nuvem — é no aparelho que
+   * estão os ativos com o local encontrado.
+   */
+  const carregarFora = async () => {
+    setCarregandoFora(true);
+    setErroFora(null);
+    try {
+      const lista = await listarAtivosForaDoReenvio();
+      setForaDoReenvio(lista.linhas);
+      setResumoFora(lista.resumo);
+      setTotalFora(lista.totalFora);
+      setErroFora(lista.erro ?? null);
+    } catch (error) {
+      console.error('Erro ao listar os ativos que ficam de fora:', error);
+      setForaDoReenvio([]);
+      setResumoFora(null);
+      setTotalFora(0);
+      setErroFora(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCarregandoFora(false);
+    }
+  };
+
+  const handleVerFora = async () => {
+    if (painelForaAberto) {
+      setPainelForaAberto(false);
+      return;
+    }
+    setPainelForaAberto(true);
+    await carregarFora();
+  };
+
+  /**
    * Sobe de uma vez o «local onde foi encontrado» que já está neste aparelho.
    * Os ativos sincronizados antes da coluna `local_master` existir nunca
    * voltariam a subir sozinhos, porque a fila só leva `_is_synced = 0`.
@@ -111,6 +160,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       const resultado = await reenviarLocaisEncontrados();
       await loadItems();
       setFeedback(feedbackDoReenvioDeLocais(resultado));
+      if (painelForaAberto) void carregarFora();
       if (onSyncSuccess) onSyncSuccess();
     } catch (error) {
       console.error('Erro ao reenviar os locais encontrados:', error);
@@ -248,6 +298,89 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
             Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
           </p>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            id="sync-ver-fora-btn"
+            type="button"
+            onClick={handleVerFora}
+            aria-expanded={painelForaAberto}
+            className="w-full py-3 bg-bg-main border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all"
+          >
+            <AlertCircle size={14} />
+            <span>Ver ativos que ficam de fora</span>
+          </button>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Lê a base deste aparelho (funciona em Base Local) e mostra a chave e o motivo de cada ativo que o reenvio não leva.
+          </p>
+
+          {painelForaAberto && (
+            <div id="sync-ativos-fora" className="bg-bg-main border border-border rounded-2xl p-3 space-y-3">
+              {carregandoFora ? (
+                <div className="flex items-center justify-center gap-2 py-4 text-ink-muted">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span className="text-[9px] font-bold uppercase tracking-widest">Lendo a base do aparelho…</span>
+                </div>
+              ) : (
+                <>
+                  {erroFora && (
+                    <p className="p-2 bg-amber-50 border border-amber-100 rounded-lg text-[8px] font-bold text-amber-900 uppercase tracking-widest leading-relaxed">
+                      {erroFora}
+                    </p>
+                  )}
+                  {resumoFora && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ORDEM_DOS_MOTIVOS_FORA.map((motivo) => (
+                        <span
+                          key={motivo}
+                          className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest"
+                        >
+                          {ROTULO_DO_MOTIVO_FORA[motivo]}: {resumoFora[motivo] ?? 0}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {foraDoReenvio.length === 0 ? (
+                    <p className="py-2 text-center text-[9px] font-bold text-emerald-700 uppercase tracking-widest">
+                      Nenhum ativo fica de fora com a sessão atual.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                        {totalFora > foraDoReenvio.length
+                          ? `Mostrando ${foraDoReenvio.length} de ${totalFora} ativos fora do reenvio.`
+                          : `${foraDoReenvio.length} ativo(s) fora do reenvio.`}
+                      </p>
+                      <div className="space-y-2 max-h-72 overflow-y-auto no-scrollbar">
+                        {foraDoReenvio.map((item, indice) => (
+                          <div
+                            key={`${item.chave}-${item.motivo}-${indice}`}
+                            className="bg-surface border border-border rounded-xl p-2.5 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="break-all text-[9px] font-bold text-ink uppercase tracking-tight">
+                                {item.chave || '(sem chave)'}
+                              </span>
+                              <span className="shrink-0 px-1.5 py-0.5 bg-amber-50 border border-amber-100 rounded text-[7px] font-bold text-amber-800 uppercase tracking-widest">
+                                {item.motivo}
+                              </span>
+                            </div>
+                            <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                              {ROTULO_DO_MOTIVO_FORA[item.motivo]}
+                            </p>
+                            <p className="break-all text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                              Local encontrado: {item.localMaster || '---'}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

@@ -162,6 +162,80 @@ export const deveReenviarLocal = (
   sessao: SessaoDeReenvio
 ): boolean => classificarReenvioLocal(linha, sessao) === 'entra';
 
+/** Um ativo que fica de fora do reenvio, com o que o operador precisa de ver. */
+export type AtivoForaDoReenvio = {
+  /** Chave canónica da linha (vazia quando a linha não tem chave). */
+  chave: string;
+  motivo: Exclude<MotivoDoReenvio, 'entra'>;
+  /** «Local onde foi encontrado» gravado no aparelho (vazio = «---»). */
+  localMaster: string;
+  /** Status gravado, como está na base do aparelho. */
+  status: string;
+};
+
+/** Quantos ativos fora do reenvio a lista mostra de cada vez. */
+export const LIMITE_ATIVOS_FORA = 200;
+
+/** Porque um ativo ficou de fora, pela ordem em que se corrige. */
+export const ORDEM_DOS_MOTIVOS_FORA: Array<Exclude<MotivoDoReenvio, 'entra'>> = [
+  'semLocal',
+  'semGps',
+  'semStatus',
+  'outro'
+];
+
+/** O motivo em português, para a lista e para as contagens. */
+export const ROTULO_DO_MOTIVO_FORA: Record<
+  Exclude<MotivoDoReenvio, 'entra'>,
+  string
+> = {
+  semLocal: 'Sem local encontrado',
+  semGps: 'Sem GPS gravado',
+  semStatus: 'Sem status inventariado',
+  outro: 'Outro contrato/filial, apagado ou sem chave'
+};
+
+const ordemDoMotivo = (motivo: Exclude<MotivoDoReenvio, 'entra'>): number =>
+  ORDEM_DOS_MOTIVOS_FORA.indexOf(motivo);
+
+/**
+ * Os ativos que o reenvio NÃO leva, com a chave e o motivo de cada um.
+ *
+ * Classifica cada linha com `classificarReenvioLocal` — a mesma regra do
+ * reenvio, para a lista não dizer uma coisa e o botão fazer outra — e ordena
+ * pela ordem em que o operador corrige: semLocal, semGps, semStatus, outro.
+ * Puro: lê as linhas que recebe e não toca na base. `limite` corta a lista
+ * depois de ordenada (o ecrã não desenha milhares de linhas); sem limite a
+ * lista vem inteira.
+ */
+export const listarForaDoReenvio = (
+  linhas: Iterable<LinhaDeReenvio | null | undefined>,
+  sessao: SessaoDeReenvio,
+  limite?: number
+): AtivoForaDoReenvio[] => {
+  const fora: AtivoForaDoReenvio[] = [];
+
+  for (const linha of linhas) {
+    const motivo = classificarReenvioLocal(linha, sessao);
+    if (motivo === 'entra') continue;
+    const registo = (linha ?? {}) as Record<string, unknown>;
+    fora.push({
+      chave: chaveDaLinha(linha),
+      motivo,
+      localMaster: String(registo._localMaster ?? '').trim(),
+      status: String(registo.status ?? '').trim()
+    });
+  }
+
+  fora.sort((a, b) => {
+    const porMotivo = ordemDoMotivo(a.motivo) - ordemDoMotivo(b.motivo);
+    if (porMotivo !== 0) return porMotivo;
+    return a.chave.localeCompare(b.chave);
+  });
+
+  return typeof limite === 'number' ? fora.slice(0, Math.max(0, limite)) : fora;
+};
+
 /**
  * Conta os motivos de uma lista de linhas (o resumo do diagnóstico).
  *

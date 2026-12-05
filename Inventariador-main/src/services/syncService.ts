@@ -21,6 +21,9 @@ import {
   cicloTentouEnviar,
   classificarReenvioLocal,
   deveReenviarLocal,
+  listarForaDoReenvio,
+  LIMITE_ATIVOS_FORA,
+  type AtivoForaDoReenvio,
   type LinhaDeReenvio,
   type ResultadoReenvioLocais,
   type ResumoDoReenvio,
@@ -1534,6 +1537,89 @@ export type PreparacaoDoReenvio = {
   jaPendentes: Set<string>;
   /** Linhas a marcar como pendentes (`_is_synced = 0`), já copiadas. */
   paraMarcar: Array<Record<string, unknown>>;
+};
+
+/** O painel «Ativos que ficam de fora»: o que ler e o que dizer. */
+export type ListaForaDoReenvio = {
+  /** Contrato/filial da sessão (null sem sessão: não há o que classificar). */
+  sessao: SessaoDeReenvio | null;
+  /** Os primeiros por corrigir (chave + motivo + `_localMaster`). */
+  linhas: AtivoForaDoReenvio[];
+  /** Quantos ficam de fora ao todo (pode ser mais do que `linhas`). */
+  totalFora: number;
+  /** Contagem por motivo, incluindo os que entram. */
+  resumo: ResumoDoReenvio;
+  erro?: string;
+};
+
+/**
+ * LÊ O `local_assets` E DEVOLVE QUEM FICA DE FORA DO REENVIO
+ * ============================================================================
+ * O reenvio diz «3 sem GPS gravado e 1 sem status inventariado», mas não diz
+ * QUAIS. Sem a chave o operador não sabe que ativo corrigir no campo.
+ *
+ * É só leitura: não marca, não apaga e não chama a fila — abrir o painel não
+ * pode mexer em estado nenhum. A classificação é a do reenvio
+ * (`classificarReenvioLocal`), por isso a lista e o botão concordam.
+ * Funciona em Base Local (`INTERNAL`): lê o Dexie, não precisa de nuvem.
+ */
+export const listarAtivosForaDoReenvio = async (): Promise<ListaForaDoReenvio> => {
+  const resumoVazio: ResumoDoReenvio = {
+    entra: 0,
+    semLocal: 0,
+    semGps: 0,
+    semStatus: 0,
+    outro: 0
+  };
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) {
+    return {
+      sessao: null,
+      linhas: [],
+      totalFora: 0,
+      resumo: resumoVazio,
+      erro: 'Sessão sem contrato/filial: entre de novo para ver o que fica de fora.'
+    };
+  }
+
+  const sessao: SessaoDeReenvio = {
+    tenantid: String(rawTenant).trim().toUpperCase(),
+    filial: String(rawFilial).trim()
+  };
+
+  const linhas: LinhaDeReenvio[] = [];
+  await db.local_assets.each((linha) => {
+    const registo = linha as unknown as Record<string, unknown>;
+    // Só o que a classificação lê: não se copiam fotos nem o registo inteiro.
+    linhas.push({
+      primarykey: registo.primarykey,
+      id: registo.id,
+      _localMaster: registo._localMaster,
+      _is_deleted: registo._is_deleted,
+      tenantId: registo.tenantId,
+      _tenantid: registo._tenantid,
+      tenantid: registo.tenantid,
+      filial: registo.filial,
+      _unitid: registo._unitid,
+      latitude: registo.latitude,
+      longitude: registo.longitude,
+      status: registo.status
+    });
+  });
+
+  const fora = listarForaDoReenvio(linhas, sessao);
+  const resumo: ResumoDoReenvio = { ...resumoVazio, entra: linhas.length - fora.length };
+  for (const item of fora) resumo[item.motivo] += 1;
+
+  return {
+    sessao,
+    linhas: fora.slice(0, LIMITE_ATIVOS_FORA),
+    totalFora: fora.length,
+    resumo
+  };
 };
 
 /**

@@ -790,16 +790,9 @@ useEffect(() => {
   });
 
   const pushScreen = useCallback(async (s: AppScreen, params?: NavigationParams) => {
-    if (s === AppScreen.SYNC_MANAGER && databaseMode === DatabaseMode.INTERNAL) {
-      setModalConfig({
-        isOpen: true,
-        title: 'Recurso Indisponível',
-        message: 'A gestão de sincronização não está disponível no modo INTERNO (Mobile Puro), pois este modo opera exclusivamente com dados locais.',
-        type: 'info'
-      });
-      return;
-    }
-
+    // SYNC_MANAGER abre também em Base Local (INTERNAL): o painel «Ativos
+    // que ficam de fora» lê o Dexie e é exactamente aí que está o trabalho.
+    // As acções de nuvem do ecrã continuam a exigir a Base Oficial.
     setScreenParams(params || null);
 
     // Ajuste de Navegação Failsafe para persistir o unitId/unitName no SYSTEM_CONTEXT se fornecido

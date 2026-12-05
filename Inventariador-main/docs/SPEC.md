@@ -142,8 +142,9 @@ Duas fontes de verdade que devem andar juntas:
 
 1. **Estado interno:** `history: AppScreen[]` + `screen` (useState em `App.tsx`);
    `pushScreen(s, params?)` é o roteador canônico (persiste em
-   `localStorage['gbr_kardek_history']`) e aplica guardas (bloqueio de `SYNC_MANAGER`
-   em modo INTERNAL, barreira canônica de unidade, reset de histórico em LOGIN/MAIN_MENU).
+   `localStorage['gbr_kardek_history']`) e aplica guardas (barreira canônica de
+   unidade, reset de histórico em LOGIN/MAIN_MENU). `SYNC_MANAGER` abre em modo
+   INTERNAL para o painel «Ativos que ficam de fora», que só lê o Dexie.
 2. **URL:** HashRouter com rotas explícitas (`/login`, `/menu`) e catch-all `*` que
    renderiza o shell baseado em `screen`. `screenToPath` (`router/routes.tsx`) mapeia
    `AppScreen → URL`; um efeito em `App.tsx` sincroniza `window.location.hash`.
