@@ -18,9 +18,11 @@ import { assetLocalColumns } from '../utils/assetAddress';
 import {
   chaveDaLinha,
   cicloTentouEnviar,
+  classificarReenvioLocal,
   deveReenviarLocal,
   type LinhaDeReenvio,
   type ResultadoReenvioLocais,
+  type ResumoDoReenvio,
   type SessaoDeReenvio
 } from '../utils/reenvioLocais';
 import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
@@ -1555,13 +1557,28 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
     filial: String(rawFilial).trim()
   };
 
+  // UMA só passagem: o predicado do `filter` vê todas as linhas, por isso é
+  // ele que conta os motivos, e a marcação corre só nas que entram. Antes o
+  // diagnóstico varria a tabela outra vez só para dar estes mesmos números.
+  const diagnostico: ResumoDoReenvio = {
+    entra: 0,
+    semLocal: 0,
+    semGps: 0,
+    semStatus: 0,
+    outro: 0
+  };
+
   // `jaPendentes` guarda quem já ia subir de qualquer forma: o desfazer da
   // marcação não pode devolver a «sincronizado» uma edição que estava à espera.
   const alvos = new Set<string>();
   const jaPendentes = new Set<string>();
 
   await db.local_assets
-    .filter((linha) => deveReenviarLocal(linha as unknown as LinhaDeReenvio, sessao))
+    .filter((linha) => {
+      const motivo = classificarReenvioLocal(linha as unknown as LinhaDeReenvio, sessao);
+      diagnostico[motivo] += 1;
+      return motivo === 'entra';
+    })
     .modify((linha) => {
       const registo = linha as unknown as Record<string, unknown>;
       const chave = chaveDaLinha(registo as LinhaDeReenvio);
@@ -1576,7 +1593,13 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
     });
 
   if (alvos.size === 0) {
-    return { alvos: 0, restantes: 0, devolvidos: 0 };
+    return {
+      alvos: 0,
+      restantes: 0,
+      devolvidos: 0,
+      semGps: diagnostico.semGps,
+      semStatus: diagnostico.semStatus
+    };
   }
 
   const resultado = await processDataSyncQueue();
@@ -1599,7 +1622,14 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
 
   const restantes = await contarPendentesDoReenvio(alvos);
 
-  return { alvos: alvos.size, restantes, devolvidos, erro: resultado.error };
+  return {
+    alvos: alvos.size,
+    restantes,
+    devolvidos,
+    semGps: diagnostico.semGps,
+    semStatus: diagnostico.semStatus,
+    erro: resultado.error
+  };
 };
 
 /**

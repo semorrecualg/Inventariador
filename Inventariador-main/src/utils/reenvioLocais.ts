@@ -20,6 +20,7 @@
 import { normalizeFlag } from './normalize';
 import { matchUnitKeys } from './schema';
 import { statusDeConferencia } from './conferencia';
+import { isValidCoordinate } from './gpsCore';
 import type { FeedbackEnvioManual } from './resultadoEnvioManual';
 
 // Valores de TagInventario que são prova de inventário/conferência.
@@ -61,6 +62,10 @@ export type ResultadoReenvioLocais = {
   restantes: number;
   /** Quantos voltaram a «sincronizado» porque o ciclo não chegou a correr. */
   devolvidos: number;
+  /** Com local encontrado, mas sem posição GPS gravada (lido só, não alterado). */
+  semGps?: number;
+  /** Com local encontrado e GPS, mas sem status inventariado reconhecido. */
+  semStatus?: number;
   erro?: string;
 };
 
@@ -81,6 +86,67 @@ export const chaveDaLinha = (linha: LinhaDeReenvio | null | undefined): string =
 };
 
 /**
+ * Porque é que a linha entra (ou não) no reenvio dos locais encontrados.
+ *
+ * A ordem das recusas é a ordem em que o operador as pode corrigir:
+ * 1. `semLocal` — não há local a afirmar (não se inventa um);
+ * 2. `outro` — apagado neste aparelho, de outro contrato/filial, sem chave ou
+ *    sessão sem contrato: o envio não é para este ativo, e nenhum toque o muda;
+ * 3. `semGps` — falta a posição gravada, que se vai buscar ao campo;
+ * 4. `semStatus` — o status não é de inventário: a conferência não ficou feita;
+ * 5. `entra` — local, GPS e status inventariado, tudo afirmado.
+ *
+ * Um ativo sem GPS e sem status conta como `semGps`: é a posição que falta
+ * primeiro, e só uma recusa por linha evita contar o mesmo ativo duas vezes.
+ */
+export type MotivoDoReenvio =
+  | 'entra'
+  | 'semLocal'
+  | 'semGps'
+  | 'semStatus'
+  | 'outro';
+
+/** Contagem por motivo — o resumo que o diagnóstico e o feedback mostram. */
+export type ResumoDoReenvio = Record<MotivoDoReenvio, number>;
+
+export const classificarReenvioLocal = (
+  linha: LinhaDeReenvio | null | undefined,
+  sessao: SessaoDeReenvio
+): MotivoDoReenvio => {
+  if (!linha || typeof linha !== 'object') return 'semLocal';
+  if (!String(linha._localMaster ?? '').trim()) return 'semLocal';
+  if (normalizeFlag(linha._is_deleted)) return 'outro';
+  if (!chaveDaLinha(linha)) return 'outro';
+
+  const tenant = String(sessao?.tenantid ?? '').trim().toUpperCase();
+  if (!tenant || tenantDaLinha(linha) !== tenant) return 'outro';
+
+  if (!matchUnitKeys(
+    String(linha.filial ?? linha._unitid ?? ''),
+    String(sessao?.filial ?? '').trim()
+  )) {
+    return 'outro';
+  }
+
+  // Posição GPS gravada: a mesma regra do resto do app
+  // (`isValidCoordinate`), que rejeita não numérico, NaN, infinito, fora das
+  // faixas de latitude/longitude e o par (0,0).
+  if (!isValidCoordinate(linha.latitude, linha.longitude)) {
+    return 'semGps';
+  }
+
+  // Status inventariado reconhecido pelo app.
+  const status = String(linha.status ?? '').trim().toUpperCase();
+  const inventariado =
+    STATUS_INVENTARIADO.includes(status) || statusDeConferencia(status);
+  if (!inventariado) {
+    return 'semStatus';
+  }
+
+  return 'entra';
+};
+
+/**
  * A linha entra no reenvio dos locais encontrados?
  *
  * Entra só quem já tem o local afirmado (`_localMaster`) E a posição GPS
@@ -94,38 +160,26 @@ export const chaveDaLinha = (linha: LinhaDeReenvio | null | undefined): string =
 export const deveReenviarLocal = (
   linha: LinhaDeReenvio | null | undefined,
   sessao: SessaoDeReenvio
-): boolean => {
-  if (!linha || typeof linha !== 'object') return false;
-  if (!String(linha._localMaster ?? '').trim()) return false;
-  if (normalizeFlag(linha._is_deleted)) return false;
-  if (!chaveDaLinha(linha)) return false;
+): boolean => classificarReenvioLocal(linha, sessao) === 'entra';
 
-  const tenant = String(sessao?.tenantid ?? '').trim().toUpperCase();
-  if (!tenant || tenantDaLinha(linha) !== tenant) return false;
-
-  if (!matchUnitKeys(
-    String(linha.filial ?? linha._unitid ?? ''),
-    String(sessao?.filial ?? '').trim()
-  )) {
-    return false;
-  }
-
-  // Posição GPS gravada: latitude/longitude numéricos, finitos, não (0,0).
-  const lat = Number(linha.latitude);
-  const lng = Number(linha.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
-    return false;
-  }
-
-  // Status inventariado reconhecido pelo app.
-  const status = String(linha.status ?? '').trim().toUpperCase();
-  const inventariado =
-    STATUS_INVENTARIADO.includes(status) || statusDeConferencia(status);
-  if (!inventariado) {
-    return false;
-  }
-
-  return true;
+/**
+ * Conta os motivos de uma lista de linhas (o resumo do diagnóstico).
+ *
+ * Puro e sem base de dados: quem tiver as linhas conta-as aqui, e o resumo não
+ * depende do Dexie para ser provado.
+ */
+export const contarMotivosDoReenvio = (
+  motivos: Iterable<MotivoDoReenvio>
+): ResumoDoReenvio => {
+  const resumo: ResumoDoReenvio = {
+    entra: 0,
+    semLocal: 0,
+    semGps: 0,
+    semStatus: 0,
+    outro: 0
+  };
+  for (const motivo of motivos) resumo[motivo] += 1;
+  return resumo;
 };
 
 /**
@@ -147,12 +201,24 @@ export const feedbackDoReenvioDeLocais = (
   const { alvos, restantes, devolvidos, erro } = resultado;
   const subidos = Math.max(0, alvos - restantes - devolvidos);
 
+  // Os bloqueados são a razão que o operador consegue corrigir hoje: sem GPS o
+  // ativo tem de voltar ao campo; sem status, a conferência não ficou feita.
+  // Sem estes números o botão só diria «ficou pendente».
+  const semGps = Math.max(0, Math.trunc(Number(resultado.semGps ?? 0) || 0));
+  const semStatus = Math.max(0, Math.trunc(Number(resultado.semStatus ?? 0) || 0));
+  const bloqueados = semGps + semStatus;
+  const detalhe =
+    bloqueados > 0
+      ? ` Ficam no aparelho ${bloqueados} ativo(s) com local encontrado: ${semGps} sem GPS gravado e ${semStatus} sem status inventariado.`
+      : '';
+
   if (alvos === 0) {
     return {
       type: 'warning',
       title: 'Nada a reenviar',
       message:
-        'Nenhum ativo deste contrato/filial tem «local onde foi encontrado» guardado neste aparelho.'
+        'Nenhum ativo deste contrato/filial tem «local onde foi encontrado» com local, GPS e status inventariado prontos para subir.' +
+        detalhe
     };
   }
 
@@ -160,7 +226,7 @@ export const feedbackDoReenvioDeLocais = (
     return {
       type: 'warning',
       title: 'Reenvio parcial',
-      message: `${subidos} de ${alvos} ativo(s) com local encontrado subiram para a Base Oficial; ${restantes} continuam pendentes neste aparelho (o ciclo volta a tentar).${erro ? ` Motivo: ${erro}` : ''}`
+      message: `${subidos} de ${alvos} ativo(s) com local encontrado subiram para a Base Oficial; ${restantes} continuam pendentes neste aparelho (o ciclo volta a tentar).${erro ? ` Motivo: ${erro}` : ''}${detalhe}`
     };
   }
 
@@ -168,7 +234,7 @@ export const feedbackDoReenvioDeLocais = (
     return {
       type: 'success',
       title: 'Locais enviados',
-      message: `${subidos} ativo(s) com local encontrado subiram para a Base Oficial. Nada ficou pendente por causa deste reenvio.`
+      message: `${subidos} ativo(s) com local encontrado subiram para a Base Oficial. Nada ficou pendente por causa deste reenvio.${detalhe}`
     };
   }
 
@@ -176,13 +242,13 @@ export const feedbackDoReenvioDeLocais = (
     return {
       type: 'error',
       title: 'Nada foi enviado',
-      message: `${erro || 'O envio não chegou a correr.'} Os ${devolvidos} ativo(s) marcados por esta acção voltaram a «sincronizado»: nada subiu e nada ficou pendente.`
+      message: `${erro || 'O envio não chegou a correr.'} Os ${devolvidos} ativo(s) marcados por esta acção voltaram a «sincronizado»: nada subiu e nada ficou pendente.${detalhe}`
     };
   }
 
   return {
     type: 'warning',
     title: 'Nada foi enviado',
-    message: `${restantes} ativo(s) com local encontrado continuam pendentes neste aparelho.${erro ? ` Motivo: ${erro}` : ''}`
+    message: `${restantes} ativo(s) com local encontrado continuam pendentes neste aparelho.${erro ? ` Motivo: ${erro}` : ''}${detalhe}`
   };
 };
