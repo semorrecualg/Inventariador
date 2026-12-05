@@ -17,7 +17,7 @@ import Scanner from './Scanner';
 import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
-import { effectiveAssetAddress } from '../utils/assetAddress';
+import { effectiveAssetAddress, pickAssetAddress, rotuloDePara } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
@@ -1686,10 +1686,21 @@ const Inventory: React.FC<InventoryProps> = ({
                         <p className="text-[10px] font-bold text-ink-muted mt-2 uppercase leading-tight line-clamp-2">{duplicateAsset.descricaodoativo}</p>
                         <div className="mt-3 pt-3 border-t border-accent/10 flex items-center justify-between">
                           <span className="text-[8px] font-black text-ink-muted uppercase tracking-widest">Local do Registro:</span>
-                          <span className={`text-[9px] font-black uppercase ${isSameLocation ? 'text-success' : 'text-warning'}`}>
-                            {duplicateAsset._localMaster || duplicateAsset.endereco}
+                          <span className={isSameLocation ? 'text-[9px] font-black uppercase text-success' : 'text-[9px] font-black uppercase text-warning'}>
+                            {pickAssetAddress(duplicateAsset) || 'SEM LOCAL'}
                           </span>
                         </div>
+                                                {!isSameLocation && (
+                          <div className="mt-3 pt-3 border-t border-accent/10 flex flex-col gap-1.5">
+                            <span className="text-[8px] font-black text-ink-muted uppercase tracking-widest">De / Para (Inventário)</span>
+                            <span className="text-[9px] font-black uppercase">
+                              {duplicateAsset.endereco || '—'} → {selectedLocation || '—'}
+                            </span>
+                            <span className="text-[8px] font-bold uppercase text-ink-muted">
+                              Rótulo: {rotuloDePara(duplicateAsset, isAlreadyChecked) || 'PENDENTE'}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className={`${isSameLocation ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} p-4 rounded-2xl border`}>
@@ -2120,8 +2131,8 @@ const Inventory: React.FC<InventoryProps> = ({
         {/* Progresso da localidade */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted">Conferidos</span>
-            <span className="text-[9px] font-black uppercase tracking-widest text-ink">
+            <span className="text-[9px] font-black uppercase tracking-widest text-[#64748B]">Conferidos</span>
+            <span className="text-[9px] font-black uppercase tracking-widest text-[#1E293B]">
               {locationStats.checked} / {locationStats.total} · {locationProgress}%
             </span>
           </div>
@@ -2155,7 +2166,7 @@ const Inventory: React.FC<InventoryProps> = ({
           {/* CONSULTA POR ETIQUETA — na mesma linha dos ícones */}
           <div className="relative flex-1 min-w-0">
             <div className="absolute inset-y-0 left-2.5 flex items-center pointer-events-none">
-              <Search size={14} className="text-ink-muted" />
+              <Search size={14} className="text-[#94A3B8]" />
             </div>
             <input
               ref={searchInputRef}
@@ -2165,7 +2176,7 @@ const Inventory: React.FC<InventoryProps> = ({
               disabled={isPersistingScan}
               onChange={(e) => setDisplayValue(e.target.value.toUpperCase())}
               value={displayValue}
-              className="w-full bg-bg-main border border-border pl-8 pr-9 py-2.5 font-mono text-[13px] font-bold rounded-xl text-ink outline-none focus:border-accent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-[#F8FAFC] border border-[#F1F5F9] pl-8 pr-9 py-2.5 font-mono text-[13px] font-bold rounded-xl text-[#1E293B] outline-none focus:border-accent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               placeholder={isPersistingScan ? "GRAVANDO..." : "ETIQUETA"}
               aria-label="Consultar por etiqueta"
             />
@@ -2173,7 +2184,7 @@ const Inventory: React.FC<InventoryProps> = ({
               {displayValue && (
                 <button
                   onClick={() => { setDisplayValue(''); setCommittedSearch(''); }}
-                  className="p-1.5 text-ink-muted hover:bg-surface rounded-lg transition-all"
+                  className="p-1.5 text-[#64748B] hover:bg-surface rounded-lg transition-all"
                   title="Limpar consulta"
                 >
                   <X size={16} />
@@ -2239,19 +2250,19 @@ const Inventory: React.FC<InventoryProps> = ({
       </div>
 
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
-        <div className="bg-surface px-6 py-3 border-b border-border shrink-0">
+        <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">
           <div className="space-y-3">
             {/* Segmented Control */}
             <div className="flex bg-accent-soft/50 p-1 rounded-xl border border-border">
               <button 
                 onClick={() => { setActiveFilter('pending'); setCommittedSearch(''); setDisplayValue(''); }} 
-                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-surface text-accent shadow-sm' : 'text-ink-muted'}`}
+                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-surface text-accent shadow-sm' : 'text-[#64748B]'}`}
               >
                 Ativos
               </button>
               <button 
                 onClick={() => { setActiveFilter('checked'); setCommittedSearch(''); setDisplayValue(''); }} 
-                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-surface text-accent shadow-sm' : 'text-ink-muted'}`}
+                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-surface text-accent shadow-sm' : 'text-[#64748B]'}`}
               >
                 Conferidos
               </button>
@@ -2346,8 +2357,8 @@ const Inventory: React.FC<InventoryProps> = ({
       {!isBatchMode ? (
         <div className="bg-surface border-t border-border px-4 py-3 flex items-center gap-3 shrink-0">
           <div className="flex-1 min-w-0">
-            <p className="text-[8px] font-black uppercase tracking-widest text-ink-muted">Conferidos no local</p>
-            <p className="text-sm font-black text-ink leading-tight">
+            <p className="text-[8px] font-black uppercase tracking-widest text-[#64748B]">Conferidos no local</p>
+            <p className="text-sm font-black text-[#1E293B] leading-tight">
               {locationStats.checked}
               <span className="text-slate-400"> / {locationStats.total}</span>
               <span className="ml-2 text-[10px] font-black text-accent">{locationProgress}%</span>
@@ -2356,7 +2367,7 @@ const Inventory: React.FC<InventoryProps> = ({
           <button
             type="button"
             onClick={onOpenSignature}
-            className="px-5 py-3 rounded-xl bg-accent text-accent-ink font-black uppercase text-[10px] tracking-widest active:scale-[0.98] transition-all flex items-center gap-2"
+            className="px-5 py-3 rounded-xl bg-slate-900 text-white font-black uppercase text-[10px] tracking-widest active:scale-[0.98] transition-all flex items-center gap-2"
           >
             <CheckCircle2 size={14} />
             Finalizar lote
