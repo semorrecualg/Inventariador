@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   o local encontrado é o próprio endereço da base (ou não existe): antes o
   valor caía para `endereco` e a ficha repetia o LOCAL DE ORIGEM como se o
   bem tivesse sido inventariado lá.
+- `scripts/assets-local-encontrado.sql` cria a coluna `local_master` na tabela
+  `assets` (idempotente, sem backfill — o local não se inventa a partir do
+  `endereco`; o valor volta no próximo envio do aparelho que tem a leitura).
+  Sem a coluna, o local encontrado continua a viver só no telemóvel e perde-se
+  ao reinstalar.
 - Provas: `src/__tests__/localEncontradoNaNuvem.test.ts`.
 
 ### Corrigido — o scanner não confirma ativo de outra campanha
