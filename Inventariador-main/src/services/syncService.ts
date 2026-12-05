@@ -1475,6 +1475,38 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
   };
 };
 
+export const getUnsyncedAssetsCount = async (): Promise<number> => {
+   try {
+     const user = getUserFromLocalStorage();
+     const rawTenant = user ? resolveTenantId(user) : null;
+     const rawFilial = readActiveFilial();
+     
+     const unsynced = await db.local_assets.where('_is_synced').equals(0).toArray();
+     
+     if (user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial)) {
+       const tenantidClean = String(rawTenant).trim().toUpperCase();
+       const filialClean = String(rawFilial).trim().toUpperCase();
+       const filtered = unsynced.filter(record => {
+         const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
+         const isFilialMatch = String(record.filial || record._unitid || '').trim().toUpperCase() === filialClean;
+         return isTenantMatch && isFilialMatch;
+       });
+       return filtered.length;
+     }
+     
+     return unsynced.length;
+   } catch (e) {
+     logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
+     try {
+       const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
+       const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
+       return unsynced.length;
+     } catch {
+       return 0;
+     }
+   }
+};
+
 /** Quantos dos ativos deste reenvio continuam pendentes depois do ciclo. */
 const contarPendentesDoReenvio = async (chaves: ReadonlySet<string>): Promise<number> => {
   if (chaves.size === 0) return 0;
@@ -1568,38 +1600,6 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
   const restantes = await contarPendentesDoReenvio(alvos);
 
   return { alvos: alvos.size, restantes, devolvidos, erro: resultado.error };
-};
-
-export const getUnsyncedAssetsCount = async (): Promise<number> => {
-   try {
-     const user = getUserFromLocalStorage();
-     const rawTenant = user ? resolveTenantId(user) : null;
-     const rawFilial = readActiveFilial();
-     
-     const unsynced = await db.local_assets.where('_is_synced').equals(0).toArray();
-     
-     if (user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial)) {
-       const tenantidClean = String(rawTenant).trim().toUpperCase();
-       const filialClean = String(rawFilial).trim().toUpperCase();
-       const filtered = unsynced.filter(record => {
-         const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-         const isFilialMatch = String(record.filial || record._unitid || '').trim().toUpperCase() === filialClean;
-         return isTenantMatch && isFilialMatch;
-       });
-       return filtered.length;
-     }
-     
-     return unsynced.length;
-   } catch (e) {
-     logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
-     try {
-       const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
-       const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
-       return unsynced.length;
-     } catch {
-       return 0;
-     }
-   }
 };
 
 /**
