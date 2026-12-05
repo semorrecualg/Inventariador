@@ -2192,6 +2192,25 @@ botão intruso feito à mão antes do PR.
   fixa o caminho completo — falha sem envelope cria a entrada e o ciclo seguinte
   não volta a tentar.
 
+## [3.1.1] — 2026-12-05
+
+### Alterado — a versão sobe para o APK substituir o que está instalado
+
+- A versão do `package.json` passa de `3.1.0` para `3.1.1` e o `versionCode`
+  derivado no build passa de `30100` para `30101`: o Android trata o APK novo
+  como uma actualização e deixa de confundir «instalou o mesmo ficheiro» com
+  «não há nada de novo». Nenhum comportamento da app muda — a versão só
+  identifica o artefacto.
+- O APK continua a sair **só** do workflow oficial `android-build.yml` (em
+  `main`), que é o único que recebe `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`
+  e `VITE_ADMIN_EMAIL` e o único que regista o módulo térmico nativo. O
+  workflow de teste `tmp/apk-build` foi apagado: gerava um APK em modo INTERNAL
+  (offline) porque o `vite build` corria sem as credenciais da nuvem.
+- O certificado de assinatura mantém-se (`keystore/debug.keystore` do
+  repositório, SHA-256 `62:57:77:94:34:90:68:75:25:78:33:2F:ED:E8:F4:D2:70:
+  63:80:68:DB:85:8F:B2:BC:CF:64:25:98:1D:75:16`), por isso a instalação é
+  por cima da versão anterior — sem desinstalar e sem perder a base local.
+
 ## [3.1.0] — 2026-11-25
 
 ### Adicionado — fila de subida durável (`sync_outbox`, schema v9)
