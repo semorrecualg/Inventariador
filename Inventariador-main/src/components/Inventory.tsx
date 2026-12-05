@@ -652,7 +652,28 @@ const Inventory: React.FC<InventoryProps> = ({
         }
       }
 
-      if (foundAsset) {
+              if (foundAsset) {
+          // Lote por plaqueta: se a mesma etiqueta tem 2+ registos pendentes,
+          // a leitura abre o modal de lote em vez de confirmar à cegas. O grupo
+          // é formado pela plaqueta do código lido, igual à busca manual e ao
+          // clique no item.
+          const etiquetaLida = normalizeKey(foundAsset.etiqueta || '');
+          const grupoFiltrado = etiquetaLida && etiquetaLida !== 'ETIQUETAR'
+            ? allAssetsRef.current.filter(a => {
+                const mesmaEtiqueta = normalizeKey(String(a.etiqueta || '')) === etiquetaLida;
+                const naoConferido = !isConferido(a);
+                const naoBaixado = !String(a.status || '').toUpperCase().includes('BAIXA') && !a.databaixa;
+                return mesmaEtiqueta && naoConferido && naoBaixado;
+              })
+            : [];
+          if (grupoFiltrado.length >= 2) {
+            setBatchGroup(grupoFiltrado);
+            setBatchCheckedIds(new Set(grupoFiltrado.map(a => String(a.id)).filter(Boolean)));
+            setCommittedSearch('');
+            setIsHierarchyLoading(false);
+            return false;
+          }
+
         // Campanha activa: o scanner só confirma activos desta campanha. Um
         // registo que o Dexie devolve com `currentCampaignId` definido e
         // diferente da campanha activa é tratado como «não encontrado para esta
@@ -1772,6 +1793,9 @@ const Inventory: React.FC<InventoryProps> = ({
                     <span className="flex-1 min-w-0">
                       <span className="block text-[11px] font-black text-ink font-mono truncate">{item.etiqueta || '—'} · {String(item.registro || id)}</span>
                       <span className="block text-[10px] font-bold text-ink-muted leading-snug line-clamp-2">{item.descricaodoativo || 'Sem descrição'}</span>
+                      {item.item != null && String(item.item).trim() !== '' && (
+                        <span className="block text-[9px] font-black text-ink-muted tracking-wide mt-0.5">{String(item.item).trim()}</span>
+                      )}
                       <span className="flex flex-wrap items-center gap-1.5 mt-1">
                         <span className="text-[8px] font-black uppercase tracking-wider text-ink-muted">{item.filial || 'SEM UNIDADE'}</span>
                         {item.endereco && (
