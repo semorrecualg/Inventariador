@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — reenvio único dos locais encontrados já guardados no aparelho
+
+- `utils/reenvioLocais` passa a ser a regra do reenvio: entra só o ativo do
+  contrato/filial da sessão com `_localMaster` preenchido, vivo neste aparelho
+  e com chave; sem local não há nada a afirmar e não se inventa um. A filial é
+  comparada com a mesma tolerância do envio (`matchUnitKeys`).
+- `services/syncService.reenviarLocaisEncontrados` marca como pendente
+  (`_is_synced = 0`, sem mexer em `_lastUpdated`) só esses ativos, chama a fila
+  normal — que monta o payload com `local_master`, respeita conflito e recuo e
+  volta a marcar como sincronizado cada registo aceite — e conta o que sobrou.
+  Se a fila não chegar a tentar nada (portão fechado, offline, sem sessão na
+  nuvem, importação em curso, tudo em recuo), a marcação é desfeita para não
+  deixar o aparelho inteiro pintado de «Pendente Nuvem».
+- `components/SyncManager` ganha o botão «Reenviar Locais Encontrados», com o
+  resultado em números (subiram, continuam pendentes, voltaram a sincronizado).
+- Provas: `src/__tests__/reenvioLocaisEncontrados.test.ts`.
+
 ## [3.1.2] — 2026-12-05
 
 ### Corrigido — «LOCAL ONDE FOI ENCONTRADO» viaja com o ativo
