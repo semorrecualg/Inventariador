@@ -37,10 +37,9 @@ describe('AddressSelector — falha de leitura ≠ base vazia', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: /tentar novamente/i }));
 
-    // O cartão passou a mostrar o endereço em partes (código + hierarquia +
-    // nível final); o nome acessível continua a ser o endereço inteiro.
+    // O cartão mostra o endereço inteiro, num só campo (e no nome acessível).
     expect(await screen.findByRole('button', { name: '151200 CONTABILIDADE - CDC 70104' })).toBeTruthy();
-    expect(screen.getByText('CDC 70104')).toBeTruthy();
+    expect(screen.getByText('151200 CONTABILIDADE - CDC 70104')).toBeTruthy();
     expect(screen.queryByText(/falha ao ler a base local/i)).toBeNull();
   });
 

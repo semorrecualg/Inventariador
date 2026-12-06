@@ -15,7 +15,6 @@ import BackButton from './BackButton';
 import { BufferIndicator } from './BufferIndicator';
 import { localDb } from '../services/localDbService';
 import { isAdminEmail } from '../utils/authUtils';
-import { separarRotuloDeEndereco } from '../utils/addressLabel';
 import { DatabaseMode, UnitConfig, User } from '../types';
 
 interface AddressSelectorProps {
@@ -265,10 +264,9 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
               // O endereço inteiro numa linha era cortado no FIM — que é
               // exactamente o nível que distingue as localidades. O auditor via
               // «151100 PRODUCAO - PV1 MILHO - ENVAS…» em oito cartões e tinha
-              // de adivinhar qual abrir. Leitura operacional: código em etiqueta
-              // (identifica/ordena), nível final como título (o que se procura a
-              // pé) e a hierarquia do meio como caminho, por baixo.
-              const rotulo = separarRotuloDeEndereco(item.displayName);
+              // de adivinhar qual abrir. Agora a descrição é uma só: a string
+              // original, tal como veio da base, sem `truncate` nem limite de
+              // linhas — quebra automaticamente e aparece inteira no cartão.
               const nomeCompleto = item.displayName || 'GERAL - NÃO ESPECIFICADO';
               // A pergunta do auditor é «quantos faltam», não «quantos já
               // foram conferidos»: o cartão responde pelo que falta.
@@ -287,25 +285,14 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                       <MapPin size={18} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-start gap-2">
-                        {rotulo.code && (
-                          <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-md bg-accent/10 border border-accent/20 font-mono text-[9px] font-black leading-none text-accent">
-                            {rotulo.code}
-                          </span>
-                        )}
-                        {/* Duas linhas em vez de uma: o nível final é o que o
-                            auditor procura, e não pode ser cortado. */}
-                        <h4 className="min-w-0 text-[12px] font-black uppercase tracking-wide leading-tight text-ink break-words line-clamp-2">
-                          {rotulo.leaf || nomeCompleto}
-                        </h4>
-                      </div>
-                      {rotulo.path.length > 0 && (
-                        <p className="mt-1 text-[8px] font-bold uppercase tracking-wider leading-snug text-ink-muted/70 break-words line-clamp-2">
-                          {rotulo.path.join(' › ')}
-                        </p>
-                      )}
+                      {/* Um único campo: o endereço completo, com quebra de texto
+                          automática. Sem etiqueta de código, sem caminho em
+                          separado e sem corte no fim. */}
+                      <h4 className="text-[12px] font-black uppercase tracking-wide leading-snug text-ink break-words whitespace-normal">
+                        {nomeCompleto}
+                      </h4>
                       <div className="mt-1.5 flex items-center justify-between gap-3 text-[8px] font-mono font-bold text-ink-muted uppercase tracking-widest">
-                        <span className="min-w-0 truncate">{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
+                        <span className="min-w-0 break-words">{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
                         <span className={`shrink-0 ${checkedPercent === 100 ? 'text-success font-extrabold' : 'text-ink-muted'}`}>
                           {checkedPercent}%
                         </span>
@@ -331,17 +318,18 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
         )}
       </div>
 
-      {/* FAB - Criar Nova Localidade. Alinhado à direita e mais compacto: a
-          pílula centrada tapava o texto do cartão que estava por trás dela. */}
+      {/* FAB - Criar Nova Localidade. Redondo e só com o «+»: a pílula com
+          texto tapava a ponta direita do cartão que passava por trás dela. */}
       <div className="fixed bottom-20 left-0 right-0 px-6 flex justify-end pointer-events-none">
         <button
           id="address-new-location-fab"
+          aria-label="Nova localidade"
+          title="Nova localidade"
           disabled={isBlockedByAnchor || !onAddNewLocation}
           onClick={() => { setCreateError(null); setIsNewLocationModalOpen(true); }}
-          className={`pointer-events-auto h-12 px-5 rounded-full flex items-center justify-center space-x-2 font-bold uppercase text-[10px] tracking-widest active:scale-95 transition-all shadow-xl shadow-accent/25 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
+          className={`pointer-events-auto h-14 w-14 rounded-full flex items-center justify-center active:scale-95 transition-all shadow-xl shadow-accent/25 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
         >
-          <Plus size={16} strokeWidth={3} />
-          <span>Nova Localidade</span>
+          <Plus size={26} strokeWidth={3} />
         </button>
       </div>
 
