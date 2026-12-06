@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — contador dos «Ativos Pendentes» com a regra do envio
+
+- `services/syncService.getUnsyncedAssetsCount` compara a filial do registo
+  com a da sessão por `filialMatchesSession` (`matchUnitKeys`), a mesma regra
+  do ciclo de envio. Antes comparava as duas strings cruas: com a sessão em
+  `010101 CICOPAL GO` e as linhas em `010101` (ou o inverso) o ecrã dizia
+  «Ativos Pendentes: 0» e desactivava «Sincronizar Agora» com a fila cheia —
+  o envio aceitava os mesmos registos e o operador concluía que estava tudo
+  sincronizado.
+- Provas: `src/__tests__/contadorPendentesFilial.test.ts`.
+
 ### Adicionado — «Ativos que ficam de fora» no Gestor de Sincronização
 
 - `utils/reenvioLocais` ganha `listarForaDoReenvio` (chave + motivo +

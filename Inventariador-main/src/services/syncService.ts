@@ -1491,10 +1491,14 @@ export const getUnsyncedAssetsCount = async (): Promise<number> => {
      
      if (user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial)) {
        const tenantidClean = String(rawTenant).trim().toUpperCase();
-       const filialClean = String(rawFilial).trim().toUpperCase();
+       // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+       // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+       // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
+       // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
+       // ciclo de envio a aceitar os mesmos registos.
        const filtered = unsynced.filter(record => {
          const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-         const isFilialMatch = String(record.filial || record._unitid || '').trim().toUpperCase() === filialClean;
+         const isFilialMatch = filialMatchesSession(record.filial || record._unitid, String(rawFilial));
          return isTenantMatch && isFilialMatch;
        });
        return filtered.length;
