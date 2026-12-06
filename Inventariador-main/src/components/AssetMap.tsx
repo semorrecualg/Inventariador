@@ -1657,35 +1657,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           recorte por endereço continua no modal de Filtros («Localidade»); a
           selecção actual segue a desenhar o perímetro e o laudo. */}
 
-      {/* Botão de Informações (Canto Inferior Direito) */}
+      {/* Botão de Informações (Canto Inferior Direito) — único controlo
+          flutuante: o «Laudo PNG» passou para dentro do painel. */}
       <div className="absolute bottom-10 right-6 z-[1001] flex flex-col items-end space-y-3">
-        {avisoDoLaudo && (
-          <div
-            className={`max-w-[230px] rounded-xl border px-3 py-2 text-[9px] font-bold uppercase tracking-wide leading-snug shadow-2xl backdrop-blur-md ${
-              avisoDoLaudo.erro
-                ? 'bg-red-500/15 border-red-400/30 text-red-200'
-                : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-            }`}
-          >
-            {avisoDoLaudo.texto}
-          </div>
-        )}
-        {heatmapMode === 'ADDRESS' && resumoDoPerimetro.ativosNoPerimetro > 0 && (
-          <button
-            onClick={() => { void descarregarLaudo(); }}
-            disabled={isExporting}
-            title="Gravar o perímetro, o calor e o resumo em PNG (Documentos/GBR_KARDEK_DATA no aparelho)"
-            className="h-12 pl-4 pr-5 bg-[#22D3EE] text-[#0F172A] rounded-2xl shadow-2xl flex items-center space-x-2 active:scale-90 transition-all hover:bg-[#67E8F9] disabled:opacity-60"
-          >
-            {isExporting
-              ? <Loader2 size={18} strokeWidth={2.2} className="animate-spin" />
-              : <Download size={18} strokeWidth={2.2} />}
-            <span className="text-[10px] font-black uppercase tracking-widest">Laudo PNG</span>
-          </button>
-        )}
         {!showInfo && (
           <button 
             onClick={() => setShowInfo(true)}
+            aria-label="Informações do mapa"
+            title="Informações do mapa — retalhos, área e laudo PNG"
             className="w-12 h-12 bg-[#3B82F6] rounded-2xl shadow-2xl flex items-center justify-center text-white active:scale-90 transition-all hover:bg-[#2563EB]"
           >
             <Info size={22} strokeWidth={1.5} />
@@ -1914,11 +1893,35 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                 </div>
               )}
 
-              {heatmapMode === 'ADDRESS' && retalhos.length > 0 && (
+              {heatmapMode === 'ADDRESS' && (retalhos.length > 0 || resumoDoPerimetro.ativosNoPerimetro > 0) && (
                 <div className="mb-6 space-y-2">
-                  <p className="text-[8px] font-black text-white/30 uppercase tracking-widest">
-                    Retalhos visíveis
-                  </p>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-[8px] font-black text-white/30 uppercase tracking-widest">
+                      Retalhos visíveis
+                    </p>
+                    {resumoDoPerimetro.ativosNoPerimetro > 0 && (
+                      <button
+                        onClick={() => { void descarregarLaudo(); }}
+                        disabled={isExporting}
+                        title="Gravar o perímetro, o calor e o resumo em PNG (Documentos/GBR_KARDEK_DATA no aparelho)"
+                        className="shrink-0 h-9 pl-3 pr-3.5 bg-[#22D3EE] text-[#0F172A] rounded-xl flex items-center space-x-2 active:scale-95 transition-all hover:bg-[#67E8F9] disabled:opacity-60"
+                      >
+                        {isExporting
+                          ? <Loader2 size={14} strokeWidth={2.4} className="animate-spin" />
+                          : <Download size={14} strokeWidth={2.4} />}
+                        <span className="text-[9px] font-black uppercase tracking-widest">Laudo PNG</span>
+                      </button>
+                    )}
+                  </div>
+                  {avisoDoLaudo && (
+                    <p
+                      className={`text-[9px] font-bold uppercase tracking-wide leading-snug ${
+                        avisoDoLaudo.erro ? 'text-red-300' : 'text-emerald-300'
+                      }`}
+                    >
+                      {avisoDoLaudo.texto}
+                    </p>
+                  )}
                   {retalhos.slice(0, 6).map(retalho => (
                     <div key={retalho.local} className="flex items-center justify-between gap-3">
                       <span className="flex min-w-0 items-center gap-2">

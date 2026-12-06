@@ -12,7 +12,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseMode, type Asset } from '../types';
@@ -95,6 +95,23 @@ describe('vista de Endereço — colcha de retalhos', () => {
     expect(screen.queryByText('Todos os endereços')).toBeNull();
     expect(screen.queryByText('CICOPAL GO')).toBeNull();
     expect(screen.queryByText('OFICINA')).toBeNull();
+  });
+
+  it('o «Laudo PNG» vive no painel de informações, ao lado dos retalhos', () => {
+    renderMapa();
+
+    // Fechado, o mapa só tem o «i» redondo: nada de laudo solto na tela.
+    expect(screen.queryByText('Laudo PNG')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Informações do mapa'));
+
+    const laudo = screen.getByText('Laudo PNG').closest('button') as HTMLButtonElement;
+    expect(laudo).toBeTruthy();
+    // É a mesma linha do título «Retalhos visíveis» (o painel, não a coluna).
+    expect(laudo.parentElement?.textContent).toContain('Retalhos visíveis');
+    // E os retalhos continuam listados ao lado dele.
+    expect(screen.getByText('CICOPAL GO')).toBeTruthy();
+    expect(screen.getByText('OFICINA')).toBeTruthy();
   });
 
   it('a fonte desenha a colcha com a cor de cada retalho (não o ciano fixo)', () => {

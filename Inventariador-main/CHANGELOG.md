@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   modal de Filtros («Localidade»), e o mapa, o perímetro, o calor e o «Laudo
   PNG» ficam como estavam. `colchaNoMapa` passa a fixar a ausência dos cartões
   e os números da colcha continuam presos em `colchaRetalhos`.
+- **O «Laudo PNG» passou para dentro do painel de informações**, na mesma linha
+  do título «Retalhos visíveis», com o aviso da gravação logo abaixo; no mapa
+  fica só o «i» redondo a flutuar. `colchaNoMapa` fixa as duas coisas: com o
+  painel fechado não há botão de laudo na tela, e aberto ele está ao lado dos
+  retalhos.
 
 ### Corrigido — «INVENTÁRIO · 200 — 0» com ativos inventariados no mapa
 
