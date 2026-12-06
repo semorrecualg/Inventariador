@@ -280,6 +280,22 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
 
 AssetCard.displayName = 'AssetCard';
 
+/**
+ * Conta contábil de uma linha da base.
+ *
+ * O contrato da base é `contacontabil` (coluna 15 da planilha e do Dexie);
+ * `conta_contabil` é apenas o alias de leitura do sync. Ler só o alias deixava
+ * TODA a base local (carga de planilha, restauro, pull) numa única conta
+ * «SEM CONTA», sem forma de escolher a conta onde atuar.
+ */
+const contaContabilDoAtivo = (asset: Asset): string => {
+  const canonico = String(asset.contacontabil ?? '').trim();
+  const alias = String(asset.conta_contabil ?? '').trim();
+  // Vazio explícito no canónico não é conta: nesse caso vale o alias.
+  const conta = canonico !== '' ? canonico : alias;
+  return conta === '' || conta.toUpperCase() === 'NULL' ? 'SEM CONTA' : conta;
+};
+
 interface AccountReconciliationProps {
   assets: Asset[];
   onBack: () => void;
@@ -348,7 +364,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
       // REGRA SÊNIOR: Itens baixados que não foram conferidos não entram no inventário
       if (isBaixado && !conferido) return;
 
-      const account = asset.conta_contabil || 'SEM CONTA';
+      const account = contaContabilDoAtivo(asset);
       if (!stats[account]) {
         stats[account] = { total: 0, checked: 0, totalValue: 0, itemsWithZeroValue: 0 };
       }
@@ -390,7 +406,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
       // REGRA SÊNIOR: Itens baixados que não foram conferidos não entram no inventário
       if (isBaixado && !conferido) return false;
 
-      const account = asset.conta_contabil || 'SEM CONTA';
+      const account = contaContabilDoAtivo(asset);
       const matchesAccount = account === selectedAccount;
       
       const matchesSearch = assetSearchTerm === '' || 
