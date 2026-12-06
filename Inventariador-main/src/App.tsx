@@ -10,7 +10,7 @@ import { startSecurityMonitor, checkRuntimeIntegrity } from './services/security
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
 import { getAssetUnit, pertenceAUnidade, normalizeKey } from './utils/schema';
-import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
+import { effectiveAssetAddress, localDaConferencia, localDoLote, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
@@ -790,16 +790,9 @@ useEffect(() => {
   });
 
   const pushScreen = useCallback(async (s: AppScreen, params?: NavigationParams) => {
-    if (s === AppScreen.SYNC_MANAGER && databaseMode === DatabaseMode.INTERNAL) {
-      setModalConfig({
-        isOpen: true,
-        title: 'Recurso Indisponível',
-        message: 'A gestão de sincronização não está disponível no modo INTERNO (Mobile Puro), pois este modo opera exclusivamente com dados locais.',
-        type: 'info'
-      });
-      return;
-    }
-
+    // SYNC_MANAGER abre também em Base Local (INTERNAL): o painel «Ativos
+    // que ficam de fora» lê o Dexie e é exactamente aí que está o trabalho.
+    // As acções de nuvem do ecrã continuam a exigir a Base Oficial.
     setScreenParams(params || null);
 
     // Ajuste de Navegação Failsafe para persistir o unitId/unitName no SYSTEM_CONTEXT se fornecido
@@ -6795,11 +6788,17 @@ useEffect(() => {
         updates._history = [...(updates._history || []), historyEntry];
         
         // REGRA DE OURO: Respeita o local do inventário se houver
-        const targetLoc = isReconciliationWorkflow
-          ? (a.endereco || "")
-          : (inventoryLocation 
-              ? inventoryLocation.toUpperCase().trim() 
-              : (updates.endereco || "").toString().toUpperCase().trim());
+        // O LOCAL ONDE FOI ENCONTRADO já gravado NUNCA é substituído pelo
+        // endereço da base: a conciliação de contas não é auditoria de local e
+        // reescrevia `_localMaster` com `endereco`, apagando-o em todos os
+        // ativos confirmados em lote (2.648 conferidos, nenhum local).
+        // Precedência: local do inventário aberto → local enviado pelo
+        // chamador → local já gravado no ativo → endereço da base.
+        const targetLoc = localDoLote(
+          a,
+          isReconciliationWorkflow ? '' : inventoryLocation,
+          (manualUpdates as Partial<Asset> | undefined)?._localMaster
+        );
 
         Object.assign(updates, marcarConferido());
         updates._auditor = user?.name || user?.username || user?.email || 'SISTEMA';
@@ -8132,7 +8131,7 @@ useEffect(() => {
                    </div>
                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-[0.2em]">Auditoria Inteligente</p>
                  </div>
-                 <h2 className="text-xs font-bold text-[#64748B] uppercase tracking-tight mt-1">
+                 <h2 className="text-xs font-bold text-ink-muted uppercase tracking-tight mt-1">
                    {selectedUnit}
                  </h2>
                </div>
@@ -8398,6 +8397,7 @@ useEffect(() => {
           <Route path="/db-manager" element={<DatabaseManagerScreen
             onBack={popScreen}
             onLocalBaseLoaded={handleLocalBaseLoaded}
+            onOpenSyncManager={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
           />} />
           <Route path="/dashboard" element={<Dashboard
             assets={filteredAssetsByUnit}

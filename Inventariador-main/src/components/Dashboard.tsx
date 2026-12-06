@@ -458,11 +458,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
       >
         {/* Lado Esquerdo: Nome da Unidade perfeitamente alinhado */}
         <div className="flex items-center space-x-3">
-          <BackButton 
-            onClick={onBack} 
-            label="Dashboard" 
-            subLabel={selectedUnit || localStorage.getItem('filial') || sessionStorage.getItem('filial') || user?.unitid || 'Sem Unidade'} 
-          />
+          <BackButton onClick={onBack} />
           {currentCampaignId && (
             <div className="flex items-center space-x-1 bg-accent/10 px-2 py-1 rounded-lg border border-accent/20">
               <Activity size={10} className="text-accent animate-pulse" />
@@ -613,7 +609,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                     <Activity size={16} />
                   </div>
                   <div>
-                    <h3 className="text-xs font-black uppercase tracking-widest text-[#94A3B8]">Conectividade e Governança</h3>
+                    <h3 className="text-xs font-black uppercase tracking-widest text-ink-muted">Conectividade e Governança</h3>
                     <p className="text-[7px] font-black text-ink-muted uppercase tracking-widest mt-0.5">Laudos CPC & Malha de Auditoria</p>
                   </div>
                 </div>

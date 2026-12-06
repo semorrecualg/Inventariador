@@ -54,7 +54,9 @@ O app tem **duas fontes de verdade** de "onde estou" que precisam andar juntas:
 - `history: AppScreen[]` + `screen` (useState no `App.tsx`).
 - `pushScreen(s, params?)` é o **roteador canônico**: empilha telas, persiste em
   `localStorage['gbr_kardek_history']` / `app_screen_history`, e aplica guardas:
-  - **SYNC_MANAGER** bloqueado em modo INTERNAL (abre modal "Recurso Indisponível").
+  - **SYNC_MANAGER** abre também em modo INTERNAL (Base Local): o painel
+    «Ativos que ficam de fora» lê o Dexie e é no aparelho que esse trabalho
+    está; as acções de nuvem do ecrã continuam a exigir a Base Oficial.
   - **Barreira Canônica** (`validateAndPushRoute`): telas de inventário exigem
     `selectedUnit`; sem unidade, recua para `WORK_CONTEXT_SELECTION`.
   - `screen === LOGIN || MAIN_MENU` reseta o histórico (`setHistory([s])`).

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { db, sqliteService, invalidateTenantCaseMarker } from '../services/sqliteService';
+import { db, sqliteService } from '../services/sqliteService';
 import { showRecoveryToast as originalShowRecoveryToast } from '../services/NavigationGuardService';
 import { AppScreen, Asset } from '../types';
 import { DatabaseLoaderService } from '../services/DatabaseLoaderService';
@@ -13,7 +13,7 @@ import {
 } from '../services/directoryTrailService';
 import { Capacitor } from '@capacitor/core';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
-import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot } from '../services/localDbService';
+import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot, substituirBaseLocalPorArray } from '../services/localDbService';
 import { syncAssetsToCloud, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
 import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
@@ -79,9 +79,19 @@ interface DatabaseManagerScreenProps {
    * mesmo com milhares de ativos carregados neste dispositivo.
    */
   onLocalBaseLoaded?: (info: { count: number; tenantids: string[] }) => void;
+  /**
+   * Abre o GESTOR DE SINCRONIZAÇÃO — o mesmo ecrã do cartão flutuante
+   * («N por enviar» → Detalhes) e do «SINCRONIZAÇÃO DELTA» do Dashboard.
+   *
+   * Em Base Local esta é a porta que faltava: o hub não tem entrada própria
+   * (a topologia do PAINEL DE CONTROLE está congelada) e o cartão flutuante
+   * desaparece quando não há nada por enviar — sem isto o painel «Ativos que
+   * ficam de fora» não se alcançava no telemóvel.
+   */
+  onOpenSyncManager?: () => void;
 }
 
-export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ onBack, onLocalBaseLoaded }) => {
+export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ onBack, onLocalBaseLoaded, onOpenSyncManager }) => {
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [isPurging, setIsPurging] = useState<boolean>(false);
   /** Caminho do último pacote gravado no telefone (export nativo). */
@@ -323,15 +333,9 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         setProgress(40);
         addLog(`[SRE_BACKUP] ${parsed.length} ativos lidos do backup. Gravando no banco físico do dispositivo...`);
 
-        // Backup pode trazer tenantid em qualquer casing: invalida a migração.
-        await invalidateTenantCaseMarker();
-        await db.transaction('rw', [db.ativos, db.local_assets], async () => {
-          await db.ativos.clear();
-          await db.local_assets.clear();
-          
-          await db.ativos.bulkPut(parsed);
-          await db.local_assets.bulkPut(parsed);
-        });
+        // Guarda anti-esvaziamento: um backup com `[]` não substitui a base
+        // (a transação limpa as tabelas antes de gravar).
+        await substituirBaseLocalPorArray(parsed);
 
         sessionStorage.setItem('gbr_physical_folder_name', 'GBR_Inventario_Virtual');
         localStorage.setItem('gbr_physical_link_active', 'true');
@@ -1353,10 +1357,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
               }
             }
           }}
-          className="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold uppercase tracking-wider text-slate-400 transition-all cursor-pointer"
+          aria-label="Voltar"
+          title="Voltar"
+          className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 transition-all cursor-pointer"
         >
           <ArrowLeft size={14} />
-          <span>Voltar</span>
         </button>
       </div>
 
@@ -1632,6 +1637,23 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             <Download size={14} />
             <span>{relatorioRunning ? '...' : 'RELATÓRIO DOS PENDENTES (CSV)'}</span>
           </button>
+          {onOpenSyncManager && (
+            <button
+              id="dbm-open-sync-manager-btn"
+              type="button"
+              onClick={onOpenSyncManager}
+              title="Abre o Gestor de Sincronização, com o painel «Ativos que ficam de fora»"
+              className="flex items-center justify-center space-x-2 px-4 py-3 bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-sky-400/30"
+            >
+              <UploadCloud size={14} />
+              <span>ABRIR O GESTOR DE SINCRONIZAÇÃO</span>
+            </button>
+          )}
+          {onOpenSyncManager && (
+            <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+              O mesmo ecrã do «N por enviar» → Detalhes. Lá, «Ver ativos que ficam de fora» lista a chave, o motivo e o local encontrado (funciona em Base Local).
+            </p>
+          )}
           {filaDiag && (
             <div className="grid grid-cols-3 gap-2">
               <div className="px-2 py-2 bg-slate-950/40 border border-slate-800/60 rounded-lg">

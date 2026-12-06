@@ -334,15 +334,11 @@ const Consultation: React.FC<ConsultationProps> = ({
         <div className="flex items-center justify-between mb-4">
           <button 
             onClick={onBack}
-            className="flex items-center space-x-3 group"
+            aria-label="Voltar"
+            title="Voltar"
+            className="p-3 bg-bg-main text-ink rounded-2xl active:scale-90 transition-all border border-border shadow-sm"
           >
-            <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-border shadow-sm">
-              <ArrowLeft size={20} strokeWidth={3} />
-            </div>
-            <div className="text-left">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none">Ficha do Ativo</p>
-            </div>
+            <ArrowLeft size={20} strokeWidth={3} />
           </button>
 
           <div className="flex items-center space-x-2">
@@ -359,7 +355,7 @@ const Consultation: React.FC<ConsultationProps> = ({
         {isFilterOpen && (
           <div className="p-6 space-y-6 bg-surface border-b border-accent/10 shadow-lg shrink-0">
              <div className="grid grid-cols-1 gap-4">
-               {renderInput('ETIQUETA', 'Patrimônio', <Barcode size={16} />)}
+               {renderInput('ETIQUETA', 'Etiqueta', <Barcode size={16} />)}
                {renderInput('DESCRICAODOATIVO', 'Descrição', <FileText size={16} />)}
              </div>
              <button 

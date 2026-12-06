@@ -91,7 +91,7 @@ const NCMClassifierTable: React.FC<NCMClassifierTableProps> = ({
           </thead>
           <tbody className="divide-y divide-border">
             {isAdding && (
-              <tr className="bg-emerald-50/30">
+              <tr className="bg-success/10">
                 <td className="px-6 py-3">
                   <input 
                     type="text"

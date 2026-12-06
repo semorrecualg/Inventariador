@@ -96,7 +96,7 @@ const Register: React.FC<RegisterProps> = ({ onRegister, onGoToLogin }) => {
       </div>
 
       <div className="max-w-sm mx-auto w-full mb-4">
-        <BackButton onClick={onGoToLogin} label="Voltar" subLabel="Acesso ao Sistema" />
+        <BackButton onClick={onGoToLogin} />
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4 max-w-sm mx-auto w-full">

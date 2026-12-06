@@ -266,11 +266,11 @@ const AuditLogs: React.FC<AuditLogsProps> = ({ user, onBack, databaseMode }) => 
   };
 
   return (
-    <div className="flex flex-col h-full flex-1 min-h-0 bg-[#F8FAFC] text-ink font-sans overflow-hidden">
+    <div className="flex flex-col h-full flex-1 min-h-0 bg-bg-main text-ink font-sans overflow-hidden">
       {/* Header Profissional */}
       <header className="bg-slate-900 text-white px-6 py-5 flex items-center justify-between shadow-xl z-20">
         <div className="flex items-center gap-5">
-          <BackButton onClick={onBack} label="Voltar" subLabel="Governança" />
+          <BackButton onClick={onBack} />
           <div className="h-10 w-[1px] bg-white/10 mx-1 hidden sm:block"></div>
           <div>
             <h1 className="text-xl font-black tracking-tight uppercase flex items-center gap-2">

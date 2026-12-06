@@ -63,7 +63,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   return (
     <div className="fixed inset-0 z-[10000] bg-surface/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
       <div className="fixed top-8 left-6 z-[10001]">
-        <BackButton onClick={onClose} label="Voltar" />
+        <BackButton onClick={onClose} />
       </div>
       <div className="w-full max-w-sm space-y-3">
         <div className="text-center mb-6">

@@ -206,7 +206,7 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
         <div className="pt-4 pr-8 flex flex-col space-y-1.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Patrimônio:</span>
+              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Etiqueta:</span>
               <span className={`text-lg font-bold font-mono tracking-tight ${isLocked ? 'text-ink-muted' : colors.text}`}>
                 {formatEtiqueta(asset.etiqueta)}
               </span>
@@ -443,15 +443,11 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
           <div className="flex items-center justify-between mb-4">
             <button 
               onClick={() => setSelectedAccount(null)}
-              className="flex items-center space-x-3 group"
+              aria-label="Voltar"
+              title="Voltar"
+              className="p-3 bg-bg-main text-ink rounded-2xl active:scale-90 transition-all border border-border shadow-sm"
             >
-              <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-border shadow-sm">
-                <ArrowLeft size={20} strokeWidth={3} />
-              </div>
-              <div className="text-left">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-                <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none italic">Conta Expert</p>
-              </div>
+              <ArrowLeft size={20} strokeWidth={3} />
             </button>
           </div>
           
@@ -614,15 +610,11 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
         <div className="flex items-center justify-between">
           <button 
             onClick={onBack}
-            className="flex items-center space-x-3 group"
+            aria-label="Voltar"
+            title="Voltar"
+            className="p-3 bg-bg-main text-ink rounded-2xl active:scale-90 transition-all border border-slate-110 shadow-sm"
           >
-            <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-slate-110 shadow-sm">
-              <ArrowLeft size={20} strokeWidth={3} />
-            </div>
-            <div className="text-left">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none italic">Conciliação</p>
-            </div>
+            <ArrowLeft size={20} strokeWidth={3} />
           </button>
         </div>
       </div>

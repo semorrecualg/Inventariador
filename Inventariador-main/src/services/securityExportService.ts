@@ -172,6 +172,11 @@ export interface SecurityRestoreResult {
   restored: Record<string, number>;
   /** tabelas do manifesto ausentes no banco-alvo (schema mais antigo). */
   skipped: string[];
+  /**
+   * tabelas do manifesto que vinham VAZIAS: a base-alvo foi preservada em vez
+   * de ser limpa. Um pacote exportado de uma base vazia cai aqui inteiro.
+   */
+  preserved?: string[];
 }
 
 /**
@@ -185,6 +190,10 @@ export interface SecurityRestoreResult {
  *   parcial nunca destrói dados fora do escopo do snapshot).
  * - Recusa manifestos com `schemaVersion` MAIOR que o banco-alvo (downgrade de
  *   dados — violaria o princípio de zero perda).
+ * - Guarda anti-esvaziamento: uma tabela com 0 registros no pacote NÃO limpa a
+ *   tabela-alvo (fica em `preserved`). Se o pacote inteiro vier vazio, o
+ *   restauro é recusado e nada é escrito — é a mesma regra do restauro de
+ *   arranque e do `Restaurar Backup`.
  */
 export async function restoreSecurityExport(
   manifest: SecurityExportManifest,
@@ -206,13 +215,19 @@ export async function restoreSecurityExport(
     throw new Error(`Pacote de backup inválido: ${verification.problems.join('; ')}`);
   }
 
-  const result: SecurityRestoreResult = { restored: {}, skipped: [] };
+  const result: SecurityRestoreResult = { restored: {}, skipped: [], preserved: [] };
   const existingTables = new Set(dbInstance.tables.map(t => t.name));
 
   for (const [tableName, snapshot] of Object.entries(manifest.tables)) {
     if (!existingTables.has(tableName)) {
       result.skipped.push(tableName);
       logger.warn(`[SecurityExport] Tabela '${tableName}' ausente no banco-alvo — pulada.`);
+      continue;
+    }
+    // Guarda anti-esvaziamento: pacote com a tabela vazia não apaga a local.
+    if (snapshot.records.length === 0) {
+      result.preserved?.push(tableName);
+      logger.warn(`[SecurityExport] Tabela '${tableName}' vazia no pacote — base-alvo preservada.`);
       continue;
     }
     const table = dbInstance.table(tableName);
@@ -224,6 +239,12 @@ export async function restoreSecurityExport(
     });
     result.restored[tableName] = snapshot.records.length;
     logger.info(`[SecurityExport] Tabela '${tableName}' restaurada: ${snapshot.records.length} registros.`);
+  }
+
+  // Nenhuma tabela tinha registos: recusar em vez de reportar um restauro de
+  // zero registros — o pacote vazio não pode passar por sucesso.
+  if (Object.keys(result.restored).length === 0) {
+    throw new Error('Pacote de backup sem registos: a base local foi preservada.');
   }
 
   return result;

@@ -1136,7 +1136,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
           </div>
 
           <div className="mt-4">
-            <BackButton onClick={onBack} label="Voltar" subLabel="Módulo Contábil" />
+            <BackButton onClick={onBack} />
           </div>
         </div>
 
@@ -1506,7 +1506,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
         <div className="space-y-6 p-1">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-ink-muted uppercase">Etiqueta / Patrimônio *</label>
+              <label className="text-xs font-bold text-ink-muted uppercase">Etiqueta *</label>
               <input 
                 type="text"
                 value={newAssetForm.etiqueta || ''}
@@ -1638,7 +1638,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-emerald-50/50 rounded-2xl border border-emerald-100">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-success/10 rounded-2xl border border-success/25">
             <div className="space-y-2">
               <label className="text-xs font-bold text-emerald-700 uppercase">Taxa Depr. Anual (%)</label>
               <input 

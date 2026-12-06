@@ -161,10 +161,11 @@ export const LoadHistoryScreen: React.FC<LoadHistoryScreenProps> = ({ onBack, te
           </button>
           <button
             onClick={goBack}
-            className="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold uppercase tracking-wider text-slate-400 transition-all cursor-pointer"
+            aria-label="Voltar"
+            title="Voltar"
+            className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 transition-all cursor-pointer"
           >
             <ArrowLeft size={14} />
-            <span>Voltar</span>
           </button>
         </div>
       </div>

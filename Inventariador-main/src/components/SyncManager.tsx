@@ -16,9 +16,15 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
-import { feedbackDoReenvioDeLocais } from '../utils/reenvioLocais';
+import {
+  feedbackDoReenvioDeLocais,
+  ORDEM_DOS_MOTIVOS_FORA,
+  ROTULO_DO_MOTIVO_FORA,
+  type AtivoForaDoReenvio,
+  type ResumoDoReenvio
+} from '../utils/reenvioLocais';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -41,7 +47,16 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
+  const [isRecuperandoLocais, setIsRecuperandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
+  const [painelForaAberto, setPainelForaAberto] = useState(false);
+  const [foraDoReenvio, setForaDoReenvio] = useState<AtivoForaDoReenvio[]>([]);
+  const [resumoFora, setResumoFora] = useState<ResumoDoReenvio | null>(null);
+  const [totalFora, setTotalFora] = useState(0);
+  const [carregandoFora, setCarregandoFora] = useState(false);
+  const [erroFora, setErroFora] = useState<string | null>(null);
+  const [diagnostico, setDiagnostico] = useState<DiagnosticoDosPendentes | null>(null);
+  const [painelDiagnosticoAberto, setPainelDiagnosticoAberto] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -68,6 +83,11 @@ const SyncManager: React.FC<SyncManagerProps> = ({
     
     const unsyncedCount = await getUnsyncedAssetsCount();
     setUnsyncedAssets(unsyncedCount);
+
+    // A sessão e as filiais dos pendentes: é isto que diz se o «0» vem da
+    // grafia (sessão `010101 CICOPAL GO` e linha `010101`) ou de os registos
+    // já estarem `_is_synced = 1` (nada por enviar).
+    setDiagnostico(await diagnosticarFiliaisPendentes());
     
     setLoading(false);
   };
@@ -86,6 +106,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       const restantes = await getUnsyncedAssetsCount();
       setUnsyncedAssets(restantes);
       setFeedback(feedbackDoEnvioManual(resultado, restantes));
+      if (painelForaAberto) void carregarFora();
       if (onSyncSuccess) onSyncSuccess();
     } catch (error) {
       console.error('Erro ao processar sincronização:', error);
@@ -100,6 +121,42 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   };
 
   /**
+   * Lê a base do aparelho e separa quem fica de fora do reenvio.
+   *
+   * Só leitura: nada é marcado, apagado ou enviado. Funciona em Base Local
+   * (`INTERNAL`), porque lê o Dexie e não precisa de nuvem — é no aparelho que
+   * estão os ativos com o local encontrado.
+   */
+  const carregarFora = async () => {
+    setCarregandoFora(true);
+    setErroFora(null);
+    try {
+      const lista = await listarAtivosForaDoReenvio();
+      setForaDoReenvio(lista.linhas);
+      setResumoFora(lista.resumo);
+      setTotalFora(lista.totalFora);
+      setErroFora(lista.erro ?? null);
+    } catch (error) {
+      console.error('Erro ao listar os ativos que ficam de fora:', error);
+      setForaDoReenvio([]);
+      setResumoFora(null);
+      setTotalFora(0);
+      setErroFora(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCarregandoFora(false);
+    }
+  };
+
+  const handleVerFora = async () => {
+    if (painelForaAberto) {
+      setPainelForaAberto(false);
+      return;
+    }
+    setPainelForaAberto(true);
+    await carregarFora();
+  };
+
+  /**
    * Sobe de uma vez o «local onde foi encontrado» que já está neste aparelho.
    * Os ativos sincronizados antes da coluna `local_master` existir nunca
    * voltariam a subir sozinhos, porque a fila só leva `_is_synced = 0`.
@@ -111,6 +168,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       const resultado = await reenviarLocaisEncontrados();
       await loadItems();
       setFeedback(feedbackDoReenvioDeLocais(resultado));
+      if (painelForaAberto) void carregarFora();
       if (onSyncSuccess) onSyncSuccess();
     } catch (error) {
       console.error('Erro ao reenviar os locais encontrados:', error);
@@ -121,6 +179,50 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsReenviandoLocais(false);
+    }
+  };
+
+  /**
+   * Devolve o «local onde foi encontrado» aos ativos que o perderam, lendo a
+   * trilha de auditoria que ficou neste aparelho. Não envia nada para a nuvem.
+   */
+  const handleRecuperarLocais = async () => {
+    if (isRecuperandoLocais) return;
+    setIsRecuperandoLocais(true);
+    try {
+      const resultado = await recuperarLocaisEncontradosDoHistorico();
+      await loadItems();
+      if (resultado.erro) {
+        setFeedback({ type: 'warning', title: 'Nada a recuperar', message: resultado.erro });
+      } else if (resultado.recuperados === 0) {
+        setFeedback({
+          type: 'warning',
+          title: 'Nenhum local a devolver',
+          message:
+            `Os ativos deste contrato já têm local (${resultado.comLocal}) ou nunca ` +
+            `passaram pela trilha com um local (${resultado.semProva}).`
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          title: 'Local encontrado recuperado',
+          message:
+            `${resultado.recuperados} ativo(s) voltaram a ter o local encontrado. ` +
+            `Já tinham local: ${resultado.comLocal}. Sem prova na trilha: ${resultado.semProva} ` +
+            `(só esses se refazem a contar do zero).`
+        });
+      }
+      if (painelForaAberto) void carregarFora();
+      if (onSyncSuccess) onSyncSuccess();
+    } catch (error) {
+      console.error('Erro ao recuperar o local encontrado:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha na recuperação',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      setIsRecuperandoLocais(false);
     }
   };
 
@@ -162,7 +264,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       {/* Header */}
       <div className="pt-12 pb-4 px-4 bg-surface border-b border-border flex items-center justify-between shadow-sm z-20">
         <div className="flex items-center space-x-3">
-          <BackButton onClick={onBack} label="Voltar" subLabel="Gestão de Sincronização" />
+          <BackButton onClick={onBack} />
         </div>
         <div className="flex items-center space-x-2">
           {isOnline ? (
@@ -218,6 +320,92 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           </div>
         </div>
 
+        <div className="space-y-1">
+          <button
+            id="sync-diagnostico-btn"
+            type="button"
+            onClick={() => setPainelDiagnosticoAberto((aberto) => !aberto)}
+            aria-expanded={painelDiagnosticoAberto}
+            className="w-full py-2 bg-transparent border border-dashed border-border text-ink-muted rounded-xl font-bold uppercase tracking-widest text-[9px] flex items-center justify-center gap-2 active:scale-95 transition-all"
+          >
+            <AlertCircle size={12} />
+            <span>{painelDiagnosticoAberto ? 'Ocultar diagnóstico' : 'Diagnóstico do contador'}</span>
+          </button>
+
+          {painelDiagnosticoAberto && (
+            <div id="sync-diagnostico" className="bg-bg-main border border-border rounded-2xl p-3 space-y-2">
+              {!diagnostico ? (
+                <p className="py-2 text-center text-[9px] font-bold text-ink-muted uppercase tracking-widest">
+                  A ler a base do aparelho…
+                </p>
+              ) : (
+                <>
+                  {diagnostico.erro && (
+                    <p className="p-2 bg-amber-50 border border-amber-100 rounded-lg text-[8px] font-bold text-amber-900 uppercase tracking-widest leading-relaxed">
+                      {diagnostico.erro}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      Contrato: {diagnostico.sessao?.tenantid || '---'}
+                    </span>
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      Filial da sessão: {diagnostico.sessao?.filial || '---'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      A enviar: {diagnostico.pendentes}
+                    </span>
+                    <span className="px-2 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-[8px] font-bold text-emerald-800 uppercase tracking-widest">
+                      Casam com a sessão: {diagnostico.casamComSessao}
+                    </span>
+                    <span className="px-2 py-1 bg-amber-50 border border-amber-100 rounded-full text-[8px] font-bold text-amber-800 uppercase tracking-widest">
+                      Fora da sessão: {diagnostico.foraDaSessao}
+                    </span>
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      Já sincronizados: {diagnostico.jaSincronizados}
+                    </span>
+                  </div>
+                  {diagnostico.filiais.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                        Filiais que ainda têm ativos por enviar:
+                      </p>
+                      {diagnostico.filiais.map((linha) => (
+                        <div
+                          key={`${linha.tenantid}-${linha.filial}`}
+                          className="flex items-center justify-between gap-2 bg-surface border border-border rounded-lg p-2"
+                        >
+                          <span className="break-all text-[8px] font-bold text-ink uppercase tracking-tight">
+                            {linha.tenantid} · {linha.filial}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[8px] font-bold text-ink-muted uppercase">{linha.total}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[7px] font-bold uppercase tracking-widest border ${
+                                linha.casaTenant && linha.casaFilial
+                                  ? 'bg-emerald-50 border-emerald-100 text-emerald-800'
+                                  : 'bg-amber-50 border-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {linha.casaTenant && linha.casaFilial ? 'Casa' : 'Não casa'}
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+                    Só leitura. Se «A enviar» for 0 e «Já sincronizados» não, os ativos já subiram
+                    (`_is_synced = 1`); se houver «Fora da sessão», a filial do ativo não é a da sessão.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="flex gap-2">
           <button 
             onClick={handleSyncNow}
@@ -248,6 +436,106 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
             Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
           </p>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            id="sync-recuperar-locais-btn"
+            type="button"
+            onClick={handleRecuperarLocais}
+            disabled={isRecuperandoLocais}
+            className="w-full py-3 bg-bg-main border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-30"
+          >
+            {isRecuperandoLocais ? <Loader2 size={14} className="animate-spin" /> : <MapPin size={14} />}
+            <span>Recuperar local do histórico</span>
+          </button>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Devolve o «local onde foi encontrado» aos ativos que ficaram sem ele, lendo a trilha
+            de auditoria deste aparelho. Não envia nada, não apaga nada e não toca em quem já tem local.
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            id="sync-ver-fora-btn"
+            type="button"
+            onClick={handleVerFora}
+            aria-expanded={painelForaAberto}
+            className="w-full py-3 bg-bg-main border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all"
+          >
+            <AlertCircle size={14} />
+            <span>Ver ativos que ficam de fora</span>
+          </button>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Lê a base deste aparelho (funciona em Base Local) e mostra a chave e o motivo de cada ativo que o reenvio não leva.
+          </p>
+
+          {painelForaAberto && (
+            <div id="sync-ativos-fora" className="bg-bg-main border border-border rounded-2xl p-3 space-y-3">
+              {carregandoFora ? (
+                <div className="flex items-center justify-center gap-2 py-4 text-ink-muted">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span className="text-[9px] font-bold uppercase tracking-widest">Lendo a base do aparelho…</span>
+                </div>
+              ) : (
+                <>
+                  {erroFora && (
+                    <p className="p-2 bg-amber-50 border border-amber-100 rounded-lg text-[8px] font-bold text-amber-900 uppercase tracking-widest leading-relaxed">
+                      {erroFora}
+                    </p>
+                  )}
+                  {resumoFora && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ORDEM_DOS_MOTIVOS_FORA.map((motivo) => (
+                        <span
+                          key={motivo}
+                          className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest"
+                        >
+                          {ROTULO_DO_MOTIVO_FORA[motivo]}: {resumoFora[motivo] ?? 0}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {foraDoReenvio.length === 0 ? (
+                    <p className="py-2 text-center text-[9px] font-bold text-emerald-700 uppercase tracking-widest">
+                      Nenhum ativo fica de fora com a sessão atual.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                        {totalFora > foraDoReenvio.length
+                          ? `Mostrando ${foraDoReenvio.length} de ${totalFora} ativos fora do reenvio.`
+                          : `${foraDoReenvio.length} ativo(s) fora do reenvio.`}
+                      </p>
+                      <div className="space-y-2 max-h-72 overflow-y-auto no-scrollbar">
+                        {foraDoReenvio.map((item, indice) => (
+                          <div
+                            key={`${item.chave}-${item.motivo}-${indice}`}
+                            className="bg-surface border border-border rounded-xl p-2.5 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="break-all text-[9px] font-bold text-ink uppercase tracking-tight">
+                                {item.chave || '(sem chave)'}
+                              </span>
+                              <span className="shrink-0 px-1.5 py-0.5 bg-amber-50 border border-amber-100 rounded text-[7px] font-bold text-amber-800 uppercase tracking-widest">
+                                {item.motivo}
+                              </span>
+                            </div>
+                            <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                              {ROTULO_DO_MOTIVO_FORA[item.motivo]}
+                            </p>
+                            <p className="break-all text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                              Local encontrado: {item.localMaster || '---'}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

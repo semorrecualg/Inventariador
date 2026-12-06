@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+/* O CHANGELOG cita as classes corrigidas (`bg-emerald-50/60`, `text-[#1E293B]`…) e
+   o Tailwind v4 lê todos os ficheiros do projeto como fonte: o build gerava
+   regras mortas para essas classes no CSS do APK (não usadas por componente
+   nenhum, mas ruído na verificação). O registo de alterações não é fonte de UI. */
+@source not "../CHANGELOG.md";
+
+/* O tema escuro do app é a classe `.theme-dark` no `body`, não a preferência do
+   sistema. Sem esta variante, `dark:` não existe e o selo ✓ das tags não tem
+   como manter o tom no escuro (ficava escuro sobre o cartão escuro). */
+@custom-variant dark (&:where(.theme-dark, .theme-dark *));
+
 @theme {
   --color-bg-main: #F8FAFC;
   --color-surface: #FFFFFF;

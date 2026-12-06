@@ -414,7 +414,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
       {/* Banner inline do bypass administrativo — renderizado no FLUXO normal,
           logo abaixo do header da filial; nunca sobreposto ao conteúdo. */}
       {status === 'bypassed' && (
-        <div className="bg-emerald-50/80 border-b border-emerald-200/70 px-4 py-2 flex items-center gap-2">
+        <div className="bg-success/10 border-b border-success/25 px-4 py-2 flex items-center gap-2">
           <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse shrink-0" />
           {/* Uma linha só, em marquee: o estado de homologação já é longo e
               agora inclui a telemetria do dispositivo no fim. */}

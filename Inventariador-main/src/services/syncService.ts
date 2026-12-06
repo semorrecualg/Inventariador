@@ -21,6 +21,9 @@ import {
   cicloTentouEnviar,
   classificarReenvioLocal,
   deveReenviarLocal,
+  listarForaDoReenvio,
+  LIMITE_ATIVOS_FORA,
+  type AtivoForaDoReenvio,
   type LinhaDeReenvio,
   type ResultadoReenvioLocais,
   type ResumoDoReenvio,
@@ -44,6 +47,11 @@ import {
   type EntradaDaOutbox,
   type PendenteDaFila
 } from '../utils/filaEnvioDiagnostico';
+import {
+  locaisDoHistorico,
+  planearRecuperacaoDeLocais,
+  type LinhaDeAuditoria
+} from '../utils/recuperarLocalEncontrado';
 import {
   classificarPendentes,
   type PendentesClassificados
@@ -1488,10 +1496,14 @@ export const getUnsyncedAssetsCount = async (): Promise<number> => {
      
      if (user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial)) {
        const tenantidClean = String(rawTenant).trim().toUpperCase();
-       const filialClean = String(rawFilial).trim().toUpperCase();
+       // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+       // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+       // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
+       // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
+       // ciclo de envio a aceitar os mesmos registos.
        const filtered = unsynced.filter(record => {
          const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-         const isFilialMatch = String(record.filial || record._unitid || '').trim().toUpperCase() === filialClean;
+         const isFilialMatch = filialMatchesSession(record.filial || record._unitid, String(rawFilial));
          return isTenantMatch && isFilialMatch;
        });
        return filtered.length;
@@ -1508,6 +1520,102 @@ export const getUnsyncedAssetsCount = async (): Promise<number> => {
        return 0;
      }
    }
+};
+
+/**
+ * Diagnóstico do «zero»: a filial da sessão e as filiais dos pendentes.
+ *
+ * O contador diz «0» e não diz por quê. Este diagnóstico mostra a filial da
+ * sessão lado a lado com as filiais que estão no aparelho, para se ver se o zero
+ * vem da grafia (`010101` vs `010101 CICOPAL GO`) ou de os registos já estarem
+ * `_is_synced = 1` (nada por enviar). É só leitura: não marca nem envia nada.
+ */
+export type DiagnosticoDosPendentes = {
+  /** Contrato/filial da sessão, como o contador os lê (`null` = sem sessão). */
+  sessao: { tenantid: string; filial: string } | null;
+  /** Linhas com `_is_synced = 0` — a fila que o contador lê. */
+  pendentes: number;
+  /** Dessas, quantas casam com a sessão pela regra do envio. */
+  casamComSessao: number;
+  /** Dessas, quantas ficam de fora (outra grafia ou outro contrato/filial). */
+  foraDaSessao: number;
+  /** Filiais encontradas nos pendentes (no máximo 12), com o contrato de cada. */
+  filiais: Array<{ tenantid: string; filial: string; total: number; casaTenant: boolean; casaFilial: boolean }>;
+  /** Linhas com `_is_synced != 0` no contrato da sessão (já enviadas). */
+  jaSincronizados: number;
+  erro?: string;
+};
+
+const LIMITE_FILIAIS_DO_DIAGNOSTICO = 12;
+
+/** Lê a base do aparelho e devolve a sessão e as filiais dos pendentes. */
+export const diagnosticarFiliaisPendentes = async (): Promise<DiagnosticoDosPendentes> => {
+  const vazio: DiagnosticoDosPendentes = {
+    sessao: null,
+    pendentes: 0,
+    casamComSessao: 0,
+    foraDaSessao: 0,
+    filiais: [],
+    jaSincronizados: 0
+  };
+
+  try {
+    const user = getUserFromLocalStorage();
+    const rawTenant = user ? resolveTenantId(user) : null;
+    const rawFilial = readActiveFilial();
+    const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
+    const tenantid = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+    const filial = temSessao ? String(rawFilial).trim() : '';
+
+    const porFilial = new Map<string, { tenantid: string; filial: string; total: number; casaTenant: boolean; casaFilial: boolean }>();
+    let pendentes = 0;
+    let casamComSessao = 0;
+    let jaSincronizados = 0;
+
+    await db.local_assets.each((linha) => {
+      const registo = linha as unknown as Record<string, unknown>;
+      const tenantDaLinha = readLegacyRecordTenant(registo).trim().toUpperCase();
+      const filialDaLinha = String(registo.filial ?? registo._unitid ?? '').trim();
+      const casaTenant = temSessao && tenantDaLinha === tenantid;
+      const casaFilial = temSessao && filialMatchesSession(filialDaLinha, filial);
+
+      if (Number(registo._is_synced) === 0) {
+        pendentes += 1;
+        if (casaTenant && casaFilial) casamComSessao += 1;
+        const chave = `${tenantDaLinha}|${filialDaLinha.toUpperCase()}`;
+        const entrada = porFilial.get(chave);
+        if (entrada) {
+          entrada.total += 1;
+        } else if (porFilial.size < LIMITE_FILIAIS_DO_DIAGNOSTICO) {
+          porFilial.set(chave, {
+            tenantid: tenantDaLinha || '(vazio)',
+            filial: filialDaLinha || '(vazio)',
+            total: 1,
+            casaTenant,
+            casaFilial
+          });
+        }
+      } else if (casaTenant) {
+        jaSincronizados += 1;
+      }
+    });
+
+    return {
+      sessao: temSessao ? { tenantid, filial } : null,
+      pendentes,
+      casamComSessao,
+      foraDaSessao: pendentes - casamComSessao,
+      filiais: Array.from(porFilial.values()).sort((a, b) => b.total - a.total),
+      jaSincronizados,
+      erro: temSessao ? undefined : 'Sessão sem contrato/filial: o contador conta tudo o que está pendente no aparelho.'
+    };
+  } catch (e) {
+    logger.error('>>> [Sync Guard] Erro no diagnóstico dos pendentes via Dexie:', e);
+    return {
+      ...vazio,
+      erro: e instanceof Error ? e.message : String(e)
+    };
+  }
 };
 
 /** Quantos dos ativos deste reenvio continuam pendentes depois do ciclo. */
@@ -1534,6 +1642,89 @@ export type PreparacaoDoReenvio = {
   jaPendentes: Set<string>;
   /** Linhas a marcar como pendentes (`_is_synced = 0`), já copiadas. */
   paraMarcar: Array<Record<string, unknown>>;
+};
+
+/** O painel «Ativos que ficam de fora»: o que ler e o que dizer. */
+export type ListaForaDoReenvio = {
+  /** Contrato/filial da sessão (null sem sessão: não há o que classificar). */
+  sessao: SessaoDeReenvio | null;
+  /** Os primeiros por corrigir (chave + motivo + `_localMaster`). */
+  linhas: AtivoForaDoReenvio[];
+  /** Quantos ficam de fora ao todo (pode ser mais do que `linhas`). */
+  totalFora: number;
+  /** Contagem por motivo, incluindo os que entram. */
+  resumo: ResumoDoReenvio;
+  erro?: string;
+};
+
+/**
+ * LÊ O `local_assets` E DEVOLVE QUEM FICA DE FORA DO REENVIO
+ * ============================================================================
+ * O reenvio diz «3 sem GPS gravado e 1 sem status inventariado», mas não diz
+ * QUAIS. Sem a chave o operador não sabe que ativo corrigir no campo.
+ *
+ * É só leitura: não marca, não apaga e não chama a fila — abrir o painel não
+ * pode mexer em estado nenhum. A classificação é a do reenvio
+ * (`classificarReenvioLocal`), por isso a lista e o botão concordam.
+ * Funciona em Base Local (`INTERNAL`): lê o Dexie, não precisa de nuvem.
+ */
+export const listarAtivosForaDoReenvio = async (): Promise<ListaForaDoReenvio> => {
+  const resumoVazio: ResumoDoReenvio = {
+    entra: 0,
+    semLocal: 0,
+    semGps: 0,
+    semStatus: 0,
+    outro: 0
+  };
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) {
+    return {
+      sessao: null,
+      linhas: [],
+      totalFora: 0,
+      resumo: resumoVazio,
+      erro: 'Sessão sem contrato/filial: entre de novo para ver o que fica de fora.'
+    };
+  }
+
+  const sessao: SessaoDeReenvio = {
+    tenantid: String(rawTenant).trim().toUpperCase(),
+    filial: String(rawFilial).trim()
+  };
+
+  const linhas: LinhaDeReenvio[] = [];
+  await db.local_assets.each((linha) => {
+    const registo = linha as unknown as Record<string, unknown>;
+    // Só o que a classificação lê: não se copiam fotos nem o registo inteiro.
+    linhas.push({
+      primarykey: registo.primarykey,
+      id: registo.id,
+      _localMaster: registo._localMaster,
+      _is_deleted: registo._is_deleted,
+      tenantId: registo.tenantId,
+      _tenantid: registo._tenantid,
+      tenantid: registo.tenantid,
+      filial: registo.filial,
+      _unitid: registo._unitid,
+      latitude: registo.latitude,
+      longitude: registo.longitude,
+      status: registo.status
+    });
+  });
+
+  const fora = listarForaDoReenvio(linhas, sessao);
+  const resumo: ResumoDoReenvio = { ...resumoVazio, entra: linhas.length - fora.length };
+  for (const item of fora) resumo[item.motivo] += 1;
+
+  return {
+    sessao,
+    linhas: fora.slice(0, LIMITE_ATIVOS_FORA),
+    totalFora: fora.length,
+    resumo
+  };
 };
 
 /**
@@ -1867,5 +2058,83 @@ export const syncService = new Proxy(_syncService, {
     return value;
   }
 });
+
+/**
+ * Resultado da recuperação do local encontrado a partir da trilha.
+ *
+ * `recuperados` são os ativos que voltaram a ter local; `comLocal` são os que
+ * já o tinham (não foram tocados); `semProva` são os que ficaram sem ele e sem
+ * prova na trilha — esses só se refazem a contar do zero.
+ */
+export type ResultadoRecuperacaoDeLocais = {
+  recuperados: number;
+  comLocal: number;
+  semProva: number;
+  erro?: string;
+};
+
+/**
+ * RECUPERA O «LOCAL ONDE FOI ENCONTRADO» A PARTIR DA TRILHA DO APARELHO
+ * ============================================================================
+ * Uma correção anterior fez a carga da base reescrever os ativos sem
+ * `_localMaster` (mapeamento do lote) e o lote/conciliação reescrevê-lo com o
+ * endereço da base. O campo saiu do aparelho, mas a conferência que o gravou
+ * deixou prova no registo de auditoria local (`db.audit_logs.new_data`, escrito
+ * por `localDb.assets.update`) — este é o único lugar onde ela ficou.
+ *
+ * A recuperação é só deste contrato (o muro multi-tenant da sessão), não toca
+ * em quem já tem local, não inventa endereço nenhum e NÃO envia nada: grava no
+ * Dexie como o lote grava (`bulkInsertAssetsOfflineFirst`), preservando o
+ * `_is_synced` de cada linha. O envio para a nuvem continua a ser decisão de
+ * quem toca em «Sincronizar Agora» (e a coluna `local_master` leva o valor).
+ */
+export const recuperarLocaisEncontradosDoHistorico = async (): Promise<ResultadoRecuperacaoDeLocais> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const tenant = String(rawTenant ?? '').trim().toUpperCase();
+
+  if (!tenant) {
+    return {
+      recuperados: 0,
+      comLocal: 0,
+      semProva: 0,
+      erro: 'Sessão sem contrato: entre de novo para recuperar o local encontrado.'
+    };
+  }
+
+  const trilha = (await db.audit_logs.toArray()) as unknown as LinhaDeAuditoria[];
+  const locais = locaisDoHistorico(trilha);
+
+  const ativos = (await db.local_assets.toArray()).filter(
+    (linha) => String(linha.tenantid || '').trim().toUpperCase() === tenant
+  ) as unknown as Array<Record<string, unknown>>;
+
+  const { atualizacoes, comLocal, semProva } = planearRecuperacaoDeLocais(locais, ativos);
+
+  if (atualizacoes.length === 0) {
+    return {
+      recuperados: 0,
+      comLocal,
+      semProva,
+      erro: locais.length === 0
+        ? 'A trilha deste aparelho não tem nenhum local encontrado gravado.'
+        : undefined
+    };
+  }
+
+  // Grava com o MESMO mapeamento do lote (sem forçar o selo): as linhas que
+  // já estavam sincronizadas continuam sincronizadas — isto é um restauro da
+  // ficha, não uma alteração do operador.
+  await sqliteService.bulkInsertAssetsOfflineFirst(
+    atualizacoes.map(({ ativo, local }) => ({ ...ativo, _localMaster: local }))
+  );
+
+  logger.info(
+    `>>> [Recuperação] ${atualizacoes.length} ativo(s) voltaram a ter o local encontrado ` +
+    `(trilha: ${locais.length}, já tinham: ${comLocal}, sem prova: ${semProva}).`
+  );
+
+  return { recuperados: atualizacoes.length, comLocal, semProva };
+};
 
 export default syncService;

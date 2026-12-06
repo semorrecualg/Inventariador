@@ -75,7 +75,7 @@ export const DatabaseProgressBar: React.FC<DatabaseProgressBarProps> = ({
                 key={step.id} 
                 className={`flex items-center gap-3 p-3 rounded-xl border transition-all ${
                   isActive 
-                    ? 'bg-blue-50/50 border-blue-200 text-blue-900 font-semibold' 
+                    ? 'bg-accent/10 border-accent/25 text-accent font-semibold' 
                     : isCompleted 
                       ? 'bg-bg-main/30 border-transparent text-ink-muted' 
                       : 'bg-transparent border-transparent text-ink-muted opacity-50'

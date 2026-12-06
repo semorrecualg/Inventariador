@@ -63,6 +63,33 @@ export const localDaConferencia = (
   return base || null;
 };
 
+/**
+ * O LOCAL A GRAVAR NUMA CONFERÊNCIA EM LOTE, SEM APAGAR O JÁ ENCONTRADO
+ * ============================================================================
+ * O lote (conciliação de contas, plaqueta, lista) gravava `_localMaster` a
+ * partir do endereço do INVENTÁRIO aberto e, sem ele, do `endereco` da base —
+ * por isso a confirmação em massa de uma conta esvaziava o «LOCAL ONDE FOI
+ * ENCONTRADO» de TODOS os ativos conferidos (2.648 conferidos, nenhum local).
+ *
+ * A precedência é a da conferência item a item: o local do inventário aberto
+ * manda; sem ele vale o local que o chamador envia explicitamente; depois o
+ * local que o ativo JÁ TEM (a prova não se reescreve); só no fim o endereço da
+ * base. Devolve `''` quando não há nada a afirmar — nunca se inventa um local.
+ */
+export const localDoLote = (
+  asset: AssetAddressFields,
+  localDoInventario?: string | null,
+  localAtribuido?: string | null
+): string => {
+  const inventario = String(localDoInventario ?? '').trim();
+  if (inventario) return inventario;
+  const atribuido = String(localAtribuido ?? '').trim();
+  if (atribuido) return atribuido;
+  const registado = String(asset._localMaster ?? '').trim();
+  if (registado) return registado;
+  return String(asset.endereco ?? '').trim();
+};
+
 export type AssetDeParaFields = AssetAddressFields & { DE_PARA?: unknown };
 
 /**

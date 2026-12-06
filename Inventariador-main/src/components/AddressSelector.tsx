@@ -146,7 +146,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
         <div className="flex items-center justify-between w-full h-12">
           {/* Back Button Alinhado à Esquerda */}
           <div className="flex-shrink-0 flex items-center">
-            <BackButton onClick={handleBack} label="Voltar" subLabel="Unidades" />
+            <BackButton onClick={handleBack} />
           </div>
           
           {/* Bloco de Texto Centralizado Verticalmente */}
@@ -261,6 +261,13 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
           <div className="grid grid-cols-1 gap-2.5">
             {addresses.map((item, index) => {
               const checkedPercent = item.total > 0 ? Math.round((item.checked / item.total) * 100) : 0;
+              // O endereço inteiro numa linha era cortado no FIM — que é
+              // exactamente o nível que distingue as localidades. O auditor via
+              // «151100 PRODUCAO - PV1 MILHO - ENVAS…» em oito cartões e tinha
+              // de adivinhar qual abrir. Agora a descrição é uma só: a string
+              // original, tal como veio da base, sem `truncate` nem limite de
+              // linhas — quebra automaticamente e aparece inteira no cartão.
+              const nomeCompleto = item.displayName || 'GERAL - NÃO ESPECIFICADO';
               // A pergunta do auditor é «quantos faltam», não «quantos já
               // foram conferidos»: o cartão responde pelo que falta.
               const pendentes = Math.max(0, item.total - item.checked);
@@ -269,6 +276,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                   key={item.locKey || index}
                   id={`address-item-${index}`}
                   onClick={() => handleSelect(item.displayName)}
+                  aria-label={nomeCompleto}
                   disabled={isBlockedByAnchor}
                   className={`w-full bg-surface rounded-[16px] p-4 border border-border shadow-sm active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
@@ -277,19 +285,21 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                       <MapPin size={18} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="text-[11px] font-black uppercase tracking-wider text-ink truncate mb-1">
-                        {item.displayName || 'GERAL - NÃO ESPECIFICADO'}
+                      {/* Um único campo: o endereço completo, com quebra de texto
+                          automática. Sem etiqueta de código, sem caminho em
+                          separado e sem corte no fim. */}
+                      <h4 className="text-[12px] font-black uppercase tracking-wide leading-snug text-ink break-words whitespace-normal">
+                        {nomeCompleto}
                       </h4>
-                      <div className="flex items-center space-x-2 text-[8px] font-mono font-bold text-slate-400 uppercase tracking-widest">
-                        <span>{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
-                        <span>•</span>
-                        <span className={checkedPercent === 100 ? "text-emerald-500 font-extrabold" : "text-slate-400"}>
+                      <div className="mt-1.5 flex items-center justify-between gap-3 text-[8px] font-mono font-bold text-ink-muted uppercase tracking-widest">
+                        <span className="min-w-0 break-words">{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
+                        <span className={`shrink-0 ${checkedPercent === 100 ? 'text-success font-extrabold' : 'text-ink-muted'}`}>
                           {checkedPercent}%
                         </span>
                       </div>
                       
                       {/* Barra de Progresso Interna SRE */}
-                      <div className="w-full bg-accent-soft h-1.5 rounded-full mt-2.5 overflow-hidden">
+                      <div className="w-full bg-accent-soft h-1.5 rounded-full mt-2 overflow-hidden">
                         <div 
                           className={`h-full rounded-full transition-all duration-500 ${checkedPercent === 100 ? 'bg-emerald-500' : 'bg-accent'}`}
                           style={{ width: `${checkedPercent}%` }}
@@ -308,16 +318,18 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
         )}
       </div>
 
-      {/* FAB - Criar Nova Localidade */}
-      <div className="fixed bottom-20 left-0 right-0 px-6 flex justify-center pointer-events-none">
+      {/* FAB - Criar Nova Localidade. Redondo e só com o «+»: a pílula com
+          texto tapava a ponta direita do cartão que passava por trás dela. */}
+      <div className="fixed bottom-20 left-0 right-0 px-6 flex justify-end pointer-events-none">
         <button
           id="address-new-location-fab"
+          aria-label="Nova localidade"
+          title="Nova localidade"
           disabled={isBlockedByAnchor || !onAddNewLocation}
           onClick={() => { setCreateError(null); setIsNewLocationModalOpen(true); }}
-          className={`pointer-events-auto h-14 px-8 rounded-full flex items-center justify-center space-x-3 font-bold uppercase text-xs tracking-widest active:scale-95 transition-all shadow-xl shadow-blue-500/20 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
+          className={`pointer-events-auto h-14 w-14 rounded-full flex items-center justify-center active:scale-95 transition-all shadow-xl shadow-accent/25 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
         >
-          <Plus size={20} strokeWidth={3} />
-          <span>Nova Localidade</span>
+          <Plus size={26} strokeWidth={3} />
         </button>
       </div>
 

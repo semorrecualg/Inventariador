@@ -16,6 +16,7 @@ import {
   AlertCircle,
   ExternalLink,
   ArrowDown,
+  CornerDownRight,
   MapPin
 } from 'lucide-react';
 
@@ -23,10 +24,7 @@ interface AssetListItemProps {
   asset: Asset;
   selectedLocation?: string | null;
   selectedUnit?: string | null;
-  isSelected?: boolean;
-  isBatchMode?: boolean;
   onSelect?: (asset: Asset) => void;
-  onToggleSelect?: (id: string) => void;
   onMakeDecision?: (id: string, decision: 'YES' | 'NO') => void;
   hasLocalPhoto?: boolean;
   extraAction?: React.ReactNode;
@@ -48,11 +46,8 @@ const formatReadingTime = (isoStr?: string) => {
 export const AssetListItem: React.FC<AssetListItemProps> = ({ 
   asset, 
   selectedLocation, 
-  selectedUnit,
-  isSelected, 
-  isBatchMode, 
+    selectedUnit, 
   onSelect, 
-  onToggleSelect, 
   onMakeDecision,
   hasLocalPhoto,
   extraAction,
@@ -116,14 +111,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
 
   return (
     <div 
-      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-[#F1F5F9] relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''} ${isSelected ? 'ring-2 ring-accent' : ''}`} 
-      onClick={() => {
-        if (isBatchMode && onToggleSelect) {
-          if (!conferido) onToggleSelect(String(asset.id));
-        } else if (onSelect) {
-          onSelect(asset);
-        }
-      }}
+      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-border relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${asset.subreg ? 'ml-5' : ''} ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''}`} 
+      onClick={() => onSelect?.(asset)}
     >
       {/* Faixa lateral permanente com a cor da TAG de auditoria */}
       <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${meta.color.bg}`} />
@@ -133,8 +122,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           {/* Topo: badge/TAG à esquerda, ações rápidas (QR) à direita */}
           <div className="flex items-start justify-between gap-2 mb-1.5">
             <div className="flex items-center flex-wrap gap-2 min-w-0">
-              <div className="bg-[#F1F5F9] px-1.5 py-0.5 rounded-[4px]">
-                <span className="text-[9px] font-extrabold text-[#64748B] uppercase tracking-wider">PATRIMÔNIO</span>
+              <div className="bg-bg-main border border-border px-1.5 py-0.5 rounded-[4px]">
+                <span className="text-[9px] font-extrabold text-ink-muted uppercase tracking-wider">ETIQUETA</span>
               </div>
               {(asset._photoUrl || hasLocalPhoto) && (
                 <Camera size={12} className="text-accent" />
@@ -164,9 +153,9 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
 
           {isBaixado && (
-            <div className="mb-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200">
-              <AlertCircle size={12} className="text-red-600 shrink-0" />
-              <span className="text-[9px] font-black uppercase tracking-wide text-red-700 leading-tight">
+            <div className="mb-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-danger/10 border border-danger/30">
+              <AlertCircle size={12} className="text-danger shrink-0" />
+              <span className="text-[9px] font-black uppercase tracking-wide text-danger leading-tight">
                 Baixado na base mestre — status permanente
               </span>
             </div>
@@ -181,20 +170,20 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             </div>
           )}
           
-          <h3 className="text-xl font-extrabold text-[#1E293B] font-mono tracking-tight mb-1 truncate">
+          <h3 className="text-xl font-extrabold text-ink font-mono tracking-tight mb-1 truncate">
             {formatEtiqueta(asset.etiqueta)}
           </h3>
 
           {/* Texto a toda a largura: sem coluna lateral a espremer o conteúdo */}
-          <p className="text-sm font-medium text-[#475569] leading-snug line-clamp-2 mb-1.5">
+          <p className="text-sm font-medium text-ink-muted leading-snug line-clamp-2 mb-1.5">
             {fullDescription}
           </p>
           
           {isAdopted && (
-            <div className="mb-2 bg-blue-50/70 border border-blue-200 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
-              <div className="flex items-center justify-between border-b border-blue-100 pb-1.5 mb-1.5">
-                <span className="text-[9px] font-black text-blue-600 uppercase tracking-[0.2em]">Situação: Adoção</span>
-                <MapPin size={10} className="text-blue-500" />
+            <div className="mb-2 bg-accent/10 border border-accent/30 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
+              <div className="flex items-center justify-between border-b border-accent/20 pb-1.5 mb-1.5">
+                <span className="text-[9px] font-black text-accent uppercase tracking-[0.2em]">Situação: Adoção</span>
+                <MapPin size={10} className="text-accent" />
               </div>
               
               <div className="flex items-start">
@@ -210,16 +199,16 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               </div>
 
               <div className="flex items-center justify-center -my-1 h-3">
-                <ArrowDown size={10} className="text-blue-400 animate-bounce" />
+                <ArrowDown size={10} className="text-accent animate-bounce" />
               </div>
 
               <div className="flex items-start">
-                <div className="w-5 h-5 rounded-lg bg-blue-500 flex items-center justify-center mr-2 shrink-0 shadow-lg shadow-blue-500/20">
+                <div className="w-5 h-5 rounded-lg bg-accent flex items-center justify-center mr-2 shrink-0 shadow-lg shadow-accent/20">
                   <MapPin size={10} className="text-white" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[7px] font-bold text-blue-500 uppercase tracking-widest leading-none mb-0.5">Encontrado (Inventário)</p>
-                  <p className="text-[10px] font-black text-blue-700 uppercase leading-tight truncate">
+                  <p className="text-[7px] font-bold text-accent uppercase tracking-widest leading-none mb-0.5">Encontrado (Inventário)</p>
+                  <p className="text-[10px] font-black text-accent uppercase leading-tight truncate">
                     {asset._localMaster || selectedLocation || 'LOCAL ATUAL'}
                   </p>
                 </div>
@@ -231,8 +220,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {/* Só o trabalho do auditor tem selo: ativo da base que veio da
                 nuvem e nunca foi conferido fica sem nada (ver utils/syncBadge). */}
             {seloSync === 'sincronizado' && (
-              <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-tight bg-emerald-50/60 border border-emerald-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
-                <span className="w-1 h-1 bg-emerald-500 rounded-full"></span>
+              <span className="text-[9px] font-bold text-success uppercase tracking-tight bg-success/10 border border-success/25 px-1.5 py-0.5 rounded-md flex items-center gap-1">
+                <span className="w-1 h-1 bg-success rounded-full"></span>
                 Sincronizado
               </span>
             )}
@@ -241,11 +230,11 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {esperaDeSessao && (
               <span
                 data-testid="badge-espera-sessao"
-                className="max-w-full text-[9px] font-bold text-sky-600 uppercase tracking-tight bg-sky-50/60 border border-sky-200 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
+                className="max-w-full text-[9px] font-bold text-accent uppercase tracking-tight bg-accent/10 border border-accent/25 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
               >
-                <span className="w-1 h-1 shrink-0 bg-sky-500 rounded-full" />
+                <span className="w-1 h-1 shrink-0 bg-accent rounded-full" />
                 {MENSAGEM_ESPERA_SESSAO.split(' — ')[0]}
-                <span className="min-w-0 break-words text-sky-700/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-accent/80 normal-case tracking-normal font-semibold">
                   · entre com e-mail e senha{idadeDaEspera ? ` · ${idadeDaEspera}` : ''}
                 </span>
               </span>
@@ -253,42 +242,51 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {baseLocal && (falha || pendencia) && (
               <span
                 data-testid="badge-base-local"
-                className="max-w-full text-[9px] font-bold text-amber-600 uppercase tracking-tight bg-amber-50/60 border border-amber-200 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
+                className="max-w-full text-[9px] font-bold text-warning uppercase tracking-tight bg-warning/10 border border-warning/30 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
               >
-                <span className="w-1 h-1 shrink-0 bg-amber-400 rounded-full" />
+                <span className="w-1 h-1 shrink-0 bg-warning rounded-full" />
                 Por subir
-                <span className="min-w-0 break-words text-amber-700/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-warning/80 normal-case tracking-normal font-semibold">
                   · BASE LOCAL — a nuvem não é consultada
                 </span>
               </span>
             )}
             {falha && !esperaDeSessao && !baseLocal && (
-              <span className="max-w-full text-[9px] font-bold text-red-600 uppercase tracking-tight bg-red-50/60 border border-red-200 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
+              <span className="max-w-full text-[9px] font-bold text-danger uppercase tracking-tight bg-danger/10 border border-danger/30 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
                 <AlertTriangle size={10} className="shrink-0" />
                 Falha de envio
-                <span className="min-w-0 break-words text-red-700/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-danger/80 normal-case tracking-normal font-semibold">
                   · {falha.motivo}
                   {falha.idade ? ` · ${falha.idade}` : ''}
                 </span>
               </span>
             )}
             {pendencia && !falha && !esperaDeSessao && !baseLocal && (
-              <span className="max-w-full text-[9px] font-bold text-amber-500 uppercase tracking-tight bg-amber-50/60 border border-amber-100 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
-                <span className="w-1 h-1 shrink-0 bg-amber-400 rounded-full animate-ping"></span>
+              <span className="max-w-full text-[9px] font-bold text-warning uppercase tracking-tight bg-warning/10 border border-warning/25 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
+                <span className="w-1 h-1 shrink-0 bg-warning rounded-full animate-ping"></span>
                 Pendente Nuvem
-                <span className="min-w-0 break-words text-amber-600/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-warning/80 normal-case tracking-normal font-semibold">
                   · {pendencia.motivo}
                   {pendencia.idade ? ` · ${pendencia.idade}` : ''}
                 </span>
               </span>
             )}
-            {asset.registro && (
-              <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-tight">
-                REG: {asset.registro}
+            {/* REGISTRO e SUBREG são complementares: o segundo identifica o
+                sub-registro do mesmo registro e lê-se indentado, como um nível
+                abaixo dele. */}
+            {(asset.registro || asset.subreg) && (
+              <span className="flex items-center gap-1 text-[10px] font-bold text-ink-muted uppercase tracking-tight">
+                {asset.registro && <span>REG: {asset.registro}</span>}
+                {asset.subreg && (
+                  <span className="flex items-center gap-0.5 pl-1 border-l border-border">
+                    <CornerDownRight size={10} className="shrink-0" />
+                    SUBREG: {asset.subreg}
+                  </span>
+                )}
               </span>
             )}
             {asset._dataLeitura && !isAdopted && (
-              <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-tight">
+              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
                 {formatReadingTime(asset._dataLeitura)}
               </span>
             )}
@@ -303,20 +301,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
 
         {/* Confirmação em barra na base do card: liberta a largura do texto e
             baixa a altura (antes era um botão redondo na coluna da direita). */}
-        {isBatchMode ? (
-          <div
-            aria-label={isSelected ? 'Ativo selecionado' : conferido ? 'Ativo já conferido' : 'Ativo não selecionado'}
-            className={`mt-2.5 w-full h-10 rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm text-[10px] font-black uppercase tracking-widest ${isSelected
-              ? 'bg-accent text-white shadow-accent/20'
-              : conferido
-                ? 'bg-accent-soft text-slate-400 border border-border'
-                : 'border border-[#CBD5E1] bg-surface text-ink-muted'
-            }`}
-          >
-            {isSelected && <Check size={16} strokeWidth={4} />}
-            {isSelected ? 'Selecionado' : conferido ? 'Já conferido' : 'Selecionar'}
-          </div>
-        ) : onMakeDecision ? (
+        {onMakeDecision ? (
           conferido ? (
             <div
               aria-label={`${meta.label} — ativo já processado`}

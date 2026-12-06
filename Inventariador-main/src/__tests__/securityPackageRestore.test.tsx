@@ -76,6 +76,34 @@ describe('SecurityPackageRestore — restauro do pacote verificado (F7 2/2)', ()
     }
   });
 
+  it('mostra as tabelas preservadas quando o pacote traz uma tabela vazia', async () => {
+    const src = makeDb(`${DB_PREFIX}_parcial_src_${++counter}`);
+    const dst = makeDb(`${DB_PREFIX}_parcial_dst_${++counter}`);
+    await src.open();
+    await dst.open();
+    try {
+      // A origem só tem ativos: `config_test` viaja vazia no pacote.
+      await src.table('assets_test').bulkAdd([{ primarykey: 'A-001' }]);
+      // O destino tem config que não pode ser apagada por uma tabela vazia.
+      await dst.table('config_test').put({ key: 'k', value: 'guardar' });
+
+      const manifest = await buildSecurityExport(src);
+      const { container } = render(<SecurityPackageRestore dbInstance={dst} />);
+      upload(container, new File([JSON.stringify(manifest)], 'parcial.json', { type: 'application/json' }));
+
+      fireEvent.click(await screen.findByRole('button', { name: /RESTAURAR PACOTE/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /CONFIRMAR RESTAURO/ }));
+
+      // Restauro parcial não pode parecer completo: a tabela preservada aparece.
+      expect(await screen.findByText(/Pacote restaurado: 1 registos/)).toBeTruthy();
+      expect(screen.getByText(/Preservadas \(vinham vazias no pacote\): config_test/)).toBeTruthy();
+      expect(await dst.table('config_test').toArray()).toEqual([{ key: 'k', value: 'guardar' }]);
+    } finally {
+      await src.delete();
+      await dst.delete();
+    }
+  });
+
   it('recusa um pacote adulterado no relatório e não toca na base-alvo', async () => {
     const src = makeDb(`${DB_PREFIX}_tamper_src_${++counter}`);
     const dst = makeDb(`${DB_PREFIX}_tamper_dst_${++counter}`);

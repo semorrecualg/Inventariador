@@ -7,17 +7,246 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — um backup físico vazio já não esvazia a base local no arranque
+
+- `verifyAndRestorePhysicalBackup()` lia o `local_assets_secure.dat`, fazia
+  `clear()` na tabela e só depois `bulkAdd` do conteúdo. Com um `.dat` de zero
+  linhas (ou sem uma lista JSON), a base local ficava vazia em silêncio e o
+  histórico/ativos «desapareciam» sem erro.
+- Passa a haver uma guarda antes de qualquer escrita: um backup vazio ou que não
+  seja uma lista é ignorado, a base local mantém-se intacta e o restauro devolve
+  `false` (o arranque segue para a importação manual). O restauro de um backup
+  com ativos continua a substituir a base, como antes.
+- A guarda cobre ainda os outros caminhos de restauro: o **pacote seguro do
+  telemóvel** (`restoreSecurityExport`) deixa de limpar tabelas cujo snapshot
+  vem com 0 registos (ficam em `preserved`) e recusa um pacote inteiramente
+  vazio; o ecrã «Restauro do Pacote de Backup» passa a listar as tabelas
+  **preservadas** («Preservadas (vinham vazias no pacote): …») para um restauro
+  parcial não parecer completo; o **backup físico em lista** do Gestor de Base passou a usar
+  `substituirBaseLocalPorArray`, que recusa `[]` antes do `clear()`. A
+  **importação de planilha** já recusava o ficheiro vazio (`importExcelBulkData`
+  e `extrairDadosDaPlanilha`) e `injetarDadosEmLotes([])` não escreve nada —
+  coberto por teste para não regredir.
+- A mesma guarda cobre o restauro manual («Restaurar Backup»):
+  `restoreInventory` recusa um pacote com `assets: []` antes de escrever a
+  configuração e o blob cifrado, devolvendo `null` (o ecrã mostra «Erro na
+  Restauração») e deixando a base local intacta.
+- Coberto por testes que provam os dois lados: base preservada com `[]` e com
+  JSON inválido, pacote vazio recusado no restauro manual, e restauro normal
+  com ativos.
+
+### Alterado — «Voltar» é só a seta, como nos apps de referência
+
+- O botão de voltar repetia a função em texto («VOLTAR», «VOLTAR INVENTÁRIO»,
+  «Voltar / Etiquetagem»…) e aparecia ao lado de outra seta igual no topo do
+  ecrã. Passa a ser **um ícone só**, uma seta no sentido da navegação: é o
+  padrão da Apple (HIG, *Toolbars*: «don't use a text label that says Back») e
+  do Material 3 (*Top app bar*: leading back arrow), adotado também pelos
+  guias de navegação móvel.
+- Aplicado ao componente partilhado `BackButton` (usado em todo o app) e aos
+  cabeçalhos que desenhavam o próprio botão (INVENTÁRIO, ETIQUETAGEM, FICHA DO
+  ATIVO, CONCILIAÇÃO, CONTA EXPERT, histórico de cargas e gestor de base).
+  O nome acessível continua em `aria-label`/`title` = «Voltar».
+
+### Alterado — REGISTRO e SUBREG lado a lado no cartão do ativo
+
+- O cartão mostrava só `REG:`. Passa a mostrar `REG: <registro>` e, quando
+  existe, `SUBREG: <subreg>` indentado com uma seta de sub-nível — os dois são
+  complementares e o sub-registro lê-se um nível abaixo do registro. O cartão
+  de um item com `subreg` fica também recuado na lista, criando a indentação.
+
+### Removido — seleção manual em lote no INVENTÁRIO
+
+- O botão «Seleção manual» (marcar vários ativos à mão) e a barra de seleção
+  foram eliminados: a conferência em lote já é automática (grupo por plaqueta
+  / resultado da busca).
+
+### Alterado — «PATRIMÔNIO» passa a «ETIQUETA»
+
+- O rótulo do campo que identifica o bem (cartão, duplicado, não localizado,
+  formulário de inclusão, etiquetagem, consulta e conciliação) passa a
+  **ETIQUETA**, o nome que o auditor usa. «Patrimônio Líquido» (contas
+  contábeis) e «Gestor de Patrimônio» (cargo) ficam como estão.
+
+### Alterado — o cartão do ENDEREÇO FÍSICO mostra a descrição inteira, sem cortes
+
+- O cartão desenhava o endereço inteiro numa só linha com `truncate`, por isso o
+  corte caía no FIM — exactamente o nível que distingue as localidades. Numa
+  filial com `151100 PRODUCAO - PV1 MILHO - ENVASAMENTO`,
+  `… - PREPARACAO DE SEMENTES` e `… - ENVASAMENTO DE GRAOS`, o ecrã mostrava
+  três cartões a ler «151100 PRODUCAO - PV1 MILHO - ENVAS…» e o auditor tinha de
+  abrir às cegas e voltar atrás para descobrir qual era a dele.
+- A descrição passa a ser **uma só**, tal como vem da base
+  (`PRODUCAO - PV2 BATATA HEAD CONTROL PC21 - ENVASE CDC 70101`), num único
+  bloco de texto com quebra automática: sem `truncate`, sem `line-clamp` e sem
+  divisão em código, caminho e nível final. O nome acessível do cartão continua a
+  ser o endereço completo.
+- O botão «Nova Localidade» passa a ser redondo e só com o `+`: a pílula com
+  texto tapava a ponta direita do cartão que passava por trás dela durante o
+  scroll.
+- *Testes:* `addressSelectorLabel` (3) — cada localidade completa no cartão,
+  nenhum elemento com `line-clamp`/`truncate`, e um endereço longo que quebra em
+  vez de ser cortado.
+
+### Corrigido — o selo ✓ do ativo já processado mantém o tom da tag
+
+- `services/tagService` gravava o fundo do selo ✓ (`softBg`) num tom claro fixo
+  (`bg-red-50`, `bg-rose-50`, `bg-amber-50`, `bg-emerald-50`, `bg-violet-50`…)
+  e o texto num tom escuro (`text-emerald-600`…): no tema escuro o bloco do
+  ativo já processado ficava escuro sobre claro. O fundo passa ao PRÓPRIO tom da
+  tag translúcido (`bg-red-500/10`, `bg-rose-500/10`, `bg-amber-400/15`,
+  `bg-orange-500/10`, `bg-indigo-500/10`, `bg-fuchsia-500/10`,
+  `bg-emerald-500/10`, `bg-slate-500/10`, `bg-violet-500/10`) — o mesmo sobre
+  cartão claro ou escuro, sem colapsar as tags em quatro cores.
+- O ✓ (`icon`) fica no mesmo matiz com variante escura
+  (`text-emerald-700 dark:text-emerald-300`…), e `PENDENTE` usa o token de tinta
+  (`text-ink-muted`). O tema escuro do app é a classe `body.theme-dark`, por isso
+  `src/index.css` declara a variante: `@custom-variant dark (&:where(.theme-dark,
+  .theme-dark *))` — sem ela `dark:` não existe e o ✓ não tinha como acompanhar
+  o tema.
+- O `temaEscuroPaletaFixa` ganha o teste do selo: um `softBg` que não seja o
+  tom da tag translúcido, ou um ✓ sem variante escura (fora dos tokens de
+  tinta), falha em qualquer componente.
+- O `CHANGELOG.md` deixa de ser fonte do Tailwind (`@source not`): o build
+  gerava regras mortas para as classes citadas no registo de alterações.
+
+### Corrigido — selos de sincronização e bloco de adoção voltam aos tokens
+
+- `AssetListItem` troca os fundos claros dos selos pelo token da mesma cor com
+  opacidade: «Sincronizado» (`bg-emerald-50/60`→`bg-success/10`), espera de
+  sessão (`bg-sky-50/60`→`bg-accent/10`), «Por subir» e «Pendente Nuvem»
+  (`bg-amber-50/60`→`bg-warning/10`), «Falha de envio» e «Baixado»
+  (`bg-red-50/60`→`bg-danger/10`) e o bloco de adoção
+  (`bg-blue-50/70`→`bg-accent/10`). Texto e contornos acompanham os mesmos
+  tokens.
+- O mesmo fundo claro translúcido sai dos estados de seleção e de tabela em
+  `UserManagement`, `NCMClassifierTable`, `ChartOfAccountsTable`,
+  `AssetGroupsTable`, `AssetControlModule`, `GPSComplianceGuard`
+  (`bg-emerald-50/50`, `bg-indigo-50/30`, `bg-blue-50/50`…).
+- O guarda ganha o teste dos fundos claros translúcidos: `bg-<cor>-50/NN`
+  passa a falhar em qualquer componente fora do documento impresso.
+
+### Alterado — o guarda da paleta passa a ver os hexes do tema claro
+
+- `temaEscuroPaletaFixa` só proibia classes fixas do Tailwind: os hexes
+  (`text-[#1E293B]`, `bg-[#F1F5F9]`…) escapavam e foi por aí que o cartão do
+  inventário voltou ao tema claro. Um segundo teste falha agora quando um destes
+  hexes aparece dentro de `text-[#…]`/`bg-[#…]`/`border-[#…]`.
+- Fora do alcance, por construção: desenho em canvas/SVG do mapa
+  (`ctx.fillStyle`, `fill="#…"`), documento impresso, assinatura, papel do QR e
+  os painéis de vidro escuros fixos (`bg-[#0F172A]`/`bg-[#1E293B]`), que não
+  são a paleta clara.
+
+### Corrigido — a paleta do tema escuro volta a valer no cartão do inventário
+
+- `AssetListItem.tsx` ainda usava hexes fixos do tema claro
+  (`text-[#1E293B]`, `text-[#475569]`, `bg-[#F1F5F9]`, `border-[#F1F5F9]`,
+  `text-[#94A3B8]`, `border-[#CBD5E1]`): com «modo escuro» ligado o título e a
+  descrição do ativo ficavam escuros sobre o cartão escuro (quase ilegíveis) e a
+  pill «PATRIMÔNIO» continuava branca. Passam a `text-ink`, `text-ink-muted`,
+  `bg-bg-main` e `border-border` — os mesmos tokens do resto dos ecrãs.
+- O cabeçalho do `Inventory.tsx` (consulta por etiqueta, contador de conferidos,
+  filtros e progresso) e o fundo do `AuditLogs.tsx` tinham a mesma paleta fixa:
+  o campo de consulta ficava branco e o contador escuro sobre fundo escuro.
+- `Dashboard.tsx` e `App.tsx` alinham os títulos secundários no `text-ink-muted`.
+
+### Adicionado — recuperar o «local encontrado» a partir da trilha do aparelho
+
+- `utils/recuperarLocalEncontrado` lê o registo de auditoria local
+  (`db.audit_logs.new_data`/`old_data`/`delta`, escritos por
+  `localDb.assets.update`) e devolve o ÚLTIMO local encontrado de cada ativo.
+- `services/syncService.recuperarLocaisEncontradosDoHistorico` cruza essa trilha
+  com a base do aparelho e grava com o mesmo mapeamento do lote: só quem ficou
+  sem local, só o contrato da sessão, sem forçar o selo do envio, sem enviar
+  nada, sem apagar nada.
+- `components/SyncManager` ganha o botão «Recuperar local do histórico», que
+  devolve o campo aos ativos que o perderam e diz quantos já tinham local e
+  quantos não têm prova na trilha (só esses se refazem).
+- `services/sqliteService.mapAssetToDexie` passa a gravar também os campos do
+  aparelho que a carga apagava: a linha 1:1 da planilha (`_sourceRow`),
+  `source_primarykey`/`source_row`/`import_batch`, `rad_recno`, `filial_raw`,
+  `_unitid`, etiquetagem (`tag_atual`, `_plaquetado`), `status_auditoria`,
+  `descricao`, `codigo_barra_coletado`, `LOCALIZACAO`/`CENTRO_CUSTO` e o carimbo
+  da última recusa (`_syncFailAt`/`_syncFailReason`). A linha de fora que não
+  declara um destes campos já não os apaga no aparelho.
+- «Redefinir Acesso Local» já não apaga a trilha de auditoria
+  (`localDb.auditLogs`), como o próprio diálogo prometia: era a única cópia do
+  local encontrado de cada conferência. Só a configuração de unidades e a
+  sessão persistida são limpas.
+- Provas: `src/__tests__/recuperarLocalDoHistorico.test.ts` e
+  `src/__tests__/trilhaSobreviveAoReset.test.ts`.
+
+### Corrigido — «LOCAL ONDE FOI ENCONTRADO» apagado na carga da base
+
+- `services/sqliteService.mapAssetToDexie` não gravava `_localMaster`: como o
+  `bulkPut` do lote substitui o registo inteiro, qualquer carga (`pull`,
+  restauro, `saveInventory`, lote) deixava TODOS os ativos conferidos sem o
+  local encontrado — com o GPS e a conferência intactos (2.648 conferidos,
+  nenhum local).
+- A linha que chega SEM local (pull de uma base sem a coluna `local_master`,
+  backup antigo) já não apaga o local gravado no aparelho; só um local
+  preenchido o substitui (`filterCrossTenantWrites`).
+- `utils/assetAddress.localDoLote` passa a ser a única regra do local a gravar
+  no lote: local do inventário aberto → local enviado pelo chamador → local já
+  gravado → endereço da base. A conciliação de contas reescrevia
+  `_localMaster` com o `endereco` do ativo e esvaziava-o em massa
+  (`App.bulkUpdateAssets`); a conferência por scanner e por lista passa a usar a
+  mesma regra.
+- Provas: `src/__tests__/localEncontradoNaCarga.test.ts`.
+
+### Adicionado — diagnóstico do «zero» no Gestor de Sincronização
+
+- `services/syncService.diagnosticarPendentes` lê o `local_assets` só para
+  leitura e devolve a filial da sessão, as filiais dos pendentes (com o
+  contrato de cada), quantos pendentes casam com a sessão pela regra do envio,
+  quantos ficam de fora e quantos já estão `_is_synced != 0`. É assim que se vê
+  se o «Ativos Pendentes: 0» vem da grafia da filial ou de os registos já
+  estarem sincronizados (nada por enviar).
+- `components/SyncManager` ganha o painel «Diagnóstico do contador», com a
+  filial da sessão, as filiais por enviar e os selos «Casa»/«Não casa».
+- Provas: `src/__tests__/diagnosticoPendentes.test.ts`.
+
+### Corrigido — contador dos «Ativos Pendentes» com a regra do envio
+
+- `services/syncService.getUnsyncedAssetsCount` compara a filial do registo
+  com a da sessão por `filialMatchesSession` (`matchUnitKeys`), a mesma regra
+  do ciclo de envio. Antes comparava as duas strings cruas: com a sessão em
+  `010101 CICOPAL GO` e as linhas em `010101` (ou o inverso) o ecrã dizia
+  «Ativos Pendentes: 0» e desactivava «Sincronizar Agora» com a fila cheia —
+  o envio aceitava os mesmos registos e o operador concluía que estava tudo
+  sincronizado.
+- Provas: `src/__tests__/contadorPendentesFilial.test.ts`.
+
+### Adicionado — «Ativos que ficam de fora» no Gestor de Sincronização
+
+- `utils/reenvioLocais` ganha `listarForaDoReenvio` (chave + motivo +
+  `_localMaster` de cada linha fora do reenvio), `ORDEM_DOS_MOTIVOS_FORA`,
+  `ROTULO_DO_MOTIVO_FORA` e `LIMITE_ATIVOS_FORA`.
+- `services/syncService.listarAtivosForaDoReenvio` lê o `local_assets` só para
+  leitura (não marca, não apaga, não chama a fila) e classifica cada linha com
+  `classificarReenvioLocal`, devolvendo a contagem por motivo e os primeiros
+  por corrigir.
+- `components/SyncManager` ganha o painel «Ver ativos que ficam de fora», com a
+  chave, o motivo em português e o `_localMaster` de cada ativo.
+- `App.tsx` deixa de bloquear `SYNC_MANAGER` em Base Local (`INTERNAL`): o
+  ecrã abre também no modo offline, onde o painel é o que tem dados para ler.
+- `screens/DatabaseManagerScreen` ganha o botão «ABRIR O GESTOR DE
+  SINCRONIZAÇÃO» no cartão «Fila de Envio»: é a porta visível em Base Local
+  (a topologia do PAINEL DE CONTROLE está congelada e o cartão flutuante só
+  aparece com algo por enviar), ligado pelo `App` ao mesmo ecrã do `Detalhes`.
+- Provas: `src/__tests__/ativosForaDoReenvio.test.ts`.
+
 ### Adicionado — diagnóstico dos locais que não sobem por falta de GPS ou status
 
 - `utils/reenvioLocais` ganha `classificarReenvioLocal` (o motivo de cada
   linha: `semLocal`, `outro`, `semGps`, `semStatus` ou `entra`),
   `contarMotivosDoReenvio` e `ResumoDoReenvio`; `deveReenviarLocal` passa a
   ser essa classificação, com a mesma ordem de recusas.
-- `services/syncService.reenviarLocaisEncontrados` conta e marca numa **só
-  passagem**: o predicado do `filter` vê todas as linhas e conta os motivos
-  (`classificarReenvioLocal`), e o `modify` só toca nas que entram (local, GPS
-  e status inventariado). Antes havia uma varredura só para o diagnóstico e
-  outra para marcar.
+- `services/syncService.prepararMarcacaoDoReenvio` faz **uma só passagem** de
+  leitura: classifica cada linha, conta os motivos e separa as que têm de ser
+  marcadas. A escrita é explícita no `reenviarLocaisEncontrados` (`bulkPut` das
+  linhas que mudam), em vez de uma contagem escondida dentro de um predicado
+  de `filter`.
 - O feedback do reenvio diz os números dos bloqueados («3 sem GPS gravado e 1
   sem status inventariado»), para o operador saber o que tem de corrigir no
   campo em vez de só «continuam pendentes».

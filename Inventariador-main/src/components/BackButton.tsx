@@ -1,37 +1,27 @@
-
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 
 interface BackButtonProps {
   onClick: () => void;
-  label?: string;
-  subLabel?: string;
 }
 
-const BackButton: React.FC<BackButtonProps> = ({ onClick, label, subLabel }) => {
+/**
+ * «Voltar» — só a seta, no sentido da navegação.
+ *
+ * Padrão seguido (Apple HIG «Toolbars» e Material 3 «Top app bar»): o botão de
+ * voltar é um ícone, nunca um rótulo com o texto «Voltar». O significado fica
+ * no `aria-label`/`title`, que o leitor de ecrã e o toque longo anunciam.
+ */
+const BackButton: React.FC<BackButtonProps> = ({ onClick }) => {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className="flex items-center gap-3 group active:scale-95 transition-all duration-200"
       aria-label="Voltar"
+      title="Voltar"
+      className="w-10 h-10 shrink-0 rounded-xl bg-surface border border-border flex items-center justify-center text-ink active:scale-90 transition-all"
     >
-      <div className="w-10 h-10 rounded-xl bg-surface border-2 border-indigo-600 flex items-center justify-center text-indigo-600 shadow-sm group-hover:bg-indigo-50 transition-colors">
-        <ArrowLeft size={20} strokeWidth={2.5} />
-      </div>
-      {(label || subLabel) && (
-        <div className="flex flex-col items-start">
-          {label && (
-            <span className="text-sm font-black text-ink uppercase tracking-tight leading-none">
-              {label}
-            </span>
-          )}
-          {subLabel && (
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mt-1">
-              {subLabel}
-            </span>
-          )}
-        </div>
-      )}
+      <ArrowLeft size={20} strokeWidth={2.5} />
     </button>
   );
 };

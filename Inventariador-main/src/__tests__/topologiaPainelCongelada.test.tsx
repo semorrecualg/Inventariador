@@ -102,7 +102,8 @@ describe('PAINEL DE CONTROLE — topologia congelada', () => {
     renderPainel(ADMIN);
     expect(botoesDoOverlay()).toEqual(
       [
-        'Voltar',
+        // «Voltar» é só a seta (padrão iOS/Material): sem texto visível.
+        '',
         'Gestão e Manutenção Modo de base, sincronização, backup e limpeza',
         'ABRIR O GESTOR DE BASE Contadores, carga, purga e logs SRE',
         'Filiais Configurador e Sincronizador de Unidades',
@@ -120,10 +121,13 @@ describe('PAINEL DE CONTROLE — topologia congelada', () => {
         ''
       ].sort()
     );
+    // O «Voltar» continua a existir e a anunciar-se: só deixou de ter texto.
+    expect(screen.getAllByLabelText('Voltar')).toHaveLength(1);
   });
 
   it('vista do auditor tem exatamente estes 2 botões', () => {
     renderPainel(AUDITOR);
-    expect(botoesDoOverlay()).toEqual(['Auditoria Conciliação, trilha e desmobilizados', 'Voltar'].sort());
+    expect(botoesDoOverlay()).toEqual(['Auditoria Conciliação, trilha e desmobilizados', ''].sort());
+    expect(screen.getAllByLabelText('Voltar')).toHaveLength(1);
   });
 });
