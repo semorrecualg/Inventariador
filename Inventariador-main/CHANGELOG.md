@@ -20,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A guarda cobre ainda os outros caminhos de restauro: o **pacote seguro do
   telemóvel** (`restoreSecurityExport`) deixa de limpar tabelas cujo snapshot
   vem com 0 registos (ficam em `preserved`) e recusa um pacote inteiramente
-  vazio; o **backup físico em lista** do Gestor de Base passou a usar
+  vazio; o ecrã «Restauro do Pacote de Backup» passa a listar as tabelas
+  **preservadas** («Preservadas (vinham vazias no pacote): …») para um restauro
+  parcial não parecer completo; o **backup físico em lista** do Gestor de Base passou a usar
   `substituirBaseLocalPorArray`, que recusa `[]` antes do `clear()`. A
   **importação de planilha** já recusava o ficheiro vazio (`importExcelBulkData`
   e `extrairDadosDaPlanilha`) e `injetarDadosEmLotes([])` não escreve nada —

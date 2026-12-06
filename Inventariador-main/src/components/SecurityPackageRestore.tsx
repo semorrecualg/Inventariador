@@ -242,6 +242,13 @@ export const SecurityPackageRestore: React.FC<SecurityPackageRestoreProps> = ({
               Puladas (ausentes na base-alvo): {result.skipped.join(', ')}
             </p>
           )}
+          {/* Restauro parcial: as tabelas que vinham vazias no pacote ficaram
+              como estavam, e o operador tem de saber que não foram repostas. */}
+          {result.preserved && result.preserved.length > 0 && (
+            <p className="text-[9px] font-mono text-amber-300 break-words">
+              Preservadas (vinham vazias no pacote): {result.preserved.join(', ')}
+            </p>
+          )}
         </div>
       )}
     </div>
