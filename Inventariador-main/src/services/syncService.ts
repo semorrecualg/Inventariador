@@ -1517,6 +1517,102 @@ export const getUnsyncedAssetsCount = async (): Promise<number> => {
    }
 };
 
+/**
+ * Diagnóstico do «zero»: a filial da sessão e as filiais dos pendentes.
+ *
+ * O contador diz «0» e não diz por quê. Este diagnóstico mostra a filial da
+ * sessão lado a lado com as filiais que estão no aparelho, para se ver se o zero
+ * vem da grafia (`010101` vs `010101 CICOPAL GO`) ou de os registos já estarem
+ * `_is_synced = 1` (nada por enviar). É só leitura: não marca nem envia nada.
+ */
+export type DiagnosticoDosPendentes = {
+  /** Contrato/filial da sessão, como o contador os lê (`null` = sem sessão). */
+  sessao: { tenantid: string; filial: string } | null;
+  /** Linhas com `_is_synced = 0` — a fila que o contador lê. */
+  pendentes: number;
+  /** Dessas, quantas casam com a sessão pela regra do envio. */
+  casamComSessao: number;
+  /** Dessas, quantas ficam de fora (outra grafia ou outro contrato/filial). */
+  foraDaSessao: number;
+  /** Filiais encontradas nos pendentes (no máximo 12), com o contrato de cada. */
+  filiais: Array<{ tenantid: string; filial: string; total: number; casaTenant: boolean; casaFilial: boolean }>;
+  /** Linhas com `_is_synced != 0` no contrato da sessão (já enviadas). */
+  jaSincronizados: number;
+  erro?: string;
+};
+
+const LIMITE_FILIAIS_DO_DIAGNOSTICO = 12;
+
+/** Lê a base do aparelho e devolve a sessão e as filiais dos pendentes. */
+export const diagnosticarFiliaisPendentes = async (): Promise<DiagnosticoDosPendentes> => {
+  const vazio: DiagnosticoDosPendentes = {
+    sessao: null,
+    pendentes: 0,
+    casamComSessao: 0,
+    foraDaSessao: 0,
+    filiais: [],
+    jaSincronizados: 0
+  };
+
+  try {
+    const user = getUserFromLocalStorage();
+    const rawTenant = user ? resolveTenantId(user) : null;
+    const rawFilial = readActiveFilial();
+    const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
+    const tenantid = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+    const filial = temSessao ? String(rawFilial).trim() : '';
+
+    const porFilial = new Map<string, { tenantid: string; filial: string; total: number; casaTenant: boolean; casaFilial: boolean }>();
+    let pendentes = 0;
+    let casamComSessao = 0;
+    let jaSincronizados = 0;
+
+    await db.local_assets.each((linha) => {
+      const registo = linha as unknown as Record<string, unknown>;
+      const tenantDaLinha = readLegacyRecordTenant(registo).trim().toUpperCase();
+      const filialDaLinha = String(registo.filial ?? registo._unitid ?? '').trim();
+      const casaTenant = temSessao && tenantDaLinha === tenantid;
+      const casaFilial = temSessao && filialMatchesSession(filialDaLinha, filial);
+
+      if (Number(registo._is_synced) === 0) {
+        pendentes += 1;
+        if (casaTenant && casaFilial) casamComSessao += 1;
+        const chave = `${tenantDaLinha}|${filialDaLinha.toUpperCase()}`;
+        const entrada = porFilial.get(chave);
+        if (entrada) {
+          entrada.total += 1;
+        } else if (porFilial.size < LIMITE_FILIAIS_DO_DIAGNOSTICO) {
+          porFilial.set(chave, {
+            tenantid: tenantDaLinha || '(vazio)',
+            filial: filialDaLinha || '(vazio)',
+            total: 1,
+            casaTenant,
+            casaFilial
+          });
+        }
+      } else if (casaTenant) {
+        jaSincronizados += 1;
+      }
+    });
+
+    return {
+      sessao: temSessao ? { tenantid, filial } : null,
+      pendentes,
+      casamComSessao,
+      foraDaSessao: pendentes - casamComSessao,
+      filiais: Array.from(porFilial.values()).sort((a, b) => b.total - a.total),
+      jaSincronizados,
+      erro: temSessao ? undefined : 'Sessão sem contrato/filial: o contador conta tudo o que está pendente no aparelho.'
+    };
+  } catch (e) {
+    logger.error('>>> [Sync Guard] Erro no diagnóstico dos pendentes via Dexie:', e);
+    return {
+      ...vazio,
+      erro: e instanceof Error ? e.message : String(e)
+    };
+  }
+};
+
 /** Quantos dos ativos deste reenvio continuam pendentes depois do ciclo. */
 const contarPendentesDoReenvio = async (chaves: ReadonlySet<string>): Promise<number> => {
   if (chaves.size === 0) return 0;

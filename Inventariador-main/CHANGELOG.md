@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — diagnóstico do «zero» no Gestor de Sincronização
+
+- `services/syncService.diagnosticarPendentes` lê o `local_assets` só para
+  leitura e devolve a filial da sessão, as filiais dos pendentes (com o
+  contrato de cada), quantos pendentes casam com a sessão pela regra do envio,
+  quantos ficam de fora e quantos já estão `_is_synced != 0`. É assim que se vê
+  se o «Ativos Pendentes: 0» vem da grafia da filial ou de os registos já
+  estarem sincronizados (nada por enviar).
+- `components/SyncManager` ganha o painel «Diagnóstico do contador», com a
+  filial da sessão, as filiais por enviar e os selos «Casa»/«Não casa».
+- Provas: `src/__tests__/diagnosticoPendentes.test.ts`.
+
 ### Corrigido — contador dos «Ativos Pendentes» com a regra do envio
 
 - `services/syncService.getUnsyncedAssetsCount` compara a filial do registo

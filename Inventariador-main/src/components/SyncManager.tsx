@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, listarAtivosForaDoReenvio } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
 import {
   feedbackDoReenvioDeLocais,
@@ -54,6 +54,8 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [totalFora, setTotalFora] = useState(0);
   const [carregandoFora, setCarregandoFora] = useState(false);
   const [erroFora, setErroFora] = useState<string | null>(null);
+  const [diagnostico, setDiagnostico] = useState<DiagnosticoDosPendentes | null>(null);
+  const [painelDiagnosticoAberto, setPainelDiagnosticoAberto] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -80,6 +82,11 @@ const SyncManager: React.FC<SyncManagerProps> = ({
     
     const unsyncedCount = await getUnsyncedAssetsCount();
     setUnsyncedAssets(unsyncedCount);
+
+    // A sessão e as filiais dos pendentes: é isto que diz se o «0» vem da
+    // grafia (sessão `010101 CICOPAL GO` e linha `010101`) ou de os registos
+    // já estarem `_is_synced = 1` (nada por enviar).
+    setDiagnostico(await diagnosticarFiliaisPendentes());
     
     setLoading(false);
   };
@@ -266,6 +273,92 @@ const SyncManager: React.FC<SyncManagerProps> = ({
             <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mb-1">Ativos Pendentes</p>
             <p className="text-2xl font-bold text-ink">{unsyncedAssets}</p>
           </div>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            id="sync-diagnostico-btn"
+            type="button"
+            onClick={() => setPainelDiagnosticoAberto((aberto) => !aberto)}
+            aria-expanded={painelDiagnosticoAberto}
+            className="w-full py-2 bg-transparent border border-dashed border-border text-ink-muted rounded-xl font-bold uppercase tracking-widest text-[9px] flex items-center justify-center gap-2 active:scale-95 transition-all"
+          >
+            <AlertCircle size={12} />
+            <span>{painelDiagnosticoAberto ? 'Ocultar diagnóstico' : 'Diagnóstico do contador'}</span>
+          </button>
+
+          {painelDiagnosticoAberto && (
+            <div id="sync-diagnostico" className="bg-bg-main border border-border rounded-2xl p-3 space-y-2">
+              {!diagnostico ? (
+                <p className="py-2 text-center text-[9px] font-bold text-ink-muted uppercase tracking-widest">
+                  A ler a base do aparelho…
+                </p>
+              ) : (
+                <>
+                  {diagnostico.erro && (
+                    <p className="p-2 bg-amber-50 border border-amber-100 rounded-lg text-[8px] font-bold text-amber-900 uppercase tracking-widest leading-relaxed">
+                      {diagnostico.erro}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      Contrato: {diagnostico.sessao?.tenantid || '---'}
+                    </span>
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      Filial da sessão: {diagnostico.sessao?.filial || '---'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      A enviar: {diagnostico.pendentes}
+                    </span>
+                    <span className="px-2 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-[8px] font-bold text-emerald-800 uppercase tracking-widest">
+                      Casam com a sessão: {diagnostico.casamComSessao}
+                    </span>
+                    <span className="px-2 py-1 bg-amber-50 border border-amber-100 rounded-full text-[8px] font-bold text-amber-800 uppercase tracking-widest">
+                      Fora da sessão: {diagnostico.foraDaSessao}
+                    </span>
+                    <span className="px-2 py-1 bg-surface border border-border rounded-full text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                      Já sincronizados: {diagnostico.jaSincronizados}
+                    </span>
+                  </div>
+                  {diagnostico.filiais.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest">
+                        Filiais que ainda têm ativos por enviar:
+                      </p>
+                      {diagnostico.filiais.map((linha) => (
+                        <div
+                          key={`${linha.tenantid}-${linha.filial}`}
+                          className="flex items-center justify-between gap-2 bg-surface border border-border rounded-lg p-2"
+                        >
+                          <span className="break-all text-[8px] font-bold text-ink uppercase tracking-tight">
+                            {linha.tenantid} · {linha.filial}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[8px] font-bold text-ink-muted uppercase">{linha.total}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[7px] font-bold uppercase tracking-widest border ${
+                                linha.casaTenant && linha.casaFilial
+                                  ? 'bg-emerald-50 border-emerald-100 text-emerald-800'
+                                  : 'bg-amber-50 border-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {linha.casaTenant && linha.casaFilial ? 'Casa' : 'Não casa'}
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+                    Só leitura. Se «A enviar» for 0 e «Já sincronizados» não, os ativos já subiram
+                    (`_is_synced = 1`); se houver «Fora da sessão», a filial do ativo não é a da sessão.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex gap-2">
