@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o guarda da paleta passa a ver os hexes do tema claro
+
+- `temaEscuroPaletaFixa` só proibia classes fixas do Tailwind: os hexes
+  (`text-[#1E293B]`, `bg-[#F1F5F9]`…) escapavam e foi por aí que o cartão do
+  inventário voltou ao tema claro. Um segundo teste falha agora quando um destes
+  hexes aparece dentro de `text-[#…]`/`bg-[#…]`/`border-[#…]`.
+- Fora do alcance, por construção: desenho em canvas/SVG do mapa
+  (`ctx.fillStyle`, `fill="#…"`), documento impresso, assinatura, papel do QR e
+  os painéis de vidro escuros fixos (`bg-[#0F172A]`/`bg-[#1E293B]`), que não
+  são a paleta clara.
+
 ### Corrigido — a paleta do tema escuro volta a valer no cartão do inventário
 
 - `AssetListItem.tsx` ainda usava hexes fixos do tema claro

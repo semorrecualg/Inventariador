@@ -5,9 +5,19 @@
 // (claro) desaparece — foi o sintoma do ecrã «Sair», com os cartões brancos e
 // os títulos quase invisíveis. Este teste falha se a paleta fixa voltar.
 //
-// Isentos (branco por necessidade física, não por tema):
-// - `Scanner.tsx`: flash e sobreposições da câmara;
-// - `AssetPrintView.tsx`: documento impresso em papel.
+// O guarda de CLASSES não via os HEXES: o cartão do inventário continuou com
+// `text-[#1E293B]`/`text-[#475569]`/`bg-[#F1F5F9]` e, com o modo escuro, o
+// título e a descrição do ativo ficaram escuros sobre o cartão escuro. O segundo
+// teste fecha essa porta: os hexes do tema CLARO não podem aparecer dentro dos
+// utilitários `text-[#…]`, `bg-[#…]` e `border-[#…]`.
+//
+// Fora do alcance, por construir, não por tema (não são utilitários de cor):
+// - desenho em canvas/SVG do mapa (`ctx.fillStyle`, `fill="#…"`);
+// - documento impresso (`AssetPrintView`), assinatura (`Signature`) e o papel do
+//   QR (`.qr-paper`), que a câmara/papel exigem branco;
+// - painéis de vidro escuros fixos (`bg-[#0F172A]`, `bg-[#1E293B]`) — não são a
+//   paleta clara;
+// - `ThemePalette.tsx` mostra a paleta e por isso lista os hexes de propósito.
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +39,24 @@ const PALETA_FIXA: { nome: string; padrao: RegExp }[] = [
   { nome: 'text-gray-400|500|900', padrao: /\btext-gray-(?:400|500|900)\b/ },
   { nome: 'border-slate-100|200', padrao: /\bborder-slate-(?:100|200)\b/ },
   { nome: 'border-gray-50|100', padrao: /\bborder-gray-(?:50|100)\b/ }
+];
+
+/**
+ * Hexes do tema CLARO dentro dos utilitários de cor. O equivalente escuro
+ * (`--color-ink` = #F1F5F9, `--color-ink-muted` = #94A3B8) só é correto em
+ * `index.css`, dentro dos tokens; num componente é sempre o modo claro fixo.
+ */
+const HEXES_FIXOS: { nome: string; padrao: RegExp }[] = [
+  { nome: 'text-[#1E293B]', padrao: /\btext-\[#1E293B\]/i },
+  { nome: 'text-[#475569]', padrao: /\btext-\[#475569\]/i },
+  { nome: 'text-[#64748B]', padrao: /\btext-\[#64748B\]/i },
+  { nome: 'text-[#94A3B8]', padrao: /\btext-\[#94A3B8\]/i },
+  { nome: 'bg-[#F8FAFC]', padrao: /\bbg-\[#F8FAFC\]/i },
+  { nome: 'bg-[#F1F5F9]', padrao: /\bbg-\[#F1F5F9\]/i },
+  { nome: 'bg-[#E2E8F0]', padrao: /\bbg-\[#E2E8F0\]/i },
+  { nome: 'border-[#F1F5F9]', padrao: /\bborder-\[#F1F5F9\]/i },
+  { nome: 'border-[#E2E8F0]', padrao: /\bborder-\[#E2E8F0\]/i },
+  { nome: 'border-[#CBD5E1]', padrao: /\bborder-\[#CBD5E1\]/i }
 ];
 
 /** Corpo de um bloco de declarações CSS, contando as chavetas (sem regex frágil). */
@@ -65,23 +93,38 @@ const andar = (pasta: string) => {
 };
 andar(raizSrc);
 
+/** Procura as cores proibidas linha a linha e devolve `ficheiro:linha usa X`. */
+const violacoesDe = (cores: { nome: string; padrao: RegExp }[]): string[] => {
+  const violacoes: string[] = [];
+
+  for (const caminho of ficheirosDaApp) {
+    const linhas = readFileSync(caminho, 'utf8').split('\n');
+    linhas.forEach((linha, indice) => {
+      for (const { nome, padrao } of cores) {
+        if (padrao.test(linha)) {
+          const relativo = caminho.slice(raizSrc.length + 1);
+          violacoes.push(`${relativo}:${indice + 1} usa ${nome}`);
+        }
+      }
+    });
+  }
+
+  return violacoes;
+};
+
 describe('tema escuro · paleta do «Ajustes de Campo» em todo o app', () => {
   it('nenhum componente fora do papel/flash usa a paleta fixa do Tailwind', () => {
-    const violacoes: string[] = [];
-
-    for (const caminho of ficheirosDaApp) {
-      const linhas = readFileSync(caminho, 'utf8').split('\n');
-      linhas.forEach((linha, indice) => {
-        for (const { nome, padrao } of PALETA_FIXA) {
-          if (padrao.test(linha)) {
-            const relativo = caminho.slice(raizSrc.length + 1);
-            violacoes.push(`${relativo}:${indice + 1} usa ${nome}`);
-          }
-        }
-      });
-    }
-
+    const violacoes = violacoesDe(PALETA_FIXA);
     expect(violacoes, `classes fixas fora do tema:\n${violacoes.join('\n')}`).toEqual([]);
+  });
+
+  it('nenhum componente usa os hexes do tema claro nos utilitários de cor', () => {
+    const violacoes = violacoesDe(HEXES_FIXOS);
+    expect(
+      violacoes,
+      'hexes do tema claro fora dos tokens (use text-ink/text-ink-muted/bg-bg-main/border-border):\n' +
+        violacoes.join('\n')
+    ).toEqual([]);
   });
 
   it('o papel do QR fica branco em qualquer tema (a câmara não lê superfície escura)', () => {
