@@ -17,8 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seja uma lista é ignorado, a base local mantém-se intacta e o restauro devolve
   `false` (o arranque segue para a importação manual). O restauro de um backup
   com ativos continua a substituir a base, como antes.
+- A mesma guarda cobre o restauro manual («Restaurar Backup»):
+  `restoreInventory` recusa um pacote com `assets: []` antes de escrever a
+  configuração e o blob cifrado, devolvendo `null` (o ecrã mostra «Erro na
+  Restauração») e deixando a base local intacta.
 - Coberto por testes que provam os dois lados: base preservada com `[]` e com
-  JSON inválido, e restauro normal com ativos.
+  JSON inválido, pacote vazio recusado no restauro manual, e restauro normal
+  com ativos.
 
 ### Alterado — «Voltar» é só a seta, como nos apps de referência
 

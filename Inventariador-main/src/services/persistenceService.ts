@@ -192,6 +192,19 @@ export const restoreInventory = async (file: File, mode: DatabaseMode): Promise<
         if (!data.assets || !Array.isArray(data.assets)) {
           throw new Error('Formato de backup inválido');
         }
+
+        // Guarda anti-esvaziamento (par da que existe no restauro físico do
+        // arranque): um pacote sem ativos não substitui a base local. Sem isto,
+        // a config e o blob cifrado eram sobrescritos por um backup vazio e a
+        // base aparecia em branco no ecrã seguinte.
+        if (data.assets.length === 0) {
+          logger.warn(
+            '>>> [Persistence] Backup sem ativos; base local preservada e restauro ignorado.'
+          );
+          resolve(null);
+          return;
+        }
+
         // Backup pode ter tenantid em qualquer casing: invalida a migração.
         await invalidateTenantCaseMarker();
 
