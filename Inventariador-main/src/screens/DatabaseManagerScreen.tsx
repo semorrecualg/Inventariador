@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { db, sqliteService, invalidateTenantCaseMarker } from '../services/sqliteService';
+import { db, sqliteService } from '../services/sqliteService';
 import { showRecoveryToast as originalShowRecoveryToast } from '../services/NavigationGuardService';
 import { AppScreen, Asset } from '../types';
 import { DatabaseLoaderService } from '../services/DatabaseLoaderService';
@@ -13,7 +13,7 @@ import {
 } from '../services/directoryTrailService';
 import { Capacitor } from '@capacitor/core';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
-import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot } from '../services/localDbService';
+import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot, substituirBaseLocalPorArray } from '../services/localDbService';
 import { syncAssetsToCloud, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
 import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
@@ -333,15 +333,9 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         setProgress(40);
         addLog(`[SRE_BACKUP] ${parsed.length} ativos lidos do backup. Gravando no banco físico do dispositivo...`);
 
-        // Backup pode trazer tenantid em qualquer casing: invalida a migração.
-        await invalidateTenantCaseMarker();
-        await db.transaction('rw', [db.ativos, db.local_assets], async () => {
-          await db.ativos.clear();
-          await db.local_assets.clear();
-          
-          await db.ativos.bulkPut(parsed);
-          await db.local_assets.bulkPut(parsed);
-        });
+        // Guarda anti-esvaziamento: um backup com `[]` não substitui a base
+        // (a transação limpa as tabelas antes de gravar).
+        await substituirBaseLocalPorArray(parsed);
 
         sessionStorage.setItem('gbr_physical_folder_name', 'GBR_Inventario_Virtual');
         localStorage.setItem('gbr_physical_link_active', 'true');

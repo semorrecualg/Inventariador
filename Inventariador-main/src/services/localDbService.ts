@@ -1,4 +1,4 @@
-import { db, DexieAddress, DexieAsset, DexieCampaign, sqliteService, construirAuditoria, gravarAuditoria } from './sqliteService';
+import { db, DexieAddress, DexieAsset, DexieCampaign, sqliteService, construirAuditoria, gravarAuditoria, invalidateTenantCaseMarker } from './sqliteService';
 import { getCurrentTenantid } from '../utils/tenantAtual';
 import { isAdminEmail } from '../utils/authUtils';
 import { createPasswordVerifier, stripUserSecrets, verifyUserPassword } from '../utils/passwordHash';
@@ -1445,6 +1445,31 @@ export async function selectAndVerifyWorkspaceFolder(): Promise<{ pathName: stri
     logger.error("[SRE INFRA] Operação cancelada ou negada pelo Windows:", error);
     return null;
   }
+}
+
+/**
+ * Substitui a base local (`local_assets` + `ativos`) por um array de ativos
+ * vindo de um backup físico em lista (o `.json`/`.dat` do Gestor de Base).
+ *
+ * Guarda anti-esvaziamento: um array vazio NÃO substitui nada — sem isto, o
+ * `clear()` da transação deixava o aparelho sem base quando o ficheiro traz
+ * `[]` (é o caso de um backup exportado de uma base já vazia).
+ */
+export async function substituirBaseLocalPorArray(ativos: unknown[]): Promise<number> {
+  if (!Array.isArray(ativos) || ativos.length === 0) {
+    throw new Error('Backup sem ativos: a base local foi preservada.');
+  }
+
+  const registos = ativos as DexieAsset[];
+  // Backup pode trazer tenantid em qualquer casing: invalida a migração.
+  await invalidateTenantCaseMarker();
+  await db.transaction('rw', [db.ativos, db.local_assets], async () => {
+    await db.ativos.clear();
+    await db.local_assets.clear();
+    await db.ativos.bulkPut(registos);
+    await db.local_assets.bulkPut(registos);
+  });
+  return registos.length;
 }
 
 /**
