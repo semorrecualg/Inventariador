@@ -67,6 +67,28 @@ describe('AccountReconciliation — contas a partir do campo canónico da base',
     expect(screen.getByRole('heading', { name: '1.02.01.01.04' })).toBeTruthy();
   });
 
+  it('cada conta mostra a quebra dos conferidos pelo carimbo do ecrã', () => {
+    const conta = '1.02.01.01.03';
+    const assets = [
+      linhaDaBase({ id: 'C-1', primarykey: 'C-1', contacontabil: conta, _conferido: 1, _origemConferencia: '200' }),
+      linhaDaBase({ id: 'C-2', primarykey: 'C-2', contacontabil: conta, _conferido: 1, _origemConferencia: '200' }),
+      linhaDaBase({ id: 'C-3', primarykey: 'C-3', contacontabil: conta, _conferido: 1, _origemConferencia: '600' }),
+      // Conferido antes do carimbo existir: é a população que o mapa conta
+      // como INVENTÁRIO, mostrada aqui como «s/ marca».
+      linhaDaBase({ id: 'C-4', primarykey: 'C-4', contacontabil: conta, _conferido: 1 }),
+      linhaDaBase({ id: 'C-5', primarykey: 'C-5', contacontabil: conta, _conferido: 0 })
+    ];
+
+    renderConciliacao(assets);
+
+    // 4 conferidos de 5 itens.
+    expect(screen.getByText('4 / 5 ITENS')).toBeTruthy();
+    // A quebra por origem, no cartão da conta.
+    expect(screen.getByText('200 · 2')).toBeTruthy();
+    expect(screen.getByText('600 · 1')).toBeTruthy();
+    expect(screen.getByText('s/ marca · 1')).toBeTruthy();
+  });
+
   it('o alias `conta_contabil` continua a servir de recurso e o vazio é «SEM CONTA»', () => {
     const assets = [
       linhaDaBase({ id: 'B-1', primarykey: 'B-1', contacontabil: '', conta_contabil: '2.03.04.05' }),

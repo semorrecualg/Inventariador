@@ -4,6 +4,7 @@ import { Asset, TagInventario } from '../types';
 import { logger } from '../utils/logger';
 import { normalizeFlag } from '../utils/normalize';
 import { alternarConferencia, isConferido, marcarConferido } from '../utils/conferencia';
+import { classificarOrigemCarimbada, type QuebraPorOrigem } from '../utils/origemConferencia';
 import { contaContabilDoAtivo } from '../utils/contaContabil';
 import { 
   Search, 
@@ -344,7 +345,13 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
 
   // Get unique accounts and their stats
   const accountStats = useMemo(() => {
-    const stats: Record<string, { total: number; checked: number; totalValue: number; itemsWithZeroValue: number }> = {};
+    const stats: Record<string, {
+      total: number;
+      checked: number;
+      totalValue: number;
+      itemsWithZeroValue: number;
+      porOrigem: QuebraPorOrigem;
+    }> = {};
     assets.forEach(asset => {
       const statusUpper = String(asset.status || '').toUpperCase();
       const isBaixado = statusUpper.includes('BAIXA') || !!asset.databaixa;
@@ -355,11 +362,19 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
 
       const account = contaContabilExibida(asset);
       if (!stats[account]) {
-        stats[account] = { total: 0, checked: 0, totalValue: 0, itemsWithZeroValue: 0 };
+        stats[account] = {
+          total: 0,
+          checked: 0,
+          totalValue: 0,
+          itemsWithZeroValue: 0,
+          porOrigem: { inventario: 0, conciliacao: 0, semMarca: 0, outros: 0 }
+        };
       }
       stats[account].total++;
       if (conferido) {
         stats[account].checked++;
+        // Quebra provada pelo carimbo do ecrã (não pela leitura do mapa).
+        stats[account].porOrigem[classificarOrigemCarimbada(asset)]++;
       }
 
       // Validador de Balanço Patrimonial: Identifica valor zero ou corrompido
@@ -684,6 +699,27 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
                       </span>
                     )}
                   </div>
+                  {stats.checked > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1.5"
+                      title="Conferidos pelo carimbo da conferência: 200 = inventário, 600 = conciliação, s/ marca = conferido antes deste carimbo existir (o mapa conta estes como INVENTÁRIO)."
+                    >
+                      <span className="text-[8px] font-black text-slate-400 uppercase tracking-wider">
+                        200 · {stats.porOrigem.inventario}
+                      </span>
+                      <span className="text-[8px] font-black text-slate-400 uppercase tracking-wider">
+                        600 · {stats.porOrigem.conciliacao}
+                      </span>
+                      <span className="text-[8px] font-black text-amber-600 uppercase tracking-wider">
+                        s/ marca · {stats.porOrigem.semMarca}
+                      </span>
+                      {stats.porOrigem.outros > 0 && (
+                        <span className="text-[8px] font-black text-slate-400 uppercase tracking-wider">
+                          outros · {stats.porOrigem.outros}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -60,6 +60,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Dexie — o carimbo provado no fluxo, não só na função pura —, mais o caso da
   conciliação aberta COM o inventário por baixo na pilha, que fixa a
   precedência atual e grava `200`).
+- **Conciliação por contas: a quebra da origem em cada conta.** O cartão de
+  cada conta contábil passa a mostrar, ao lado de «x / y ITENS», quantos dos
+  conferidos têm carimbo `200` (inventário), `600` (conciliação) e quantos são
+  «s/ marca» — conferidos antes de o carimbo existir, que o mapa conta como
+  INVENTÁRIO. Lê o carimbo, não a última transação: é a prova por ecrã, não o
+  palpite.
+- **Avaliação do backfill, só leitura:** `scripts/avaliar-origem-historico.mjs`
+  lê um backup exportado (lista de ativos ou `{ assets: [...] }`) e conta
+  quantos conferidos têm prova do ecrã no `_history` (por código), quantos são
+  ambíguos e quantos não têm prova nenhuma; não escreve nada. Provas:
+  `avaliarOrigemHistorico` (4, dados sintéticos) e
+  `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 

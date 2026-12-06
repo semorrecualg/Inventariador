@@ -48,6 +48,40 @@ export const origemDaConferencia = (asset: CamposDeOrigem): string => {
 };
 
 /**
+ * Quebra dos CONFERIDOS pelo carimbo de ecrã.
+ *
+ * Não é a leitura do mapa (`origemDaConferencia`), que manda para INVENTÁRIO o
+ * conferido antigo sem código: aqui «sem marca» é o registo anterior ao
+ * carimbo, e é mostrado como tal. Quem quiser o número do filtro usa
+ * `origemDaConferencia`; quem quer saber quanto está provado por ecrã usa isto.
+ */
+export type QuebraPorOrigem = {
+  inventario: number;
+  conciliacao: number;
+  semMarca: number;
+  outros: number;
+};
+
+/** Balde de UM ativo conferido: 200, 600, sem carimbo, ou outro código. */
+export const classificarOrigemCarimbada = (asset: CamposDeOrigem): keyof QuebraPorOrigem => {
+  const carimbo = String(asset._origemConferencia ?? '').trim();
+  if (carimbo === TransactionOrigin.INVENTORY) return 'inventario';
+  if (carimbo === TransactionOrigin.ACCOUNT_RECONCILIATION) return 'conciliacao';
+  if (!carimbo) return 'semMarca';
+  return 'outros';
+};
+
+/** A mesma quebra para uma lista de ativos; só os conferidos contam. */
+export const contarPorOrigemCarimbada = (assets: CamposDeOrigem[]): QuebraPorOrigem => {
+  const quebra: QuebraPorOrigem = { inventario: 0, conciliacao: 0, semMarca: 0, outros: 0 };
+  for (const asset of assets) {
+    if (!isConferido(asset)) continue;
+    quebra[classificarOrigemCarimbada(asset)]++;
+  }
+  return quebra;
+};
+
+/**
  * Patch do carimbo, ou vazio quando não há o que carimbar.
  *
  * Só marca a PASSAGEM para conferido: um item que já estava conferido e é
