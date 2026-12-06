@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o selo ✓ do ativo já processado volta aos tokens
+
+- `services/tagService` gravava o fundo do selo ✓ (`softBg`) num tom claro fixo
+  (`bg-red-50`, `bg-rose-50`, `bg-amber-50`, `bg-emerald-50`, `bg-violet-50`…)
+  e o texto/ícone num tom escuro (`text-emerald-600`…): no tema escuro o bloco
+  do ativo já processado ficava escuro sobre claro. O fundo passa ao token com
+  opacidade (`bg-danger/10`, `bg-warning/10`, `bg-success/10`, `bg-accent/10`,
+  `bg-bg-main`) e o ✓ ao token de texto (`text-danger`/`text-warning`/
+  `text-success`/`text-accent`) — a etiqueta da tag diz qual é o estado.
+- O `temaEscuroPaletaFixa` ganha o teste do `softBg`: um fundo claro fixo
+  declarado como `softBg` falha em qualquer componente.
+- O `CHANGELOG.md` deixa de ser fonte do Tailwind (`@source not`): o build
+  gerava regras mortas para as classes citadas no registo de alterações.
+
 ### Corrigido — selos de sincronização e bloco de adoção voltam aos tokens
 
 - `AssetListItem` troca os fundos claros dos selos pelo token da mesma cor com

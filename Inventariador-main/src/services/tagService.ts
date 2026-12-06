@@ -59,8 +59,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-red-700',
       badge: 'bg-red-600 text-white border-red-700',
       button: 'bg-red-600 hover:bg-red-700 text-white',
-      icon: 'text-red-600',
-      softBg: 'bg-red-50'
+      icon: 'text-danger',
+      softBg: 'bg-danger/10'
     },
     icon: AlertCircle,
     priority: 1
@@ -75,8 +75,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-rose-700',
       badge: 'bg-rose-600 text-white border-rose-700',
       button: 'bg-rose-600 hover:bg-rose-700 text-white',
-      icon: 'text-rose-600',
-      softBg: 'bg-rose-50'
+      icon: 'text-danger',
+      softBg: 'bg-danger/10'
     },
     icon: AlertTriangle,
     priority: 2
@@ -91,8 +91,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-amber-400',
       badge: 'bg-slate-950 text-amber-300 border-amber-400',
       button: 'bg-slate-950 hover:bg-slate-800 text-amber-300',
-      icon: 'text-amber-600',
-      softBg: 'bg-amber-50'
+      icon: 'text-warning',
+      softBg: 'bg-warning/10'
     },
     icon: ExternalLink,
     priority: 3
@@ -107,8 +107,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-orange-700',
       badge: 'bg-orange-600 text-white border-orange-700',
       button: 'bg-orange-600 hover:bg-orange-700 text-white',
-      icon: 'text-orange-600',
-      softBg: 'bg-orange-50'
+      icon: 'text-warning',
+      softBg: 'bg-warning/10'
     },
     icon: PlusCircle,
     priority: 4
@@ -123,8 +123,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-indigo-700',
       badge: 'bg-indigo-600 text-white border-indigo-700',
       button: 'bg-indigo-600 hover:bg-indigo-700 text-white',
-      icon: 'text-indigo-600',
-      softBg: 'bg-indigo-50'
+      icon: 'text-accent',
+      softBg: 'bg-accent/10'
     },
     icon: MapPin,
     priority: 5
@@ -139,8 +139,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-fuchsia-700',
       badge: 'bg-fuchsia-600 text-white border-fuchsia-700',
       button: 'bg-fuchsia-600 hover:bg-fuchsia-700 text-white',
-      icon: 'text-fuchsia-600',
-      softBg: 'bg-fuchsia-50'
+      icon: 'text-accent',
+      softBg: 'bg-accent/10'
     },
     icon: RefreshCw,
     priority: 5.5
@@ -155,8 +155,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-emerald-700',
       badge: 'bg-emerald-600 text-white border-emerald-700',
       button: 'bg-emerald-600 hover:bg-emerald-700 text-white',
-      icon: 'text-emerald-600',
-      softBg: 'bg-emerald-50'
+      icon: 'text-success',
+      softBg: 'bg-success/10'
     },
     icon: CheckCircle2,
     priority: 6
@@ -172,7 +172,7 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       badge: 'bg-slate-600 text-white border-slate-700',
       button: 'bg-slate-700 hover:bg-slate-600 text-white',
       icon: 'text-ink-muted',
-      softBg: 'bg-accent-soft'
+      softBg: 'bg-bg-main'
     },
     icon: Clock,
     priority: 7
@@ -187,8 +187,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-amber-500',
       badge: 'bg-amber-400 text-amber-950 border-amber-500',
       button: 'bg-amber-400 hover:bg-amber-300 text-amber-950',
-      icon: 'text-amber-600',
-      softBg: 'bg-amber-50'
+      icon: 'text-warning',
+      softBg: 'bg-warning/10'
     },
     icon: Tag,
     priority: 8
@@ -203,8 +203,8 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       border: 'border-violet-700',
       badge: 'bg-violet-600 text-white border-violet-700',
       button: 'bg-violet-600 hover:bg-violet-700 text-white',
-      icon: 'text-violet-600',
-      softBg: 'bg-violet-50'
+      icon: 'text-accent',
+      softBg: 'bg-accent/10'
     },
     icon: Check,
     priority: 9

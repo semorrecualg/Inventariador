@@ -74,6 +74,18 @@ const FUNDOS_SUAVES: { nome: string; padrao: RegExp }[] = [
   }
 ];
 
+/**
+ * Fundo do selo ✓ do ativo já processado (`softBg` das tags): um tom claro
+ * fixo (`bg-emerald-50`) deixa o ✓ escuro sobre uma caixa clara no tema
+ * escuro. O fundo tem de ser o token com opacidade (`bg-success/10`…).
+ */
+const SOFTBG_CLARO: { nome: string; padrao: RegExp }[] = [
+  {
+    nome: "softBg com fundo claro",
+    padrao: /\bsoftBg:\s*'bg-(?:red|rose|amber|emerald|sky|blue|green|indigo|violet|orange|fuchsia)-(?:50|100|200)'/
+  }
+];
+
 /** Corpo de um bloco de declarações CSS, contando as chavetas (sem regex frágil). */
 const corpoDoBloco = (fonte: string, seletor: string): string | null => {
   const abre = fonte.indexOf(seletor);
@@ -147,6 +159,15 @@ describe('tema escuro · paleta do «Ajustes de Campo» em todo o app', () => {
     expect(
       violacoes,
       'selos suaves com fundo do tema claro (use bg-success/10, bg-warning/10, bg-danger/10 ou bg-accent/10):\n' +
+        violacoes.join('\n')
+    ).toEqual([]);
+  });
+
+  it('o fundo do selo ✓ das tags não é um tom claro fixo', () => {
+    const violacoes = violacoesDe(SOFTBG_CLARO);
+    expect(
+      violacoes,
+      'softBg claro no tema escuro (use bg-success/10, bg-warning/10, bg-danger/10 ou bg-accent/10):\n' +
         violacoes.join('\n')
     ).toEqual([]);
   });
