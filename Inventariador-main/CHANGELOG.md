@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o cartão do ENDEREÇO FÍSICO mostra o nível que distingue a localidade
+
+- O cartão desenhava o endereço inteiro numa só linha com `truncate`, por isso o
+  corte caía no FIM — exactamente o nível que distingue as localidades. Numa
+  filial com `151100 PRODUCAO - PV1 MILHO - ENVASAMENTO`,
+  `… - PREPARACAO DE SEMENTES` e `… - ENVASAMENTO DE GRAOS`, o ecrã mostrava
+  três cartões a ler «151100 PRODUCAO - PV1 MILHO - ENVAS…» e o auditor tinha de
+  abrir às cegas e voltar atrás para descobrir qual era a dele.
+- As informações passam a ser lidas na ordem em que se procura a pé:
+  **código** numa etiqueta monoespaçada (`151100`, identifica e ordena),
+  **nível final** como título em até duas linhas (`ENVASAMENTO`, o que está
+  escrito na porta) e a **hierarquia do meio** por baixo, em caminho
+  (`PRODUCAO › PV1 MILHO`), sem repetir o código. O nome acessível do cartão
+  continua a ser o endereço completo.
+- A divisão vive em `utils/addressLabel` (`separarRotuloDeEndereco`): separa
+  código, caminho e nível final, e só parte em hífen/travessão com espaços dos
+  dois lados — `ALMOXARIFADO CENTRAL-2` continua inteiro.
+- O botão «Nova Localidade» deixa de estar centrado: alinhado à direita e mais
+  compacto, para não tapar o texto do cartão que fica por trás dele.
+- *Testes:* `addressLabel` (8) e `addressSelectorLabel` (2) — níveis finais
+  diferentes com a mesma hierarquia e o caminho visível no cartão.
+
 ### Corrigido — o selo ✓ do ativo já processado mantém o tom da tag
 
 - `services/tagService` gravava o fundo do selo ✓ (`softBg`) num tom claro fixo

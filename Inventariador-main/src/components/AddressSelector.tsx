@@ -15,6 +15,7 @@ import BackButton from './BackButton';
 import { BufferIndicator } from './BufferIndicator';
 import { localDb } from '../services/localDbService';
 import { isAdminEmail } from '../utils/authUtils';
+import { separarRotuloDeEndereco } from '../utils/addressLabel';
 import { DatabaseMode, UnitConfig, User } from '../types';
 
 interface AddressSelectorProps {
@@ -261,6 +262,14 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
           <div className="grid grid-cols-1 gap-2.5">
             {addresses.map((item, index) => {
               const checkedPercent = item.total > 0 ? Math.round((item.checked / item.total) * 100) : 0;
+              // O endereço inteiro numa linha era cortado no FIM — que é
+              // exactamente o nível que distingue as localidades. O auditor via
+              // «151100 PRODUCAO - PV1 MILHO - ENVAS…» em oito cartões e tinha
+              // de adivinhar qual abrir. Leitura operacional: código em etiqueta
+              // (identifica/ordena), nível final como título (o que se procura a
+              // pé) e a hierarquia do meio como caminho, por baixo.
+              const rotulo = separarRotuloDeEndereco(item.displayName);
+              const nomeCompleto = item.displayName || 'GERAL - NÃO ESPECIFICADO';
               // A pergunta do auditor é «quantos faltam», não «quantos já
               // foram conferidos»: o cartão responde pelo que falta.
               const pendentes = Math.max(0, item.total - item.checked);
@@ -269,6 +278,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                   key={item.locKey || index}
                   id={`address-item-${index}`}
                   onClick={() => handleSelect(item.displayName)}
+                  aria-label={nomeCompleto}
                   disabled={isBlockedByAnchor}
                   className={`w-full bg-surface rounded-[16px] p-4 border border-border shadow-sm active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
@@ -277,19 +287,32 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                       <MapPin size={18} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="text-[11px] font-black uppercase tracking-wider text-ink truncate mb-1">
-                        {item.displayName || 'GERAL - NÃO ESPECIFICADO'}
-                      </h4>
-                      <div className="flex items-center space-x-2 text-[8px] font-mono font-bold text-slate-400 uppercase tracking-widest">
-                        <span>{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
-                        <span>•</span>
-                        <span className={checkedPercent === 100 ? "text-emerald-500 font-extrabold" : "text-slate-400"}>
+                      <div className="flex items-start gap-2">
+                        {rotulo.code && (
+                          <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-md bg-accent/10 border border-accent/20 font-mono text-[9px] font-black leading-none text-accent">
+                            {rotulo.code}
+                          </span>
+                        )}
+                        {/* Duas linhas em vez de uma: o nível final é o que o
+                            auditor procura, e não pode ser cortado. */}
+                        <h4 className="min-w-0 text-[12px] font-black uppercase tracking-wide leading-tight text-ink break-words line-clamp-2">
+                          {rotulo.leaf || nomeCompleto}
+                        </h4>
+                      </div>
+                      {rotulo.path.length > 0 && (
+                        <p className="mt-1 text-[8px] font-bold uppercase tracking-wider leading-snug text-ink-muted/70 break-words line-clamp-2">
+                          {rotulo.path.join(' › ')}
+                        </p>
+                      )}
+                      <div className="mt-1.5 flex items-center justify-between gap-3 text-[8px] font-mono font-bold text-ink-muted uppercase tracking-widest">
+                        <span className="min-w-0 truncate">{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
+                        <span className={`shrink-0 ${checkedPercent === 100 ? 'text-success font-extrabold' : 'text-ink-muted'}`}>
                           {checkedPercent}%
                         </span>
                       </div>
                       
                       {/* Barra de Progresso Interna SRE */}
-                      <div className="w-full bg-accent-soft h-1.5 rounded-full mt-2.5 overflow-hidden">
+                      <div className="w-full bg-accent-soft h-1.5 rounded-full mt-2 overflow-hidden">
                         <div 
                           className={`h-full rounded-full transition-all duration-500 ${checkedPercent === 100 ? 'bg-emerald-500' : 'bg-accent'}`}
                           style={{ width: `${checkedPercent}%` }}
@@ -308,15 +331,16 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
         )}
       </div>
 
-      {/* FAB - Criar Nova Localidade */}
-      <div className="fixed bottom-20 left-0 right-0 px-6 flex justify-center pointer-events-none">
+      {/* FAB - Criar Nova Localidade. Alinhado à direita e mais compacto: a
+          pílula centrada tapava o texto do cartão que estava por trás dela. */}
+      <div className="fixed bottom-20 left-0 right-0 px-6 flex justify-end pointer-events-none">
         <button
           id="address-new-location-fab"
           disabled={isBlockedByAnchor || !onAddNewLocation}
           onClick={() => { setCreateError(null); setIsNewLocationModalOpen(true); }}
-          className={`pointer-events-auto h-14 px-8 rounded-full flex items-center justify-center space-x-3 font-bold uppercase text-xs tracking-widest active:scale-95 transition-all shadow-xl shadow-blue-500/20 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
+          className={`pointer-events-auto h-12 px-5 rounded-full flex items-center justify-center space-x-2 font-bold uppercase text-[10px] tracking-widest active:scale-95 transition-all shadow-xl shadow-accent/25 ${isBlockedByAnchor || !onAddNewLocation ? 'bg-slate-300 text-ink-muted cursor-not-allowed' : 'bg-[#2563EB] text-white'}`}
         >
-          <Plus size={20} strokeWidth={3} />
+          <Plus size={16} strokeWidth={3} />
           <span>Nova Localidade</span>
         </button>
       </div>
