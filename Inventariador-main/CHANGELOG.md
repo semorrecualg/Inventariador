@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ambíguos e quantos não têm prova nenhuma; não escreve nada. Provas:
   `avaliarOrigemHistorico` (4, dados sintéticos) e
   `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
+- **Diagnóstico no aparelho, sem exportar nada.** No Gestor de Base, o cartão
+  «Origem do Inventariado» tem a ação «AVALIAR ORIGEM (SÓ LEITURA)»: lê a base
+  local e conta os conferidos com prova do ecrã no `_history` (200/400/600/800),
+  os ambíguos, os que ficaram sem prova e as contradições com a última
+  transação. Não grava, não apaga, não envia. A regra vive em
+  `utils/avaliacaoOrigemHistorico.ts` (a mesma do script). Provas:
+  `avaliacaoOrigemHistorico` (3) e `origemHistoricoDiagnostico` (2, com um
+  mock que só expõe `assets.toArray` — qualquer escrita rebentava o teste).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 

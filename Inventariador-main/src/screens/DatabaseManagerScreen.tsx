@@ -26,6 +26,7 @@ import { downloadRecnoReportCsv, formatRecnoReport, reportRecnoCollisions, type 
 import { exportVerifiedSecurityPackage } from '../services/securityExportService';
 import { SecurityPackageRestore, type SecurityPackageRestoredInfo } from '../components/SecurityPackageRestore';
 import { ScanDiagnosticsPanel } from '../components/ScanDiagnosticsPanel';
+import { OrigemHistoricoDiagnostico } from '../components/OrigemHistoricoDiagnostico';
 import { resetLocalBaseForFreshLoad } from '../services/localBaseReset';
 import { adotarGeracaoAtualDaNuvem } from '../services/supabaseService';
 import { logger } from '../utils/logger';
@@ -1743,6 +1744,10 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         {/* A1b — por que não leu? O Scanner regista as tentativas num ring em
             memória; aqui vê-se o agregado da sessão e limpa-se. */}
         <ScanDiagnosticsPanel />
+
+        {/* Origem do inventariado: quantos conferidos têm prova do ecrã no
+            `_history` e quantos ficaram sem prova. Só leitura. */}
+        <OrigemHistoricoDiagnostico />
 
         {/* Diagnóstico de cópias repetidas: mesmo tenantid + filial + etiqueta.
             A limpeza por etiqueta foi removida. A limpeza que resta é a de
