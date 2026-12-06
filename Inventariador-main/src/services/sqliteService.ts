@@ -115,6 +115,14 @@ export interface DexieAsset {
   // sem estes campos a carga da base descartava quem conferiu e quando.
   _auditor?: string | null;
   _dataLeitura?: string | null;
+  /**
+   * Última transação que gravou o ativo (200/400/600/800) e a tela que o
+   * CONFERIU. Sem estas linhas no mapeamento, o `bulkPut` de qualquer carga
+   * (autosave, pull, restauro) apagava os dois — e o filtro de origem do mapa
+   * ficava sem dados mesmo para itens conferidos neste aparelho.
+   */
+  _origemTransacao?: string | null;
+  _origemConferencia?: string | null;
   /** Última recusa da nuvem neste registo (ver `utils/syncFalha`). */
   _syncFailAt?: string | null;
   _syncFailReason?: string | null;
@@ -950,6 +958,12 @@ export class SqliteService {
     // os omite (ver o bloco que os aplica mais abaixo).
     const CAMPOS_DO_APARELHO: Array<keyof DexieAsset> = [
       '_localMaster',
+      // A ORIGEM DO INVENTÁRIO só existe no aparelho enquanto a coluna
+      // `origem_conferencia` não estiver aplicada na nuvem. Sem esta lista, o
+      // pull seguinte apagava-a (o `bulkPut` substitui o registo inteiro) e o
+      // filtro do mapa voltava a «sem origem» depois de cada sincronização.
+      '_origemConferencia',
+      '_origemTransacao',
       '_sourceRow',
       'source_primarykey',
       'source_row',
@@ -1058,6 +1072,15 @@ export class SqliteService {
         : null,
       _auditor: asset._auditor !== undefined && asset._auditor !== null ? String(asset._auditor) : null,
       _dataLeitura: asset._dataLeitura !== undefined && asset._dataLeitura !== null ? String(asset._dataLeitura) : null,
+      // ORIGEM DO INVENTÁRIO: o lote gravava a conferência mas não a tela que a
+      // fez — o mapa contava todos os conferidos como «sem origem» depois de
+      // qualquer gravação em lote.
+      _origemTransacao: asset._origemTransacao !== undefined && asset._origemTransacao !== null
+        ? String(asset._origemTransacao).trim() || null
+        : null,
+      _origemConferencia: asset._origemConferencia !== undefined && asset._origemConferencia !== null
+        ? String(asset._origemConferencia).trim() || null
+        : null,
       _plaquetado: asset._plaquetado ? 1 : 0,
       _aprovado: asset._aprovado ? 1 : 0,
       _isNew: asset._isNew ? 1 : 0,

@@ -1811,6 +1811,13 @@ export const syncAssetsToCloud = async (
         data_leitura: (cleanAsset._dataLeitura !== undefined && cleanAsset._dataLeitura !== null
           ? String(cleanAsset._dataLeitura)
           : null),
+        // ORIGEM DO INVENTÁRIO: a tela que conferiu (200/400/600/800). Sem
+        // valor local a coluna fica fora do payload — um aparelho antigo não
+        // apaga a origem que outro já subiu. Sem a coluna no schema, o laço de
+        // PGRST204 ignora-a e o lote segue.
+        ...(cleanAsset._origemConferencia
+          ? { origem_conferencia: String(cleanAsset._origemConferencia).trim() }
+          : {}),
         // EXCLUSÃO (soft delete): a linha da nuvem é a única cópia que os outros
         // aparelhos vêem. Sem esta coluna a exclusão não saía do aparelho — o
         // pull devolvia a linha intacta e o ativo «ressuscitava» no ciclo
@@ -2130,7 +2137,7 @@ export const downloadBaseToLocal = async (
     'serial', 'dataaqusic', 'cnpj', 'nomefornecedor', 'notafiscal', 'endereco',
     'registro', 'subreg', 'databaixa', 'contacontabil', 'primarykey',
     'centrodecusto', 'vlraquisic', 'sn1_recno', 'sn3_recno', 'gps_lat', 'gps_lng',
-    'conferido', 'auditor', 'data_leitura'
+    'conferido', 'auditor', 'data_leitura', 'origem_conferencia'
   ];
 
   const dropMissingColumn = (message: string): boolean => {
@@ -3094,6 +3101,12 @@ export const mapCloudAssetRow = (row: Record<string, unknown>): Asset => {
     // LOCAL ONDE FOI ENCONTRADO: `local_master` da nuvem → `_localMaster`.
     // Sem esta ponte o pull/restauro descia o ativo sem o local auditado.
     ...localMasterDaNuvem(row),
+    // ORIGEM DO INVENTÁRIO: `origem_conferencia` → `_origemConferencia`. Sem
+    // esta ponte o pull devolvia o ativo conferido sem a tela que o conferiu e
+    // o filtro do mapa contava todos como inventário.
+    ...(String(row.origem_conferencia ?? '').trim()
+      ? { _origemConferencia: String(row.origem_conferencia).trim() }
+      : {}),
     // EXCLUSÃO: `is_deleted` da nuvem volta ao vocabulário local para que as
     // listas escondam o registo como escondem um apagado neste aparelho. A
     // linha continua a descer e a ficar gravada: o restauro e a auditoria

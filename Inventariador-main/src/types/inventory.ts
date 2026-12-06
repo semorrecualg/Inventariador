@@ -76,6 +76,13 @@ export interface Asset {
 
   _localMaster?: string;
   _origemTransacao?: string;
+  /**
+   * Tela que CONFERIU o item (200 = inventário, 400 = etiquetar, 600 =
+   * conciliação, 800 = impairment). Carimbada na passagem para conferido e
+   * preservada nas edições seguintes — é a origem do inventariado
+   * (`utils/origemConferencia.ts`).
+   */
+  _origemConferencia?: string;
   // Proveniência do ponto do Mapa de Calor (docs/GPS_ANCORA_E_MAPA_DE_CALOR.md).
   // `synthetic` é coordenada de contingência (âncora/admin/sandbox) e NUNCA
   // entra no mapa; `_gps_accuracy` acima de `GPS_ACCURACY.DISCARD` (150 m) é

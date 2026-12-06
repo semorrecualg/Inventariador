@@ -26,6 +26,7 @@ import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram
 import { isSystemLocked } from './utils/systemLock';
 import { useBackgroundSyncTimer } from './hooks/useBackgroundSyncTimer';
 import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/conferencia';
+import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
 import { preservarGpsMaisRecente } from './utils/assetGps';
@@ -6071,7 +6072,9 @@ useEffect(() => {
       updates._dataLeitura = new Date().toISOString();
     }
     updates._auditor = user?.name || user?.username || user?.email || 'SISTEMA';
-    updates._origemTransacao = origin; // Aplica o código fixo
+    // `origin` só existe quando o ecrã que grava é um dos que conferem; sem
+    // ele, o código que o ativo já tinha fica (antes um spread apagava-o).
+    updates._origemTransacao = origin ?? updates._origemTransacao;
 
     // O LOCAL DA CONFERÊNCIA NÃO PODE FICAR SÓ NO HISTÓRICO
     // O `targetLoc` acima já alimentava a linha de auditoria; o registo ficava
@@ -6107,6 +6110,14 @@ useEffect(() => {
     const alteredFields = new Set<string>(updates._camposAlterados || []);
     const existingAsset = index !== -1 ? inventory.assets[index] : null;
     const originalValues = { ...(existingAsset?._valoresOriginais || {}) };
+
+    // ORIGEM DO INVENTÁRIO: a tela que conferiu o item, carimbada só na
+    // passagem para conferido (um item da conciliação aberto no inventário
+    // continua a dizer CONCILIAÇÃO).
+    const carimboDeOrigem = origemAoConferir(existingAsset, updates, origin);
+    if (carimboDeOrigem._origemConferencia) {
+      updates._origemConferencia = carimboDeOrigem._origemConferencia;
+    }
 
     if (existingAsset) {
       const wasLabelingCandidate = 
@@ -6756,7 +6767,9 @@ useEffect(() => {
                 _gps_at: new Date().toISOString(),
               }
             : {}),
-          _origemTransacao: origin // Aplica o código fixo
+          // Sem ecrã de conferência identificado, preserva o código que o
+          // ativo já tinha em vez de o apagar com `undefined`.
+          _origemTransacao: origin ?? a._origemTransacao
         };
         
         // Garantir que tenant e unit estão definidos de forma dinâmica
@@ -6792,6 +6805,10 @@ useEffect(() => {
         );
 
         Object.assign(updates, marcarConferido());
+        const carimboDoLote = origemAoConferir(a, updates, origin);
+        if (carimboDoLote._origemConferencia) {
+          updates._origemConferencia = carimboDoLote._origemConferencia;
+        }
         updates._auditor = user?.name || user?.username || user?.email || 'SISTEMA';
         
         const wasLabelingCandidate = 

@@ -994,6 +994,13 @@ const _syncService = {
               String(record.status || '').toUpperCase().includes('CONFERIDO'),
             auditor: record._auditor !== undefined && record._auditor !== null ? String(record._auditor).trim() || null : null,
             data_leitura: record._dataLeitura !== undefined && record._dataLeitura !== null ? String(record._dataLeitura) : null,
+            // ORIGEM DO INVENTÁRIO (200 inventário · 400 etiquetar · 600
+            // conciliação · 800 impairment): fora do payload quando o registo
+            // não a tem, para não apagar a que outro aparelho já subiu. Se a
+            // coluna ainda não existir, o laço de PGRST204 reenvia sem ela.
+            ...(record._origemConferencia
+              ? { origem_conferencia: String(record._origemConferencia).trim() }
+              : {}),
             // EXCLUSÃO: o registo apagado neste aparelho sobe com a flag. Sem
             // ela a nuvem mantinha a linha viva e o ativo voltava a aparecer em
             // todos os aparelhos (e neste, ao reiniciar).

@@ -33,6 +33,7 @@ import {
   type RetalhoDoMapa
 } from '../utils/colchaRetalhos';
 import { CALOR_DO_MAPA } from '../utils/calorDoMapa';
+import { ORIGEM_SEM_REGISTO, origemDaConferencia } from '../utils/origemConferencia';
 
 interface AssetMapProps {
   assets: Asset[];
@@ -60,35 +61,15 @@ interface AssetMapProps {
   filiaisConhecidas?: string[];
 }
 
-/**
- * Chave do filtro de origem para o ativo conferido que não regista transação.
- * Sem esta opção ele só aparecia em «Todas as origens»: escolher qualquer
- * código escondia-o sem que nenhuma opção o pudesse trazer de volta.
- */
-const ORIGEM_SEM_REGISTO = 'SEM_ORIGEM';
-
 type FiltroDeOrigem = TransactionOrigin | 'ALL' | typeof ORIGEM_SEM_REGISTO;
 
 /**
- * Origem da ÚLTIMA transação que gravou o ativo (código do ERP).
- *
- * O código vem em texto (`'200'`), mas uma linha carregada de planilha pode
- * trazê-lo como número: comparar `200` com a chave `'200'` dava zero em todas
- * as opções do filtro. A chave é sempre texto.
- *
- * Sem código gravado, um ativo CONFERIDO conta como INVENTÁRIO: a conferência
- * é a transação do inventário, e é o que a população deste mapa significa
- * (`participaDoInventario`). Sem esse contingente, uma base sincronizada — em
- * que `_origemTransacao` não sobrevive ao pull, por não ser coluna da nuvem —
- * mostrava «INVENTÁRIO · 200 — 0» com 2.650 ativos inventariados ao lado.
- * Quem tem código registado (400/600/800) continua a contar pelo código.
- * Só o ativo que entra no mapa apenas por GPS (`sem origem`) fica de fora.
+ * Origem do ativo no inventário: a tela que o CONFERIU (carimbo), ou a última
+ * transação nos registos antigos, ou INVENTÁRIO para o conferido sem código.
+ * A regra (e a razão de cada contingência) vive em
+ * `utils/origemConferencia.ts`; aqui só se lê.
  */
-const origemDoAtivo = (asset: Asset): string => {
-  const registada = String(asset._origemTransacao ?? '').trim();
-  if (registada) return registada;
-  return isConferido(asset) ? TransactionOrigin.INVENTORY : ORIGEM_SEM_REGISTO;
-};
+const origemDoAtivo = (asset: Asset): string => origemDaConferencia(asset);
 
 /** Guarda Defensiva: converte para numero finito ou NaN (para descartar). */
 const asFiniteCoord = (v: unknown): number => {
@@ -1805,7 +1786,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
               <div className="space-y-6">
                 <div className="space-y-3">
-                  <label className="text-[9px] font-black text-white/40 uppercase tracking-widest ml-1">Origem da última transação</label>
+                  <label className="text-[9px] font-black text-white/40 uppercase tracking-widest ml-1">Origem dos itens inventariados</label>
                   <div className="grid grid-cols-1 gap-2">
                     {originOptions.map(opt => (
                       <button
@@ -1831,6 +1812,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                       </button>
                     ))}
                   </div>
+                  <p className="text-[9px] font-medium text-white/40 ml-1 leading-snug">
+                    A tela que conferiu o item — INVENTÁRIO ou CONCILIAÇÃO POR CONTAS. Edições
+                    posteriores noutra tela não mudam esta origem.
+                  </p>
                 </div>
 
                 <div className="space-y-3">

@@ -27,9 +27,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   próprio («Origem sem leitura GPS neste inventário», com o nome da origem e o
   número de ativos com posição). Provas: `mapaOrigemInventario` (3).
 - Limite conhecido: enquanto `_origemTransacao` não for coluna da nuvem, a
-  origem 400/600/800 de um ativo tocado no aparelho não sobrevive ao pull e
-  volta a contar como INVENTÁRIO. A coluna exige script SQL próprio, como o da
-  conferência (`scripts/assets-conferencia.sql`).
+  última transação não sobrevive ao pull. A **origem do inventário** deixou de
+  depender dela: passa a viajar em `origem_conferencia` (abaixo).
+
+### Adicionado — filtro «Origem dos itens inventariados» (INVENTÁRIO × CONCILIAÇÃO)
+
+- **A origem do inventariado passa a ser um carimbo próprio.**
+  `utils/origemConferencia.ts` grava `_origemConferencia` **no momento em que o
+  item passa a conferido** (200 inventário · 400 etiquetar · 600 conciliação ·
+  800 impairment) e não o reescreve em edições posteriores. `_origemTransacao`
+  continua a ser a última transação; a leitura desce para ela nos registos
+  antigos e, sem código, o conferido conta como INVENTÁRIO (como antes). O
+  filtro do mapa deixa de se chamar «Origem da última transação» e passa a
+  **«Origem dos itens inventariados»**, para o operador escolher entre o que
+  veio do INVENTÁRIO e o que veio da CONCILIAÇÃO POR CONTAS.
+- **O carimbo já não se perde na gravação.** `mapAssetToDexie` (lote/autosave/
+  pull/restauro) não mapeava `_origemTransacao` nem `_origemConferencia`, e o
+  `bulkPut` substitui o registo inteiro: o primeiro save apagava a origem. Os
+  dois campos entram no mapeamento e na lista `CAMPOS_DO_APARELHO`
+  (`filterCrossTenantWrites`), por isso um pull de base sem a coluna não apaga
+  o que o aparelho afirmou.
+- **Nuvem:** `origem_conferencia` sobe no payload (omitida quando vazia, para
+  não apagar a de outro aparelho) e desce em `mapCloudAssetRow`; a coluna
+  ausente é descartada do lote pelo laço PGRST204, como `conferido`/
+  `auditor`/`data_leitura`. Script novo e idempotente:
+  `scripts/assets-origem-conferencia.sql`.
+- Provas: `origemConferencia` (9, precedência e momento do carimbo),
+  `origemConferenciaPersistida` (3, lote, pull sem a coluna e ponte da nuvem) e
+  `mapaOrigemInventario` (4, contagem por origem e avisos de GPS).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 

@@ -118,6 +118,27 @@ describe('mapa de calor — origem da última transação', () => {
     expect(screen.queryByText('SEM ORIGEM · —')).toBeNull();
   });
 
+  it('separa o conferido na conciliação do inventário, mesmo com transação posterior', () => {
+    // Carimbo 600 na conferência e impairment (800) depois: a origem do item
+    // inventariado continua a ser a CONCILIAÇÃO.
+    renderMapa([
+      ...INVENTARIADOS,
+      ativo({
+        id: 'C9',
+        _localMaster: 'ESCRITORIO',
+        _origemConferencia: '600',
+        _origemTransacao: '800',
+        latitude: -16.681,
+        longitude: -49.253
+      })
+    ]);
+
+    abrirFiltros();
+    expect(botaoDeOrigem('INVENTÁRIO · 200').textContent).toContain('3');
+    expect(botaoDeOrigem('CONCILIAÇÃO · 600').textContent).toContain('1');
+    expect(botaoDeOrigem('IMPAIRMENT · 800').textContent).toContain('0');
+  });
+
   it('distingue «origem sem GPS» de «inventário sem GPS»', () => {
     renderMapa([...INVENTARIADOS, CONCILIADO]);
 

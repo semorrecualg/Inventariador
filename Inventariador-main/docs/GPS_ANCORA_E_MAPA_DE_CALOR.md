@@ -316,15 +316,19 @@ passa unidade ativa e conhecidas).
   filial** do ativo, com `com GPS/conferidos` na etiqueta; o de **origem** mostra
   a contagem real de conferidos por código (200, 400, 600, 800 e «sem origem»)
   — os números entre parênteses eram códigos de movimento do ERP, não
-  quantidades. `_origemTransacao` é a **última** transação que gravou o ativo,
-  não um atributo fixo: um conferido no inventário e depois tocado na
-  conciliação passa a 600. Quando o código não está gravado (base vinda da
-  planilha/nuvem — o campo não é coluna de `public.assets`), o ativo conferido
-  conta como **INVENTÁRIO (200)**: a conferência é a transação do inventário e
+  quantidades. O filtro chama-se **«Origem dos itens inventariados»** e lê o
+  carimbo `_origemConferencia` (`utils/origemConferencia.ts`): a tela que
+  conferiu o item (200 inventário · 400 etiquetar · 600 conciliação · 800
+  impairment), gravado na passagem para conferido e **não reescrito** por
+  edições posteriores. `_origemTransacao` é a **última** transação e só serve
+  de contingência para os registos antigos; sem código nenhum, o conferido
+  conta como **INVENTÁRIO (200)** — a conferência é a transação do inventário e
   é a população deste mapa. Só o ativo que entra apenas por GPS fica em «sem
-  origem». O aviso de «sem leituras GPS» do inventário é calculado sobre todos
-  os inventariados, não sobre o recorte de origem; uma origem sem ativos tem
-  aviso próprio.
+  origem». O carimbo viaja no Dexie (`mapAssetToDexie` + `CAMPOS_DO_APARELHO`)
+  e na nuvem (`origem_conferencia`, `scripts/assets-origem-conferencia.sql`);
+  sem a coluna aplicada, o pull não apaga o carimbo local. O aviso de «sem
+  leituras GPS» do inventário é calculado sobre todos os inventariados, não
+  sobre o recorte de origem; uma origem sem ativos tem aviso próprio.
 - O laudo só assina o endereço quando ele está entre os perímetros desenhados
   (`enderecoDoLaudo`), senão é `todos-os-enderecos`. Sem pontos não há
   perímetro — e não se mostra um mapa vazio.
