@@ -2142,8 +2142,8 @@ const Inventory: React.FC<InventoryProps> = ({
         {/* Progresso da localidade */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[9px] font-black uppercase tracking-widest text-[#64748B]">Conferidos</span>
-            <span className="text-[9px] font-black uppercase tracking-widest text-[#1E293B]">
+            <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted">Conferidos</span>
+            <span className="text-[9px] font-black uppercase tracking-widest text-ink">
               {locationStats.checked} / {locationStats.total} · {locationProgress}%
             </span>
           </div>
@@ -2177,7 +2177,7 @@ const Inventory: React.FC<InventoryProps> = ({
           {/* CONSULTA POR ETIQUETA — na mesma linha dos ícones */}
           <div className="relative flex-1 min-w-0">
             <div className="absolute inset-y-0 left-2.5 flex items-center pointer-events-none">
-              <Search size={14} className="text-[#94A3B8]" />
+              <Search size={14} className="text-ink-muted" />
             </div>
             <input
               ref={searchInputRef}
@@ -2187,7 +2187,7 @@ const Inventory: React.FC<InventoryProps> = ({
               disabled={isPersistingScan}
               onChange={(e) => setDisplayValue(e.target.value.toUpperCase())}
               value={displayValue}
-              className="w-full bg-[#F8FAFC] border border-[#F1F5F9] pl-8 pr-9 py-2.5 font-mono text-[13px] font-bold rounded-xl text-[#1E293B] outline-none focus:border-accent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-bg-main border border-border pl-8 pr-9 py-2.5 font-mono text-[13px] font-bold rounded-xl text-ink outline-none focus:border-accent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               placeholder={isPersistingScan ? "GRAVANDO..." : "ETIQUETA"}
               aria-label="Consultar por etiqueta"
             />
@@ -2195,7 +2195,7 @@ const Inventory: React.FC<InventoryProps> = ({
               {displayValue && (
                 <button
                   onClick={() => { setDisplayValue(''); setCommittedSearch(''); }}
-                  className="p-1.5 text-[#64748B] hover:bg-surface rounded-lg transition-all"
+                  className="p-1.5 text-ink-muted hover:bg-surface rounded-lg transition-all"
                   title="Limpar consulta"
                 >
                   <X size={16} />
@@ -2267,13 +2267,13 @@ const Inventory: React.FC<InventoryProps> = ({
             <div className="flex bg-accent-soft/50 p-1 rounded-xl border border-border">
               <button 
                 onClick={() => { setActiveFilter('pending'); setCommittedSearch(''); setDisplayValue(''); }} 
-                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-surface text-accent shadow-sm' : 'text-[#64748B]'}`}
+                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'pending' ? 'bg-surface text-accent shadow-sm' : 'text-ink-muted'}`}
               >
                 Ativos
               </button>
               <button 
                 onClick={() => { setActiveFilter('checked'); setCommittedSearch(''); setDisplayValue(''); }} 
-                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-surface text-accent shadow-sm' : 'text-[#64748B]'}`}
+                className={`flex-1 py-2.5 text-[11px] font-bold uppercase tracking-widest rounded-lg transition-all ${activeFilter === 'checked' ? 'bg-surface text-accent shadow-sm' : 'text-ink-muted'}`}
               >
                 Conferidos
               </button>
@@ -2368,8 +2368,8 @@ const Inventory: React.FC<InventoryProps> = ({
       {!isBatchMode ? (
         <div className="bg-surface border-t border-border px-4 py-3 flex items-center gap-3 shrink-0">
           <div className="flex-1 min-w-0">
-            <p className="text-[8px] font-black uppercase tracking-widest text-[#64748B]">Conferidos no local</p>
-            <p className="text-sm font-black text-[#1E293B] leading-tight">
+            <p className="text-[8px] font-black uppercase tracking-widest text-ink-muted">Conferidos no local</p>
+            <p className="text-sm font-black text-ink leading-tight">
               {locationStats.checked}
               <span className="text-slate-400"> / {locationStats.total}</span>
               <span className="ml-2 text-[10px] font-black text-accent">{locationProgress}%</span>

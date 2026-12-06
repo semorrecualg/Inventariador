@@ -8131,7 +8131,7 @@ useEffect(() => {
                    </div>
                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-[0.2em]">Auditoria Inteligente</p>
                  </div>
-                 <h2 className="text-xs font-bold text-[#64748B] uppercase tracking-tight mt-1">
+                 <h2 className="text-xs font-bold text-ink-muted uppercase tracking-tight mt-1">
                    {selectedUnit}
                  </h2>
                </div>

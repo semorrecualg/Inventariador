@@ -116,7 +116,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
 
   return (
     <div 
-      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-[#F1F5F9] relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''} ${isSelected ? 'ring-2 ring-accent' : ''}`} 
+      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-border relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''} ${isSelected ? 'ring-2 ring-accent' : ''}`} 
       onClick={() => {
         if (isBatchMode && onToggleSelect) {
           if (!conferido) onToggleSelect(String(asset.id));
@@ -133,8 +133,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           {/* Topo: badge/TAG à esquerda, ações rápidas (QR) à direita */}
           <div className="flex items-start justify-between gap-2 mb-1.5">
             <div className="flex items-center flex-wrap gap-2 min-w-0">
-              <div className="bg-[#F1F5F9] px-1.5 py-0.5 rounded-[4px]">
-                <span className="text-[9px] font-extrabold text-[#64748B] uppercase tracking-wider">PATRIMÔNIO</span>
+              <div className="bg-bg-main border border-border px-1.5 py-0.5 rounded-[4px]">
+                <span className="text-[9px] font-extrabold text-ink-muted uppercase tracking-wider">PATRIMÔNIO</span>
               </div>
               {(asset._photoUrl || hasLocalPhoto) && (
                 <Camera size={12} className="text-accent" />
@@ -181,12 +181,12 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             </div>
           )}
           
-          <h3 className="text-xl font-extrabold text-[#1E293B] font-mono tracking-tight mb-1 truncate">
+          <h3 className="text-xl font-extrabold text-ink font-mono tracking-tight mb-1 truncate">
             {formatEtiqueta(asset.etiqueta)}
           </h3>
 
           {/* Texto a toda a largura: sem coluna lateral a espremer o conteúdo */}
-          <p className="text-sm font-medium text-[#475569] leading-snug line-clamp-2 mb-1.5">
+          <p className="text-sm font-medium text-ink-muted leading-snug line-clamp-2 mb-1.5">
             {fullDescription}
           </p>
           
@@ -283,12 +283,12 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               </span>
             )}
             {asset.registro && (
-              <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-tight">
+              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
                 REG: {asset.registro}
               </span>
             )}
             {asset._dataLeitura && !isAdopted && (
-              <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-tight">
+              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
                 {formatReadingTime(asset._dataLeitura)}
               </span>
             )}
@@ -310,7 +310,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               ? 'bg-accent text-white shadow-accent/20'
               : conferido
                 ? 'bg-accent-soft text-slate-400 border border-border'
-                : 'border border-[#CBD5E1] bg-surface text-ink-muted'
+                : 'border border-border bg-surface text-ink-muted'
             }`}
           >
             {isSelected && <Check size={16} strokeWidth={4} />}

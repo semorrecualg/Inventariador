@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a paleta do tema escuro volta a valer no cartão do inventário
+
+- `AssetListItem.tsx` ainda usava hexes fixos do tema claro
+  (`text-[#1E293B]`, `text-[#475569]`, `bg-[#F1F5F9]`, `border-[#F1F5F9]`,
+  `text-[#94A3B8]`, `border-[#CBD5E1]`): com «modo escuro» ligado o título e a
+  descrição do ativo ficavam escuros sobre o cartão escuro (quase ilegíveis) e a
+  pill «PATRIMÔNIO» continuava branca. Passam a `text-ink`, `text-ink-muted`,
+  `bg-bg-main` e `border-border` — os mesmos tokens do resto dos ecrãs.
+- O cabeçalho do `Inventory.tsx` (consulta por etiqueta, contador de conferidos,
+  filtros e progresso) e o fundo do `AuditLogs.tsx` tinham a mesma paleta fixa:
+  o campo de consulta ficava branco e o contador escuro sobre fundo escuro.
+- `Dashboard.tsx` e `App.tsx` alinham os títulos secundários no `text-ink-muted`.
+
 ### Adicionado — recuperar o «local encontrado» a partir da trilha do aparelho
 
 - `utils/recuperarLocalEncontrado` lê o registo de auditoria local
