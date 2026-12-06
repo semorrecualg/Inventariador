@@ -26,7 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `descricao`, `codigo_barra_coletado`, `LOCALIZACAO`/`CENTRO_CUSTO` e o carimbo
   da última recusa (`_syncFailAt`/`_syncFailReason`). A linha de fora que não
   declara um destes campos já não os apaga no aparelho.
-- Provas: `src/__tests__/recuperarLocalDoHistorico.test.ts`.
+- «Redefinir Acesso Local» já não apaga a trilha de auditoria
+  (`localDb.auditLogs`), como o próprio diálogo prometia: era a única cópia do
+  local encontrado de cada conferência. Só a configuração de unidades e a
+  sessão persistida são limpas.
+- Provas: `src/__tests__/recuperarLocalDoHistorico.test.ts` e
+  `src/__tests__/trilhaSobreviveAoReset.test.ts`.
 
 ### Corrigido — «LOCAL ONDE FOI ENCONTRADO» apagado na carga da base
 

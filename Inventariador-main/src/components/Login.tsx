@@ -329,11 +329,13 @@ const Login: React.FC<LoginProps> = ({
             await supabase.auth.signOut();
           }
           
-          // Limpeza Seletiva (Truncate de tabelas temporárias/logs)
-          await Promise.all([
-            localDb.auditLogs.clear(),
-            localDb.unitConfigs.clear()
-          ]);
+          // Limpeza Seletiva (Truncate de tabelas temporárias).
+          // A TRILHA DE AUDITORIA NÃO ENTRA AQUI: o diálogo desta acção
+          // promete que os dados de auditoria ficam intactos, e é ela que
+          // guarda o «LOCAL ONDE FOI ENCONTRADO» de cada conferência
+          // (`audit_logs.new_data`) — a única prova quando a carga apaga o
+          // campo no ativo (`services/syncService.recuperarLocaisEncontradosDoHistorico`).
+          await localDb.unitConfigs.clear();
 
           // Um único ponto de limpeza: também apaga a cópia com prazo da
           // sessão, senão o próximo arranque voltava a entrar sozinho.
