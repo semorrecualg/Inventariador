@@ -9,8 +9,11 @@
 //
 //   1. INVENTÁRIO — leitura do código no `Inventory` real: o registo que chega
 //      ao aparelho fica com `_origemConferencia = '200'`;
-//   2. CONCILIAÇÃO POR CONTAS — desmarca e volta a conferir no
-//      `AccountReconciliation` real: o registo fica com `'600'`.
+//   2. CONCILIAÇÃO POR CONTAS (vinda do contrato) — confere no
+//      `AccountReconciliation` real: o registo fica com `'600'`;
+//   3. CONCILIAÇÃO com o INVENTÁRIO por baixo na pilha — o carimbo é `'200'`,
+//      porque o `commitAssetUpdate` dá precedência ao ecrã anterior. O caso
+//      fixa a regra atual em vez de a deixar só em comentário.
 //
 // A gravação item-a-item do `App` passa pelo buffer de mutações do aparelho
 // (`localDb.assets.put`); o teste força o `flush` atómico — a MESMA operação
@@ -269,6 +272,44 @@ describe('origem da conferência — fluxo real do App', () => {
         const gravado = await lerRegisto();
         expect(gravado?._conferido).toBeTruthy();
         expect(gravado?._origemConferencia).toBe('600');
+      },
+      { timeout: 20_000 }
+    );
+  }, 120_000);
+
+  it('com o inventário por baixo na pilha, conferir na conciliação carimba 200 (precedência atual)', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>
+    );
+
+    // Pilha real de quem saiu do inventário para a conciliação:
+    // [CONTRATO, INVENTÁRIO, CONCILIAÇÃO]. `commitAssetUpdate` decide a origem
+    // pelo ecrã ATUAL e pelo ANTERIOR, e o inventário tem precedência — por
+    // isso este caminho carimba 200, não 600. É a regra que existe hoje; este
+    // caso fixa-a para que uma mudança futura seja uma decisão, não um efeito
+    // colateral.
+    await entrarNaTela(AppScreen.INVENTORY);
+    await entrarNaTela(AppScreen.ACCOUNT_RECONCILIATION);
+    await screen.findByPlaceholderText('PESQUISAR CONTA CONTÁBIL...', {}, { timeout: 20_000 });
+
+    await act(async () => {
+      fireEvent.click(await screen.findByText(CONTA, {}, { timeout: 20_000 }));
+    });
+
+    await act(async () => {
+      fireEvent.click(await cartaoDoAtivo());
+    });
+    await persistirNoAparelho();
+
+    await waitFor(
+      async () => {
+        const gravado = await lerRegisto();
+        expect(gravado?._conferido).toBeTruthy();
+        // A conferência foi feita na conciliação, mas com o inventário na pilha.
+        expect(gravado?._origemConferencia).toBe('200');
+        expect(gravado?._origemTransacao).toBe('200');
       },
       { timeout: 20_000 }
     );

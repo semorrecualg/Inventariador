@@ -55,9 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Provas: `origemConferencia` (9, precedência e momento do carimbo),
   `origemConferenciaPersistida` (3, lote, pull sem a coluna e ponte da nuvem),
   `mapaOrigemInventario` (4, contagem por origem e avisos de GPS) e
-  `origemConferenciaFluxo` (2, o `App` montado: a leitura no `Inventory` real
+  `origemConferenciaFluxo` (3, o `App` montado: a leitura no `Inventory` real
   grava `200` e o toque no `AccountReconciliation` real grava `600` na linha do
-  Dexie — o carimbo provado no fluxo, não só na função pura).
+  Dexie — o carimbo provado no fluxo, não só na função pura —, mais o caso da
+  conciliação aberta COM o inventário por baixo na pilha, que fixa a
+  precedência atual e grava `200`).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 
