@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removido — cartões de endereço por baixo do mapa
+
+- **A barra de cartões («Todos os endereços» + um cartão por localidade) saiu.**
+  Com 7.063 ativos e 2.393 sem GPS, a barra rolava sem fim, cada cartão repetia
+  área/itens/valor já visíveis no painel «Colcha de Retalhos» e no laudo, e
+  ninguém selecionava endereço por ali. O recorte por localidade continua no
+  modal de Filtros («Localidade»), e o mapa, o perímetro, o calor e o «Laudo
+  PNG» ficam como estavam. `colchaNoMapa` passa a fixar a ausência dos cartões
+  e os números da colcha continuam presos em `colchaRetalhos`.
+
 ### Corrigido — «INVENTÁRIO · 200 — 0» com ativos inventariados no mapa
 
 - **O filtro de origem contava zero no inventário.** O número de cada opção

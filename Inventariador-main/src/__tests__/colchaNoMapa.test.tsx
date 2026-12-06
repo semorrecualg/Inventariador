@@ -83,41 +83,18 @@ const renderMapa = () =>
     />
   );
 
-const botaoDoEndereco = (nome: string): HTMLButtonElement => {
-  const botao = screen.getByText(nome).closest('button');
-  if (!botao) throw new Error(`Cartão do retalho "${nome}" não encontrado`);
-  return botao as HTMLButtonElement;
-};
-
 beforeEach(() => cleanup());
 afterEach(() => cleanup());
 
 describe('vista de Endereço — colcha de retalhos', () => {
-  it('mostra um cartão por localidade com área, contagem e valor', () => {
+  // A barra de cartões por endereço saiu (milhares de endereços, utilidade
+  // nenhuma): o recorte por localidade passou a viver só no modal de Filtros.
+  it('não desenha cartões de endereço por baixo do mapa', () => {
     renderMapa();
 
-    const cicopal = botaoDoEndereco('CICOPAL GO');
-    const oficina = botaoDoEndereco('OFICINA');
-
-    // Três números no mesmo cartão: área (m²/ha, com ≈ se estimada), itens, R$.
-    [cicopal, oficina].forEach(cartao => {
-      expect(cartao.textContent).toMatch(/(≈?\d[\d.,]*)\s(m²|ha)/);
-      expect(cartao.textContent).toMatch(/3 itens/);
-      expect(cartao.textContent).toMatch(/R\$/);
-    });
-
-    // O valor de cada retalho é o dos ativos dele (CICOPAL: 1000+1000+500).
-    expect(cicopal.textContent).toMatch(/R\$ 2,5 mil/);
-    expect(oficina.textContent).toMatch(/R\$ 3 mil/);
-  });
-
-  it('o cartão «Todos os endereços» resume a colcha', () => {
-    renderMapa();
-
-    const todos = screen.getByText('Todos os endereços').closest('button') as HTMLButtonElement;
-    expect(todos.textContent).toMatch(/2 retalhos/);
-    expect(todos.textContent).toMatch(/6 itens/);
-    expect(todos.textContent).toMatch(/R\$ 5,5 mil/);
+    expect(screen.queryByText('Todos os endereços')).toBeNull();
+    expect(screen.queryByText('CICOPAL GO')).toBeNull();
+    expect(screen.queryByText('OFICINA')).toBeNull();
   });
 
   it('a fonte desenha a colcha com a cor de cada retalho (não o ciano fixo)', () => {

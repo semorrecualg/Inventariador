@@ -27,7 +27,6 @@ import {
   PALETA_DA_COLCHA,
   areaDoRetalho,
   coresDosRetalhos,
-  formatarValorCompacto,
   resumoDaColcha,
   rotuloDoRetalho,
   type RetalhoDoMapa
@@ -1653,63 +1652,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       )}
 
-      {heatmapMode === 'ADDRESS' && enderecos.length > 0 && !semGpsNoInventario && !semGpsComOrigemAtiva && (
-        <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
-          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 pointer-events-auto">
-            <button
-              onClick={() => setSelectedLocation('ALL')}
-              className={`shrink-0 px-4 py-2 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all active:scale-95 ${
-                selectedLocation === 'ALL'
-                  ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE]'
-                  : 'bg-[#1E293B]/90 text-white/50 border-white/10'
-              }`}
-            >
-              <span className="flex flex-col items-start">
-                <span>Todos os endereços</span>
-                <span className="mt-0.5 text-[8px] font-bold normal-case tracking-normal opacity-80">
-                  {resumoDaColchaVisivel.retalhos} retalhos · {resumoDaColchaVisivel.itens} itens ·{' '}
-                  {formatarValorCompacto(resumoDaColchaVisivel.valor)}
-                </span>
-              </span>
-            </button>
-            {enderecos.map(endereco => {
-              const semLeitura = endereco.comGps === 0;
-              const retalho = retalhoPorLocal.get(endereco.local);
-              const cor = coresDosLocais.get(endereco.local) ?? PALETA_DA_COLCHA[0];
-              return (
-                <button
-                  key={endereco.local}
-                  onClick={() => { if (!semLeitura) setSelectedLocation(endereco.local); }}
-                  disabled={semLeitura}
-                  title={semLeitura
-                    ? `${endereco.inventariados} inventariado(s) sem nenhuma leitura GPS — ainda sem perímetro`
-                    : `${endereco.comGps} de ${endereco.inventariados} inventariados com GPS`}
-                  className={`shrink-0 flex items-center space-x-2 pl-4 pr-3 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all ${
-                    semLeitura
-                      ? 'bg-[#1E293B]/60 text-white/25 border-white/5 cursor-not-allowed'
-                      : selectedLocation === endereco.local
-                        ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE] active:scale-95'
-                        : 'bg-[#1E293B]/90 text-white/50 border-white/10 active:scale-95'
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ background: semLeitura ? 'rgba(248,250,252,0.25)' : cor }}
-                  />
-                  <span className="flex flex-col items-start">
-                    <span className="max-w-[170px] truncate">{endereco.local}</span>
-                    <span className="mt-0.5 text-[8px] font-bold normal-case tracking-normal opacity-80">
-                      {retalho
-                        ? `${areaDoRetalho(retalho)} · ${rotuloDoRetalho(retalho)}`
-                        : `sem GPS · ${endereco.inventariados} ${endereco.inventariados === 1 ? 'item' : 'itens'}`}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Os cartões de filtro por endereço saíram: com milhares de endereços
+          (7063 ativos, 2393 sem GPS) a barra rolava sem fim e não se usava. O
+          recorte por endereço continua no modal de Filtros («Localidade»); a
+          selecção actual segue a desenhar o perímetro e o laudo. */}
 
       {/* Botão de Informações (Canto Inferior Direito) */}
       <div className="absolute bottom-10 right-6 z-[1001] flex flex-col items-end space-y-3">
