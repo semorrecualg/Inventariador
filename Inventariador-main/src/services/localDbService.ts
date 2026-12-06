@@ -161,7 +161,18 @@ function toDexieAsset(asset: Asset): DexieAsset {
 }
 
 // Map database row objects back to standard React types (with Booleans and parsed JSONs)
-function toReactAsset(row: DexieAsset | Record<string, unknown>): Asset {
+/**
+ * Ponto ÚNICO de leitura de uma linha de ativos da base local (Dexie).
+ *
+ * Toda a UI tem de passar por aqui (direto ou via `localDb.*.toArray`): é o
+ * único sítio que traduz a linha gravada para o `Asset` em memória. Normalizar
+ * um campo na UI de cada ecrã deixava os restantes ecrãs com a linha crua — foi
+ * o que aconteceu com a conta contábil, que existe na base como
+ * `contacontabil` (coluna 15) e só nalguns caminhos ganhava o alias
+ * `conta_contabil`. A conciliação lia o alias e a base inteira caía em
+ * «SEM CONTA».
+ */
+export function toReactAsset(row: DexieAsset | Record<string, unknown>): Asset {
   const asset: Record<string, unknown> = { ...row } as unknown as unknown as Record<string, unknown>;
   const boolKeys = [
     '_conferido', '_is_deleted', '_is_synced', '_plaquetado', 
@@ -186,6 +197,17 @@ function toReactAsset(row: DexieAsset | Record<string, unknown>): Asset {
       } catch { /* ignore */ }
     }
   });
+
+  // Conta contábil: o CANÓNICO (`contacontabil`, gravado pela carga, pelo
+  // restauro e pelo pull) manda; o alias `conta_contabil` só preenche quando o
+  // canónico vem vazio/espaços/`NULL`. Os dois campos saem com o mesmo valor,
+  // para qualquer ecrã que leia um ou outro. Mesma regra de
+  // `normalizeAssetContract` (utils/schema.ts).
+  const contaCanonica = String(asset.contacontabil ?? '').trim();
+  const contaAlias = String(asset.conta_contabil ?? '').trim();
+  const contaContabil = contaCanonica !== '' ? contaCanonica : contaAlias;
+  asset.contacontabil = contaContabil;
+  asset.conta_contabil = contaContabil;
 
   return asset as unknown as Asset;
 }

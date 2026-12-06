@@ -173,7 +173,7 @@ import {
 import { safeStringify } from './services/utils';
 import { determineAssetTag, tagParaSaida } from './services/tagService';
 
-import { requestPersistentStorage, localDb } from './services/localDbService';
+import { requestPersistentStorage, localDb, toReactAsset } from './services/localDbService';
 import { demoService } from './services/demoService';
 import { FileSystemStorageService } from './services/FileSystemStorageService';
 import { verifyAndRestorePhysicalBackup } from './services/DatabaseLoaderService';
@@ -2297,20 +2297,11 @@ useEffect(() => {
           return matchesUnit;
         });
         
-        const parsedAssets = results.map(row => {
-          const asset = { ...row } as Record<string, unknown>;
-          ['_conferido', '_is_deleted', '_isNew', '_is_unitized', '_is_divergent_baixa', '_plaquetado', '_aprovado'].forEach(key => {
-            if (Object.prototype.hasOwnProperty.call(asset, key)) {
-              asset[key] = asset[key] === 1 || asset[key] === true;
-            }
-          });
-          ['DE_PARA', '_history'].forEach(key => {
-            if (typeof asset[key] === 'string' && (asset[key].startsWith('{') || asset[key].startsWith('['))) {
-              try { asset[key] = JSON.parse(asset[key]); } catch { /* ignore */ }
-            }
-          });
-          return asset as unknown as Asset;
-        });
+        // Passa pelo ponto ÚNICO de leitura (`toReactAsset`): antes este ecrã
+        // repetia o mapeamento à mão e ficava sem as normalizações da base —
+        // foi por aqui que `conta_contabil` chegava vazio à conciliação, com o
+        // canónico `contacontabil` preenchido na linha.
+        const parsedAssets = results.map(row => toReactAsset(row));
 
         if (active) {
           setSqliteUnitAssets(parsedAssets);

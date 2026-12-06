@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **importação de planilha** já recusava o ficheiro vazio (`importExcelBulkData`
   e `extrairDadosDaPlanilha`) e `injetarDadosEmLotes([])` não escreve nada —
   coberto por teste para não regredir.
+- A conta contábil passou a ser normalizada no **ponto único de leitura das
+  linhas da base local** (`toReactAsset`, em `localDbService`): o canónico
+  `contacontabil` preenche o alias `conta_contabil`, e o mapeamento manual que
+  o `App.tsx` repetia deu lugar a essa função — era ele que entregava a linha
+  crua à conciliação. Um teste prova os quatro casos (só canónico, canónico a
+  divergir do alias, canónico vazio/espaços/`NULL`, e linha sem conta).
 - A mesma guarda cobre o restauro manual («Restaurar Backup»):
   `restoreInventory` recusa um pacote com `assets: []` antes de escrever a
   configuração e o blob cifrado, devolvendo `null` (o ecrã mostra «Erro na
