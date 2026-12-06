@@ -29,6 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **importação de planilha** já recusava o ficheiro vazio (`importExcelBulkData`
   e `extrairDadosDaPlanilha`) e `injetarDadosEmLotes([])` não escreve nada —
   coberto por teste para não regredir.
+- Os restantes ecrãs que ainda liam o alias `conta_contabil` diretamente
+  foram auditados e os que tinham o mesmo defeito ficaram cobertos pela regra
+  única `contaContabilDoAtivo` (`utils/contaContabil.ts`): a **Consulta**, cujo
+  fallback lia a tabela `ativos` crua (a lista de contas do filtro ficava
+  vazia), e a **impressão de ativos**, cujo laudo final sai do snapshot
+  congelado da campanha — um JSON com o canónico e sem o alias, que imprimia
+  «SEM CONTA» com a conta preenchida. A conciliação passou a usar a mesma
+  função. Consulta (`consultationFilters`), Protheus, relatórios e ficha do
+  ativo recebem os ativos já pelo caminho normalizado e não tinham o defeito.
 - A conta contábil passou a ser normalizada no **ponto único de leitura das
   linhas da base local** (`toReactAsset`, em `localDbService`): o canónico
   `contacontabil` preenche o alias `conta_contabil`, e o mapeamento manual que

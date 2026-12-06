@@ -6,6 +6,7 @@ import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { tagParaSaida } from '../services/tagService';
 import { useSignedPhotoUrl } from '../hooks/useSignedPhotoUrl';
+import { contaContabilDoAtivo } from '../utils/contaContabil';
 
 interface AssetPrintViewProps {
   assets: Asset[];
@@ -162,7 +163,7 @@ const AssetPrintView: React.FC<AssetPrintViewProps> = ({
                         {asset.descricaodoativo || 'ITEM SEM DESCRIÇÃO CADASTRAL'}
                         </h2>
                         <p className="text-[9px] font-bold text-slate-400 uppercase mt-0.5">
-                            {asset.conta_contabil || 'SEM CONTA'} | {asset.centrodecusto || 'SEM CC'}
+                            {contaContabilDoAtivo(asset) || 'SEM CONTA'} | {asset.centrodecusto || 'SEM CC'}
                         </p>
                     </div>
                   </div>

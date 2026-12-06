@@ -4,6 +4,7 @@ import { Asset, TagInventario } from '../types';
 import { logger } from '../utils/logger';
 import { normalizeFlag } from '../utils/normalize';
 import { alternarConferencia, isConferido, marcarConferido } from '../utils/conferencia';
+import { contaContabilDoAtivo } from '../utils/contaContabil';
 import { 
   Search, 
   Filter, 
@@ -280,21 +281,9 @@ const AssetCard = React.memo(({ asset, onToggle, isSelected = false, onSelect }:
 
 AssetCard.displayName = 'AssetCard';
 
-/**
- * Conta contábil de uma linha da base.
- *
- * O contrato da base é `contacontabil` (coluna 15 da planilha e do Dexie);
- * `conta_contabil` é apenas o alias de leitura do sync. Ler só o alias deixava
- * TODA a base local (carga de planilha, restauro, pull) numa única conta
- * «SEM CONTA», sem forma de escolher a conta onde atuar.
- */
-const contaContabilDoAtivo = (asset: Asset): string => {
-  const canonico = String(asset.contacontabil ?? '').trim();
-  const alias = String(asset.conta_contabil ?? '').trim();
-  // Vazio explícito no canónico não é conta: nesse caso vale o alias.
-  const conta = canonico !== '' ? canonico : alias;
-  return conta === '' || conta.toUpperCase() === 'NULL' ? 'SEM CONTA' : conta;
-};
+// Conta contábil (canónico `contacontabil`, alias `conta_contabil`) resolvida
+// numa só regra para todos os ecrãs; sem conta, este ecrã mostra «SEM CONTA».
+const contaContabilExibida = (asset: Asset): string => contaContabilDoAtivo(asset) || 'SEM CONTA';
 
 interface AccountReconciliationProps {
   assets: Asset[];
@@ -364,7 +353,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
       // REGRA SÊNIOR: Itens baixados que não foram conferidos não entram no inventário
       if (isBaixado && !conferido) return;
 
-      const account = contaContabilDoAtivo(asset);
+      const account = contaContabilExibida(asset);
       if (!stats[account]) {
         stats[account] = { total: 0, checked: 0, totalValue: 0, itemsWithZeroValue: 0 };
       }
@@ -406,7 +395,7 @@ const AccountReconciliation: React.FC<AccountReconciliationProps> = ({
       // REGRA SÊNIOR: Itens baixados que não foram conferidos não entram no inventário
       if (isBaixado && !conferido) return false;
 
-      const account = contaContabilDoAtivo(asset);
+      const account = contaContabilExibida(asset);
       const matchesAccount = account === selectedAccount;
       
       const matchesSearch = assetSearchTerm === '' || 

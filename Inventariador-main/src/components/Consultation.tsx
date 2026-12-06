@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
-import { db } from '../services/sqliteService';
+import { carregarAtivosDaBaseLocal } from '../services/consultationLocalSource';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 
 interface ConsultationProps {
@@ -129,8 +129,11 @@ const Consultation: React.FC<ConsultationProps> = ({
   useEffect(() => {
     if (assets.length === 0 && tenantid && filial) {
       setIsDexieLoading(true);
-      db.ativos.where('[tenantid+filial]').equals([tenantid, filial]).toArray()
-        .then((result) => { setDexieAssets(result as unknown as Asset[]); })
+      // Ponto único de leitura da base local: sem ele a linha crua do Dexie
+      // chegava aqui sem o alias `conta_contabil` e a lista de contas a
+      // escolher no filtro ficava vazia com `contacontabil` preenchido.
+      carregarAtivosDaBaseLocal(tenantid, filial)
+        .then((result) => { setDexieAssets(result); })
         .catch(() => { /* fallback silencioso */ })
         .finally(() => setIsDexieLoading(false));
     } else {
