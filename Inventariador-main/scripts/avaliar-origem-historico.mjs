@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+/**
+ * AVALIAR O BACKFILL DA ORIGEM PELO `_history` — SÓ LEITURA
+ * ============================================================================
+ * Responde a uma pergunta antes de mexer em registos: dos ativos já conferidos
+ * e ainda sem carimbo `_origemConferencia`, quantos têm no `_history` a prova
+ * do ecrã que os conferiu — e quantos não têm prova nenhuma?
+ *
+ * Uso:
+ *   node Inventariador-main/scripts/avaliar-origem-historico.mjs <backup.json>
+ *
+ * Aceita os formatos que o app exporta:
+ *   - lista de ativos (GBR_BACKUP_INVENTARIO.json / db_backup_inventario.json);
+ *   - `{ assets: [...], config, mode, ... }` (o `.db` do Gestor de Base).
+ *
+ * NÃO escreve nada: não abre base, não altera ficheiros, não envia nada.
+ *
+ * A prova é lida de cada entrada de `_history`:
+ *   - `origin` = código fixo de 4 dígitos (200 inventário, 400 etiquetar,
+ *     600 conciliação, 800 impairment);
+ *   - `details` com «via <ECRÃ>» (é o texto que o `commitAssetUpdate` grava).
+ * Quando as duas coisas aparecem no mesmo histórico com códigos diferentes, o
+ * ativo entra no balde «ambíguo»: um item conferido na conciliação e depois
+ * aberto no inventário tem as duas marcas, e escolher uma seria inventar.
+ */
+import { readFileSync } from 'node:fs';
+import process from 'node:process';
+
+const CODIGOS = {
+  200: 'INVENTÁRIO',
+  400: 'ETIQUETAR',
+  600: 'CONCILIAÇÃO',
+  800: 'IMPAIRMENT'
+};
+
+const ECRA_PARA_CODIGO = {
+  INVENTORY: '200',
+  LABELING: '400',
+  ACCOUNT_RECONCILIATION: '600',
+  IMPAIRMENT_AUTOMATION: '800'
+};
+
+const conferido = (a) =>
+  Boolean(a?._conferido === true || a?._conferido === 1 || a?._conferido === '1' || a?._conferido === 'true') ||
+  String(a?.AUDITOR_STATUS_CONFERENCIA || '').toUpperCase() === 'SIM';
+
+const historico = (a) => {
+  const bruto = a?._history;
+  if (Array.isArray(bruto)) return bruto;
+  if (typeof bruto === 'string' && bruto.trim().startsWith('[')) {
+    try {
+      const lido = JSON.parse(bruto);
+      return Array.isArray(lido) ? lido : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+/** Códigos de ecrã que o histórico de um ativo prova. */
+const codigosDoHistorico = (entradas) => {
+  const codigos = new Set();
+  for (const entrada of entradas) {
+    if (!entrada || typeof entrada !== 'object') continue;
+    const origin = String(entrada.origin ?? '').trim();
+    if (CODIGOS[origin]) codigos.add(origin);
+    const details = String(entrada.details ?? '');
+    const via = details.match(/via\s+([A-Z_]+)/i);
+    if (via) {
+      const codigo = ECRA_PARA_CODIGO[via[1].toUpperCase()];
+      if (codigo) codigos.add(codigo);
+    }
+  }
+  return codigos;
+};
+
+const ativosDoFicheiro = (conteudo) => {
+  if (Array.isArray(conteudo)) return conteudo;
+  if (Array.isArray(conteudo?.assets)) return conteudo.assets;
+  if (Array.isArray(conteudo?.inventory?.assets)) return conteudo.inventory.assets;
+  throw new Error('Não encontrei uma lista de ativos no ficheiro (esperava [...] ou { assets: [...] }).');
+};
+
+const caminho = process.argv[2];
+if (!caminho) {
+  console.error('Uso: node scripts/avaliar-origem-historico.mjs <backup.json>');
+  process.exit(2);
+}
+
+const conteudo = JSON.parse(readFileSync(caminho, 'utf8'));
+const ativos = ativosDoFicheiro(conteudo);
+
+const balde = {
+  carimbados: [],
+  semCarimbo: {
+    provaUnica: {},   // código → [ids]
+    ambiguo: [],      // { id, codigos }
+    semProva: [],
+    historicoIlegivel: []
+  },
+  naoConferidos: 0
+};
+const contradicoes = [];
+
+const idsVistos = new Set();
+let duplicados = 0;
+
+for (const ativo of ativos) {
+  if (!ativo || typeof ativo !== 'object') continue;
+  const id = String(ativo.primarykey || ativo.id || ativo.etiqueta || '(sem id)');
+  if (idsVistos.has(id)) duplicados++;
+  idsVistos.add(id);
+
+  if (!conferido(ativo)) {
+    balde.naoConferidos++;
+    continue;
+  }
+
+  const carimbo = String(ativo._origemConferencia ?? '').trim();
+  if (carimbo) {
+    balde.carimbados.push(id);
+    continue;
+  }
+
+  const bruto = ativo._history;
+  if (typeof bruto === 'string' && bruto.trim() !== '' && !bruto.trim().startsWith('[')) {
+    balde.semCarimbo.historicoIlegivel.push(id);
+    continue;
+  }
+
+  const codigos = codigosDoHistorico(historico(ativo));
+  if (codigos.size === 0) {
+    balde.semCarimbo.semProva.push(id);
+    continue;
+  }
+  if (codigos.size === 1) {
+    const [codigo] = [...codigos];
+    (balde.semCarimbo.provaUnica[codigo] ||= []).push(id);
+    const transacao = String(ativo._origemTransacao ?? '').trim();
+    if (transacao && transacao !== codigo) {
+      contradicoes.push({ id, prova: codigo, transacao });
+    }
+    continue;
+  }
+  balde.semCarimbo.ambiguo.push({ id, codigos: [...codigos].sort() });
+}
+
+const totalConferidos = balde.carimbados.length +
+  Object.values(balde.semCarimbo.provaUnica).reduce((soma, lista) => soma + lista.length, 0) +
+  balde.semCarimbo.ambiguo.length +
+  balde.semCarimbo.semProva.length +
+  balde.semCarimbo.historicoIlegivel.length;
+
+const pct = (n, base) => (base === 0 ? '0%' : `${((n / base) * 100).toFixed(1)}%`);
+const exemplos = (lista, max = 5) => lista.slice(0, max).join(', ') + (lista.length > max ? ` … (+${lista.length - max})` : '');
+
+console.log(`Ficheiro: ${caminho}`);
+console.log(`Ativos lidos: ${ativos.length}${duplicados ? ` · ${duplicados} id(s) repetido(s)` : ''}`);
+console.log(`Conferidos: ${totalConferidos}`);
+console.log(`  já com _origemConferencia (não precisam de backfill): ${balde.carimbados.length}`);
+console.log(`  sem carimbo (candidatos): ${totalConferidos - balde.carimbados.length}`);
+console.log('');
+console.log('Prova do ecrã no _history (candidatos sem carimbo):');
+for (const codigo of Object.keys(CODIGOS)) {
+  const lista = balde.semCarimbo.provaUnica[codigo] || [];
+  console.log(
+    `  prova única ${codigo} ${CODIGOS[codigo]}: ${lista.length} (${pct(lista.length, totalConferidos - balde.carimbados.length)})` +
+      (lista.length ? `  ex.: ${exemplos(lista)}` : '')
+  );
+}
+console.log(
+  `  ambíguo (dois ecrãs ou mais no histórico): ${balde.semCarimbo.ambiguo.length}` +
+    (balde.semCarimbo.ambiguo.length
+      ? `  ex.: ${balde.semCarimbo.ambiguo.slice(0, 5).map((a) => `${a.id}[${a.codigos.join('/')}]`).join(', ')}`
+      : '')
+);
+console.log(
+  `  sem prova nenhuma no _history: ${balde.semCarimbo.semProva.length}` +
+    (balde.semCarimbo.semProva.length ? `  ex.: ${exemplos(balde.semCarimbo.semProva)}` : '')
+);
+if (balde.semCarimbo.historicoIlegivel.length) {
+  console.log(`  _history presente mas ilegível: ${balde.semCarimbo.historicoIlegivel.length}`);
+}
+console.log('');
+console.log(`Não conferidos no ficheiro: ${balde.naoConferidos}`);
+console.log(
+  `Prova única a contradizer _origemTransacao: ${contradicoes.length}` +
+    (contradicoes.length ? `  ex.: ${contradicoes.slice(0, 5).map((c) => `${c.id}[${c.prova}≠${c.transacao}]`).join(', ')}` : '')
+);
+console.log('');
+console.log('Nada foi alterado: este script só lê o ficheiro.');
