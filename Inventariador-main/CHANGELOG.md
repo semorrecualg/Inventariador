@@ -53,8 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `auditor`/`data_leitura`. Script novo e idempotente:
   `scripts/assets-origem-conferencia.sql`.
 - Provas: `origemConferencia` (9, precedência e momento do carimbo),
-  `origemConferenciaPersistida` (3, lote, pull sem a coluna e ponte da nuvem) e
-  `mapaOrigemInventario` (4, contagem por origem e avisos de GPS).
+  `origemConferenciaPersistida` (3, lote, pull sem a coluna e ponte da nuvem),
+  `mapaOrigemInventario` (4, contagem por origem e avisos de GPS) e
+  `origemConferenciaFluxo` (2, o `App` montado: a leitura no `Inventory` real
+  grava `200` e o toque no `AccountReconciliation` real grava `600` na linha do
+  Dexie — o carimbo provado no fluxo, não só na função pura).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 
