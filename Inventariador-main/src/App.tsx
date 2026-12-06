@@ -10,7 +10,7 @@ import { startSecurityMonitor, checkRuntimeIntegrity } from './services/security
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
 import { getAssetUnit, pertenceAUnidade, normalizeKey } from './utils/schema';
-import { effectiveAssetAddress, localDaConferencia, rotuloDePara } from './utils/assetAddress';
+import { effectiveAssetAddress, localDaConferencia, localDoLote, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
@@ -6788,11 +6788,17 @@ useEffect(() => {
         updates._history = [...(updates._history || []), historyEntry];
         
         // REGRA DE OURO: Respeita o local do inventário se houver
-        const targetLoc = isReconciliationWorkflow
-          ? (a.endereco || "")
-          : (inventoryLocation 
-              ? inventoryLocation.toUpperCase().trim() 
-              : (updates.endereco || "").toString().toUpperCase().trim());
+        // O LOCAL ONDE FOI ENCONTRADO já gravado NUNCA é substituído pelo
+        // endereço da base: a conciliação de contas não é auditoria de local e
+        // reescrevia `_localMaster` com `endereco`, apagando-o em todos os
+        // ativos confirmados em lote (2.648 conferidos, nenhum local).
+        // Precedência: local do inventário aberto → local enviado pelo
+        // chamador → local já gravado no ativo → endereço da base.
+        const targetLoc = localDoLote(
+          a,
+          isReconciliationWorkflow ? '' : inventoryLocation,
+          (manualUpdates as Partial<Asset> | undefined)?._localMaster
+        );
 
         Object.assign(updates, marcarConferido());
         updates._auditor = user?.name || user?.username || user?.email || 'SISTEMA';

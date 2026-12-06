@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «LOCAL ONDE FOI ENCONTRADO» apagado na carga da base
+
+- `services/sqliteService.mapAssetToDexie` não gravava `_localMaster`: como o
+  `bulkPut` do lote substitui o registo inteiro, qualquer carga (`pull`,
+  restauro, `saveInventory`, lote) deixava TODOS os ativos conferidos sem o
+  local encontrado — com o GPS e a conferência intactos (2.648 conferidos,
+  nenhum local).
+- A linha que chega SEM local (pull de uma base sem a coluna `local_master`,
+  backup antigo) já não apaga o local gravado no aparelho; só um local
+  preenchido o substitui (`filterCrossTenantWrites`).
+- `utils/assetAddress.localDoLote` passa a ser a única regra do local a gravar
+  no lote: local do inventário aberto → local enviado pelo chamador → local já
+  gravado → endereço da base. A conciliação de contas reescrevia
+  `_localMaster` com o `endereco` do ativo e esvaziava-o em massa
+  (`App.bulkUpdateAssets`); a conferência por scanner e por lista passa a usar a
+  mesma regra.
+- Provas: `src/__tests__/localEncontradoNaCarga.test.ts`.
+
 ### Adicionado — diagnóstico do «zero» no Gestor de Sincronização
 
 - `services/syncService.diagnosticarPendentes` lê o `local_assets` só para

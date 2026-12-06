@@ -65,6 +65,12 @@ export interface DexieAsset {
   // regra aceita (`MarcaDeConferencia`): linhas antigas guardaram `'1'`/
   // `'true'` e o JSON importado também.
   _conferido: MarcaDeConferencia;
+  // LOCAL ONDE FOI ENCONTRADO (local auditado). A coluna vive no Dexie e na
+  // nuvem (`local_master`, ponte em `utils/assetAddress`). Sem ela aqui, o
+  // mapeamento do lote (`mapAssetToDexie`) NÃO a gravava e o `bulkPut` de
+  // qualquer carga (`bulkInsertAssets`/pull/restauro) apagava-a do aparelho:
+  // 2.648 ativos conferidos e nenhum local encontrado.
+  _localMaster?: string | null;
   _plaquetado: number; // 0 or 1
   _aprovado: number; // 0 or 1
   _isNew: number; // 0 or 1
@@ -961,6 +967,13 @@ export class SqliteService {
         );
         continue;
       }
+      // LOCAL ONDE FOI ENCONTRADO: a linha que chega sem o campo (pull de uma
+      // base cuja coluna `local_master` ainda não existe, backup antigo,
+      // restauro) NÃO apaga o local que este aparelho já afirmou — o `bulkPut`
+      // substitui o registo inteiro. O campo só muda quando chega preenchido.
+      if (existing && !String(incoming._localMaster ?? '').trim()) {
+        incoming._localMaster = existing._localMaster ?? null;
+      }
       safeChunk.push(incoming);
     }
     if (skipped > 0) {
@@ -1012,6 +1025,12 @@ export class SqliteService {
       _is_synced: markSynced ? 1 : (Number(asset._is_synced) === 1 ? 1 : 0),
       _is_deleted: asset._is_deleted ? 1 : 0,
       _conferido: isConferido(asset) ? 1 : 0,
+      // LOCAL ONDE FOI ENCONTRADO: o pull já o traz em `_localMaster`
+      // (`localMasterDaNuvem`). Sem esta linha o bulkPut do lote gravava a
+      // linha SEM o campo — o pior apagamento era o da própria carga da base.
+      _localMaster: asset._localMaster !== undefined && asset._localMaster !== null
+        ? String(asset._localMaster).trim() || null
+        : null,
       _auditor: asset._auditor !== undefined && asset._auditor !== null ? String(asset._auditor) : null,
       _dataLeitura: asset._dataLeitura !== undefined && asset._dataLeitura !== null ? String(asset._dataLeitura) : null,
       _plaquetado: asset._plaquetado ? 1 : 0,

@@ -17,7 +17,7 @@ import Scanner from './Scanner';
 import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
-import { effectiveAssetAddress } from '../utils/assetAddress';
+import { effectiveAssetAddress, localDoLote } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
@@ -728,7 +728,7 @@ const Inventory: React.FC<InventoryProps> = ({
         // REGRA DE OURO: BAIXADO é permanente e imutável — localizar o bem não
         // apaga a baixa; apenas registra a conferência física.
         const isBaixado = String(foundAsset.status || '').toUpperCase().includes('BAIXA') || !!foundAsset.databaixa;
-        const auditLocation = selectedLocationRef.current || foundAsset.endereco || '';
+        const auditLocation = localDoLote(foundAsset, selectedLocationRef.current);
         // TAG de auditoria calculada no ato e PERSISTIDA (coluna do arquivo de retorno).
         // Avaliada sobre o estado ANTERIOR (com o `_localMaster` antigo) para detectar
         // a movimentação em tempo real e marcar RE-ADOTADO corretamente.
@@ -1322,7 +1322,7 @@ const Inventory: React.FC<InventoryProps> = ({
     }
     
     // TAG de auditoria calculada e PERSISTIDA na conferência (Regras de Ouro).
-    const auditLocation = selectedLocation || asset.endereco || '';
+    const auditLocation = localDoLote(asset, selectedLocation);
     const preservedTag = resolvePersistedTag(
       { ...asset, ...marcarConferido() },
       auditLocation,
@@ -1930,7 +1930,7 @@ const Inventory: React.FC<InventoryProps> = ({
                         const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
                         const currentCompKey = normalizeKey(selectedUnit || '');
 
-                        const auditLoc = selectedLocation || scannedAsset.endereco || '';
+                        const auditLoc = localDoLote(scannedAsset, selectedLocation);
                         const auditTag = resolvePersistedTag(
                           { ...scannedAsset, ...marcarConferido() },
                           auditLoc,
@@ -1977,7 +1977,7 @@ const Inventory: React.FC<InventoryProps> = ({
                         const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
                         const currentCompKey = normalizeKey(selectedUnit || '');
 
-                        const auditLoc = selectedLocation || scannedAsset.endereco || '';
+                        const auditLoc = localDoLote(scannedAsset, selectedLocation);
                         const auditTag = resolvePersistedTag(
                           { ...scannedAsset, ...marcarConferido() },
                           auditLoc,
@@ -2605,7 +2605,7 @@ const Inventory: React.FC<InventoryProps> = ({
                     const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
                     const currentCompKey = normalizeKey(selectedUnit || '');
                     
-                    const auditLoc = selectedLocation || scannedAsset.endereco || '';
+                    const auditLoc = localDoLote(scannedAsset, selectedLocation);
                     const auditTag = resolvePersistedTag(
                       { ...scannedAsset, ...marcarConferido() },
                       auditLoc,
