@@ -44,6 +44,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   o `App.tsx` repetia deu lugar a essa função — era ele que entregava a linha
   crua à conciliação. Um teste prova os quatro casos (só canónico, canónico a
   divergir do alias, canónico vazio/espaços/`NULL`, e linha sem conta).
+- A **gravação dos snapshots de campanha** deixou de arquivar a linha crua e
+  passou a gravar a conta pelos dois nomes: no modo local as linhas saem pelo
+  caminho único de leitura (`toReactAsset`) e, nos dois modos, a regra
+  `comContaContabilNormalizada` (`utils/contaContabil.ts`) preenche
+  `contacontabil` e `conta_contabil` no `assets_data` (JSONB da nuvem e cópia
+  local do laudo). Assim os laudos novos levam a conta no próprio documento e
+  já não dependem do fallback da impressão para a mostrar. A identidade fiscal
+  da linha (tenantid/filial como no Postgres, sem `unitid` legado) não é
+  reescrita, e `NULL` literal continua a não ser conta.
 - A mesma guarda cobre o restauro manual («Restaurar Backup»):
   `restoreInventory` recusa um pacote com `assets: []` antes de escrever a
   configuração e o blob cifrado, devolvendo `null` (o ecrã mostra «Erro na

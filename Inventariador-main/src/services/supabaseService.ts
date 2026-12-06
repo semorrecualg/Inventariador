@@ -5,7 +5,7 @@ import { Asset, InventoryState, User, UserRole, InventoryCampaign, CampaignStatu
 import { getAppBaseUrl } from '../utils/urlUtils';
 import { urlDeRecuperacao } from '../utils/recoveryLink';
 import { sanitizeForSupabase } from './utils';
-import { localDb } from './localDbService';
+import { localDb, toReactAsset } from './localDbService';
 import { sqliteService, db } from './sqliteService';
 import { compressImage } from '../utils/imageUtils';
 import { logger } from '../utils/logger';
@@ -17,6 +17,7 @@ import { hasRealAnchor } from '../utils/gpsAnchors';
 import { lerAncorasPendentes, registarAncoraPendente, removerAncoraPendente } from '../utils/ancoraPendente';
 import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
+import { comContaContabilNormalizada } from '../utils/contaContabil';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
@@ -4428,8 +4429,16 @@ export const createCampaignSnapshot = async (campaignId: string, closedBy: strin
           return false;
         }
 
-        // 2. Busca ativos vinculados da unidade
-        const allAssets = await sqliteService.getAllAssets();
+        // 2. Busca ativos vinculados da unidade.
+        // Pelo caminho ÚNICO de leitura (`toReactAsset`): a linha do Dexie só
+        // traz o canónico `contacontabil`, e gravar a linha crua deixava o
+        // laudo sem `conta_contabil` — a conta só aparecia porque a impressão
+        // a resolvia por fallback. O documento passa a levar os dois campos;
+        // `comContaContabilNormalizada` aplica a mesma regra da leitura com o
+        // literal `NULL` já tratado como conta ausente.
+        const allAssets = (await sqliteService.getAllAssets())
+            .map(toReactAsset)
+            .map(comContaContabilNormalizada);
         const unitId = String(currentCampaign.filial || currentCampaign._unitid || currentCampaign.unit_id || '');
         const assets = allAssets.filter((a: Record<string, unknown>) => {
             const aUnit = String(a.filial || a._unitid || '').trim().toUpperCase();
@@ -4508,11 +4517,16 @@ export const createCampaignSnapshot = async (campaignId: string, closedBy: strin
         // guardava quem conferiu nem quando.
         //
         // O que se grava: a linha ORIGINAL do Postgres, acrescentada só da
-        // conferência no vocabulário do app (`comConferenciaLocal`). Não é
+        // conferência no vocabulário do app (`comConferenciaLocal`) e da conta
+        // contábil nos DOIS nomes (`comContaContabilNormalizada`). Não é
         // `mapCloudAssetRow` de propósito: dentro de um laudo fechado a
         // identidade tem de ficar como estava (sem `tenantid`/`filial`
-        // normalizados, sem `unitid` legado) — o artefacto fiscal não se reescreve.
-        const ativosDoLaudo = (assets as Record<string, unknown>[]).map(comConferenciaLocal);
+        // normalizados, sem `unitid` legado) — o artefacto fiscal não se reescreve;
+        // a conta, porém, é normalizada na gravação para o laudo não depender
+        // de quem o lê resolver o par canónico/alias.
+        const ativosDoLaudo = (assets as Record<string, unknown>[])
+            .map(comConferenciaLocal)
+            .map(comContaContabilNormalizada);
         const stats = {
             total: ativosDoLaudo.length,
             inventoried: ativosDoLaudo.filter((a) => isConferido(a)).length,

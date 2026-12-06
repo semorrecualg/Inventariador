@@ -202,7 +202,8 @@ export function toReactAsset(row: DexieAsset | Record<string, unknown>): Asset {
   // restauro e pelo pull) manda; o alias `conta_contabil` só preenche quando o
   // canónico vem vazio/espaços/`NULL`. Os dois campos saem com o mesmo valor,
   // para qualquer ecrã que leia um ou outro. Mesma regra de
-  // `normalizeAssetContract` (utils/schema.ts).
+  // `normalizeAssetContract` (utils/schema.ts); a versão com o literal `NULL`
+  // já limpo é `comContaContabilNormalizada`, usada ao gravar o laudo.
   const contaCanonica = String(asset.contacontabil ?? '').trim();
   const contaAlias = String(asset.conta_contabil ?? '').trim();
   const contaContabil = contaCanonica !== '' ? contaCanonica : contaAlias;

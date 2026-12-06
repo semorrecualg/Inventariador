@@ -23,3 +23,20 @@ export const contaContabilDoAtivo = (
   // `NULL` é o literal que o sync grava quando a coluna vem nula.
   return conta.toUpperCase() === 'NULL' ? '' : conta;
 };
+
+/**
+ * A MESMA regra aplicada à linha que se vai GRAVAR (Dexie ou JSONB do laudo).
+ *
+ * Escrever só o campo que a origem trazia deixava o documento dependente de
+ * quem o lesse resolver o par canónico/alias — e a impressão acabava a fazer
+ * esse trabalho por fallback. Normalizar no momento da gravação garante que
+ * qualquer leitor (impressão, exportação, auditoria) encontre a conta no campo
+ * que consultar.
+ *
+ * Não mexe em mais nada da linha: dentro de um laudo fechado a identidade é
+ * artefacto fiscal e fica como estava.
+ */
+export const comContaContabilNormalizada = <T extends { contacontabil?: unknown; conta_contabil?: unknown }>(row: T): T => {
+  const conta = contaContabilDoAtivo(row);
+  return { ...row, contacontabil: conta, conta_contabil: conta };
+};
