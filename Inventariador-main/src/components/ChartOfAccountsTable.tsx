@@ -95,7 +95,7 @@ const ChartOfAccountsTable: React.FC<ChartOfAccountsTableProps> = ({
           </thead>
           <tbody className="divide-y divide-border">
             {isAdding && (
-              <tr className="bg-indigo-50/30">
+              <tr className="bg-accent/10">
                 <td className="px-4 py-3">
                   <input 
                     type="text"

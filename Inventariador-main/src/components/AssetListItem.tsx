@@ -164,9 +164,9 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
 
           {isBaixado && (
-            <div className="mb-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200">
-              <AlertCircle size={12} className="text-red-600 shrink-0" />
-              <span className="text-[9px] font-black uppercase tracking-wide text-red-700 leading-tight">
+            <div className="mb-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-danger/10 border border-danger/30">
+              <AlertCircle size={12} className="text-danger shrink-0" />
+              <span className="text-[9px] font-black uppercase tracking-wide text-danger leading-tight">
                 Baixado na base mestre — status permanente
               </span>
             </div>
@@ -191,10 +191,10 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </p>
           
           {isAdopted && (
-            <div className="mb-2 bg-blue-50/70 border border-blue-200 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
-              <div className="flex items-center justify-between border-b border-blue-100 pb-1.5 mb-1.5">
-                <span className="text-[9px] font-black text-blue-600 uppercase tracking-[0.2em]">Situação: Adoção</span>
-                <MapPin size={10} className="text-blue-500" />
+            <div className="mb-2 bg-accent/10 border border-accent/30 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
+              <div className="flex items-center justify-between border-b border-accent/20 pb-1.5 mb-1.5">
+                <span className="text-[9px] font-black text-accent uppercase tracking-[0.2em]">Situação: Adoção</span>
+                <MapPin size={10} className="text-accent" />
               </div>
               
               <div className="flex items-start">
@@ -210,16 +210,16 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               </div>
 
               <div className="flex items-center justify-center -my-1 h-3">
-                <ArrowDown size={10} className="text-blue-400 animate-bounce" />
+                <ArrowDown size={10} className="text-accent animate-bounce" />
               </div>
 
               <div className="flex items-start">
-                <div className="w-5 h-5 rounded-lg bg-blue-500 flex items-center justify-center mr-2 shrink-0 shadow-lg shadow-blue-500/20">
+                <div className="w-5 h-5 rounded-lg bg-accent flex items-center justify-center mr-2 shrink-0 shadow-lg shadow-accent/20">
                   <MapPin size={10} className="text-white" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[7px] font-bold text-blue-500 uppercase tracking-widest leading-none mb-0.5">Encontrado (Inventário)</p>
-                  <p className="text-[10px] font-black text-blue-700 uppercase leading-tight truncate">
+                  <p className="text-[7px] font-bold text-accent uppercase tracking-widest leading-none mb-0.5">Encontrado (Inventário)</p>
+                  <p className="text-[10px] font-black text-accent uppercase leading-tight truncate">
                     {asset._localMaster || selectedLocation || 'LOCAL ATUAL'}
                   </p>
                 </div>
@@ -231,8 +231,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {/* Só o trabalho do auditor tem selo: ativo da base que veio da
                 nuvem e nunca foi conferido fica sem nada (ver utils/syncBadge). */}
             {seloSync === 'sincronizado' && (
-              <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-tight bg-emerald-50/60 border border-emerald-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
-                <span className="w-1 h-1 bg-emerald-500 rounded-full"></span>
+              <span className="text-[9px] font-bold text-success uppercase tracking-tight bg-success/10 border border-success/25 px-1.5 py-0.5 rounded-md flex items-center gap-1">
+                <span className="w-1 h-1 bg-success rounded-full"></span>
                 Sincronizado
               </span>
             )}
@@ -241,11 +241,11 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {esperaDeSessao && (
               <span
                 data-testid="badge-espera-sessao"
-                className="max-w-full text-[9px] font-bold text-sky-600 uppercase tracking-tight bg-sky-50/60 border border-sky-200 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
+                className="max-w-full text-[9px] font-bold text-accent uppercase tracking-tight bg-accent/10 border border-accent/25 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
               >
-                <span className="w-1 h-1 shrink-0 bg-sky-500 rounded-full" />
+                <span className="w-1 h-1 shrink-0 bg-accent rounded-full" />
                 {MENSAGEM_ESPERA_SESSAO.split(' — ')[0]}
-                <span className="min-w-0 break-words text-sky-700/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-accent/80 normal-case tracking-normal font-semibold">
                   · entre com e-mail e senha{idadeDaEspera ? ` · ${idadeDaEspera}` : ''}
                 </span>
               </span>
@@ -253,30 +253,30 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {baseLocal && (falha || pendencia) && (
               <span
                 data-testid="badge-base-local"
-                className="max-w-full text-[9px] font-bold text-amber-600 uppercase tracking-tight bg-amber-50/60 border border-amber-200 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
+                className="max-w-full text-[9px] font-bold text-warning uppercase tracking-tight bg-warning/10 border border-warning/30 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
               >
-                <span className="w-1 h-1 shrink-0 bg-amber-400 rounded-full" />
+                <span className="w-1 h-1 shrink-0 bg-warning rounded-full" />
                 Por subir
-                <span className="min-w-0 break-words text-amber-700/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-warning/80 normal-case tracking-normal font-semibold">
                   · BASE LOCAL — a nuvem não é consultada
                 </span>
               </span>
             )}
             {falha && !esperaDeSessao && !baseLocal && (
-              <span className="max-w-full text-[9px] font-bold text-red-600 uppercase tracking-tight bg-red-50/60 border border-red-200 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
+              <span className="max-w-full text-[9px] font-bold text-danger uppercase tracking-tight bg-danger/10 border border-danger/30 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
                 <AlertTriangle size={10} className="shrink-0" />
                 Falha de envio
-                <span className="min-w-0 break-words text-red-700/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-danger/80 normal-case tracking-normal font-semibold">
                   · {falha.motivo}
                   {falha.idade ? ` · ${falha.idade}` : ''}
                 </span>
               </span>
             )}
             {pendencia && !falha && !esperaDeSessao && !baseLocal && (
-              <span className="max-w-full text-[9px] font-bold text-amber-500 uppercase tracking-tight bg-amber-50/60 border border-amber-100 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
-                <span className="w-1 h-1 shrink-0 bg-amber-400 rounded-full animate-ping"></span>
+              <span className="max-w-full text-[9px] font-bold text-warning uppercase tracking-tight bg-warning/10 border border-warning/25 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
+                <span className="w-1 h-1 shrink-0 bg-warning rounded-full animate-ping"></span>
                 Pendente Nuvem
-                <span className="min-w-0 break-words text-amber-600/80 normal-case tracking-normal font-semibold">
+                <span className="min-w-0 break-words text-warning/80 normal-case tracking-normal font-semibold">
                   · {pendencia.motivo}
                   {pendencia.idade ? ` · ${pendencia.idade}` : ''}
                 </span>

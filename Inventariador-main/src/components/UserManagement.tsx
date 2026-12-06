@@ -1220,7 +1220,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               {/* LOGIN RÁPIDO — sub-usuário encapsulado no tenant do MASTER */}
               {isMasterCurrent ? (
                 <div 
-                  className="flex items-center space-x-3 p-3 bg-indigo-50/50 rounded-2xl border border-indigo-100/50 cursor-pointer hover:bg-indigo-50 transition-all" 
+                  className="flex items-center space-x-3 p-3 bg-accent/10 rounded-2xl border border-accent/20 cursor-pointer hover:bg-accent/15 transition-all" 
                   onClick={() => setQuickLoginMode(!quickLoginMode)}
                 >
                   <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${quickLoginMode ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-indigo-200 bg-surface'}`}>
@@ -1234,7 +1234,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, setUsers, onBack
               ) : (
                 !isLocalMode && (
                   <div 
-                    className="flex items-center space-x-3 p-3 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 cursor-pointer hover:bg-emerald-50 transition-all" 
+                    className="flex items-center space-x-3 p-3 bg-success/10 rounded-2xl border border-success/20 cursor-pointer hover:bg-success/15 transition-all" 
                     onClick={() => setProvisionOnCreate(!provisionOnCreate)}
                   >
                     <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all ${provisionOnCreate ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-emerald-200 bg-surface'}`}>

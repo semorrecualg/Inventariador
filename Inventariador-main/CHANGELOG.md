@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — selos de sincronização e bloco de adoção voltam aos tokens
+
+- `AssetListItem` troca os fundos claros dos selos pelo token da mesma cor com
+  opacidade: «Sincronizado» (`bg-emerald-50/60`→`bg-success/10`), espera de
+  sessão (`bg-sky-50/60`→`bg-accent/10`), «Por subir» e «Pendente Nuvem»
+  (`bg-amber-50/60`→`bg-warning/10`), «Falha de envio» e «Baixado»
+  (`bg-red-50/60`→`bg-danger/10`) e o bloco de adoção
+  (`bg-blue-50/70`→`bg-accent/10`). Texto e contornos acompanham os mesmos
+  tokens.
+- O mesmo fundo claro translúcido sai dos estados de seleção e de tabela em
+  `UserManagement`, `NCMClassifierTable`, `ChartOfAccountsTable`,
+  `AssetGroupsTable`, `AssetControlModule`, `GPSComplianceGuard`
+  (`bg-emerald-50/50`, `bg-indigo-50/30`, `bg-blue-50/50`…).
+- O guarda ganha o teste dos fundos claros translúcidos: `bg-<cor>-50/NN`
+  passa a falhar em qualquer componente fora do documento impresso.
+
 ### Alterado — o guarda da paleta passa a ver os hexes do tema claro
 
 - `temaEscuroPaletaFixa` só proibia classes fixas do Tailwind: os hexes

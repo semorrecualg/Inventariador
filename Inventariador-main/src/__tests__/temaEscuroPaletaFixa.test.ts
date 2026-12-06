@@ -59,6 +59,21 @@ const HEXES_FIXOS: { nome: string; padrao: RegExp }[] = [
   { nome: 'border-[#CBD5E1]', padrao: /\bborder-\[#CBD5E1\]/i }
 ];
 
+/**
+ * Fundos claros TRANSLÚCIDOS (`bg-*-50/60`): é o idioma do selo suave
+ * (sincronização, adoção, aviso) — um fundo claro com opacidade por cima do
+ * cartão. No tema escuro fica uma nuvem clara com texto claro por cima; a
+ * versão certa é o token da mesma cor com a mesma opacidade (`bg-success/10`,
+ * `bg-warning/10`, `bg-danger/10`, `bg-accent/10`). Um fundo claro OPACO
+ * (`bg-amber-50` sem `/`) é outro caso, fora deste guarda.
+ */
+const FUNDOS_SUAVES: { nome: string; padrao: RegExp }[] = [
+  {
+    nome: 'bg-<cor>-50/opacidade',
+    padrao: /\bbg-(?:red|rose|amber|emerald|sky|blue|green|indigo|violet|orange|fuchsia|slate|gray)-50\/\d+/
+  }
+];
+
 /** Corpo de um bloco de declarações CSS, contando as chavetas (sem regex frágil). */
 const corpoDoBloco = (fonte: string, seletor: string): string | null => {
   const abre = fonte.indexOf(seletor);
@@ -123,6 +138,15 @@ describe('tema escuro · paleta do «Ajustes de Campo» em todo o app', () => {
     expect(
       violacoes,
       'hexes do tema claro fora dos tokens (use text-ink/text-ink-muted/bg-bg-main/border-border):\n' +
+        violacoes.join('\n')
+    ).toEqual([]);
+  });
+
+  it('nenhum selo suave (sincronização/adoção) usa o fundo claro translúcido', () => {
+    const violacoes = violacoesDe(FUNDOS_SUAVES);
+    expect(
+      violacoes,
+      'selos suaves com fundo do tema claro (use bg-success/10, bg-warning/10, bg-danger/10 ou bg-accent/10):\n' +
         violacoes.join('\n')
     ).toEqual([]);
   });
