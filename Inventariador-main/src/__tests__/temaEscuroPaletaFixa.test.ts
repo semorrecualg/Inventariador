@@ -75,16 +75,16 @@ const FUNDOS_SUAVES: { nome: string; padrao: RegExp }[] = [
 ];
 
 /**
- * Fundo do selo ✓ do ativo já processado (`softBg` das tags): um tom claro
- * fixo (`bg-emerald-50`) deixa o ✓ escuro sobre uma caixa clara no tema
- * escuro. O fundo tem de ser o token com opacidade (`bg-success/10`…).
+ * Selo ✓ do ativo já processado (`softBg`/`icon` das tags). Cada tag MANTÉM o
+ * próprio tom — BAIXADO continua vermelho e DIVERGÊNCIA rosa, não colapsam num
+ * token genérico — mas o fundo é esse tom translúcido (`bg-red-500/10`), o
+ * mesmo sobre fundo claro ou escuro, e o ✓ é o mesmo matiz com variante
+ * escura (`text-red-700 dark:text-red-300`). Sem a variante, o ✓ fica escuro
+ * sobre o cartão escuro; com um tom claro fixo, fica escuro sobre uma caixa
+ * clara. Só os tokens de tinta (`text-ink`/`text-ink-muted`) dispensam a
+ * variante, porque já mudam com o tema.
  */
-const SOFTBG_CLARO: { nome: string; padrao: RegExp }[] = [
-  {
-    nome: "softBg com fundo claro",
-    padrao: /\bsoftBg:\s*'bg-(?:red|rose|amber|emerald|sky|blue|green|indigo|violet|orange|fuchsia)-(?:50|100|200)'/
-  }
-];
+const SOFTBG_FORMATO = /^bg-(?:red|rose|amber|emerald|sky|blue|green|indigo|violet|orange|fuchsia|slate|gray)-(?:400|500|600|700)\/\d{1,3}$/;
 
 /** Corpo de um bloco de declarações CSS, contando as chavetas (sem regex frágil). */
 const corpoDoBloco = (fonte: string, seletor: string): string | null => {
@@ -163,13 +163,31 @@ describe('tema escuro · paleta do «Ajustes de Campo» em todo o app', () => {
     ).toEqual([]);
   });
 
-  it('o fundo do selo ✓ das tags não é um tom claro fixo', () => {
-    const violacoes = violacoesDe(SOFTBG_CLARO);
-    expect(
-      violacoes,
-      'softBg claro no tema escuro (use bg-success/10, bg-warning/10, bg-danger/10 ou bg-accent/10):\n' +
-        violacoes.join('\n')
-    ).toEqual([]);
+  it('o selo ✓ de cada tag mantém o próprio tom e a variante escura', () => {
+    const violacoes: string[] = [];
+
+    for (const caminho of ficheirosDaApp) {
+      const fonte = readFileSync(caminho, 'utf8');
+      // Só os ficheiros que declaram o selo das tags (`softBg`) têm este formato.
+      if (!/\bsoftBg:/.test(fonte)) continue;
+      const relativo = caminho.slice(raizSrc.length + 1);
+
+      fonte.split('\n').forEach((linha, indice) => {
+        const selo = linha.match(/\bsoftBg:\s*'([^']+)'/);
+        if (selo && !SOFTBG_FORMATO.test(selo[1])) {
+          violacoes.push(`${relativo}:${indice + 1} softBg não mantém o tom da tag: ${selo[1]}`);
+        }
+
+        const icone = linha.match(/\bicon:\s*'(text-[^']+)'/);
+        const tinta = icone ? /\btext-(?:ink|ink-muted)\b/.test(icone[1]) : false;
+        if (icone && !tinta && !icone[1].includes('dark:')) {
+          violacoes.push(`${relativo}:${indice + 1} ✓ sem variante escura: ${icone[1]}`);
+        }
+      });
+    }
+
+    expect(violacoes, `selo ✓ fora do formato:
+${violacoes.join('\n')}`).toEqual([]);
   });
 
   it('o papel do QR fica branco em qualquer tema (a câmara não lê superfície escura)', () => {

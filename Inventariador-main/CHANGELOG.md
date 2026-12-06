@@ -7,17 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Corrigido — o selo ✓ do ativo já processado volta aos tokens
+### Corrigido — o selo ✓ do ativo já processado mantém o tom da tag
 
 - `services/tagService` gravava o fundo do selo ✓ (`softBg`) num tom claro fixo
   (`bg-red-50`, `bg-rose-50`, `bg-amber-50`, `bg-emerald-50`, `bg-violet-50`…)
-  e o texto/ícone num tom escuro (`text-emerald-600`…): no tema escuro o bloco
-  do ativo já processado ficava escuro sobre claro. O fundo passa ao token com
-  opacidade (`bg-danger/10`, `bg-warning/10`, `bg-success/10`, `bg-accent/10`,
-  `bg-bg-main`) e o ✓ ao token de texto (`text-danger`/`text-warning`/
-  `text-success`/`text-accent`) — a etiqueta da tag diz qual é o estado.
-- O `temaEscuroPaletaFixa` ganha o teste do `softBg`: um fundo claro fixo
-  declarado como `softBg` falha em qualquer componente.
+  e o texto num tom escuro (`text-emerald-600`…): no tema escuro o bloco do
+  ativo já processado ficava escuro sobre claro. O fundo passa ao PRÓPRIO tom da
+  tag translúcido (`bg-red-500/10`, `bg-rose-500/10`, `bg-amber-400/15`,
+  `bg-orange-500/10`, `bg-indigo-500/10`, `bg-fuchsia-500/10`,
+  `bg-emerald-500/10`, `bg-slate-500/10`, `bg-violet-500/10`) — o mesmo sobre
+  cartão claro ou escuro, sem colapsar as tags em quatro cores.
+- O ✓ (`icon`) fica no mesmo matiz com variante escura
+  (`text-emerald-700 dark:text-emerald-300`…), e `PENDENTE` usa o token de tinta
+  (`text-ink-muted`). O tema escuro do app é a classe `body.theme-dark`, por isso
+  `src/index.css` declara a variante: `@custom-variant dark (&:where(.theme-dark,
+  .theme-dark *))` — sem ela `dark:` não existe e o ✓ não tinha como acompanhar
+  o tema.
+- O `temaEscuroPaletaFixa` ganha o teste do selo: um `softBg` que não seja o
+  tom da tag translúcido, ou um ✓ sem variante escura (fora dos tokens de
+  tinta), falha em qualquer componente.
 - O `CHANGELOG.md` deixa de ser fonte do Tailwind (`@source not`): o build
   gerava regras mortas para as classes citadas no registo de alterações.
 
