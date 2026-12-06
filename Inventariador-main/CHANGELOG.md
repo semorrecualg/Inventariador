@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — a «colcha de retalhos» na vista de Endereço
+
+- O nome vivia só num comentário do `AssetMap` («Retalhos de Auditoria»); a
+  vista de Endereço volta a mostrar a colcha: **um retalho por localidade**,
+  com cor estável própria (`utils/colchaRetalhos.ts`), preenchimento e contorno
+  na cor do retalho, e o escolhido em destaque. Os rótulos no mapa (marcadores
+  HTML, sem `glyphs` nem rede) e os cartões da barra inferior mostram os três
+  números do retalho: **área, contagem e valor**. O cartão «Todos os endereços»
+  resume a colcha e o painel de informação passa a chamar-se *Colcha de
+  Retalhos*, com a lista dos retalhos visíveis.
+- A área é a **pegada desenhada** (nuvem convexa + 10 m, ou círculo de 12 m);
+  com menos de 3 leituras o retalho é de contingência e leva `≈` — o ecrã e o
+  laudo não apresentam uma estimativa como medição.
+- **Laudo PNG**: título *Colcha de Retalhos*, cada retalho na cor do ecrã com
+  nome e `área · itens · valor`, cartão «ÁREA DA COLCHA» (com `≈` quando há
+  retalhos estimados), calor na mesma rampa azul→vermelho do mapa e uma lista
+  dos retalhos ao pé da imagem (até 6, `+N outros`).
+- **Correção do calor no zoom**: o layer tinha `maxzoom: 15` e
+  `heatmap-opacity` 1→0 entre os zooms 14 e 15 — a mancha desaparecia no zoom
+  de rua. Os parâmetros passaram a `utils/calorDoMapa.ts`: o calor desenha-se
+  até ao zoom 22, a opacidade nunca chega a zero (0.6 aos 19) e o raio
+  fecha-se com o zoom para a densidade continuar legível.
+- Provas: `colchaRetalhos` (7), `calorDoMapa` (4), `colchaNoMapa` (3, cartões
+  com área/contagem/valor e resumo da colcha) e a suíte do mapa
+  (`mapaCalorSomenteLeitura`, `mapaSemPontoFalso`, `mapaFilialGuard`,
+  `laudoEndereco`, `perimetroEndereco`) continua verde.
+
 ### Corrigido — um backup físico vazio já não esvazia a base local no arranque
 
 - `verifyAndRestorePhysicalBackup()` lia o `local_assets_secure.dat`, fazia

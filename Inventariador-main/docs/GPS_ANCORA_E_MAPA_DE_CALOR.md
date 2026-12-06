@@ -239,6 +239,35 @@ Regras:
 - O botão **Laudo PNG** (canto inferior direito, modo `ADDRESS`) gera
   `laudo-perimetro-<endereco>-<data>.png` com o perímetro, o calor e o resumo.
 
+### 3.9 Colcha de retalhos (vista de Endereço)
+
+Cada perímetro de endereço é um **retalho**; o conjunto dos retalhos visíveis é a
+**colcha**. A regra vive em `src/utils/colchaRetalhos.ts` (pura, testável):
+
+- **Cor estável por localidade** (`coresDosRetalhos`, FNV-1a do nome + paleta de
+  10 cores, atribuída por lista ordenada): a mesma localidade tem a mesma cor no
+  ecrã, nos cartões e no laudo.
+- **Três números por retalho** — área, contagem e valor —, tirados da **mesma**
+  derivação do perímetro (`geojsonPerimetro` + `resumoPorEndereco`). Não há
+  contagem paralela.
+- **Área é a pegada desenhada**, não uma medição: nuvem convexa + 10 m, ou
+  círculo de 12 m com menos de 3 leituras. Nesse caso o retalho é **estimado** e
+  leva `≈` no ecrã e no laudo.
+- **Ecrã**: preenchimento/contorno na cor do retalho, escolhido em destaque,
+  rótulos HTML (o estilo não tem `glyphs`, por isso nada de camadas de símbolo),
+  cartões com `área · n itens · R$ valor` e painel *Colcha de Retalhos*.
+- **Laudo**: título *Colcha de Retalhos*, retalhos coloridos com os números,
+  cartão «ÁREA DA COLCHA», calor na mesma rampa do mapa e lista de até 6
+  retalhos (`+N outros`).
+
+### 3.10 Calor em qualquer zoom
+
+O heatmap tinha `maxzoom: 15` e `heatmap-opacity` 1→0 entre 14 e 15: a mancha
+sumia no zoom de rua. Os parâmetros estão em `src/utils/calorDoMapa.ts`
+(`maxzoom: 22`, opacidade mínima 0.5, raio que se fecha com o zoom) e são
+reaplicados a cada render, para um layer já criado não ficar com os valores
+antigos. `src/__tests__/calorDoMapa.test.ts` trava a regressão.
+
 ### 3.6 Modo só leitura (item 5)
 
 O mapa aberto pelo hub é **só leitura**: entra com `mapReadOnly` (além do

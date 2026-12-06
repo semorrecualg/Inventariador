@@ -23,6 +23,16 @@ import {
   type PontoDoMapa
 } from '../utils/laudoEndereco';
 import { PASTA_DO_LAUDO, gravarLaudoPng } from '../services/laudoEnderecoExportService';
+import {
+  PALETA_DA_COLCHA,
+  areaDoRetalho,
+  coresDosRetalhos,
+  formatarValorCompacto,
+  resumoDaColcha,
+  rotuloDoRetalho,
+  type RetalhoDoMapa
+} from '../utils/colchaRetalhos';
+import { CALOR_DO_MAPA } from '../utils/calorDoMapa';
 
 interface AssetMapProps {
   assets: Asset[];
@@ -486,6 +496,84 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return { area, ativosNoPerimetro, inventariados, valor, enderecos: geojsonPerimetro.features.length };
   }, [geojsonPerimetro, resumoPorEndereco]);
 
+  // ── COLCHA DE RETALHOS — um retalho por localidade ───────────────────────
+  // Cada perímetro é um retalho com identidade própria (cor estável) e os três
+  // números que o tornam útil: área, contagem e valor. Sai da MESMA derivação
+  // do perímetro (`geojsonPerimetro`) — não há contagem paralela que possa
+  // divergir do desenho nem do laudo. A área é a pegada DESENHADA (nuvem
+  // convexa + folga, ou círculo de contingência); com menos de 3 leituras o
+  // retalho é estimado e o ecrã marca-o com `≈`.
+  const retalhos = useMemo<RetalhoDoMapa[]>(() => {
+    const lista: RetalhoDoMapa[] = [];
+    geojsonPerimetro.features.forEach(feature => {
+      const atributos = (feature.properties ?? {}) as Record<string, unknown>;
+      const local = String(atributos.location ?? '');
+      if (!local) return;
+      const itens = Number(atributos.count) || 0;
+      const dados = resumoPorEndereco.get(local);
+      lista.push({
+        local,
+        area: Number(atributos.area) || 0,
+        itens,
+        inventariados: dados?.inventariados ?? itens,
+        valor: Number(atributos.value) || 0,
+        estimado: itens < 3
+      });
+    });
+    return lista.sort((a, b) => b.area - a.area || a.local.localeCompare(b.local));
+  }, [geojsonPerimetro, resumoPorEndereco]);
+
+  const retalhoPorLocal = useMemo(
+    () => new Map(retalhos.map(retalho => [retalho.local, retalho])),
+    [retalhos]
+  );
+
+  const coresDosLocais = useMemo(
+    () => coresDosRetalhos(retalhos.map(retalho => retalho.local)),
+    [retalhos]
+  );
+
+  /** Totais da colcha visível — o valor do cartão «Todos os endereços». */
+  const resumoDaColchaVisivel = useMemo(() => resumoDaColcha(retalhos), [retalhos]);
+
+  /** Centro de cada retalho (rótulo no mapa), a partir do polígono desenhado. */
+  const centroDosRetalhos = useMemo(() => {
+    const centros = new Map<string, { lat: number; lng: number }>();
+    geojsonPerimetro.features.forEach(feature => {
+      const local = String((feature.properties as Record<string, unknown> | null)?.location ?? '');
+      if (!local) return;
+      try {
+        const centro = turf.centroid(feature as unknown as Parameters<typeof turf.centroid>[0]);
+        const [lng, lat] = centro.geometry.coordinates;
+        if (Number.isFinite(lat) && Number.isFinite(lng)) centros.set(local, { lat, lng });
+      } catch {
+        /* geometria inválida: o retalho fica sem rótulo, o desenho continua */
+      }
+    });
+    return centros;
+  }, [geojsonPerimetro]);
+
+  /** Perímetros com cor e destaque — a fonte que o MapLibre desenha. */
+  const perimetroComCores = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: geojsonPerimetro.features.map(feature => {
+        const atributos = (feature.properties ?? {}) as Record<string, unknown>;
+        const local = String(atributos.location ?? '');
+        return {
+          ...feature,
+          properties: {
+            ...atributos,
+            cor: coresDosLocais.get(local) ?? PALETA_DA_COLCHA[0],
+            selecionado: selectedLocation !== 'ALL' && local === selectedLocation ? 1 : 0,
+            estimado: (Number(atributos.count) || 0) < 3 ? 1 : 0
+          }
+        };
+      })
+    }),
+    [geojsonPerimetro, coresDosLocais, selectedLocation]
+  );
+
   const geojsonGrid = useMemo(() => {
     if (heatmapMode !== 'GRID') return { type: 'FeatureCollection', features: [] };
     const features = gridData.map(cell => ({
@@ -514,7 +602,84 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     if (mapReady) {
       renderMapDataRef.current();
     }
-  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid, geojsonPerimetro]);
+  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid, perimetroComCores]);
+
+  // ── RÓTULOS DOS RETALHOS ────────────────────────────────────────────────
+  // O estilo do mapa não tem `glyphs`, por isso nada de camadas de símbolo: os
+  // rótulos são marcadores HTML (funcionam offline, sem fonte externa e sem
+  // depender do canvas). Cada um mostra o nome e os três números do retalho.
+  const rotulosRef = useRef<Map<string, maplibregl.Marker>>(new Map());
+  useEffect(
+    () => () => {
+      rotulosRef.current.forEach(marcador => marcador.remove());
+      rotulosRef.current.clear();
+    },
+    []
+  );
+
+  useEffect(() => {
+    const map = mapInstance.current;
+    const Marcador = (maplibregl as unknown as {
+      Marker?: new (opcoes: { element: HTMLElement }) => maplibregl.Marker;
+    }).Marker;
+
+    const removerTodos = () => {
+      rotulosRef.current.forEach(marcador => marcador.remove());
+      rotulosRef.current.clear();
+    };
+
+    if (!map || !mapReady || heatmapMode !== 'ADDRESS' || !Marcador) {
+      removerTodos();
+      return;
+    }
+
+    // Com muitos endereços os rótulos cobriam o mapa: mostra-se só o escolhido.
+    const mostrarTodos = retalhos.length <= 40;
+    const vistos = new Set<string>();
+
+    retalhos.forEach(retalho => {
+      const centro = centroDosRetalhos.get(retalho.local);
+      if (!centro) return;
+      if (!mostrarTodos && retalho.local !== selectedLocation) return;
+      vistos.add(retalho.local);
+
+      const cor = coresDosLocais.get(retalho.local) ?? PALETA_DA_COLCHA[0];
+      let marcador = rotulosRef.current.get(retalho.local);
+      if (!marcador) {
+        const elemento = document.createElement('div');
+        elemento.style.cssText =
+          'pointer-events:none;user-select:none;background:rgba(15,23,42,0.88);' +
+          `border:1px solid ${cor};border-radius:10px;padding:5px 8px;color:#F8FAFC;` +
+          'font:800 10px/1.25 system-ui,-apple-system,sans-serif;max-width:180px;' +
+          'box-shadow:0 6px 18px rgba(0,0,0,0.35);';
+        marcador = new Marcador({ element: elemento })
+          .setLngLat([centro.lng, centro.lat])
+          .addTo(map);
+        rotulosRef.current.set(retalho.local, marcador);
+      }
+
+      const elemento = marcador.getElement();
+      elemento.style.borderColor = cor;
+      // Conteúdo montado por nós com `textContent`: nada de HTML de dados.
+      elemento.textContent = '';
+      const nome = document.createElement('div');
+      nome.textContent = retalho.local;
+      nome.style.cssText =
+        'max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
+        'text-transform:uppercase;letter-spacing:0.06em;';
+      const numeros = document.createElement('div');
+      numeros.textContent = `${areaDoRetalho(retalho)} · ${rotuloDoRetalho(retalho)}`;
+      numeros.style.cssText = `margin-top:2px;font-weight:700;color:${cor};`;
+      elemento.append(nome, numeros);
+      marcador.setLngLat([centro.lng, centro.lat]);
+    });
+
+    rotulosRef.current.forEach((marcador, local) => {
+      if (vistos.has(local)) return;
+      marcador.remove();
+      rotulosRef.current.delete(local);
+    });
+  }, [mapReady, heatmapMode, retalhos, centroDosRetalhos, coresDosLocais, selectedLocation]);
 
   // Enquadrar o perímetro do endereço escolhido (ou todos, em «TODOS»).
   const enquadramentoRef = useRef('');
@@ -579,10 +744,11 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       }
 
       // Perímetro do endereço: polígono por local (nuvem convexa + folga).
+      // A fonte leva já a cor de cada retalho e o destaque do escolhido.
       if (map.getSource('perimeter-source')) {
-        (map.getSource('perimeter-source') as maplibregl.GeoJSONSource).setData(geojsonPerimetro as unknown as maplibregl.GeoJSONSourceSpecification['data']);
+        (map.getSource('perimeter-source') as maplibregl.GeoJSONSource).setData(perimetroComCores as unknown as maplibregl.GeoJSONSourceSpecification['data']);
       } else {
-        map.addSource('perimeter-source', { type: 'geojson', data: geojsonPerimetro as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
+        map.addSource('perimeter-source', { type: 'geojson', data: perimetroComCores as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
       }
 
       // 2. Gerenciar Camada de Perímetros (Retalhos de Auditoria - BASE)
@@ -629,6 +795,31 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           }
         });
       }
+      // COLCHA: cada retalho com a sua cor; o escolhido sobe de opacidade e de
+      // espessura, os estimados (< 3 leituras) ficam mais finos. Estas
+      // propriedades são reaplicadas em cada render, porque o layer é criado
+      // uma só vez e a cor vem do feature — não é o ciano fixo de antes.
+      const corDoRetalho = ['get', 'cor'] as unknown as maplibregl.ExpressionSpecification;
+      map.setPaintProperty('perimeter-fill', 'fill-color', corDoRetalho);
+      map.setPaintProperty(
+        'perimeter-fill',
+        'fill-opacity',
+        ['case', ['==', ['get', 'selecionado'], 1], 0.28, 0.16] as unknown as maplibregl.ExpressionSpecification
+      );
+      map.setPaintProperty('perimeter-line', 'line-color', corDoRetalho);
+      map.setPaintProperty(
+        'perimeter-line',
+        'line-width',
+        [
+          'case',
+          ['==', ['get', 'selecionado'], 1],
+          3,
+          ['==', ['get', 'estimado'], 1],
+          1.5,
+          2
+        ] as unknown as maplibregl.ExpressionSpecification
+      );
+
       const perimetroVisivel =
         heatmapMode === 'ADDRESS' && geojsonPerimetro.features.length > 0 ? 'visible' : 'none';
       map.setLayoutProperty('perimeter-fill', 'visibility', perimetroVisivel);
@@ -654,24 +845,16 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             id: 'heatmap-layer',
             type: 'heatmap',
             source: 'assets-source',
-            maxzoom: 15,
+            // O calor continua a desenhar-se em qualquer zoom (antes parava no
+            // 15 e a mancha desaparecia exactamente no zoom de rua).
+            maxzoom: CALOR_DO_MAPA.maxzoom,
             filter: gpuFilter,
             paint: {
               'heatmap-weight': heatmapMode === 'VALUE' ? ['get', 'intensity'] : 1,
               'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 0, 1, 15, 3],
-              'heatmap-color': [
-                'interpolate',
-                ['linear'],
-                ['heatmap-density'],
-                0, 'rgba(33,102,172,0)',
-                0.2, 'rgb(103,169,207)',
-                0.4, 'rgb(209,229,240)',
-                0.6, 'rgb(253,219,199)',
-                0.8, 'rgb(239,138,98)',
-                1, 'rgb(178,24,43)'
-              ],
-              'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 2, 15, 20],
-              'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 14, 1, 15, 0]
+              'heatmap-color': CALOR_DO_MAPA.cor as unknown as maplibregl.ExpressionSpecification,
+              'heatmap-radius': CALOR_DO_MAPA.raio as unknown as maplibregl.ExpressionSpecification,
+              'heatmap-opacity': CALOR_DO_MAPA.opacidade as unknown as maplibregl.ExpressionSpecification
             }
           });
         } else {
@@ -679,6 +862,27 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           map.setFilter('heatmap-layer', gpuFilter);
           map.setLayoutProperty('heatmap-layer', 'visibility', 'visible');
           map.moveLayer('heatmap-layer');
+        }
+
+        // Reaplica os valores por zoom mesmo quando o layer já existia: é isto
+        // que tira o corte do 15 a quem já abriu o mapa nesta sessão.
+        map.setPaintProperty(
+          'heatmap-layer',
+          'heatmap-color',
+          CALOR_DO_MAPA.cor as unknown as maplibregl.ExpressionSpecification
+        );
+        map.setPaintProperty(
+          'heatmap-layer',
+          'heatmap-radius',
+          CALOR_DO_MAPA.raio as unknown as maplibregl.ExpressionSpecification
+        );
+        map.setPaintProperty(
+          'heatmap-layer',
+          'heatmap-opacity',
+          CALOR_DO_MAPA.opacidade as unknown as maplibregl.ExpressionSpecification
+        );
+        if (typeof map.setLayerZoomRange === 'function') {
+          map.setLayerZoomRange('heatmap-layer', 0, CALOR_DO_MAPA.maxzoom);
         }
       } else if (heatmapMode === 'GRID') {
         const gpuFilter: maplibregl.FilterSpecification = [
@@ -894,7 +1098,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
       ctx.fillStyle = '#94A3B8';
       ctx.font = '700 18px system-ui, -apple-system, sans-serif';
-      ctx.fillText('LAUDO DE INVENTÁRIO · PERÍMETRO DO ENDEREÇO', LAUDO.margem, 78);
+      ctx.fillText('LAUDO DE INVENTÁRIO · COLCHA DE RETALHOS', LAUDO.margem, 78);
 
       ctx.fillStyle = '#F8FAFC';
       ctx.font = '800 46px system-ui, -apple-system, sans-serif';
@@ -913,7 +1117,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       );
       ctx.textAlign = 'right';
       ctx.fillText(
-        `${resumo.enderecos} ${resumo.enderecos === 1 ? 'endereço' : 'endereços'} com perímetro`,
+        `${retalhos.length} ${retalhos.length === 1 ? 'retalho' : 'retalhos'} na colcha`,
         LAUDO.largura - LAUDO.margem,
         178
       );
@@ -966,9 +1170,11 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         pontosDosAtivos.forEach(ponto => {
           const p = enquadramento.projetar(ponto);
           const gradiente = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, raioCalor);
-          gradiente.addColorStop(0, 'rgba(255, 148, 74, 0.50)');
-          gradiente.addColorStop(0.5, 'rgba(239, 68, 68, 0.20)');
-          gradiente.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          // Mesma rampa do mapa (vermelho no centro → azul transparente na borda).
+          gradiente.addColorStop(0, 'rgba(178, 24, 43, 0.50)');
+          gradiente.addColorStop(0.35, 'rgba(239, 138, 98, 0.30)');
+          gradiente.addColorStop(0.7, 'rgba(253, 219, 199, 0.16)');
+          gradiente.addColorStop(1, 'rgba(33, 102, 172, 0)');
           ctx.fillStyle = gradiente;
           ctx.beginPath();
           ctx.arc(p.x, p.y, raioCalor, 0, Math.PI * 2);
@@ -987,22 +1193,39 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             else ctx.lineTo(p.x, p.y);
           });
           ctx.closePath();
-          ctx.fillStyle = 'rgba(34, 211, 238, 0.10)';
-          ctx.fill();
-          ctx.strokeStyle = '#22D3EE';
-          ctx.lineWidth = 3;
-          ctx.stroke();
 
           const rotulo = String((feature.properties as Record<string, unknown> | null)?.location ?? '');
+          const retalho = retalhoPorLocal.get(rotulo);
+          const cor = coresDosLocais.get(rotulo) ?? PALETA_DA_COLCHA[0];
+          const destacado = recortado && rotulo === localDoLaudo;
+
+          // O retalho é da cor dele — a mesma do ecrã e do cartão.
+          ctx.fillStyle = cor;
+          ctx.globalAlpha = destacado ? 0.16 : 0.10;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = cor;
+          ctx.lineWidth = destacado ? 4 : 2.5;
+          ctx.stroke();
+
           if (rotulo) {
             const centro = enquadramento.projetar({
               lat: anel.reduce((soma, [, lat]) => soma + lat, 0) / anel.length,
               lng: anel.reduce((soma, [lng]) => soma + lng, 0) / anel.length
             });
-            ctx.font = '700 15px system-ui, -apple-system, sans-serif';
-            ctx.fillStyle = '#A5F3FC';
             ctx.textAlign = 'center';
-            ctx.fillText(truncarNoCanvas(ctx, rotulo, 260), centro.x, centro.y);
+            ctx.font = '800 15px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = cor;
+            ctx.fillText(truncarNoCanvas(ctx, rotulo, 260), centro.x, centro.y - (retalho ? 6 : 0));
+            if (retalho) {
+              ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+              ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+              ctx.fillText(
+                truncarNoCanvas(ctx, `${areaDoRetalho(retalho)} · ${rotuloDoRetalho(retalho)}`, 300),
+                centro.x,
+                centro.y + 12
+              );
+            }
             ctx.textAlign = 'left';
           }
         });
@@ -1051,7 +1274,11 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           rotulo: 'INVENTARIADOS NO ENDEREÇO',
           valor: String(doEndereco ? doEndereco.inventariados : resumo.inventariados)
         },
-        { rotulo: 'ÁREA DO PERÍMETRO', valor: formatarArea(resumo.area) },
+        {
+          rotulo: 'ÁREA DA COLCHA',
+          // Soma dos retalhos desenhados; `≈` quando algum é de contingência.
+          valor: `${resumoDaColchaVisivel.estimados > 0 ? '≈' : ''}${formatarArea(resumoDaColchaVisivel.area)}`
+        },
         { rotulo: 'VALOR INVENTARIADO', valor: formatarMoeda(resumo.valor) }
       ];
       const espaco = 20;
@@ -1077,6 +1304,45 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         ctx.fillText(truncarNoCanvas(ctx, cartao.valor, larguraCartao - 40), x + 20, yCartoes + 94);
       });
 
+      // A colcha ao pé da imagem: cada retalho com área, contagem e valor.
+      if (retalhos.length > 0) {
+        const visiveis = retalhos.slice(0, 6);
+        const porColuna = Math.ceil(visiveis.length / 2);
+        const colunas = [LAUDO.margem, LAUDO.largura / 2 + 10];
+        const larguraColuna = (LAUDO.largura - LAUDO.margem * 2) / 2 - 24;
+        visiveis.forEach((retalho, indice) => {
+          const linha = indice % porColuna;
+          const coluna = Math.floor(indice / porColuna);
+          const x = colunas[coluna] ?? LAUDO.margem;
+          const y = 1044 + linha * 22;
+          const cor = coresDosLocais.get(retalho.local) ?? PALETA_DA_COLCHA[0];
+          ctx.fillStyle = cor;
+          ctx.beginPath();
+          ctx.arc(x + 4, y - 4, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#CBD5E1';
+          ctx.fillText(
+            truncarNoCanvas(
+              ctx,
+              `${retalho.local} — ${areaDoRetalho(retalho)} · ${rotuloDoRetalho(retalho)}`,
+              larguraColuna
+            ),
+            x + 16,
+            y
+          );
+        });
+        if (retalhos.length > visiveis.length) {
+          ctx.fillStyle = '#64748B';
+          ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+          ctx.fillText(
+            `+${retalhos.length - visiveis.length} outros retalhos`,
+            colunas[1],
+            1044 + porColuna * 22
+          );
+        }
+      }
+
       const foraDoPerimetro = doEndereco
         ? Math.max(0, doEndereco.inventariados - resumo.ativosNoPerimetro)
         : 0;
@@ -1085,18 +1351,18 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       ctx.fillText(
         truncarNoCanvas(
           ctx,
-          'Perímetro: nuvem convexa das posições lidas no campo com folga de 10 m; círculo de 12 m quando há menos de 3 leituras. Calor = densidade dos ativos conferidos.',
+          'Colcha: um retalho por endereço (nuvem convexa + folga de 10 m; círculo de 12 m com menos de 3 leituras, marcado ≈). Calor = densidade dos ativos inventariados.',
           LAUDO.largura - LAUDO.margem * 2
         ),
         LAUDO.margem,
-        LAUDO.altura - 76
+        LAUDO.altura - 58
       );
       ctx.fillText(
         foraDoPerimetro > 0
           ? `${foraDoPerimetro} conferido(s) deste endereço ficaram fora do perímetro (sem GPS ou excluídos pelos filtros activos).`
           : 'Todos os conferidos do endereço entram no perímetro com os filtros activos.',
         LAUDO.margem,
-        LAUDO.altura - 46
+        LAUDO.altura - 32
       );
 
       const nomeDoFicheiro = nomeDoFicheiroDoLaudo(localDoLaudo, agora);
@@ -1355,16 +1621,24 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 pointer-events-auto">
             <button
               onClick={() => setSelectedLocation('ALL')}
-              className={`shrink-0 px-4 py-2.5 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all active:scale-95 ${
+              className={`shrink-0 px-4 py-2 rounded-2xl text-[9px] font-black uppercase tracking-widest border shadow-2xl backdrop-blur-md transition-all active:scale-95 ${
                 selectedLocation === 'ALL'
                   ? 'bg-[#22D3EE] text-[#0F172A] border-[#22D3EE]'
                   : 'bg-[#1E293B]/90 text-white/50 border-white/10'
               }`}
             >
-              Todos os endereços
+              <span className="flex flex-col items-start">
+                <span>Todos os endereços</span>
+                <span className="mt-0.5 text-[8px] font-bold normal-case tracking-normal opacity-80">
+                  {resumoDaColchaVisivel.retalhos} retalhos · {resumoDaColchaVisivel.itens} itens ·{' '}
+                  {formatarValorCompacto(resumoDaColchaVisivel.valor)}
+                </span>
+              </span>
             </button>
             {enderecos.map(endereco => {
               const semLeitura = endereco.comGps === 0;
+              const retalho = retalhoPorLocal.get(endereco.local);
+              const cor = coresDosLocais.get(endereco.local) ?? PALETA_DA_COLCHA[0];
               return (
                 <button
                   key={endereco.local}
@@ -1381,11 +1655,17 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                         : 'bg-[#1E293B]/90 text-white/50 border-white/10 active:scale-95'
                   }`}
                 >
-                  <span className="max-w-[150px] truncate">{endereco.local}</span>
-                  <span className={`px-1.5 py-0.5 rounded-md text-[8px] ${
-                    selectedLocation === endereco.local && !semLeitura ? 'bg-[#0F172A]/15' : 'bg-white/10'
-                  }`}>
-                    {semLeitura ? 'sem GPS' : endereco.comGps}
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ background: semLeitura ? 'rgba(248,250,252,0.25)' : cor }}
+                  />
+                  <span className="flex flex-col items-start">
+                    <span className="max-w-[170px] truncate">{endereco.local}</span>
+                    <span className="mt-0.5 text-[8px] font-bold normal-case tracking-normal opacity-80">
+                      {retalho
+                        ? `${areaDoRetalho(retalho)} · ${rotuloDoRetalho(retalho)}`
+                        : `sem GPS · ${endereco.inventariados} ${endereco.inventariados === 1 ? 'item' : 'itens'}`}
+                    </span>
                   </span>
                 </button>
               );
@@ -1598,13 +1878,15 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                 </div>
                 <div className="flex flex-col">
                   <h3 className="text-lg font-semibold text-white tracking-tight leading-none">
-                    {heatmapMode === 'ADDRESS' ? 'Perímetro do Endereço' :
+                    {heatmapMode === 'ADDRESS' ? 'Colcha de Retalhos' :
                      heatmapMode === 'VALUE' ? 'Concentração Financeira' : 
                      heatmapMode === 'AREA' ? 'Área Ocupada por Localidade' :
                      heatmapMode === 'DENSITY' ? 'Mapa de Calor (Densidade)' :
                      'Densidade de Ativos'}
                   </h3>
-                  <p className="text-xs text-ink-muted mt-1">Visão Global de Auditoria</p>
+                  <p className="text-xs text-ink-muted mt-1">
+                    {heatmapMode === 'ADDRESS' ? 'Perímetro por endereço' : 'Visão Global de Auditoria'}
+                  </p>
                 </div>
               </div>
 
@@ -1642,6 +1924,35 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                     Área do perímetro{' '}
                     <span className="text-cyan-300">{formatarArea(resumoDoPerimetro.area)}</span>
                   </span>
+                </div>
+              )}
+
+              {heatmapMode === 'ADDRESS' && retalhos.length > 0 && (
+                <div className="mb-6 space-y-2">
+                  <p className="text-[8px] font-black text-white/30 uppercase tracking-widest">
+                    Retalhos visíveis
+                  </p>
+                  {retalhos.slice(0, 6).map(retalho => (
+                    <div key={retalho.local} className="flex items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ background: coresDosLocais.get(retalho.local) ?? PALETA_DA_COLCHA[0] }}
+                        />
+                        <span className="truncate text-[10px] font-bold uppercase tracking-wider text-white/80">
+                          {retalho.local}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[9px] font-bold text-white/50">
+                        {areaDoRetalho(retalho)} · {rotuloDoRetalho(retalho)}
+                      </span>
+                    </div>
+                  ))}
+                  {retalhos.length > 6 && (
+                    <p className="text-[9px] font-bold uppercase tracking-widest text-white/30">
+                      +{retalhos.length - 6} outros retalhos
+                    </p>
+                  )}
                 </div>
               )}
 
