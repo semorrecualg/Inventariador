@@ -24,7 +24,7 @@ export interface DexieAsset {
   // Texto exato da coluna 'filial' vindo da planilha (sem trim/uppercase), usado
   // na exibição da Unidade Operacional. `filial` continua normalizada porque é a
   // chave indexada das consultas [tenantid+filial].
-  filial_raw?: string;
+  filial_raw?: string | null;
   // @deprecated Legado (somente leitura): registros locais antigos podem conter
   // _unitid; a coluna canônica é 'filial' (a coluna _unitid foi removida no
   // Supabase pela migração scripts/migrate-unitid-supabase.sql).
@@ -71,6 +71,10 @@ export interface DexieAsset {
   // qualquer carga (`bulkInsertAssets`/pull/restauro) apagava-a do aparelho:
   // 2.648 ativos conferidos e nenhum local encontrado.
   _localMaster?: string | null;
+  /** Localização legada (coluna `LOCALIZACAO`): endereço alternativo. */
+  LOCALIZACAO?: string | null;
+  /** Centro de custo legado (coluna `CENTRO_CUSTO`): último fallback. */
+  CENTRO_CUSTO?: string | null;
   _plaquetado: number; // 0 or 1
   _aprovado: number; // 0 or 1
   _isNew: number; // 0 or 1
@@ -942,6 +946,23 @@ export class SqliteService {
    * contrato são preservados intactos (a carga é ignorada apenas nessas chaves).
    */
   public async filterCrossTenantWrites(mappedChunk: DexieAsset[]): Promise<DexieAsset[]> {
+    // Campos que vivem no aparelho e nunca se apagam só porque a linha de fora
+    // os omite (ver o bloco que os aplica mais abaixo).
+    const CAMPOS_DO_APARELHO: Array<keyof DexieAsset> = [
+      '_localMaster',
+      '_sourceRow',
+      'source_primarykey',
+      'source_row',
+      'import_batch',
+      'rad_recno'
+    ];
+    // O carimbo da última recusa NÃO está na lista: o pull que a nuvem
+    // confirma (`markSynced`) tem de o apagar, e a fila volta a carimbá-lo na
+    // falha seguinte (docs de `utils/syncFalha`).
+    const estaVazio = (valor: unknown): boolean =>
+      valor === undefined || valor === null || valor === '' ||
+      (typeof valor === 'object' && !Array.isArray(valor) && Object.keys(valor as object).length === 0);
+
     // Normaliza o tenantid para UPPER (canônico) — garante chaves compostas
     // consistentes [tenantid+primarykey] independentemente do case da fonte.
     const normalizedChunk = mappedChunk.map(m => ({
@@ -967,12 +988,16 @@ export class SqliteService {
         );
         continue;
       }
-      // LOCAL ONDE FOI ENCONTRADO: a linha que chega sem o campo (pull de uma
-      // base cuja coluna `local_master` ainda não existe, backup antigo,
-      // restauro) NÃO apaga o local que este aparelho já afirmou — o `bulkPut`
-      // substitui o registo inteiro. O campo só muda quando chega preenchido.
-      if (existing && !String(incoming._localMaster ?? '').trim()) {
-        incoming._localMaster = existing._localMaster ?? null;
+      // CAMPOS DO APARELHO: a linha que chega sem o campo (pull de uma base
+      // cuja coluna ainda não existe, backup antigo, restauro) NÃO apaga o que
+      // este aparelho já afirmou — o `bulkPut` substitui o registo inteiro. O
+      // campo só muda quando chega preenchido.
+      if (existing) {
+        const origem = existing as unknown as Record<string, unknown>;
+        const destino = incoming as unknown as Record<string, unknown>;
+        for (const campo of CAMPOS_DO_APARELHO) {
+          if (estaVazio(destino[campo])) destino[campo] = origem[campo];
+        }
       }
       safeChunk.push(incoming);
     }
@@ -1046,6 +1071,28 @@ export class SqliteService {
       // PONTE GPS: a linha que desce da nuvem traz `gps_lat`/`gps_lng` e
       // a conferência grava `latitude`/`longitude`. As duas grafias são
       // gravadas para que ficha, mapa e envio leiam o mesmo ponto.
+      // CAMPOS DO APARELHO que o lote não gravava: a carga/pull substitui o
+      // registo inteiro (`bulkPut`) e estes campos desapareciam no primeiro
+      // pull — o «de → para» da planilha (1:1), a etiquetagem, o registo
+      // adotado e o carimbo da última recusa.
+      filial_raw: asset.filial_raw !== undefined && asset.filial_raw !== null ? String(asset.filial_raw) : null,
+      _unitid: asset._unitid !== undefined && asset._unitid !== null ? String(asset._unitid) : undefined,
+      rad_recno: asset.rad_recno !== undefined && asset.rad_recno !== null ? String(asset.rad_recno) : null,
+      _sourceRow: (asset._sourceRow as Record<string, string> | null | undefined) ?? null,
+      source_primarykey: asset.source_primarykey !== undefined && asset.source_primarykey !== null ? String(asset.source_primarykey) : null,
+      source_row: asset.source_row !== undefined && asset.source_row !== null ? Number(asset.source_row) : null,
+      import_batch: asset.import_batch !== undefined && asset.import_batch !== null ? String(asset.import_batch) : null,
+      // CARIMBO DA ÚLTIMA RECUSA: o pull confirmado pela nuvem (`markSynced`)
+      // deixa o registo igual à nuvem, sem carimbo nenhum — a próxima falha
+      // volta a carimbá-lo (`utils/syncFalha`).
+      _syncFailAt: markSynced ? null : (asset._syncFailAt !== undefined && asset._syncFailAt !== null ? String(asset._syncFailAt) : null),
+      _syncFailReason: markSynced ? null : (asset._syncFailReason !== undefined && asset._syncFailReason !== null ? String(asset._syncFailReason) : null),
+      tag_atual: asset.tag_atual !== undefined && asset.tag_atual !== null ? String(asset.tag_atual) : undefined,
+      status_auditoria: asset.status_auditoria !== undefined && asset.status_auditoria !== null ? String(asset.status_auditoria) : undefined,
+      descricao: asset.descricao !== undefined && asset.descricao !== null ? String(asset.descricao) : undefined,
+      codigo_barra_coletado: asset.codigo_barra_coletado !== undefined && asset.codigo_barra_coletado !== null ? String(asset.codigo_barra_coletado) : undefined,
+      LOCALIZACAO: asset.LOCALIZACAO !== undefined && asset.LOCALIZACAO !== null ? String(asset.LOCALIZACAO) : null,
+      CENTRO_CUSTO: asset.CENTRO_CUSTO !== undefined && asset.CENTRO_CUSTO !== null ? String(asset.CENTRO_CUSTO) : null,
       gps_lat: gps?.lat ?? null,
       gps_lng: gps?.lng ?? null,
       latitude: gps?.lat ?? null,

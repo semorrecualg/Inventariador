@@ -48,6 +48,11 @@ import {
   type PendenteDaFila
 } from '../utils/filaEnvioDiagnostico';
 import {
+  locaisDoHistorico,
+  planearRecuperacaoDeLocais,
+  type LinhaDeAuditoria
+} from '../utils/recuperarLocalEncontrado';
+import {
   classificarPendentes,
   type PendentesClassificados
 } from '../utils/pendentesRelatorio';
@@ -2053,5 +2058,83 @@ export const syncService = new Proxy(_syncService, {
     return value;
   }
 });
+
+/**
+ * Resultado da recuperação do local encontrado a partir da trilha.
+ *
+ * `recuperados` são os ativos que voltaram a ter local; `comLocal` são os que
+ * já o tinham (não foram tocados); `semProva` são os que ficaram sem ele e sem
+ * prova na trilha — esses só se refazem a contar do zero.
+ */
+export type ResultadoRecuperacaoDeLocais = {
+  recuperados: number;
+  comLocal: number;
+  semProva: number;
+  erro?: string;
+};
+
+/**
+ * RECUPERA O «LOCAL ONDE FOI ENCONTRADO» A PARTIR DA TRILHA DO APARELHO
+ * ============================================================================
+ * Uma correção anterior fez a carga da base reescrever os ativos sem
+ * `_localMaster` (mapeamento do lote) e o lote/conciliação reescrevê-lo com o
+ * endereço da base. O campo saiu do aparelho, mas a conferência que o gravou
+ * deixou prova no registo de auditoria local (`db.audit_logs.new_data`, escrito
+ * por `localDb.assets.update`) — este é o único lugar onde ela ficou.
+ *
+ * A recuperação é só deste contrato (o muro multi-tenant da sessão), não toca
+ * em quem já tem local, não inventa endereço nenhum e NÃO envia nada: grava no
+ * Dexie como o lote grava (`bulkInsertAssetsOfflineFirst`), preservando o
+ * `_is_synced` de cada linha. O envio para a nuvem continua a ser decisão de
+ * quem toca em «Sincronizar Agora» (e a coluna `local_master` leva o valor).
+ */
+export const recuperarLocaisEncontradosDoHistorico = async (): Promise<ResultadoRecuperacaoDeLocais> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const tenant = String(rawTenant ?? '').trim().toUpperCase();
+
+  if (!tenant) {
+    return {
+      recuperados: 0,
+      comLocal: 0,
+      semProva: 0,
+      erro: 'Sessão sem contrato: entre de novo para recuperar o local encontrado.'
+    };
+  }
+
+  const trilha = (await db.audit_logs.toArray()) as unknown as LinhaDeAuditoria[];
+  const locais = locaisDoHistorico(trilha);
+
+  const ativos = (await db.local_assets.toArray()).filter(
+    (linha) => String(linha.tenantid || '').trim().toUpperCase() === tenant
+  ) as unknown as Array<Record<string, unknown>>;
+
+  const { atualizacoes, comLocal, semProva } = planearRecuperacaoDeLocais(locais, ativos);
+
+  if (atualizacoes.length === 0) {
+    return {
+      recuperados: 0,
+      comLocal,
+      semProva,
+      erro: locais.length === 0
+        ? 'A trilha deste aparelho não tem nenhum local encontrado gravado.'
+        : undefined
+    };
+  }
+
+  // Grava com o MESMO mapeamento do lote (sem forçar o selo): as linhas que
+  // já estavam sincronizadas continuam sincronizadas — isto é um restauro da
+  // ficha, não uma alteração do operador.
+  await sqliteService.bulkInsertAssetsOfflineFirst(
+    atualizacoes.map(({ ativo, local }) => ({ ...ativo, _localMaster: local }))
+  );
+
+  logger.info(
+    `>>> [Recuperação] ${atualizacoes.length} ativo(s) voltaram a ter o local encontrado ` +
+    `(trilha: ${locais.length}, já tinham: ${comLocal}, sem prova: ${semProva}).`
+  );
+
+  return { recuperados: atualizacoes.length, comLocal, semProva };
+};
 
 export default syncService;

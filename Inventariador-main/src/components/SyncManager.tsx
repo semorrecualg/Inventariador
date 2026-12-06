@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
 import {
   feedbackDoReenvioDeLocais,
@@ -47,6 +47,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
+  const [isRecuperandoLocais, setIsRecuperandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
   const [painelForaAberto, setPainelForaAberto] = useState(false);
   const [foraDoReenvio, setForaDoReenvio] = useState<AtivoForaDoReenvio[]>([]);
@@ -178,6 +179,50 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsReenviandoLocais(false);
+    }
+  };
+
+  /**
+   * Devolve o «local onde foi encontrado» aos ativos que o perderam, lendo a
+   * trilha de auditoria que ficou neste aparelho. Não envia nada para a nuvem.
+   */
+  const handleRecuperarLocais = async () => {
+    if (isRecuperandoLocais) return;
+    setIsRecuperandoLocais(true);
+    try {
+      const resultado = await recuperarLocaisEncontradosDoHistorico();
+      await loadItems();
+      if (resultado.erro) {
+        setFeedback({ type: 'warning', title: 'Nada a recuperar', message: resultado.erro });
+      } else if (resultado.recuperados === 0) {
+        setFeedback({
+          type: 'warning',
+          title: 'Nenhum local a devolver',
+          message:
+            `Os ativos deste contrato já têm local (${resultado.comLocal}) ou nunca ` +
+            `passaram pela trilha com um local (${resultado.semProva}).`
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          title: 'Local encontrado recuperado',
+          message:
+            `${resultado.recuperados} ativo(s) voltaram a ter o local encontrado. ` +
+            `Já tinham local: ${resultado.comLocal}. Sem prova na trilha: ${resultado.semProva} ` +
+            `(só esses se refazem a contar do zero).`
+        });
+      }
+      if (painelForaAberto) void carregarFora();
+      if (onSyncSuccess) onSyncSuccess();
+    } catch (error) {
+      console.error('Erro ao recuperar o local encontrado:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha na recuperação',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      setIsRecuperandoLocais(false);
     }
   };
 
@@ -390,6 +435,23 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           </button>
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
             Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            id="sync-recuperar-locais-btn"
+            type="button"
+            onClick={handleRecuperarLocais}
+            disabled={isRecuperandoLocais}
+            className="w-full py-3 bg-bg-main border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-30"
+          >
+            {isRecuperandoLocais ? <Loader2 size={14} className="animate-spin" /> : <MapPin size={14} />}
+            <span>Recuperar local do histórico</span>
+          </button>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Devolve o «local onde foi encontrado» aos ativos que ficaram sem ele, lendo a trilha
+            de auditoria deste aparelho. Não envia nada, não apaga nada e não toca em quem já tem local.
           </p>
         </div>
 

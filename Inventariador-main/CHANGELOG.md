@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — recuperar o «local encontrado» a partir da trilha do aparelho
+
+- `utils/recuperarLocalEncontrado` lê o registo de auditoria local
+  (`db.audit_logs.new_data`/`old_data`/`delta`, escritos por
+  `localDb.assets.update`) e devolve o ÚLTIMO local encontrado de cada ativo.
+- `services/syncService.recuperarLocaisEncontradosDoHistorico` cruza essa trilha
+  com a base do aparelho e grava com o mesmo mapeamento do lote: só quem ficou
+  sem local, só o contrato da sessão, sem forçar o selo do envio, sem enviar
+  nada, sem apagar nada.
+- `components/SyncManager` ganha o botão «Recuperar local do histórico», que
+  devolve o campo aos ativos que o perderam e diz quantos já tinham local e
+  quantos não têm prova na trilha (só esses se refazem).
+- `services/sqliteService.mapAssetToDexie` passa a gravar também os campos do
+  aparelho que a carga apagava: a linha 1:1 da planilha (`_sourceRow`),
+  `source_primarykey`/`source_row`/`import_batch`, `rad_recno`, `filial_raw`,
+  `_unitid`, etiquetagem (`tag_atual`, `_plaquetado`), `status_auditoria`,
+  `descricao`, `codigo_barra_coletado`, `LOCALIZACAO`/`CENTRO_CUSTO` e o carimbo
+  da última recusa (`_syncFailAt`/`_syncFailReason`). A linha de fora que não
+  declara um destes campos já não os apaga no aparelho.
+- Provas: `src/__tests__/recuperarLocalDoHistorico.test.ts`.
+
 ### Corrigido — «LOCAL ONDE FOI ENCONTRADO» apagado na carga da base
 
 - `services/sqliteService.mapAssetToDexie` não gravava `_localMaster`: como o
