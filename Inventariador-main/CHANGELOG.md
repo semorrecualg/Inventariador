@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — um backup físico vazio já não esvazia a base local no arranque
+
+- `verifyAndRestorePhysicalBackup()` lia o `local_assets_secure.dat`, fazia
+  `clear()` na tabela e só depois `bulkAdd` do conteúdo. Com um `.dat` de zero
+  linhas (ou sem uma lista JSON), a base local ficava vazia em silêncio e o
+  histórico/ativos «desapareciam» sem erro.
+- Passa a haver uma guarda antes de qualquer escrita: um backup vazio ou que não
+  seja uma lista é ignorado, a base local mantém-se intacta e o restauro devolve
+  `false` (o arranque segue para a importação manual). O restauro de um backup
+  com ativos continua a substituir a base, como antes.
+- Coberto por testes que provam os dois lados: base preservada com `[]` e com
+  JSON inválido, e restauro normal com ativos.
+
 ### Alterado — «Voltar» é só a seta, como nos apps de referência
 
 - O botão de voltar repetia a função em texto («VOLTAR», «VOLTAR INVENTÁRIO»,

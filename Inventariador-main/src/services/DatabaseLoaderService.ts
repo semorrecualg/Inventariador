@@ -1140,6 +1140,18 @@ export async function verifyAndRestorePhysicalBackup(): Promise<boolean> {
 
     if (conteudo) {
       const restoredAssets = JSON.parse(conteudo as string);
+
+      // Guarda anti-esvaziamento: um backup vazio (ou que não seja uma lista)
+      // não pode substituir a base local. Este caminho corre no arranque e o
+      // `clear()` abaixo já esvaziou a base uma vez a partir de um `.dat` com
+      // zero linhas; sem esta guarda, o boot volta a apagar tudo em silêncio.
+      if (!Array.isArray(restoredAssets) || restoredAssets.length === 0) {
+        logger.warn(
+          '[SRE GESTOR] Backup físico vazio ou inválido; base local preservada e restauro ignorado.'
+        );
+        return false;
+      }
+
       // Só invalida quando há mesmo restauro: este caminho corre em todo boot.
       await invalidateTenantCaseMarker();
       // Alimenta atomicamente o Dexie.js para restabelecer os 12.636 ativos sem Race Conditions
