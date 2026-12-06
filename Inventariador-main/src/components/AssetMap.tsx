@@ -69,8 +69,26 @@ const ORIGEM_SEM_REGISTO = 'SEM_ORIGEM';
 
 type FiltroDeOrigem = TransactionOrigin | 'ALL' | typeof ORIGEM_SEM_REGISTO;
 
-/** Origem da ÚLTIMA transação que gravou o ativo (código do ERP), ou «sem registo». */
-const origemDoAtivo = (asset: Asset): string => asset._origemTransacao || ORIGEM_SEM_REGISTO;
+/**
+ * Origem da ÚLTIMA transação que gravou o ativo (código do ERP).
+ *
+ * O código vem em texto (`'200'`), mas uma linha carregada de planilha pode
+ * trazê-lo como número: comparar `200` com a chave `'200'` dava zero em todas
+ * as opções do filtro. A chave é sempre texto.
+ *
+ * Sem código gravado, um ativo CONFERIDO conta como INVENTÁRIO: a conferência
+ * é a transação do inventário, e é o que a população deste mapa significa
+ * (`participaDoInventario`). Sem esse contingente, uma base sincronizada — em
+ * que `_origemTransacao` não sobrevive ao pull, por não ser coluna da nuvem —
+ * mostrava «INVENTÁRIO · 200 — 0» com 2.650 ativos inventariados ao lado.
+ * Quem tem código registado (400/600/800) continua a contar pelo código.
+ * Só o ativo que entra no mapa apenas por GPS (`sem origem`) fica de fora.
+ */
+const origemDoAtivo = (asset: Asset): string => {
+  const registada = String(asset._origemTransacao ?? '').trim();
+  if (registada) return registada;
+  return isConferido(asset) ? TransactionOrigin.INVENTORY : ORIGEM_SEM_REGISTO;
+};
 
 /** Guarda Defensiva: converte para numero finito ou NaN (para descartar). */
 const asFiniteCoord = (v: unknown): number => {
@@ -453,8 +471,31 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   );
 
   // Inventário todo sem uma única leitura: mostrar o aviso em vez de chips
-  // todos desactivados.
-  const semGpsEmTodos = enderecos.length > 0 && enderecos.every(endereco => endereco.comGps === 0);
+  // todos desactivados. A pergunta é feita sobre o INVENTÁRIO, não sobre o
+  // recorte de origem — `enderecos` já vem filtrado pela origem activa, e usar
+  // essa contagem aqui dizia «nenhum com posição gravada» num inventário com
+  // 2.644 leituras, só porque a origem escolhida não tinha ativos.
+  const leiturasNoInventario = useMemo(() => {
+    let participantes = 0;
+    let comPonto = 0;
+    sourceAssets.forEach(a => {
+      if (!participaDoInventario(a)) return;
+      participantes += 1;
+      if (mapPointOf(a)) comPonto += 1;
+    });
+    return { participantes, comPonto };
+  }, [sourceAssets]);
+
+  const semGpsNoInventario =
+    leiturasNoInventario.participantes > 0 && leiturasNoInventario.comPonto === 0;
+
+  // A origem escolhida é que esvaziou os pontos: há GPS no inventário, mas
+  // nenhum ativo dessa origem tem leitura. O aviso diz isso, com o nome da
+  // origem, em vez de acusar o inventário inteiro.
+  const semGpsComOrigemAtiva =
+    enderecos.length > 0 &&
+    !semGpsNoInventario &&
+    enderecos.every(endereco => endereco.comGps === 0);
 
   // O perímetro é a mesma derivação, recortada ao endereço escolhido: nuvem
   // convexa dos pontos lidos, com folga métrica; círculo quando há menos de 3
@@ -1572,7 +1613,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
       {/* Endereços do inventário em andamento: a vista de calor é recortada
           pelo perímetro do endereço escolhido. */}
-      {heatmapMode === 'ADDRESS' && semGpsEmTodos && (
+      {heatmapMode === 'ADDRESS' && semGpsNoInventario && (
         <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
@@ -1601,7 +1642,22 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       )}
 
-      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsEmTodos && (
+      {heatmapMode === 'ADDRESS' && semGpsComOrigemAtiva && (
+        <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
+          <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
+              Origem sem leitura GPS neste inventário
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
+              O inventário tem {conferidosComGps} ativo(s) com posição, mas nenhum deles tem a
+              origem «{originOptions.find(opt => opt.value === selectedOrigin)?.label ?? selectedOrigin}».
+              Muda a origem ou volta a «Todas as origens» para ver o perímetro e o calor.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsNoInventario && (
         <div className="absolute bottom-40 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
@@ -1616,7 +1672,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       )}
 
-      {heatmapMode === 'ADDRESS' && enderecos.length > 0 && !semGpsEmTodos && (
+      {heatmapMode === 'ADDRESS' && enderecos.length > 0 && !semGpsNoInventario && !semGpsComOrigemAtiva && (
         <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar pb-1 pointer-events-auto">
             <button

@@ -318,7 +318,13 @@ passa unidade ativa e conhecidas).
   — os números entre parênteses eram códigos de movimento do ERP, não
   quantidades. `_origemTransacao` é a **última** transação que gravou o ativo,
   não um atributo fixo: um conferido no inventário e depois tocado na
-  conciliação passa a 600.
+  conciliação passa a 600. Quando o código não está gravado (base vinda da
+  planilha/nuvem — o campo não é coluna de `public.assets`), o ativo conferido
+  conta como **INVENTÁRIO (200)**: a conferência é a transação do inventário e
+  é a população deste mapa. Só o ativo que entra apenas por GPS fica em «sem
+  origem». O aviso de «sem leituras GPS» do inventário é calculado sobre todos
+  os inventariados, não sobre o recorte de origem; uma origem sem ativos tem
+  aviso próprio.
 - O laudo só assina o endereço quando ele está entre os perímetros desenhados
   (`enderecoDoLaudo`), senão é `todos-os-enderecos`. Sem pontos não há
   perímetro — e não se mostra um mapa vazio.

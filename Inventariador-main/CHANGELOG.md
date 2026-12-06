@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «INVENTÁRIO · 200 — 0» com ativos inventariados no mapa
+
+- **O filtro de origem contava zero no inventário.** O número de cada opção
+  saía só de `_origemTransacao`, campo que o app grava na conferência mas que
+  **não é coluna da nuvem**: `downloadBaseToLocal` pede uma lista fixa de
+  colunas sem ele e o upsert também não o envia. Uma base sincronizada chegava
+  com o campo vazio e o filtro mostrava «INVENTÁRIO · 200 — 0» ao lado de
+  2.650 ativos inventariados; todos caíam em «SEM ORIGEM». Um ativo conferido
+  sem código gravado passa a contar como **INVENTÁRIO** (a conferência é a
+  transação do inventário, e é a população deste mapa); quem tem 400/600/800
+  registado continua a contar pelo código. A chave é comparada como texto, por
+  isso um `200` numérico vindo de planilha também conta.
+- **«Sem leituras GPS neste inventário» dizia o contrário do rodapé.** O aviso
+  era calculado sobre `resumoPorEndereco`, que já vem recortado pela origem
+  activa: escolher uma origem sem ativos acusava o inventário inteiro de não
+  ter GPS, mesmo com 2.644 leituras no rodapé. Agora o aviso do inventário só
+  aparece quando não há mesmo nenhuma leitura; uma origem vazia tem aviso
+  próprio («Origem sem leitura GPS neste inventário», com o nome da origem e o
+  número de ativos com posição). Provas: `mapaOrigemInventario` (3).
+- Limite conhecido: enquanto `_origemTransacao` não for coluna da nuvem, a
+  origem 400/600/800 de um ativo tocado no aparelho não sobrevive ao pull e
+  volta a contar como INVENTÁRIO. A coluna exige script SQL próprio, como o da
+  conferência (`scripts/assets-conferencia.sql`).
+
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 
 - O nome vivia só num comentário do `AssetMap` («Retalhos de Auditoria»); a
