@@ -264,7 +264,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       {/* Header */}
       <div className="pt-12 pb-4 px-4 bg-surface border-b border-border flex items-center justify-between shadow-sm z-20">
         <div className="flex items-center space-x-3">
-          <BackButton onClick={onBack} label="Voltar" subLabel="Gestão de Sincronização" />
+          <BackButton onClick={onBack} />
         </div>
         <div className="flex items-center space-x-2">
           {isOnline ? (

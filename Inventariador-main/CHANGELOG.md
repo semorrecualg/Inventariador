@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — «Voltar» é só a seta, como nos apps de referência
+
+- O botão de voltar repetia a função em texto («VOLTAR», «VOLTAR INVENTÁRIO»,
+  «Voltar / Etiquetagem»…) e aparecia ao lado de outra seta igual no topo do
+  ecrã. Passa a ser **um ícone só**, uma seta no sentido da navegação: é o
+  padrão da Apple (HIG, *Toolbars*: «don't use a text label that says Back») e
+  do Material 3 (*Top app bar*: leading back arrow), adotado também pelos
+  guias de navegação móvel.
+- Aplicado ao componente partilhado `BackButton` (usado em todo o app) e aos
+  cabeçalhos que desenhavam o próprio botão (INVENTÁRIO, ETIQUETAGEM, FICHA DO
+  ATIVO, CONCILIAÇÃO, CONTA EXPERT, histórico de cargas e gestor de base).
+  O nome acessível continua em `aria-label`/`title` = «Voltar».
+
+### Alterado — REGISTRO e SUBREG lado a lado no cartão do ativo
+
+- O cartão mostrava só `REG:`. Passa a mostrar `REG: <registro>` e, quando
+  existe, `SUBREG: <subreg>` indentado com uma seta de sub-nível — os dois são
+  complementares e o sub-registro lê-se um nível abaixo do registro. O cartão
+  de um item com `subreg` fica também recuado na lista, criando a indentação.
+
+### Removido — seleção manual em lote no INVENTÁRIO
+
+- O botão «Seleção manual» (marcar vários ativos à mão) e a barra de seleção
+  foram eliminados: a conferência em lote já é automática (grupo por plaqueta
+  / resultado da busca).
+
+### Alterado — «PATRIMÔNIO» passa a «ETIQUETA»
+
+- O rótulo do campo que identifica o bem (cartão, duplicado, não localizado,
+  formulário de inclusão, etiquetagem, consulta e conciliação) passa a
+  **ETIQUETA**, o nome que o auditor usa. «Patrimônio Líquido» (contas
+  contábeis) e «Gestor de Patrimônio» (cargo) ficam como estão.
+
 ### Alterado — o cartão do ENDEREÇO FÍSICO mostra a descrição inteira, sem cortes
 
 - O cartão desenhava o endereço inteiro numa só linha com `truncate`, por isso o

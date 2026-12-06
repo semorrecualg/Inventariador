@@ -61,7 +61,7 @@ const FieldConfigurator: React.FC<FieldConfiguratorProps> = ({ assets, currentEd
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
       <div className="px-6 pt-12 pb-8 bg-surface border-b border-accent/10 relative z-20 shadow-sm">
         <div className="flex items-center justify-between mb-6">
-          <BackButton onClick={onBack} label="Voltar" subLabel="Autoridade de Escrita" />
+          <BackButton onClick={onBack} />
           <div className="bg-accent-soft px-4 py-2 rounded-full border border-accent/10 text-accent shadow-sm">
             <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Protocolo {APP_VERSION_LABEL}</span>
           </div>

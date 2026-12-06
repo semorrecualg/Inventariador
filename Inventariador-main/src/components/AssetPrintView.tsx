@@ -61,10 +61,11 @@ const AssetPrintView: React.FC<AssetPrintViewProps> = ({
       <div className="print:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-slate-200 z-50 flex items-center justify-between px-6 shadow-sm">
         <button 
           onClick={onBack}
-          className="flex items-center space-x-2 text-slate-500 hover:text-slate-900 transition-colors"
+          aria-label="Voltar"
+          title="Voltar"
+          className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
         >
           <ArrowLeft size={20} />
-          <span className="font-bold uppercase text-[10px] tracking-widest">Voltar</span>
         </button>
         <div className="flex flex-col items-center">
             <span className="text-[10px] font-black uppercase tracking-widest text-slate-900">

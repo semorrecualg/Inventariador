@@ -66,11 +66,7 @@ const TenantWorkSelector: React.FC<TenantWorkSelectorProps> = ({
       <div className="pt-7 pb-4 px-4 bg-surface border-b border-border flex flex-col gap-3.5 shadow-sm shrink-0 min-h-20">
         <div className="flex items-center justify-between w-full h-12">
           <div className="flex-shrink-0 flex items-center">
-            <BackButton
-              onClick={onLogout}
-              label="Sair"
-              subLabel="Cancelar"
-            />
+            <BackButton onClick={onLogout} />
           </div>
 
           <div className="flex-1 flex flex-col items-center justify-center text-center px-1">

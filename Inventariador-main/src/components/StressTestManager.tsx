@@ -113,7 +113,7 @@ const StressTestManager: React.FC<StressTestManagerProps> = ({ onBack, onShowMod
       </div>
 
       <div className="mb-6 flex items-center justify-between relative z-10">
-        <BackButton onClick={onBack} label="Sair do Modo Dev" />
+        <BackButton onClick={onBack} />
         <div className="flex items-center space-x-2 bg-amber-500 px-3 py-1 rounded-full shadow-lg shadow-amber-500/20">
           <Wrench size={12} className="text-ink" />
           <span className="text-[9px] font-black text-ink uppercase tracking-widest">Developer Mode</span>

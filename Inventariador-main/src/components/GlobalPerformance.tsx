@@ -88,7 +88,7 @@ const GlobalPerformance: React.FC<GlobalPerformanceProps> = ({ assets, onBack })
       {/* Header */}
       <div className="bg-surface px-6 pt-12 pb-6 border-b border-border shadow-sm shrink-0">
         <div className="flex items-center justify-between mb-4">
-          <BackButton onClick={onBack} label="Voltar" subLabel="Análise de Rendimento" />
+          <BackButton onClick={onBack} />
           <div className="w-10" />
         </div>
 

@@ -114,7 +114,7 @@ export const LicenseProvisioning: React.FC<LicenseProvisioningProps> = ({ onBack
     <div className="flex-1 w-full flex flex-col bg-bg-main animate-fadeIn min-h-full">
       <div className="px-6 pt-8 pb-4 bg-surface border-b border-border flex items-center justify-between z-30">
         <div className="flex items-center space-x-3">
-          <BackButton onClick={onBack} label="Voltar" />
+          <BackButton onClick={onBack} />
           <div className="w-10 h-10 bg-accent-soft rounded-xl flex items-center justify-center text-accent">
             <Building2 size={24} />
           </div>

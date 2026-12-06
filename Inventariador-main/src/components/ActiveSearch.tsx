@@ -105,7 +105,7 @@ const ActiveSearch: React.FC<ActiveSearchProps> = ({ assets, onBack, onSelectAss
       {/* Header */}
       <div className="pt-12 pb-4 px-4 bg-surface border-b border-border flex items-center justify-between shadow-sm z-20">
         <div className="flex items-center space-x-3">
-          <BackButton onClick={onBack} label="Voltar" subLabel="Busca Ativa" />
+          <BackButton onClick={onBack} />
         </div>
         <div className="w-10 h-10 bg-accent-soft border border-accent/10 rounded-xl flex items-center justify-center text-accent shadow-sm">
           <PackageSearch size={20} />

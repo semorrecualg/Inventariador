@@ -458,11 +458,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
       >
         {/* Lado Esquerdo: Nome da Unidade perfeitamente alinhado */}
         <div className="flex items-center space-x-3">
-          <BackButton 
-            onClick={onBack} 
-            label="Dashboard" 
-            subLabel={selectedUnit || localStorage.getItem('filial') || sessionStorage.getItem('filial') || user?.unitid || 'Sem Unidade'} 
-          />
+          <BackButton onClick={onBack} />
           {currentCampaignId && (
             <div className="flex items-center space-x-1 bg-accent/10 px-2 py-1 rounded-lg border border-accent/20">
               <Activity size={10} className="text-accent animate-pulse" />

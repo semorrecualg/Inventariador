@@ -144,15 +144,11 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
         <div className="flex items-center justify-between mb-4">
           <button 
             onClick={onBack}
-            className="flex items-center space-x-3 group"
+            aria-label="Voltar"
+            title="Voltar"
+            className="p-3 bg-bg-main text-ink rounded-2xl active:scale-90 transition-all border border-border shadow-sm"
           >
-            <div className="p-3 bg-bg-main text-ink rounded-2xl group-active:scale-90 transition-all border border-border shadow-sm">
-              <ArrowLeft size={20} strokeWidth={3} />
-            </div>
-            <div className="text-left">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Voltar</p>
-              <p className="text-sm font-bold text-ink uppercase tracking-tight leading-none">Etiquetagem</p>
-            </div>
+            <ArrowLeft size={20} strokeWidth={3} />
           </button>
 
           <div className="flex items-center space-x-2">
@@ -236,7 +232,7 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
                     
                     <div className="pt-8 flex flex-col space-y-3">
                       <div className="flex items-center space-x-2">
-                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Patrimônio:</span>
+                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Etiqueta:</span>
                         <span className="text-xl font-bold font-mono tracking-tighter text-ink">{formatEtiqueta(asset.etiqueta) || 'SEM ETIQUETA'}</span>
                         {asset._photoUrl && (
                           <div className="bg-amber-100 p-1 rounded-lg animate-pulse">

@@ -16,6 +16,7 @@ import {
   AlertCircle,
   ExternalLink,
   ArrowDown,
+  CornerDownRight,
   MapPin
 } from 'lucide-react';
 
@@ -23,10 +24,7 @@ interface AssetListItemProps {
   asset: Asset;
   selectedLocation?: string | null;
   selectedUnit?: string | null;
-  isSelected?: boolean;
-  isBatchMode?: boolean;
   onSelect?: (asset: Asset) => void;
-  onToggleSelect?: (id: string) => void;
   onMakeDecision?: (id: string, decision: 'YES' | 'NO') => void;
   hasLocalPhoto?: boolean;
   extraAction?: React.ReactNode;
@@ -48,11 +46,8 @@ const formatReadingTime = (isoStr?: string) => {
 export const AssetListItem: React.FC<AssetListItemProps> = ({ 
   asset, 
   selectedLocation, 
-  selectedUnit,
-  isSelected, 
-  isBatchMode, 
+    selectedUnit, 
   onSelect, 
-  onToggleSelect, 
   onMakeDecision,
   hasLocalPhoto,
   extraAction,
@@ -116,14 +111,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
 
   return (
     <div 
-      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-border relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''} ${isSelected ? 'ring-2 ring-accent' : ''}`} 
-      onClick={() => {
-        if (isBatchMode && onToggleSelect) {
-          if (!conferido) onToggleSelect(String(asset.id));
-        } else if (onSelect) {
-          onSelect(asset);
-        }
-      }}
+      className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-border relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${asset.subreg ? 'ml-5' : ''} ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''}`} 
+      onClick={() => onSelect?.(asset)}
     >
       {/* Faixa lateral permanente com a cor da TAG de auditoria */}
       <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${meta.color.bg}`} />
@@ -134,7 +123,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           <div className="flex items-start justify-between gap-2 mb-1.5">
             <div className="flex items-center flex-wrap gap-2 min-w-0">
               <div className="bg-bg-main border border-border px-1.5 py-0.5 rounded-[4px]">
-                <span className="text-[9px] font-extrabold text-ink-muted uppercase tracking-wider">PATRIMÔNIO</span>
+                <span className="text-[9px] font-extrabold text-ink-muted uppercase tracking-wider">ETIQUETA</span>
               </div>
               {(asset._photoUrl || hasLocalPhoto) && (
                 <Camera size={12} className="text-accent" />
@@ -282,9 +271,18 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
                 </span>
               </span>
             )}
-            {asset.registro && (
-              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
-                REG: {asset.registro}
+            {/* REGISTRO e SUBREG são complementares: o segundo identifica o
+                sub-registro do mesmo registro e lê-se indentado, como um nível
+                abaixo dele. */}
+            {(asset.registro || asset.subreg) && (
+              <span className="flex items-center gap-1 text-[10px] font-bold text-ink-muted uppercase tracking-tight">
+                {asset.registro && <span>REG: {asset.registro}</span>}
+                {asset.subreg && (
+                  <span className="flex items-center gap-0.5 pl-1 border-l border-border">
+                    <CornerDownRight size={10} className="shrink-0" />
+                    SUBREG: {asset.subreg}
+                  </span>
+                )}
               </span>
             )}
             {asset._dataLeitura && !isAdopted && (
@@ -303,20 +301,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
 
         {/* Confirmação em barra na base do card: liberta a largura do texto e
             baixa a altura (antes era um botão redondo na coluna da direita). */}
-        {isBatchMode ? (
-          <div
-            aria-label={isSelected ? 'Ativo selecionado' : conferido ? 'Ativo já conferido' : 'Ativo não selecionado'}
-            className={`mt-2.5 w-full h-10 rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm text-[10px] font-black uppercase tracking-widest ${isSelected
-              ? 'bg-accent text-white shadow-accent/20'
-              : conferido
-                ? 'bg-accent-soft text-slate-400 border border-border'
-                : 'border border-border bg-surface text-ink-muted'
-            }`}
-          >
-            {isSelected && <Check size={16} strokeWidth={4} />}
-            {isSelected ? 'Selecionado' : conferido ? 'Já conferido' : 'Selecionar'}
-          </div>
-        ) : onMakeDecision ? (
+        {onMakeDecision ? (
           conferido ? (
             <div
               aria-label={`${meta.label} — ativo já processado`}

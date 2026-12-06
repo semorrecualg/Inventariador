@@ -547,7 +547,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
       {isAdminMenuOpen && (
         <div className="fixed inset-0 z-[10000] bg-surface/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
           <div className="fixed top-8 left-6 z-[10001]">
-            <BackButton onClick={() => setIsAdminMenuOpen(false)} label="Voltar" />
+            <BackButton onClick={() => setIsAdminMenuOpen(false)} />
           </div>
           <div className="w-full max-w-sm space-y-3">
               <div className="text-center mb-6">
@@ -790,7 +790,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
       {isAuditMenuOpen && (
         <div className="fixed inset-0 z-[10000] bg-surface/95 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
           <div className="fixed top-8 left-6 z-[10001]">
-            <BackButton onClick={() => setIsAuditMenuOpen(false)} label="Voltar" />
+            <BackButton onClick={() => setIsAuditMenuOpen(false)} />
           </div>
           <div className="w-full max-w-sm space-y-3">
               <div className="text-center mb-6">
@@ -878,7 +878,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
       {isDataMenuOpen && (
         <div className="fixed inset-0 z-[10000] bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-start overflow-y-auto p-6 pt-28 pb-12 animate-fadeIn no-scrollbar">
           <div className="fixed top-8 left-6 z-[10001]">
-            <BackButton onClick={() => setIsDataMenuOpen(false)} label="Voltar" />
+            <BackButton onClick={() => setIsDataMenuOpen(false)} />
           </div>
           
           <div className="w-full max-w-sm space-y-4">
@@ -1298,7 +1298,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         <div className="fixed inset-0 z-[20000] bg-slate-950/95 backdrop-blur-xl flex flex-col animate-fadeIn">
           <div className="px-6 pt-12 pb-6 bg-blue-600 text-white flex items-center justify-between shadow-lg">
             <div className="flex items-center space-x-4">
-              <BackButton onClick={() => setIsExcludedAccountsOpen(false)} label="Voltar" />
+              <BackButton onClick={() => setIsExcludedAccountsOpen(false)} />
               <div>
                 <h2 className="text-lg font-black uppercase tracking-tight">Filtros de Carga</h2>
                 <p className="text-[9px] font-bold text-white/70 uppercase tracking-[0.2em]">Contas Contábeis Ignoradas</p>
@@ -1358,7 +1358,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         <div className="fixed inset-0 z-[20000] bg-slate-950/95 backdrop-blur-xl flex flex-col animate-fadeIn">
           <div className="px-6 pt-12 pb-6 bg-red-600 text-white flex items-center justify-between shadow-lg">
             <div className="flex items-center space-x-4">
-              <BackButton onClick={() => setIsSelectiveClearOpen(false)} label="Voltar" />
+              <BackButton onClick={() => setIsSelectiveClearOpen(false)} />
               <div>
                 <h2 className="text-lg font-black uppercase tracking-tight">Limpeza Seletiva</h2>
                 <p className="text-[9px] font-bold text-white/70 uppercase tracking-[0.2em]">Selecione as Unidades</p>
@@ -1454,7 +1454,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         <div className="fixed inset-0 z-[20000] bg-surface flex flex-col animate-slideUp">
           <div className="px-6 pt-12 pb-6 bg-emerald-500 text-white flex items-center justify-between shadow-lg">
             <div className="flex items-center space-x-4">
-              <BackButton onClick={() => setIsDocModalOpen(false)} label="Voltar" />
+              <BackButton onClick={() => setIsDocModalOpen(false)} />
               <div>
                 <h2 className="text-lg font-black uppercase tracking-tight">Manual do Sistema</h2>
                 <p className="text-[9px] font-bold text-white/70 uppercase tracking-[0.2em]">Inventariador GBR {APP_VERSION_LABEL}</p>
