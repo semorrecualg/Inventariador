@@ -153,49 +153,51 @@ describe('avaliar-origem-historico — números com dados sintéticos', () => {
     expect(stdout).not.toContain('Conferidos:');
   });
 
+  it('`--json` imprime só as contagens, num objeto válido', () => {
+    const ficheiro = escrever('json.json', PARIDADE);
+
+    const { status, stdout } = correr(ficheiro, '--json');
+
+    expect(status).toBe(0);
+    // Nada de relatório em texto: a saída inteira é o objeto.
+    expect(stdout.trim().startsWith('{')).toBe(true);
+    expect(stdout).not.toContain('Nada foi alterado');
+    const contagens = JSON.parse(stdout) as Record<string, unknown>;
+    expect(Object.keys(contagens).sort()).toEqual([
+      'ambiguos',
+      'ativos',
+      'candidatos',
+      'carimbados',
+      'conferidos',
+      'contradicoes',
+      'historicoIlegivel',
+      'idsRepetidos',
+      'naoConferidos',
+      'provaUnica',
+      'semProva'
+    ]);
+  });
+
   it('paridade: script e avaliação do app dão os mesmos números no mesmo fixture', () => {
     const ficheiro = escrever('paridade.json', PARIDADE);
-    const { status, stdout } = correr(ficheiro);
+
+    // A prova compara DADOS (o `--json`), não o texto do relatório: mudar a
+    // formatação das linhas não pode fazer a paridade falhar.
+    const { status, stdout } = correr(ficheiro, '--json');
     expect(status).toBe(0);
-
-    /** Número da linha do script (ou `undefined` quando não a imprime). */
-    const numero = (padrao: RegExp): number | undefined => {
-      const achado = stdout.match(padrao);
-      return achado ? Number(achado[1]) : undefined;
-    };
-
-    const doScript = {
-      ativos: numero(/^Ativos lidos: (\d+)/m),
-      idsRepetidos: numero(/Ativos lidos: \d+ · (\d+) id\(s\) repetido\(s\)/),
-      conferidos: numero(/^Conferidos: (\d+)/m),
-      carimbados: numero(/já com _origemConferencia \(não precisam de backfill\): (\d+)/),
-      candidatos: numero(/sem carimbo \(candidatos\): (\d+)/),
-      prova200: numero(/prova única 200 INVENTÁRIO: (\d+)/),
-      prova400: numero(/prova única 400 ETIQUETAR: (\d+)/),
-      prova600: numero(/prova única 600 CONCILIAÇÃO: (\d+)/),
-      prova800: numero(/prova única 800 IMPAIRMENT: (\d+)/),
-      ambiguos: numero(/ambíguo \(dois ecrãs ou mais no histórico\): (\d+)/),
-      semProva: numero(/sem prova nenhuma no _history: (\d+)/),
-      ilegivel: numero(/_history presente mas ilegível: (\d+)/),
-      naoConferidos: numero(/^Não conferidos no ficheiro: (\d+)/m),
-      contradicoes: numero(/Prova única a contradizer _origemTransacao: (\d+)/)
-    };
 
     const doApp = avaliarOrigemNoHistorico(PARIDADE);
 
-    expect(doScript).toEqual({
+    expect(JSON.parse(stdout)).toEqual({
       ativos: doApp.ativos,
-      idsRepetidos: doApp.idsRepetidos || undefined,
+      idsRepetidos: doApp.idsRepetidos,
       conferidos: doApp.conferidos,
       carimbados: doApp.carimbados,
       candidatos: doApp.candidatos,
-      prova200: doApp.provaUnica['200'],
-      prova400: doApp.provaUnica['400'],
-      prova600: doApp.provaUnica['600'],
-      prova800: doApp.provaUnica['800'],
+      provaUnica: doApp.provaUnica,
       ambiguos: doApp.ambiguos,
       semProva: doApp.semProva,
-      ilegivel: doApp.historicoIlegivel || undefined,
+      historicoIlegivel: doApp.historicoIlegivel,
       naoConferidos: doApp.naoConferidos,
       contradicoes: doApp.contradicoes
     });

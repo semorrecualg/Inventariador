@@ -69,8 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Avaliação do backfill, só leitura:** `scripts/avaliar-origem-historico.mjs`
   lê um backup exportado (lista de ativos ou `{ assets: [...] }`) e conta
   quantos conferidos têm prova do ecrã no `_history` (por código), quantos são
-  ambíguos e quantos não têm prova nenhuma; não escreve nada. Provas:
-  `avaliarOrigemHistorico` (4, dados sintéticos) e
+  ambíguos e quantos não têm prova nenhuma; não escreve nada. Com `--json`
+  imprime só as contagens (objeto estável), que é o que a paridade compara.
+  Provas:
+  `avaliarOrigemHistorico` (6, dados sintéticos, `--json` e paridade) e
   `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
 - **Diagnóstico no aparelho, sem exportar nada.** No Gestor de Base, o cartão
   «Origem do Inventariado» tem a ação «AVALIAR ORIGEM (SÓ LEITURA)»: lê a base
@@ -80,9 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `utils/avaliacaoOrigemHistorico.ts`; o script
   `scripts/avaliar-origem-historico.mjs` tem implementação própria (Node não
   importa TypeScript) e um **teste de paridade** corre os dois sobre o mesmo
-  fixture, exigindo números iguais. Provas: `avaliacaoOrigemHistorico` (3),
+  fixture e compara o `--json` com o relatório do app, campo a campo — mudar o
+  formato do relatório em texto não quebra a prova. Provas: `avaliacaoOrigemHistorico` (3),
   `origemHistoricoDiagnostico` (2, com um mock que só expõe `assets.toArray` —
-  qualquer escrita rebentava o teste) e `avaliarOrigemHistorico` (5, incluindo
+  qualquer escrita rebentava o teste) e `avaliarOrigemHistorico` (6, incluindo
   a paridade).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço

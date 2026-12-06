@@ -7,7 +7,14 @@
  * do ecrã que os conferiu — e quantos não têm prova nenhuma?
  *
  * Uso:
- *   node Inventariador-main/scripts/avaliar-origem-historico.mjs <backup.json>
+ *   node Inventariador-main/scripts/avaliar-origem-historico.mjs <backup.json> [--json]
+ *
+ * `--json` imprime só as contagens, num objeto estável (`ativos`,
+ * `idsRepetidos`, `conferidos`, `carimbados`, `candidatos`, `provaUnica` por
+ * código, `ambiguos`, `semProva`, `historicoIlegivel`, `naoConferidos`,
+ * `contradicoes`). É essa a superfície do teste de paridade com
+ * `src/utils/avaliacaoOrigemHistorico.ts`: mudar o relatório em texto não
+ * quebra a prova.
  *
  * Aceita os formatos que o app exporta:
  *   - lista de ativos (GBR_BACKUP_INVENTARIO.json / db_backup_inventario.json);
@@ -87,9 +94,11 @@ const ativosDoFicheiro = (conteudo) => {
   throw new Error('Não encontrei uma lista de ativos no ficheiro (esperava [...] ou { assets: [...] }).');
 };
 
-const caminho = process.argv[2];
+const argumentos = process.argv.slice(2);
+const saidaJson = argumentos.includes('--json');
+const caminho = argumentos.find((arg) => !arg.startsWith('--'));
 if (!caminho) {
-  console.error('Uso: node scripts/avaliar-origem-historico.mjs <backup.json>');
+  console.error('Uso: node scripts/avaliar-origem-historico.mjs <backup.json> [--json]');
   process.exit(2);
 }
 
@@ -156,6 +165,28 @@ const totalConferidos = balde.carimbados.length +
   balde.semCarimbo.ambiguo.length +
   balde.semCarimbo.semProva.length +
   balde.semCarimbo.historicoIlegivel.length;
+
+/** Contagens puras — a única superfície que o teste de paridade compara. */
+const resumo = {
+  ativos: ativos.length,
+  idsRepetidos: duplicados,
+  conferidos: totalConferidos,
+  carimbados: balde.carimbados.length,
+  candidatos: totalConferidos - balde.carimbados.length,
+  provaUnica: Object.fromEntries(
+    Object.keys(CODIGOS).map((codigo) => [codigo, (balde.semCarimbo.provaUnica[codigo] || []).length])
+  ),
+  ambiguos: balde.semCarimbo.ambiguo.length,
+  semProva: balde.semCarimbo.semProva.length,
+  historicoIlegivel: balde.semCarimbo.historicoIlegivel.length,
+  naoConferidos: balde.naoConferidos,
+  contradicoes: contradicoes.length
+};
+
+if (saidaJson) {
+  process.stdout.write(`${JSON.stringify(resumo)}\n`);
+  process.exit(0);
+}
 
 const pct = (n, base) => (base === 0 ? '0%' : `${((n / base) * 100).toFixed(1)}%`);
 const exemplos = (lista, max = 5) => lista.slice(0, max).join(', ') + (lista.length > max ? ` … (+${lista.length - max})` : '');
