@@ -77,9 +77,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local e conta os conferidos com prova do ecrã no `_history` (200/400/600/800),
   os ambíguos, os que ficaram sem prova e as contradições com a última
   transação. Não grava, não apaga, não envia. A regra vive em
-  `utils/avaliacaoOrigemHistorico.ts` (a mesma do script). Provas:
-  `avaliacaoOrigemHistorico` (3) e `origemHistoricoDiagnostico` (2, com um
-  mock que só expõe `assets.toArray` — qualquer escrita rebentava o teste).
+  `utils/avaliacaoOrigemHistorico.ts`; o script
+  `scripts/avaliar-origem-historico.mjs` tem implementação própria (Node não
+  importa TypeScript) e um **teste de paridade** corre os dois sobre o mesmo
+  fixture, exigindo números iguais. Provas: `avaliacaoOrigemHistorico` (3),
+  `origemHistoricoDiagnostico` (2, com um mock que só expõe `assets.toArray` —
+  qualquer escrita rebentava o teste) e `avaliarOrigemHistorico` (5, incluindo
+  a paridade).
 
 ### Adicionado — a «colcha de retalhos» na vista de Endereço
 

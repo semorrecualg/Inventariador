@@ -22,6 +22,11 @@
  * Quando as duas coisas aparecem no mesmo histórico com códigos diferentes, o
  * ativo entra no balde «ambíguo»: um item conferido na conciliação e depois
  * aberto no inventário tem as duas marcas, e escolher uma seria inventar.
+ *
+ * O app tem a mesma avaliação em `src/utils/avaliacaoOrigemHistorico.ts` (o
+ * Node não importa TypeScript). As duas estão presas por um teste de paridade
+ * (`src/__tests__/avaliarOrigemHistorico.test.ts`): mesmo fixture, mesmos
+ * números. Mudar uma regra aqui sem mudar lá faz esse teste falhar.
  */
 import { readFileSync } from 'node:fs';
 import process from 'node:process';

@@ -6,8 +6,9 @@
  * (não é coluna da nuvem): entradas com `origin` (200/400/600/800) e/ou
  * «via <ECRÃ>» no `details`, que é o texto do `commitAssetUpdate`.
  *
- * Regras (as mesmas de `scripts/avaliar-origem-historico.mjs`, fixadas por
- * teste para não divergirem):
+ * Regras (implementadas também em `scripts/avaliar-origem-historico.mjs`, que
+ * o Node não consegue importar daqui; `avaliarOrigemHistorico.test.ts` compara
+ * as duas sobre o mesmo fixture, para não divergirem):
  *  - só se avaliam os CONFERIDOS (`isConferido`);
  *  - quem já tem `_origemConferencia` não precisa de backfill;
  *  - um código só → «prova única»; dois ou mais → «ambíguo» (escolher um seria
