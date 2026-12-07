@@ -1,13 +1,31 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { processarInventarioH3 } from '../utils/h3InventoryProcessor'
+import {
+  processarInventarioH3,
+  qualidadeDoGps,
+  type AssetScanPoint
+} from '../utils/h3InventoryProcessor'
 import { DISTRITO_INDUSTRIAL_DEMO } from '../utils/h3Demo'
 
 const fonteAssetMap = readFileSync(
   join(process.cwd(), 'src', 'components', 'AssetMap.tsx'),
   'utf8'
 )
+
+const ponto = (
+  id: string,
+  lat: number,
+  lng: number,
+  accuracy?: number
+): AssetScanPoint => ({
+  id,
+  enderecoId: 'E',
+  enderecoNome: 'E',
+  lat,
+  lng,
+  accuracy
+})
 
 describe('colchaDoAssetMap', () => {
   it('a vista de Endereço do AssetMap ganhou as três camadas H3 e perdeu a malha quadrada', () => {
@@ -21,6 +39,26 @@ describe('colchaDoAssetMap', () => {
     expect(fonteAssetMap).not.toContain('CELULA_PADRAO_KM')
   })
 
+  it('a precisão da leitura viaja até ao pipeline e a camada de pontos só desenha o que a colcha aceitou', () => {
+    // Sem `accuracy` no `AssetScanPoint` o limite de 20 m do pipeline nunca
+    // disparava: a leitura a 40 m pintava hexágonos e o ponto solto aparecia.
+    expect(fonteAssetMap).toContain('accuracy: ponto.accuracy')
+    expect(fonteAssetMap).toContain('precisaoDoAtivo')
+    expect(fonteAssetMap).toContain('filtrarPontosDoInventario(pontosDaColchaH3)')
+    expect(fonteAssetMap).toContain('data: pontosAceitosH3')
+  })
+
+  it('o painel mostra a qualidade do GPS que desenhou a colcha', () => {
+    expect(fonteAssetMap).toContain('qualidadeDoGpsDaVista')
+    expect(fonteAssetMap).toContain('precisaoMedianaM')
+    expect(fonteAssetMap).toContain('descartadas')
+  })
+
+  it('a vista enquadra-se pelo contorno H3, não pela nuvem convexa', () => {
+    expect(fonteAssetMap).toContain('inventarioH3.perimetros.features')
+    expect(fonteAssetMap).toContain('paresDaGeometria')
+  })
+
   const NUVEM = [
     { lat: -16.68, lng: -49.25 },
     { lat: -16.68, lng: -49.24995 },
@@ -30,23 +68,57 @@ describe('colchaDoAssetMap', () => {
     { lat: -16.6799, lng: -49.24985 }
   ] as const
 
-  const TODOS_ENDERE_COS = 'TODOS_ENDERE_COS'
-
   it('uma nuvem com pelo menos 3 pontos gera pelo menos um retalho e um perímetro no H3', () => {
-    const pontos = NUVEM.map((ponto, indice) => ({
-      id: `${TODOS_ENDERE_COS}#${indice}`,
-      enderecoId: TODOS_ENDERE_COS,
-      enderecoNome: TODOS_ENDERE_COS,
-      lat: (ponto.lat as number) ?? 0,
-      lng: (ponto.lng as number) ?? 0
-    }))
+    const pontos = NUVEM.map((p, indice) => ponto(`p${indice}`, p.lat, p.lng, 8))
 
     const inventario = processarInventarioH3(pontos, { resolution: 13 })
     expect(inventario.retalhos.length).toBeGreaterThanOrEqual(1)
     expect(inventario.perimetros.features.length).toBeGreaterThanOrEqual(1)
     expect(inventario.enderecos.length).toBeGreaterThanOrEqual(1)
     expect(inventario.enderecos[0]?.areaTotalM2 ?? 0).toBeGreaterThan(0)
-    expect(inventario.retalhos.some(r => r.assetCount > 0)).toBe(true)
+    expect(inventario.descartadosPorPrecisao).toBe(0)
+  })
+
+  it('a leitura acima de 20 m de precisão fica fora da colcha; a legada sem precisão entra', () => {
+    const inventario = processarInventarioH3(
+      [
+        ponto('boa', -16.68, -49.25, 9),
+        ponto('ruim', -16.68, -49.2492, 45),
+        ponto('legado', -16.67995, -49.25)
+      ],
+      { resolution: 14 }
+    )
+
+    expect(inventario.descartadosPorPrecisao).toBe(1)
+    expect(inventario.totalAtivos).toBe(2)
+    // A leitura de 45 m fica umas dezenas de metros a sul: não pode criar um
+    // segundo bloco de retalhos nem inflar a área do endereço.
+    expect(inventario.perimetros.features.length).toBe(1)
+  })
+
+  it('a qualidade do GPS devolve a mediana e separa as razões de descarte', () => {
+    const qualidade = qualidadeDoGps([
+      ponto('a', -16.68, -49.25, 10),
+      ponto('b', -16.68, -49.2499, 20),
+      ponto('c', -16.68, -49.2495, 60),
+      ponto('d', -16.68, -49.2496),
+      ponto('e', 0, 0, 5)
+    ])
+
+    expect(qualidade.lidas).toBe(5)
+    expect(qualidade.utilizaveis).toBe(3)
+    expect(qualidade.descartadasPorPrecisao).toBe(1)
+    expect(qualidade.descartadasPorCoordenada).toBe(1)
+    expect(qualidade.descartadas).toBe(2)
+    expect(qualidade.semPrecisao).toBe(1)
+    expect(qualidade.precisaoMedianaM).toBe(15)
+  })
+
+  it('sem leituras, a qualidade não inventa mediana', () => {
+    const qualidade = qualidadeDoGps([])
+    expect(qualidade.lidas).toBe(0)
+    expect(qualidade.utilizaveis).toBe(0)
+    expect(qualidade.precisaoMedianaM).toBeNull()
   })
 
   it('uma lista vazia não inventa geometria', () => {

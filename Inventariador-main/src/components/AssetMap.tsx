@@ -40,8 +40,10 @@ import {
   RESOLUCAO_PADRAO,
   RESOLUCOES_DO_RETALHO,
   corDoRetalho,
+  filtrarPontosDoInventario,
   formatarAreaInventariada,
   processarInventarioH3,
+  qualidadeDoGps,
   type AssetScanPoint,
   type ResolucaoDoRetalho,
   type RetalhoH3
@@ -90,6 +92,22 @@ const asFiniteCoord = (v: unknown): number => {
   return Number.isFinite(n) ? n : NaN;
 };
 
+/**
+ * PRECISÃO DECLARADA DA LEITURA (m), quando o registo a traz.
+ *
+ * Sem este valor a colcha H3 não conseguia aplicar o próprio limite: o pipeline
+ * recebia o par `lat`/`lng` e mais nada, e a leitura a 40 m de erro — que o
+ * contrato do módulo manda descartar — entrava no desenho e afastava os
+ * hexágonos da sala onde o ativo foi bipado. `null`, `''` e `'n/d'` são
+ * ausência de leitura (não um `0` que passaria como precisão perfeita).
+ */
+const precisaoDoAtivo = (asset: Asset): number | undefined => {
+  const raw = (asset as unknown as Record<string, unknown>)._gps_accuracy;
+  if (raw === null || raw === undefined || raw === '') return undefined;
+  const precisao = Number(raw);
+  return Number.isFinite(precisao) && precisao > 0 ? precisao : undefined;
+};
+
 /** Valor do ativo na mesma leitura do resto do mapa (texto da planilha incluído). */
 const valorDoAtivo = (asset: Asset): number => {
   const raw = (asset as unknown as Record<string, unknown>).vlraquisic;
@@ -130,6 +148,27 @@ const truncarNoCanvas = (
     cortado = cortado.slice(0, -1);
   }
   return `${cortado}…`;
+};
+
+/**
+ * Todos os pares `[lng, lat]` de uma geometria (Polygon ou MultiPolygon).
+ *
+ * O enquadramento da vista lê as duas formas: o contorno H3 sai em
+ * MultiPolygon (um bloco por conjunto contíguo de células) e a nuvem convexa em
+ * Polygon. Um só percurso serve as duas, sem depender da profundidade.
+ */
+const paresDaGeometria = (geometry: unknown): number[][] => {
+  const pares: number[][] = [];
+  const visitar = (valor: unknown): void => {
+    if (!Array.isArray(valor)) return;
+    if (typeof valor[0] === 'number' && typeof valor[1] === 'number') {
+      pares.push(valor as number[]);
+      return;
+    }
+    valor.forEach(visitar);
+  };
+  visitar((geometry as { coordinates?: unknown } | null | undefined)?.coordinates);
+  return pares;
 };
 
 /** Rectângulo arredondado desenhado à mão (não depende de `ctx.roundRect`). */
@@ -229,7 +268,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       if (selectedOrigin === 'ALL' || origemDoAtivo(a) === selectedOrigin) {
         const gps = mapPointOf(a);
         if (gps) {
-          atual.pontos.push({ lat: gps.lat, lng: gps.lng });
+          atual.pontos.push({ lat: gps.lat, lng: gps.lng, accuracy: precisaoDoAtivo(a) });
           atual.valorNoPerimetro += valorDoAtivo(a);
         }
       }
@@ -615,7 +654,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           enderecoId: local,
           enderecoNome: local,
           lat: ponto.lat,
-          lng: ponto.lng
+          lng: ponto.lng,
+          accuracy: ponto.accuracy
         });
       });
     });
@@ -625,6 +665,23 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const inventarioH3 = useMemo(
     () => processarInventarioH3(pontosDaColchaH3, { resolution: resolucaoH3 }),
     [pontosDaColchaH3, resolucaoH3]
+  );
+
+  /**
+   * Os pontos que a colcha ACEITOU — a camada de pontos desenha estes, e não a
+   * lista crua: um ponto recusado por precisão não pode aparecer sozinho no
+   * mapa, senão o ecrã mostra um ativo que não conta para a área (e foi assim
+   * que duas leituras com erro grande ficaram a dezenas de metros do retalho).
+   */
+  const pontosAceitosH3 = useMemo(
+    () => filtrarPontosDoInventario(pontosDaColchaH3).validos,
+    [pontosDaColchaH3]
+  );
+
+  /** Qualidade do GPS da vista: mediana da precisão e leituras descartadas. */
+  const qualidadeDoGpsDaVista = useMemo(
+    () => qualidadeDoGps(pontosDaColchaH3),
+    [pontosDaColchaH3]
   );
 
   const enderecoH3PorId = useMemo(
@@ -681,7 +738,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
     const pontos = new ScatterplotLayer<AssetScanPoint>({
       id: 'layer-ativos-pontos',
-      data: pontosDaColchaH3,
+      data: pontosAceitosH3,
       visible: mostrarPontosDoMapa,
       getPosition: (ponto: AssetScanPoint) => [ponto.lng, ponto.lat],
       getRadius: 2,
@@ -695,7 +752,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     });
 
     return [colcha, perimetro, pontos];
-  }, [inventarioH3, pontosDaColchaH3, mostrarPontosDoMapa]);
+  }, [inventarioH3, pontosAceitosH3, mostrarPontosDoMapa]);
 
   useEffect(() => {
     if (!mapReady) return;
@@ -738,24 +795,33 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     }
   }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid]);
 
-  // Enquadrar o perímetro do endereço escolhido (ou todos, em «TODOS»).
+  // Enquadrar a colcha do endereço escolhido (ou todos, em «TODOS»).
+  //
+  // Em ADDRESS o que está desenhado é o contorno H3, não a nuvem convexa: usar
+  // a nuvem voltava a incluir a leitura que a colcha recusou por precisão e o
+  // zoom afastava-se da sala que se quer ler (duas leituras más bastavam para
+  // afastar tudo). A nuvem fica como contingência para quando não há células.
   const enquadramentoRef = useRef('');
   useEffect(() => {
     const map = mapInstance.current;
     if (!mapReady || !map || heatmapMode !== 'ADDRESS') return;
-    const features = geojsonPerimetro.features;
-    if (features.length === 0) return;
 
-    const chave = `${selectedLocation}|${features.length}|${sourceAssets.length}`;
+    const contornosH3 = inventarioH3.perimetros.features;
+    const geometrias = contornosH3.length > 0
+      ? contornosH3.map(feature => feature.geometry)
+      : geojsonPerimetro.features.map(feature => feature.geometry);
+    if (geometrias.length === 0) return;
+
+    const chave = `${selectedLocation}|${resolucaoH3}|${geometrias.length}|${inventarioH3.retalhos.length}|${sourceAssets.length}`;
     if (enquadramentoRef.current === chave) return;
 
     let minLng = Infinity;
     let minLat = Infinity;
     let maxLng = -Infinity;
     let maxLat = -Infinity;
-    features.forEach(f => {
-      const anel = (f.geometry as unknown as { coordinates?: number[][][] }).coordinates?.[0] ?? [];
-      anel.forEach(([lng, lat]) => {
+    geometrias.forEach(geometria => {
+      paresDaGeometria(geometria).forEach(pair => {
+        const [lng, lat] = pair;
         if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
         minLng = Math.min(minLng, lng);
         minLat = Math.min(minLat, lat);
@@ -774,7 +840,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     } catch (err) {
       logger.warn('>>> [MAP] Falha ao enquadrar o perímetro do endereço:', err);
     }
-  }, [mapReady, heatmapMode, selectedLocation, geojsonPerimetro, sourceAssets]);
+  }, [mapReady, heatmapMode, selectedLocation, geojsonPerimetro, sourceAssets, inventarioH3, resolucaoH3]);
 
   const renderMapData = () => {
     if (!mapInstance.current || !mapReady) return;
@@ -1953,6 +2019,23 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                       {formatarAreaInventariada(inventarioH3.areaTotalM2)}
                     </span>
                   </span>
+                  {/* Qualidade do GPS que desenhou a colcha: a mediana mostra o
+                      erro típico da leitura e o descarte explica a diferença
+                      entre «inventariados» e «no retalho». */}
+                  <span>
+                    GPS{' '}
+                    <span className="text-white">
+                      {qualidadeDoGpsDaVista.precisaoMedianaM === null
+                        ? 'sem precisão'
+                        : `±${qualidadeDoGpsDaVista.precisaoMedianaM} m`}
+                    </span>
+                  </span>
+                  {qualidadeDoGpsDaVista.descartadas > 0 && (
+                    <span className="text-amber-300">
+                      {qualidadeDoGpsDaVista.descartadas}{' '}
+                      {qualidadeDoGpsDaVista.descartadas === 1 ? 'leitura' : 'leituras'} acima de 20 m
+                    </span>
+                  )}
                 </div>
               )}
 

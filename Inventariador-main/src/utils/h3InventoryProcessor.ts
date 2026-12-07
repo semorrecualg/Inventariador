@@ -193,6 +193,67 @@ export const filtrarPontosDoInventario = (
 };
 
 /**
+ * O QUE O GPS ENTREGOU — a qualidade das leituras que montaram a colcha.
+ *
+ * Sem estes números o mapa mostra um desenho e esconde a razão dele: quinze
+ * ativos inventariados numa sala saem espalhados porque parte das leituras veio
+ * com dezenas de metros de erro, e não porque o retalho esteja errado. A
+ * mediana diz a precisão típica; o descarte diz quantas leituras ficaram de
+ * fora (e portanto explicam a diferença entre «inventariados» e «no retalho»).
+ */
+export interface QualidadeDoGps {
+  /** Leituras recebidas, todas. */
+  lidas: number;
+  /** Leituras com coordenada sã e precisão dentro do limite. */
+  utilizaveis: number;
+  /** Descartadas por coordenada impossível (inclui o par 0,0). */
+  descartadasPorCoordenada: number;
+  /** Descartadas por precisão declarada acima do limite. */
+  descartadasPorPrecisao: number;
+  /** Total descartado (as duas razões). */
+  descartadas: number;
+  /** Leituras utilizáveis que não declaram precisão (registo legado). */
+  semPrecisao: number;
+  /** Mediana da precisão declarada, em metros; `null` sem amostras. */
+  precisaoMedianaM: number | null;
+}
+
+/** Lê a precisão das leituras: o que entrou, o que caiu e a mediana. */
+export const qualidadeDoGps = (
+  pontos: AssetScanPoint[],
+  precisaoMaximaM: number = PRECISAO_MAXIMA_M
+): QualidadeDoGps => {
+  const filtro = filtrarPontosDoInventario(pontos, precisaoMaximaM);
+  const declaradas: number[] = [];
+  let semPrecisao = 0;
+
+  for (const ponto of filtro.validos) {
+    const precisao = Number(ponto.accuracy);
+    if (Number.isFinite(precisao) && precisao > 0) declaradas.push(precisao);
+    else semPrecisao += 1;
+  }
+
+  declaradas.sort((a, b) => a - b);
+  const meio = Math.floor(declaradas.length / 2);
+  const mediana =
+    declaradas.length === 0
+      ? null
+      : declaradas.length % 2 === 1
+        ? declaradas[meio]
+        : (declaradas[meio - 1] + declaradas[meio]) / 2;
+
+  return {
+    lidas: Array.isArray(pontos) ? pontos.length : 0,
+    utilizaveis: filtro.validos.length,
+    descartadasPorCoordenada: filtro.descartadosPorCoordenada,
+    descartadasPorPrecisao: filtro.descartadosPorPrecisao,
+    descartadas: filtro.descartadosPorCoordenada + filtro.descartadosPorPrecisao,
+    semPrecisao,
+    precisaoMedianaM: mediana === null ? null : Math.round(mediana)
+  };
+};
+
+/**
  * Células que fecham lacunas internas.
  *
  * Um corredor entre duas filas de ativos é uma célula com dois vizinhos

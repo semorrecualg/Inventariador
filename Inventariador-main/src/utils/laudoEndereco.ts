@@ -17,6 +17,14 @@
 export interface PontoDoMapa {
   lat: number;
   lng: number;
+  /**
+   * Precisão horizontal declarada pela leitura (m), quando existe.
+   *
+   * Viaja com o ponto para a colcha H3 poder recusar a leitura que distorce o
+   * retalho — sem ela, um ponto a 40 m de erro pintava hexágonos que o ativo
+   * não ocupa.
+   */
+  accuracy?: number;
 }
 
 export interface AreaDoLaudo {

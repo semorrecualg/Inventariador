@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a precisão do GPS chegava ao mapa sem a colcha a ver
+
+- **A colcha H3 recebia `lat`/`lng` e mais nada.** O pipeline documenta (e testa)
+  o descarte de leitura com `accuracy > 20 m`, mas o `AssetScanPoint` construído
+  no `AssetMap` não levava a precisão do ativo (`_gps_accuracy`): nenhuma
+  leitura era recusada e uma leitura a 45 m de erro pintava hexágonos a dezenas
+  de metros da sala onde o ativo foi bipado. `PontoDoMapa` passou a carregar
+  `accuracy` e o `AssetMap` lê-a com `precisaoDoAtivo` (nulo, `''` e `'n/d'`
+  são ausência de leitura, não um `0` de precisão perfeita).
+- **A camada de pontos desenha só o que a colcha aceitou**
+  (`filtrarPontosDoInventario(pontosDaColchaH3).validos`): antes o
+  `ScatterplotLayer` recebia a lista crua e mostrava pontos que não contavam
+  para a área.
+- **A vista enquadra-se pelo contorno H3**, e não pela nuvem convexa: o
+  `fitBounds` voltava a incluir a leitura recusada e afastava o zoom da sala
+  (a nuvem continua a ser a contingência quando não há células).
+- **O painel mostra a qualidade do GPS que desenhou a colcha.**
+  `qualidadeDoGps` (em `utils/h3InventoryProcessor.ts`) devolve a mediana da
+  precisão declarada, as leituras sem precisão (registo legado) e o descarte
+  por coordenada e por precisão; o resumo do endereço passou a mostrar
+  `GPS ±N m` e `N leituras acima de 20 m`, que é o que explica a diferença
+  entre «inventariados no endereço» e «ativos no retalho».
+
 ### Alterado — mapa de calor em hexágonos H3 sobre Deck.gl
 
 - **O mapa de calor passou a ser a colcha hexagonal H3.** Cada ativo bipado
@@ -65,7 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itens e valor) por cima de cada retalho, e o modo Endereço ainda ligava o
   heatmap radial; ambos desapareceram. A leitura passou a ser a malha e a dica
   do perímetro.
-- **`utils/colchaDeEnderecos.ts`** fecha a regra espacial fora do React: por
+- **O módulo `colchaDeEnderecos`** (removido pela colcha H3) fechava a regra
+  espacial fora do React: por
   endereço, ≥ 4 pontos → `turf.concave` (aresta máxima 50 m) com `turf.convex`
   de recurso; 3 pontos → `convex`; 1–2 pontos → `turf.buffer` de 15 m; no fim,
   folga de 3 m. A malha é `turf.squareGrid` de 5 m, cada célula recortada com
