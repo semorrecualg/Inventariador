@@ -1547,18 +1547,48 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             </div>
           </div>
 
-          {/* Segmented Control (CALOR, GRADE, ÁREA, VALOR) */}
+          {/* Segmented Control (ENDEREÇO, CALOR, GRADE, ÁREA, VALOR).
+              Cada botão leva o seu «hint»: em ecrã pequeno o rótulo está
+              escondido e o ícone sozinho não diz o que o modo desenha. */}
           <div className="bg-[#1E293B]/90 backdrop-blur-md p-1 rounded-xl shadow-2xl border border-white/5 flex items-center ml-2">
             {[
-              { id: 'ADDRESS', label: 'Endereço', icon: Hexagon },
-              { id: 'DENSITY', label: 'Calor', icon: Flame },
-              { id: 'GRID', label: 'Grade', icon: Box },
-              { id: 'AREA', label: 'Área', icon: MapIcon },
-              { id: 'VALUE', label: 'Valor', icon: Activity }
+              {
+                id: 'ADDRESS',
+                label: 'Endereço',
+                icon: Hexagon,
+                hint: 'Perímetro real de cada endereço a partir do GPS dos ativos, com a malha pintada pela quantidade de ativos do local.'
+              },
+              {
+                id: 'DENSITY',
+                label: 'Calor',
+                icon: Flame,
+                hint: 'Mancha de calor radial: quanto mais ativos lidos no mesmo ponto, mais quente a área.'
+              },
+              {
+                id: 'GRID',
+                label: 'Grade',
+                icon: Box,
+                hint: 'Malha fixa de ~20 m: cada quadrado mostra quantos ativos foram lidos dentro dele.'
+              },
+              {
+                id: 'AREA',
+                label: 'Área',
+                icon: MapIcon,
+                hint: 'Contorno convexo da área ocupada por cada localidade — precisa de 3 ou mais leituras GPS.'
+              },
+              {
+                id: 'VALUE',
+                label: 'Valor',
+                icon: Activity,
+                hint: 'Mancha de calor ponderada pelo valor de aquisição: mostra onde o capital está concentrado.'
+              }
             ].map((mode) => (
               <button
                 key={mode.id}
                 onClick={() => setHeatmapMode(mode.id as MapHeatmapMode)}
+                title={mode.hint}
+                aria-label={`${mode.label}: ${mode.hint}`}
+                aria-pressed={heatmapMode === mode.id}
                 className={`px-3 sm:px-4 py-2 rounded-lg text-[9px] font-bold uppercase tracking-widest transition-all flex items-center space-x-2 ${
                   heatmapMode === mode.id 
                     ? 'bg-surface text-[#0F172A] shadow-md scale-[1.02]' 

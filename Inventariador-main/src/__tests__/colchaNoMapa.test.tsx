@@ -131,6 +131,30 @@ describe('vista de Endereço — colcha de retalhos', () => {
     expect(fonte).toContain('ÁREA DA COLCHA');
   });
 
+  it('cada um dos cinco modos traz o «hint» do que desenha', () => {
+    renderMapa();
+
+    // Em ecrã pequeno o rótulo está escondido: o ícone sozinho não identifica
+    // o modo, por isso cada botão carrega a sua dica.
+    const dicas = ['Endereço', 'Calor', 'Grade', 'Área', 'Valor'].map((rotulo) => {
+      const botao = screen.getByRole('button', { name: new RegExp(`^${rotulo}:`) });
+      const dica = botao.getAttribute('title') ?? '';
+      expect(dica.length).toBeGreaterThan(20);
+      return dica;
+    });
+
+    expect(dicas[0]).toContain('Perímetro real');
+    expect(dicas[1]).toContain('Mancha de calor radial');
+    expect(dicas[2]).toContain('Malha fixa');
+    expect(dicas[3]).toContain('Contorno convexo');
+    expect(dicas[4]).toContain('valor de aquisição');
+
+    // A vista aberta é a de Endereço.
+    expect(
+      screen.getByRole('button', { name: /^Endereço:/ }).getAttribute('aria-pressed')
+    ).toBe('true');
+  });
+
   it('não põe cartões escuros nem círculos radiais por cima do mapa', () => {
     const fonte = readFileSync(join(process.cwd(), 'src', 'components', 'AssetMap.tsx'), 'utf8');
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — dicas nos cinco modos do mapa
+
+- Os cinco botões do seletor de modos (Endereço, Calor, Grade, Área, Valor)
+  passaram a trazer `title`, `aria-label` e `aria-pressed` a dizer o que cada
+  um desenha. Em ecrã pequeno o rótulo está escondido (`hidden md:inline`) e o
+  ícone sozinho não identificava o modo; a lógica de desenho não mudou.
+
 ### Alterado — vista de Endereço desenha a colcha de retalhos real
 
 - **Saíram os cartões escuros sobre o mapa e os círculos radiais genéricos.**
