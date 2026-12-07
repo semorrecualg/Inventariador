@@ -16,12 +16,12 @@
 |---|---|---|
 | Código | `github.com/semorrecualg/Inventariador` · branch `main` | Nenhuma cópia paralela. O diretório local de trabalho é `E:\Inventariador_11_2026\Inventariador` |
 | Versão | `Inventariador-main/package.json` → `version` | Nenhum outro arquivo chumbra versão. Workflows leem daqui |
-| Runtime | `.nvmrc` (Node 22.22.2, versão exacta) + `engines` no `package.json` | CI e dev usam a mesma versão, lida do `.nvmrc` pelos dois workflows. Node 20 chegou ao EOL em 2026-04; jsdom 30 + undici do lockfile exigem Node ≥ 22 |
+| Runtime | `.nvmrc` (Node 22.22.2, versão exacta) + `engines` no `package.json` | Dev e o workflow do APK usam a mesma versão, lida do `.nvmrc`. Node 20 chegou ao EOL em 2026-04; jsdom 30 + undici do lockfile exigem Node ≥ 22 |
 | Variáveis | `.env.example` (template) / `.env` (local, gitignored) | Ver § 3 |
 | Schema local | `docs/SCHEMA_BASELINE.md` (Dexie v7) | Congelado; `schemaBaseline.test.ts` quebra se mudar |
 | Schema nuvem | `docs/supabase_bootstrap.sql` | Idempotente; é o único DDL autorizado |
 | Papéis e permissões | `docs/RBAC_GOVERNANCA.md` + `src/services/rbacService.ts` | RBAC é código, não configuração de banco |
-| Qualidade | `.github/workflows/ci.yml` | É o portão real: nada entra em `main` vermelho |
+| Qualidade | `npm run portoes` (local) + `.github/workflows/android-build.yml` (APK sob demanda) | O gate de qualidade é `npm run portoes` (lint · tipos · testes · build) rodado localmente antes de cada PR; o APK continua em `android-build.yml`, sob demanda, e o build nativo automático de cada commit foi removido.
 | **Este documento** | `docs/GOVERNANCA.md` | Índice e regras dos três elos |
 
 ---
@@ -30,15 +30,13 @@
 
 ```
 Inventariador/                  ← raiz do repositório git
-├── .nvmrc                      ← Node 22.22.2 fixo (lido pelos dois workflows)
+├── .nvmrc                      ← Node 22.22.2 fixo (lido pelo workflow do APK)
 ├── .github/workflows/
-│   ├── ci.yml                  ← gate de qualidade (lint · tipos · testes · build)
-│   └── android-build.yml       ← APK debug (Capacitor)
+│   └── android-build.yml       ← APK debug (Capacitor), sob demanda
 └── Inventariador-main/         ← raiz do APP (package.json, vite, src, docs)
 ```
 
-**O app é um subdiretório do repositório.** Isso é intencional e assumido pelos
-dois workflows (`defaults.run.working-directory: Inventariador-main`).
+**O app é um subdiretório do repositório.** Isso é intencional e assumido pelo workflow do APK (`defaults.run.working-directory: Inventariador-main`).
 
 > ⚠️ **Não mova o app para a raiz** sem uma tarefa dedicada: são ~330 arquivos e
 > quebra CI, APK e metade dos links de documentação. O achatamento só vale
@@ -52,14 +50,14 @@ na raiz do repositório é erro — os órfãos herdados foram removidos.
 
 ## 3. Ambientes e variáveis
 
-| Variável | Local (`.env`) | CI (`ci.yml`) | APK (`android-build`) | Segredo? |
-|---|---|---|---|---|
-| `VITE_SUPABASE_URL` | obrigatória p/ modo nuvem | secret → build | secret | publishable |
-| `VITE_SUPABASE_ANON_KEY` | obrigatória p/ modo nuvem | secret → build | secret | **publishable** |
-| `VITE_SUPABASE_SCHEMA` | `public` | default | default | não |
-| `VITE_ADMIN_EMAIL` | obrigatória | `vars` (fallback `semorr@gmail.com`) | idem | não |
-| `VITE_ENVIRONMENT` | `development` / `production` | default | `production` | não |
-| `VITE_PROTHEUS_API_URL` | opcional | — | — | não |
+| Variável | Local (`.env`) | APK (`android-build`) | Segredo? |
+|---|---|---|---|
+| `VITE_SUPABASE_URL` | obrigatória p/ modo nuvem | secret (workflow do APK) | publishable |
+| `VITE_SUPABASE_ANON_KEY` | obrigatória p/ modo nuvem | secret (workflow do APK) | **publishable** |
+| `VITE_SUPABASE_SCHEMA` | `public` | default | não |
+| `VITE_ADMIN_EMAIL` | obrigatória | idem (workflow do APK) | não |
+| `VITE_ENVIRONMENT` | `development` / `production` | `production` | não |
+| `VITE_PROTHEUS_API_URL` | opcional | — | não |
 
 **Modo do banco** é derivado, nunca configurado à mão:
 `isInternalMode = !(VITE_SUPABASE_URL && VITE_SUPABASE_ANON_KEY)`.
@@ -98,14 +96,14 @@ Arquivos de ambiente:
 ## 5. Fluxo de trabalho no git
 
 ```
-dev local ──commit──▶ branch ──PR──▶ CI verde ──merge──▶ main
+dev local ──commit──▶ branch ──PR──▶ portões locais verdes ──merge──▶ main
                                                      └──▶ APK só sob demanda (§ 9.1)
 ```
 
 1. Branch de trabalho a partir de `main` atualizada (`git fetch` antes).
 2. Commits no padrão já usado no repositório: `feat(escopo):`, `fix(escopo):`,
    `docs(escopo):`, `chore(escopo):` — em português, imperativo, sem ponto final.
-3. **PR obrigatório** para `main`. O merge só acontece com `ci.yml` verde.
+3. **PR obrigatório** para `main`. O merge só acontece quando o gate local (`npm run portoes`) é verde; o CI de entrega do aparelho é o `android-build.yml`.
 4. O hook `pre-commit` (Husky) roda `npm run lint` + `npx tsc --noEmit` + `npm run check:docs` e bloqueia
    mascaramento (`eslint-disable`, `@ts-ignore`), SQL bruto no diff e
    `window.location.reload(`.
@@ -124,8 +122,12 @@ Obrigatório estar verde **localmente e no CI** antes de abrir PR:
 |---|---|
 | `npm run lint` | 0 erros, 0 warnings (`--max-warnings 0`) |
 | `npx tsc --noEmit` | 0 erros |
-| `npm test` | **366 testes / 36 arquivos** verdes |
-| `npm run build` | `dist/` gerado, PWA com 28 entradas de precache |
+| `npm test` | suíte unitária verde |
+| `npm run build` | `dist/` gerado |
+| `npm run check:docs` | 0 referências quebradas |
+| `npm run verify:assets-removida` | 0 regressos ao terceiro espelho local |
+| `npm run verify:governanca -- --offline --ci` | 0 falhas (modo PR) |
+| `npm run portoes` | todos os acima, em sequência — é o gate de qualidade local antes de cada PR
 
 ### Suíte hermética (importante)
 
@@ -171,7 +173,7 @@ nunca entra em variável `VITE_*`.
 4. Conferir tabelas: `assets`, `user_permissions`, `inventory_config`, `audit_logs`,
    `tenants`, `filial`. Se houver legado incompatível, ver cabeçalho do bootstrap.
 5. Cadastrar `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` em *GitHub → Settings →
-   Secrets* (usados pelo `ci.yml` e pelo `android-build.yml`).
+   Secrets* (usados pelo workflow do APK, `android-build.yml`).
 6. Rodar `npm run verify:governanca` (§ 8) e fazer um login real de teste.
 
 ### 7.3 Uso e limites
@@ -234,10 +236,10 @@ branch/limpeza/fast-forward vs `origin/main` → presença das variáveis → RE
 Supabase → tabelas essenciais.
 **Nunca imprime valores de chaves**, apenas presença.
 
-`--ci` é o modo usado no `ci.yml`: valida **estrutura** e **versão ↔ CHANGELOG**,
-ignora ambiente/Supabase (o próprio `ci.yml` valida as credenciais no passo seguinte)
-e trata "branch atrás de `main`" como aviso — num PR isso é normal. Sem `--ci`, os
-dois continuam a falhar.
+`--ci` é o modo de gate de PR: valida **estrutura** e **versão ↔ CHANGELOG**,
+ignora ambiente/Supabase e trata "branch atrás de `main`" como aviso — num PR isso é
+normal. O gate de qualidade agora é `npm run portoes` rodado localmente; não existe
+mais um `ci.yml` a correr esse passo automaticamente em cada push.
 
 Saída: `0` = governança íntegra · `1` = pelo menos uma falha (com o motivo).
 
@@ -254,7 +256,7 @@ rede e de secrets — o CI garante o código; este script garante o **ambiente**
 3. `npm run lint` · `npx tsc --noEmit` · `npm test` · `npm run build` — todos verdes.
 4. `npm run verify:governanca` — sem falhas.
 5. Versão em `package.json` + entrada no `CHANGELOG.md` (Keep a Changelog).
-6. PR com CI verde → merge em `main`.
+6. PR com o gate local verde (`npm run portoes`) e a validação no telemóvel via `android-build.yml` quando o PR toca menus/mapa → merge em `main`.
 7. **APK só sob demanda** (§ 9.1); a entrega web fica no que for publicado a partir de `main`.
 8. Conferir artefato: se o build deveria ser nuvem, validar que **não** caiu em
    INTERNAL (login Supabase funciona).
@@ -274,8 +276,10 @@ quando alguém o pede. Três gestos, e só três:
 
 Regras:
 
-1. O merge em `main` continua a produzir **CI**; nada de APK automático (era runner
-   gasto e artefato que ninguém usava).
+1. O merge em `main` não produz mais CI automático — os workflows `ci.yml` e
+   `release-asset.yml` foram removidos com este commit; o único workflow que
+   permanece é `android-build.yml`, sob demanda. Nada de APK automático (era
+   runner gasto e artefato que ninguém usava).
 2. O workflow valida o que dói no campo e **falha em vez de publicar**: URL do
    Supabase embutida no bundle (senão o APK arranca em INTERNAL) e assinatura
    com o keystore estável (senão o Android recusa a instalação por cima).

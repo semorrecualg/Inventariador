@@ -440,7 +440,7 @@ GitHub → Settings → Secrets and variables → Actions
    VITE_SUPABASE_URL · VITE_SUPABASE_ANON_KEY
          │  (o expression engine do Actions resolve ${{ secrets.NOME }})
          ▼
-env do job (android-build.yml)  /  env do passo "Build de produção" (ci.yml)
+env do job (android-build.yml)  /  gate de qualidade local (npm run portoes)
          ▼
 vite build  →  substitui import.meta.env.VITE_*  (VITE_ADMIN_EMAIL idem)
          ▼

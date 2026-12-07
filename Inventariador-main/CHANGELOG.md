@@ -1831,7 +1831,7 @@ botão intruso feito à mão antes do PR.
 
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
-- `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto
+- Removidos os workflows `ci.yml` e `release-asset.yml`: o gate de qualidade agora é local (`npm run portoes`) e o APK continua sob demanda em `.github/workflows/android-build.yml`; o `ci.yml` (lint · tipos · testes · build automático em cada commit) e o `release-asset.yml` (baixar o artefacto automático) saíram porque ninguém usava o build automático e ninguém baixava o artefacto fora de `/apk` / tag / `workflow_dispatch` — deixaram de existir em vez de se manterem como fluxo muéto.
   `gbr-kardek-apk` de um run indicado e anexa o `.apk` e o `.sha256` à release
   do tag, com `--clobber`. Não reconstrói nada — o ficheiro é o mesmo do run
   (mesmo SHA-256 e mesmo certificado).
