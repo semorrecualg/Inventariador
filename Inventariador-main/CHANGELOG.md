@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — vista de Endereço desenha a colcha de retalhos real
+
+- **Saíram os cartões escuros sobre o mapa e os círculos radiais genéricos.**
+  Os rótulos eram marcadores HTML com fundo `rgba(15,23,42,0.88)` (nome, área,
+  itens e valor) por cima de cada retalho, e o modo Endereço ainda ligava o
+  heatmap radial; ambos desapareceram. A leitura passou a ser a malha e a dica
+  do perímetro.
+- **`utils/colchaDeEnderecos.ts`** fecha a regra espacial fora do React: por
+  endereço, ≥ 4 pontos → `turf.concave` (aresta máxima 50 m) com `turf.convex`
+  de recurso; 3 pontos → `convex`; 1–2 pontos → `turf.buffer` de 15 m; no fim,
+  folga de 3 m. A malha é `turf.squareGrid` de 5 m, cada célula recortada com
+  `turf.intersect` e contada com `turf.pointsWithinPolygon` — o calor mede
+  QUANTIDADE de ativos, nunca valores em R$. Endereços grandes alargam a célula
+  (tecto de 1 200 células por endereço e 12 000 retalhos no total) em vez de
+  travar o ecrã.
+- **`components/AssetMap.tsx`** passa a desenhar exatamente três camadas
+  GeoJSON na vista de Endereço: `layer-colcha-retalhos` (fill a 0,75, borda
+  branca fina, verde → amarelo → laranja → vermelho por ativos; zero ativos
+  quase transparente), `layer-perimetro-enderecos` (linha sólida de 2 px) e
+  `layer-ativos-pontos` (círculo de 3 px). Passar o rato sobre o perímetro
+  mostra só o nome do endereço e o total de ativos inventariados; o painel de
+  informação passou a listar área e ativos, sem R$.
+- Provas: `colchaDeEnderecos` (10 — côncavo com todos os pontos dentro,
+  convexo com 3, área mínima com 1–2 e com colineares, recorte e contagem por
+  célula, células vazias, tecto do endereço grande, um contorno por endereço e
+  lista vazia) e `colchaNoMapa` (4 — sem cartões por baixo do mapa, painel com
+  laudo, as três camadas e ausência de rótulos escuros/heatmap na vista).
+
 ### Adicionado — mapa de calor do levantamento (colcha de retalhos)
 
 - **O levantamento de campo passa a ser lido como área, não como pontos.**

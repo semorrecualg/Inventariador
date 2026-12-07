@@ -27,6 +27,7 @@ vi.mock('maplibre-gl', () => {
     setLayoutProperty = vi.fn();
     setPaintProperty = vi.fn();
     fitBounds = vi.fn();
+    setFilter = vi.fn();
     constructor() {
       estado.mapas += 1;
     }

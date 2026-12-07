@@ -32,6 +32,7 @@ import {
   type RetalhoDoMapa
 } from '../utils/colchaRetalhos';
 import { CALOR_DO_MAPA } from '../utils/calorDoMapa';
+import { CELULA_PADRAO_KM, colchaDeEnderecos } from '../utils/colchaDeEnderecos';
 import { ORIGEM_SEM_REGISTO, origemDaConferencia } from '../utils/origemConferencia';
 
 interface AssetMapProps {
@@ -284,6 +285,29 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         setMapReady(true);
         logger.info('>>> [MAP] Asset Map LibLibre Inicializado (Offline Sovereignty).');
         renderMapData();
+
+        // Dica do perímetro: só o nome do endereço e o total inventariado.
+        // Sem popups fixos, sem caixas escuras sobre o desenho.
+        if (typeof map.queryRenderedFeatures === 'function') {
+          map.on('mousemove', evento => {
+            if (!map.getLayer('layer-perimetro-enderecos')) return;
+            const encontrados = map.queryRenderedFeatures(evento.point, {
+              layers: ['layer-perimetro-enderecos']
+            });
+            const atributos = encontrados[0]?.properties as Record<string, unknown> | undefined;
+            if (!atributos?.local) {
+              setDicaDoEndereco(null);
+              return;
+            }
+            setDicaDoEndereco({
+              x: evento.point.x,
+              y: evento.point.y,
+              local: String(atributos.local),
+              inventariados: Number(atributos.inventariados) || 0
+            });
+          });
+          map.on('mouseout', () => setDicaDoEndereco(null));
+        }
       });
     } catch (err) {
       logger.error('>>> [MAP] Falha ao inicializar Asset Map:', err);
@@ -557,43 +581,33 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   /** Totais da colcha visível — o valor do cartão «Todos os endereços». */
   const resumoDaColchaVisivel = useMemo(() => resumoDaColcha(retalhos), [retalhos]);
 
-  /** Centro de cada retalho (rótulo no mapa), a partir do polígono desenhado. */
-  const centroDosRetalhos = useMemo(() => {
-    const centros = new Map<string, { lat: number; lng: number }>();
-    geojsonPerimetro.features.forEach(feature => {
-      const local = String((feature.properties as Record<string, unknown> | null)?.location ?? '');
-      if (!local) return;
-      try {
-        const centro = turf.centroid(feature as unknown as Parameters<typeof turf.centroid>[0]);
-        const [lng, lat] = centro.geometry.coordinates;
-        if (Number.isFinite(lat) && Number.isFinite(lng)) centros.set(local, { lat, lng });
-      } catch {
-        /* geometria inválida: o retalho fica sem rótulo, o desenho continua */
-      }
-    });
-    return centros;
-  }, [geojsonPerimetro]);
-
-  /** Perímetros com cor e destaque — a fonte que o MapLibre desenha. */
-  const perimetroComCores = useMemo(
-    () => ({
-      type: 'FeatureCollection' as const,
-      features: geojsonPerimetro.features.map(feature => {
-        const atributos = (feature.properties ?? {}) as Record<string, unknown>;
-        const local = String(atributos.location ?? '');
-        return {
-          ...feature,
-          properties: {
-            ...atributos,
-            cor: coresDosLocais.get(local) ?? PALETA_DA_COLCHA[0],
-            selecionado: selectedLocation !== 'ALL' && local === selectedLocation ? 1 : 0,
-            estimado: (Number(atributos.count) || 0) < 3 ? 1 : 0
-          }
-        };
-      })
-    }),
-    [geojsonPerimetro, coresDosLocais, selectedLocation]
+  /**
+   * COLCHA DESENHADA NO MAPA — perímetro real + retalhos por endereço.
+   *
+   * Sai dos mesmos pontos do perímetro (`resumoPorEndereco`), mas com a regra
+   * da vista: côncavo/convexo/área mínima por endereço e uma malha de 5 m
+   * recortada pelo polígono, com o calor medido em QUANTIDADE de ativos —
+   * nada de valores financeiros nem de círculos radiais genéricos.
+   */
+  const colchaDesenhada = useMemo(
+    () =>
+      colchaDeEnderecos(
+        Array.from(resumoPorEndereco.entries())
+          .filter(([local]) => selectedLocation === 'ALL' || local === selectedLocation)
+          .map(([local, dados]) => ({
+            local,
+            pontos: dados.pontos,
+            inventariados: dados.inventariados
+          })),
+        { celulaKm: CELULA_PADRAO_KM }
+      ),
+    [resumoPorEndereco, selectedLocation]
   );
+
+  /** Dica simples do perímetro: nome do endereço e total inventariado. */
+  const [dicaDoEndereco, setDicaDoEndereco] = useState<
+    { x: number; y: number; local: string; inventariados: number } | null
+  >(null);
 
   const geojsonGrid = useMemo(() => {
     if (heatmapMode !== 'GRID') return { type: 'FeatureCollection', features: [] };
@@ -623,84 +637,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     if (mapReady) {
       renderMapDataRef.current();
     }
-  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid, perimetroComCores]);
-
-  // ── RÓTULOS DOS RETALHOS ────────────────────────────────────────────────
-  // O estilo do mapa não tem `glyphs`, por isso nada de camadas de símbolo: os
-  // rótulos são marcadores HTML (funcionam offline, sem fonte externa e sem
-  // depender do canvas). Cada um mostra o nome e os três números do retalho.
-  const rotulosRef = useRef<Map<string, maplibregl.Marker>>(new Map());
-  useEffect(
-    () => () => {
-      rotulosRef.current.forEach(marcador => marcador.remove());
-      rotulosRef.current.clear();
-    },
-    []
-  );
-
-  useEffect(() => {
-    const map = mapInstance.current;
-    const Marcador = (maplibregl as unknown as {
-      Marker?: new (opcoes: { element: HTMLElement }) => maplibregl.Marker;
-    }).Marker;
-
-    const removerTodos = () => {
-      rotulosRef.current.forEach(marcador => marcador.remove());
-      rotulosRef.current.clear();
-    };
-
-    if (!map || !mapReady || heatmapMode !== 'ADDRESS' || !Marcador) {
-      removerTodos();
-      return;
-    }
-
-    // Com muitos endereços os rótulos cobriam o mapa: mostra-se só o escolhido.
-    const mostrarTodos = retalhos.length <= 40;
-    const vistos = new Set<string>();
-
-    retalhos.forEach(retalho => {
-      const centro = centroDosRetalhos.get(retalho.local);
-      if (!centro) return;
-      if (!mostrarTodos && retalho.local !== selectedLocation) return;
-      vistos.add(retalho.local);
-
-      const cor = coresDosLocais.get(retalho.local) ?? PALETA_DA_COLCHA[0];
-      let marcador = rotulosRef.current.get(retalho.local);
-      if (!marcador) {
-        const elemento = document.createElement('div');
-        elemento.style.cssText =
-          'pointer-events:none;user-select:none;background:rgba(15,23,42,0.88);' +
-          `border:1px solid ${cor};border-radius:10px;padding:5px 8px;color:#F8FAFC;` +
-          'font:800 10px/1.25 system-ui,-apple-system,sans-serif;max-width:180px;' +
-          'box-shadow:0 6px 18px rgba(0,0,0,0.35);';
-        marcador = new Marcador({ element: elemento })
-          .setLngLat([centro.lng, centro.lat])
-          .addTo(map);
-        rotulosRef.current.set(retalho.local, marcador);
-      }
-
-      const elemento = marcador.getElement();
-      elemento.style.borderColor = cor;
-      // Conteúdo montado por nós com `textContent`: nada de HTML de dados.
-      elemento.textContent = '';
-      const nome = document.createElement('div');
-      nome.textContent = retalho.local;
-      nome.style.cssText =
-        'max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
-        'text-transform:uppercase;letter-spacing:0.06em;';
-      const numeros = document.createElement('div');
-      numeros.textContent = `${areaDoRetalho(retalho)} · ${rotuloDoRetalho(retalho)}`;
-      numeros.style.cssText = `margin-top:2px;font-weight:700;color:${cor};`;
-      elemento.append(nome, numeros);
-      marcador.setLngLat([centro.lng, centro.lat]);
-    });
-
-    rotulosRef.current.forEach((marcador, local) => {
-      if (vistos.has(local)) return;
-      marcador.remove();
-      rotulosRef.current.delete(local);
-    });
-  }, [mapReady, heatmapMode, retalhos, centroDosRetalhos, coresDosLocais, selectedLocation]);
+  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid, colchaDesenhada]);
 
   // Enquadrar o perímetro do endereço escolhido (ou todos, em «TODOS»).
   const enquadramentoRef = useRef('');
@@ -764,12 +701,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         map.addSource('grid-source', { type: 'geojson', data: geojsonGrid as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
       }
 
-      // Perímetro do endereço: polígono por local (nuvem convexa + folga).
-      // A fonte leva já a cor de cada retalho e o destaque do escolhido.
-      if (map.getSource('perimeter-source')) {
-        (map.getSource('perimeter-source') as maplibregl.GeoJSONSource).setData(perimetroComCores as unknown as maplibregl.GeoJSONSourceSpecification['data']);
+      // COLCHA: retalhos (malha recortada) e contornos reais por endereço.
+      // As três camadas da vista de Endereço leem destas fontes.
+      if (map.getSource('colcha-retalhos-source')) {
+        (map.getSource('colcha-retalhos-source') as maplibregl.GeoJSONSource).setData(
+          colchaDesenhada.retalhos as unknown as maplibregl.GeoJSONSourceSpecification['data']
+        );
       } else {
-        map.addSource('perimeter-source', { type: 'geojson', data: perimetroComCores as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
+        map.addSource('colcha-retalhos-source', {
+          type: 'geojson',
+          data: colchaDesenhada.retalhos as unknown as maplibregl.GeoJSONSourceSpecification['data']
+        });
+      }
+
+      if (map.getSource('perimetro-enderecos-source')) {
+        (map.getSource('perimetro-enderecos-source') as maplibregl.GeoJSONSource).setData(
+          colchaDesenhada.perimetros as unknown as maplibregl.GeoJSONSourceSpecification['data']
+        );
+      } else {
+        map.addSource('perimetro-enderecos-source', {
+          type: 'geojson',
+          data: colchaDesenhada.perimetros as unknown as maplibregl.GeoJSONSourceSpecification['data']
+        });
       }
 
       // 2. Gerenciar Camada de Perímetros (Retalhos de Auditoria - BASE)
@@ -792,59 +745,89 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         heatmapMode !== 'ADDRESS' && geojsonArea.features.length > 0 ? 'visible' : 'none'
       );
 
-      // 2-B. Contorno e preenchimento do perímetro do endereço.
-      if (!map.getLayer('perimeter-fill')) {
+      // 2-B. AS TRÊS CAMADAS DA COLCHA (vista de Endereço).
+      //   1. layer-colcha-retalhos     — células recortadas, cor por n.º de ativos;
+      //   2. layer-perimetro-enderecos — contorno sólido de 2 px por endereço;
+      //   3. layer-ativos-pontos       — ponto discreto de cada ativo inventariado.
+      // Não há rótulos fixos nem círculos radiais: a leitura faz-se pela malha e
+      // pela dica do perímetro.
+      if (!map.getLayer('layer-colcha-retalhos')) {
         map.addLayer({
-          id: 'perimeter-fill',
+          id: 'layer-colcha-retalhos',
           type: 'fill',
-          source: 'perimeter-source',
+          source: 'colcha-retalhos-source',
           paint: {
-            'fill-color': '#22d3ee',
-            'fill-opacity': 0.1
+            'fill-color': [
+              'case',
+              ['==', ['get', 'ativos'], 0],
+              '#E2E8F0',
+              [
+                'interpolate',
+                ['linear'],
+                ['get', 'ativos'],
+                1,
+                '#DCFCE7',
+                2,
+                '#FDE047',
+                4,
+                '#FB923C',
+                8,
+                '#B91C1C'
+              ]
+            ] as unknown as maplibregl.ExpressionSpecification,
+            // Zero ativos: retalho neutro quase invisível; 1+ ativos: calor.
+            'fill-opacity': [
+              'case',
+              ['==', ['get', 'ativos'], 0],
+              0.08,
+              0.75
+            ] as unknown as maplibregl.ExpressionSpecification,
+            'fill-outline-color': 'rgba(255, 255, 255, 0.9)'
           }
         });
       }
-      if (!map.getLayer('perimeter-line')) {
-        map.addLayer({
-          id: 'perimeter-line',
-          type: 'line',
-          source: 'perimeter-source',
-          paint: {
-            'line-color': '#22d3ee',
-            'line-width': 2,
-            'line-dasharray': [2, 1.5]
-          }
-        });
-      }
-      // COLCHA: cada retalho com a sua cor; o escolhido sobe de opacidade e de
-      // espessura, os estimados (< 3 leituras) ficam mais finos. Estas
-      // propriedades são reaplicadas em cada render, porque o layer é criado
-      // uma só vez e a cor vem do feature — não é o ciano fixo de antes.
-      const corDoRetalho = ['get', 'cor'] as unknown as maplibregl.ExpressionSpecification;
-      map.setPaintProperty('perimeter-fill', 'fill-color', corDoRetalho);
-      map.setPaintProperty(
-        'perimeter-fill',
-        'fill-opacity',
-        ['case', ['==', ['get', 'selecionado'], 1], 0.28, 0.16] as unknown as maplibregl.ExpressionSpecification
-      );
-      map.setPaintProperty('perimeter-line', 'line-color', corDoRetalho);
-      map.setPaintProperty(
-        'perimeter-line',
-        'line-width',
-        [
-          'case',
-          ['==', ['get', 'selecionado'], 1],
-          3,
-          ['==', ['get', 'estimado'], 1],
-          1.5,
-          2
-        ] as unknown as maplibregl.ExpressionSpecification
-      );
 
-      const perimetroVisivel =
-        heatmapMode === 'ADDRESS' && geojsonPerimetro.features.length > 0 ? 'visible' : 'none';
-      map.setLayoutProperty('perimeter-fill', 'visibility', perimetroVisivel);
-      map.setLayoutProperty('perimeter-line', 'visibility', perimetroVisivel);
+      if (!map.getLayer('layer-perimetro-enderecos')) {
+        map.addLayer({
+          id: 'layer-perimetro-enderecos',
+          type: 'line',
+          source: 'perimetro-enderecos-source',
+          paint: {
+            'line-color': '#0F172A',
+            'line-width': 2,
+            'line-opacity': 0.9
+          }
+        });
+      }
+
+      if (!map.getLayer('layer-ativos-pontos')) {
+        map.addLayer({
+          id: 'layer-ativos-pontos',
+          type: 'circle',
+          source: 'assets-source',
+          paint: {
+            'circle-radius': 3,
+            'circle-color': '#0F172A',
+            'circle-stroke-color': '#FFFFFF',
+            'circle-stroke-width': 1
+          }
+        });
+      }
+
+      const colchaVisivel =
+        heatmapMode === 'ADDRESS' && colchaDesenhada.perimetros.features.length > 0
+          ? 'visible'
+          : 'none';
+      map.setLayoutProperty('layer-colcha-retalhos', 'visibility', colchaVisivel);
+      map.setLayoutProperty('layer-perimetro-enderecos', 'visibility', colchaVisivel);
+      map.setLayoutProperty('layer-ativos-pontos', 'visibility', colchaVisivel);
+
+      const filtroDosPontos = [
+        'all',
+        selectedOrigin !== 'ALL' ? ['==', ['get', 'origin'], selectedOrigin] : true,
+        selectedLocation !== 'ALL' ? ['==', ['get', 'location'], selectedLocation] : true
+      ] as unknown as maplibregl.FilterSpecification;
+      map.setFilter('layer-ativos-pontos', filtroDosPontos);
 
       // 3. Gerenciar Camadas de Calor / Grade (SOBREPOSIÇÃO)
       const overlayLayers = ['heatmap-layer', 'grid-layer'];
@@ -852,11 +835,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         if (map.getLayer(lyr)) map.setLayoutProperty(lyr, 'visibility', 'none');
       });
 
-      if (heatmapMode === 'DENSITY' || heatmapMode === 'VALUE' || heatmapMode === 'ADDRESS') {
-        // O perímetro do endereço é a pegada do local: não se recorta por piso.
+      // A vista de Endereço NÃO desenha o heatmap radial: o calor é a malha de
+      // retalhos acima (contagem por célula), não uma mancha genérica.
+      if (heatmapMode === 'DENSITY' || heatmapMode === 'VALUE') {
         const gpuFilter = [
           'all',
-          ...(heatmapMode === 'ADDRESS' ? [] : [['==', ['get', 'id_andar'], selectedFloor]]),
+          ['==', ['get', 'id_andar'], selectedFloor],
           selectedOrigin !== 'ALL' ? ['==', ['get', 'origin'], selectedOrigin] : true,
           selectedLocation !== 'ALL' ? ['==', ['get', 'location'], selectedLocation] : true
         ] as unknown as maplibregl.FilterSpecification;
@@ -1468,6 +1452,23 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             </p>
           </div>
         ) : null}
+
+        {/* Dica do perímetro: uma linha simples, sem caixa escura fixa. */}
+        {dicaDoEndereco && heatmapMode === 'ADDRESS' && (
+          <div
+            data-testid="dica-do-endereco"
+            className="pointer-events-none absolute z-[1002] rounded-lg border border-border bg-surface px-2.5 py-1.5 text-ink shadow-lg"
+            style={{ left: dicaDoEndereco.x + 12, top: dicaDoEndereco.y + 12 }}
+          >
+            <p className="max-w-[220px] truncate text-[10px] font-black uppercase tracking-wide">
+              {dicaDoEndereco.local}
+            </p>
+            <p className="text-[9px] font-bold text-ink-muted">
+              {dicaDoEndereco.inventariados}{' '}
+              {dicaDoEndereco.inventariados === 1 ? 'ativo inventariado' : 'ativos inventariados'}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Seletor de Andar Flutuante (Vertical) */}
@@ -1934,7 +1935,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                         </span>
                       </span>
                       <span className="shrink-0 text-[9px] font-bold text-white/50">
-                        {areaDoRetalho(retalho)} · {rotuloDoRetalho(retalho)}
+                        {areaDoRetalho(retalho)} · {retalho.inventariados}{' '}
+                        {retalho.inventariados === 1 ? 'ativo' : 'ativos'}
                       </span>
                     </div>
                   ))}
@@ -1949,7 +1951,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               <div className="flex items-center justify-between pt-4 border-t border-slate-800">
                 <p className="text-xs text-ink-muted leading-tight opacity-70 max-w-[70%]">
                   {heatmapMode === 'ADDRESS'
-                    ? 'Perímetro do endereço: nuvem convexa dos pontos lidos no campo, com folga de 10 m (círculo quando há menos de 3 leituras). O calor mostra a densidade dos ativos inventariados dentro dele.'
+                    ? 'Cada endereço é a pegada GPS dos seus ativos (côncavo, convexo ou área mínima com 1–2 leituras). A malha de 5 m é recortada por esse contorno e colorida pela quantidade de ativos: verde → amarelo → laranja → vermelho.'
                     : heatmapMode === 'VALUE' 
                     ? 'Calor representa o valor acumulado. Áreas vermelhas indicam concentração de capital.'
                     : heatmapMode === 'AREA'
