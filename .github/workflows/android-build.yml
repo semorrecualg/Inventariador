@@ -7,7 +7,9 @@ name: Build Android APK (versão lida do package.json)
 #      (branch/commit escolhidos no próprio diálogo); ou
 #   2. release: push de tag `v*` (git tag v2.7.4 && git push origin v2.7.4).
 # O CI de qualidade (lint · tipos · testes · build) continua automático no
-# ci.yml — o que ficou sob demanda é só o artefato Android.
+# Os workflows de CI automático (ci.yml) e de anexo de artefacto (release-asset.yml)
+# foram removidos: o gate de qualidade agora é local (npm run portoes) e o único
+# workflow que permanece é este, android-build.yml, sob demanda.
 #   3. pedido por comentário: `/apk` num pull request (só quem tem escrita no
 #      repositório; o build sai do HEAD do PR, nunca de um fork).
 #   4. pedido por etiqueta: `apk` num pull request (mesmas regras do /apk;

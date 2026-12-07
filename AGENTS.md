@@ -67,6 +67,12 @@ Executar dentro de `Inventariador-main/` (Node do `.nvmrc`, ≥ 22):
 | `npm run build` | `dist/` gerado |
 | `npm run verify:governanca -- --offline --ci` | 0 falhas — estrutura do repo e versão do `package.json` com entrada no `CHANGELOG.md` |
 
+  > **Nota sobre build:** `npm run build` é gate manual antes do PR — não é executado
+  > automaticamente no commit (`.husky/pre-commit`) nem no push (`.husky/pre-push`).
+  > O gate automático de código é o pre-commit (lint + tsc + check:docs) e o de push
+  > (verify:assets-removida + verify:governanca --offline --ci); o gate completo,
+  > usado antes de abrir o PR, é `npm run portoes`.
+
 - Só correr os portões que o pedido justifica; em alterações de código, no mínimo
   `lint` + `tsc`.
 - O `verify:governanca --ci` é o modo de gate de PR (estrutura + versão ↔ CHANGELOG,
@@ -74,13 +80,21 @@ Executar dentro de `Inventariador-main/` (Node do `.nvmrc`, ≥ 22):
   "branch atrás de `main`" como aviso. Sem `--ci`, o mesmo comando também verifica
   `VITE_SUPABASE_*` e exige a branch em dia — é o modo para a máquina local. Não existe
      mais um workflow de CI automático (agora removido) a correr esse passo em cada push: o
-  gate de qualidade agora é `npm run portoes` e o único workflow de GitHub que
-  permanece é `android-build.yml`, sob demanda.
+  gate de qualidade agora é `npm run portoes` rodado localmente (antes do PR); o único
+  workflow de GitHub que permanece é `android-build.yml`, sob demanda. O hook de
+  pre-push (.husky/pre-push) foi reduzido a dois passos — `verify:assets-removida`
+  + `verify:governanca -- --offline --ci` — porque lint + tsc + check:docs já rodam
+  no pre-commit (.husky/pre-commit); o gate completo continua sendo `npm run portoes`.
 - Corrigir a causa de uma falha. É proibido mascarar com `eslint-disable`,
   `@ts-ignore`, asserções enfraquecidas ou saltar testes para "ficar verde".
-- Os hooks Husky (`.husky/pre-commit` = lint + tsc + check:docs, `pre-push` = build) podem não
-  estar instalados neste ambiente; mesmo assim os portões são obrigatórios — o CI
-  reproduz exatamente os mesmos comandos.
+- Os hooks Husky podem não estar instalados neste ambiente; mesmo assim os portões são
+  obrigatórios — o CI reproduz exatamente os mesmos comandos. Hoje:
+  - `.husky/pre-commit` = lint + tsc + check:docs (mais o shield SRE: proíbe
+    eslint-disable/@ts-ignore/eslint-disable, SQL bruto no diff e
+    window.location.reload()).
+  - `.husky/pre-push` = verify:assets-removida + verify:governanca --offline --ci
+    (o subconjunto intencional — ver o cabeçalho do ficheiro). O build NÃO é gate
+    automático; veja § 4 nota sobre build.
 
 ## 5. Segredos
 
@@ -94,9 +108,51 @@ Executar dentro de `Inventariador-main/` (Node do `.nvmrc`, ≥ 22):
 
 ```
 Inventariador/                 ← raiz do repositório git (este AGENTS.md)
-├── .nvmrc · .github/workflows/{ci,android-build}.yml
+├── .nvmrc · .github/workflows/android-build.yml
 └── Inventariador-main/        ← raiz do APP (package.json, vite, src, docs)
 ```
 
 O app é **subdiretório** do repositório: é isso que os dois workflows assumem.
 Não mover para a raiz; não criar `package.json` na raiz.
+
+### Husky — gate de commit e de push (fonte de verdade: `Inventariador-main/.husky/`)
+
+- **Fonte de verdade dos comandos:** `Inventariador-main/.husky/` (o app commita `pre-commit`,
+  `pre-push` e `husky.sh` lá). O `postinstall` (scripts/postinstall.cjs) espelha esses comandos
+  para `.husky/_/` (gitignorado), mas o que o hook **executa** são os irmãos commitados em
+  `.husky/` (raiz): `.husky/pre-commit` (gate de commit) e `.husky/pre-push` (gate de push).
+- **Wiring:** `core.hooksPath=.husky/_` (raiz, definido por husky install). Os stubs de hook
+  (`.husky/_/pre-commit`, `.husky/_/pre-push`) são gitignados (`_/.gitignore: *`) e criados
+  por `husky install`; cada stub sources `_/h` (também gitignore), que executa o respetivo
+  irmão em `.husky/` (raiz). Os ficheiros em `_/` (stubs, `_/h`, `_/husky.sh`) são gitignrados
+  e geridos por `npm install` (prepare → husky install + postinstall).
+- **Commit gate** (`.husky/pre-commit`, raiz, commitado): cd Inventariador-main + SRE (grep em
+  código: eslint-disable / @ts-ignore / SQL bruto / reload, **só em ficheiros de código** para
+  não bloquear o próprio ficheiro de hook no bootstrap) + `npm run lint -- --max-warnings=0` +
+  `npx tsc --noEmit` + `npm run check:docs` — espelho da fonte de verdade
+  `Inventariador-main/.husky/pre-commit`.
+- **Push gate** (`.husky/pre-push`, raiz, commitado): cd Inventariador-main + `npm run
+  verify:assets-removida` + `npm run verify:governanca -- --offline --ci` (subconjunto
+  intencional; ver o cabeçalho do ficheiro) — espelho da fonte de verdade
+  `Inventariador-main/.husky/pre-push` (agora trimmed).
+
+### Husky — gate de commit e de push (fonte de verdade: `Inventariador-main/.husky/`)
+
+- **Fonte de verdade dos comandos:** `Inventariador-main/.husky/` (o app commita `pre-commit`,
+  `pre-push` e `husky.sh` lá). O `postinstall` (scripts/postinstall.cjs) espelha esses comandos
+  para `.husky/_/` (gitignorado), mas o que o hook **executa** são os irmãos commitados em
+  `.husky/` (raiz): `.husky/pre-commit` (gate de commit) e `.husky/pre-push` (gate de push).
+- **Wiring:** `core.hooksPath=.husky/_` (raiz, definido por husky install). Os stubs de hook
+  (`.husky/_/pre-commit`, `.husky/_/pre-push`) são gitignados (`_/.gitignore: *`) e criados
+  por `husky install`; cada stub sources `_/h` (também gitignore), que executa o respetivo
+  irmão em `.husky/` (raiz). Os ficheiros em `_/` (stubs, `_/h`, `_/husky.sh`) são gitignrados
+  e geridos por `npm install` (prepare → husky install + postinstall).
+- **Commit gate** (`.husky/pre-commit`, raiz, commitado): cd Inventariador-main + SRE (grep em
+  código: eslint-disable / @ts-ignore / SQL bruto / reload, **só em ficheiros de código** para
+  não bloquear o próprio ficheiro de hook no bootstrap) + `npm run lint -- --max-warnings=0` +
+  `npx tsc --noEmit` + `npm run check:docs` — espelho da fonte de verdade
+  `Inventariador-main/.husky/pre-commit`.
+- **Push gate** (`.husky/pre-push`, raiz, commitado): cd Inventariador-main + `npm run
+  verify:assets-removida` + `npm run verify:governanca -- --offline --ci` (subconjunto
+  intencional; ver o cabeçalho do ficheiro) — espelho da fonte de verdade
+  `Inventariador-main/.husky/pre-push` (agora trimmed).

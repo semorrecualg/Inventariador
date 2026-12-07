@@ -1,3 +1,4 @@
 #!/usr/bin/env sh
 . "$(dirname "$0")/_/husky.sh"
-npm run portoes
+cd Inventariador-main || exit 1
+npm run verify:assets-removida && npm run verify:governanca -- --offline --ci
