@@ -1,0 +1,1 @@
+push-gate-trim-test — confirmado: gate de pre-push agora roda apenas verify:assets-removida e verify:governanca
