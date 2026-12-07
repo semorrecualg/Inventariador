@@ -11,7 +11,7 @@
     "build": "vite build",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
-    "prepare": "husky",
+    "prepare": "cd .. && node Inventariador-main/node_modules/.bin/husky install && cd Inventariador-main",
     "postinstall": "node scripts/postinstall.cjs",
     "test": "vitest run",
     "prova:carga": "vitest run src/__tests__/provaCargaPlanilha.test.ts",
