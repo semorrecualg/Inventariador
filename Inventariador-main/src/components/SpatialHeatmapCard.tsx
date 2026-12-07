@@ -389,7 +389,8 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
           </p>
           <p className="text-[9px] font-bold text-ink-muted max-w-md leading-relaxed">
             A colcha nasce dos ativos conferidos que têm ponto utilizável e o carimbo de leitura
-            (`_dataLeitura`). Confira um ativo com o GPS ligado para o desenho aparecer.
+            (`_dataLeitura` ou, na falta dela, `_gps_at`). Confira um ativo com o GPS ligado
+            para o desenho aparecer.
           </p>
         </div>
       )}

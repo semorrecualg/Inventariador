@@ -46,8 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `utils/leiturasDoDia.ts` converte os ativos do painel em leituras de campo:
   só entra o ativo CONFERIDO (`isConferido`), com ponto utilizável
   (`mapPointOf` — coordenada válida, sem `_gps_source = 'synthetic'`, sem
-  precisão acima do limite de descarte) e com carimbo `_dataLeitura`; o valor
-  pintado é o `vlraquisic` do ativo e a precisão é o `_gps_accuracy`. O dia é o
+  precisão acima do limite de descarte) e com carimbo `_dataLeitura` — ou
+  `_gps_at` em recurso, porque o GPS chega depois da conferência e nesse
+  caminho só a posição é carimbada; o valor pintado é o `vlraquisic` do ativo
+  e a precisão é o `_gps_accuracy`. O dia é o
   local de hoje e, quando hoje ainda não há leituras, o dia mais recente que
   tem — nunca se misturam dois dias na mesma interpolação, e o título diz qual
   é o dia e se é hoje.
@@ -60,10 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   «Demonstração», avisa que o desenho é fictício e mantém os botões de
   simulação. Com leituras reais os botões de simulação desaparecem, e sem
   leituras nenhumas o cartão mostra um vazio explicado em vez do «L» de teste.
-- Provas: `leiturasDoDia` (7 — dia local, filtragem por conferência, ponto e
-  carimbo, escolha do dia mais recente, sem misturar dias, grafias legadas e
-  lista vazia) e `spatialHeatmapCard` (7 — as anteriores mais o selo de
-  demonstração e o vazio real).
+- Provas: `leiturasDoDia` (9 — dia local, filtragem por conferência, ponto e
+  carimbo, `_gps_at` como carimbo de recurso e `_dataLeitura` a mandar sobre
+  ele, escolha do dia mais recente, sem misturar dias, grafias legadas e lista
+  vazia) e `spatialHeatmapCard` (7 — as anteriores mais o selo de demonstração
+  e o vazio real).
 
 ### Adicionado — a guarda do «só leitura» do diagnóstico de origem
 

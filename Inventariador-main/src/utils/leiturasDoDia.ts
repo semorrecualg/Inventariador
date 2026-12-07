@@ -8,7 +8,10 @@
  *   1. está CONFERIDO (`isConferido`: flag local ou coluna de auditoria);
  *   2. tem PONTO utilizável (`mapPointOf`: coordenada válida, sem
  *      `_gps_source = 'synthetic'`, sem precisão acima do limite de descarte);
- *   3. tem carimbo de leitura (`_dataLeitura`).
+ *   3. tem carimbo de leitura (`_dataLeitura`; na falta dele, `_gps_at`).
+ *      O GPS pode chegar DEPOIS da conferência (`enrichAssetWithGps` faz o patch
+ *      da posição) e nesse caminho só `_gps_at` é carimbado: exigir
+ *      `_dataLeitura` fazia o ativo desaparecer da colcha do dia.
  *
  * A regra vive aqui, fora do React, porque é fácil de escrever mal e difícil de
  * ver no ecrã: um `_conferido` lido à mão deixava de fora as escritas legadas, e
@@ -44,7 +47,7 @@ export interface ResumoDasLeituras {
   conferidosComGps: number;
   /** Ativos conferidos e com ponto, mas de outro dia. */
   outroDia: number;
-  /** Ativos conferidos e com ponto, sem `_dataLeitura` legível. */
+  /** Ativos conferidos e com ponto, sem `_dataLeitura` nem `_gps_at` legíveis. */
   semData: number;
   /** Ativos conferidos mas com ponto recusado (synthetic, ruído, `(0,0)`). */
   semPonto: number;
@@ -61,6 +64,21 @@ export const diaLocal = (valor: unknown): string | null => {
   const mes = String(data.getMonth() + 1).padStart(2, '0');
   const dia = String(data.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
+};
+
+/**
+ * Carimbo do dia da leitura: `_dataLeitura` manda; `_gps_at` é o recurso para a
+ * leitura que só gravou a posição (o GPS chega depois da decisão de
+ * conferência), e o instante acompanha o carimbo que o dia usou.
+ */
+const carimboDoAtivo = (
+  ativo: Record<string, unknown>
+): { dia: string; instante: string } | null => {
+  for (const valor of [ativo._dataLeitura, ativo._gps_at]) {
+    const dia = diaLocal(valor);
+    if (dia) return { dia, instante: String(valor) };
+  }
+  return null;
 };
 
 const rotuloDoDia = (dia: string): string => {
@@ -130,21 +148,21 @@ export const leiturasDoDia = (
     }
     resumo.conferidosComGps += 1;
 
-    const carimbo = diaLocal(row._dataLeitura);
+    const carimbo = carimboDoAtivo(row);
     if (!carimbo) {
       resumo.semData += 1;
       continue;
     }
 
-    const lista = porDia.get(carimbo) ?? [];
+    const lista = porDia.get(carimbo.dia) ?? [];
     lista.push({
       lat: ponto.lat,
       lng: ponto.lng,
       value: valorDoAtivo(row),
       accuracy: precisaoDoAtivo(row),
-      timestamp: String(row._dataLeitura)
+      timestamp: carimbo.instante
     });
-    porDia.set(carimbo, lista);
+    porDia.set(carimbo.dia, lista);
   }
 
   // Dia pedido quando existe; senão o mais recente que tem leitura (chaves ISO

@@ -119,6 +119,33 @@ describe('leiturasDoDia', () => {
     expect(resumo.pontos).toHaveLength(2);
   });
 
+  it('usa o `_gps_at` como carimbo de recurso quando falta `_dataLeitura`', () => {
+    const resumo = leiturasDoDia(
+      [
+        ativo({ _dataLeitura: undefined, _gps_at: HOJE.toISOString(), latitude: -23.553 }),
+        ativo({ _dataLeitura: undefined, _gps_at: ONTEM.toISOString() })
+      ],
+      DIA_DE_HOJE
+    );
+
+    expect(resumo.semData).toBe(0);
+    expect(resumo.pontos).toHaveLength(1);
+    expect(resumo.pontos[0]).toMatchObject({ lat: -23.553, timestamp: HOJE.toISOString() });
+    expect(resumo.ehHoje).toBe(true);
+    expect(resumo.outroDia).toBe(1);
+  });
+
+  it('`_dataLeitura` manda sobre o `_gps_at` quando os dois existem', () => {
+    const resumo = leiturasDoDia(
+      [ativo({ _dataLeitura: HOJE.toISOString(), _gps_at: ONTEM.toISOString() })],
+      DIA_DE_HOJE
+    );
+
+    expect(resumo.semData).toBe(0);
+    expect(resumo.ehHoje).toBe(true);
+    expect(resumo.pontos[0].timestamp).toBe(HOJE.toISOString());
+  });
+
   it('sem ativos (ou lista nula) não inventa leitura nenhuma', () => {
     for (const entrada of [[], null, undefined]) {
       const resumo = leiturasDoDia(entrada, DIA_DE_HOJE);
