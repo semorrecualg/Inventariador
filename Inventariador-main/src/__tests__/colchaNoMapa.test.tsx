@@ -30,6 +30,7 @@ vi.mock('maplibre-gl', () => {
     setLayoutProperty = vi.fn();
     setPaintProperty = vi.fn();
     fitBounds = vi.fn();
+    setFilter = vi.fn();
     moveLayer = vi.fn();
   }
   return { default: { Map: MapaFalso } };
@@ -114,16 +115,54 @@ describe('vista de Endereço — colcha de retalhos', () => {
     expect(screen.getByText('OFICINA')).toBeTruthy();
   });
 
-  it('a fonte desenha a colcha com a cor de cada retalho (não o ciano fixo)', () => {
+  it('desenha exatamente as três camadas da colcha H3 (retalhos, perímetro, pontos)', () => {
     const fonte = readFileSync(join(process.cwd(), 'src', 'components', 'AssetMap.tsx'), 'utf8');
 
-    expect(fonte).toContain('coresDosRetalhos');
-    expect(fonte).toContain('perimetroComCores');
-    expect(fonte).toContain("'fill-color', corDoRetalho");
-    expect(fonte).toContain("'line-color', corDoRetalho");
+    expect(fonte).toContain("id: 'layer-colcha-h3'");
+    expect(fonte).toContain("id: 'layer-perimetro-enderecos'");
+    expect(fonte).toContain("id: 'layer-ativos-pontos'");
+    expect(fonte).toContain('H3HexagonLayer');
+    expect(fonte).toContain('lineWidthMinPixels: 1');
+    // A colcha vem da regra testável (H3), não de uma malha quadrada à mão.
+    expect(fonte).toContain('processarInventarioH3');
+    expect(fonte).not.toContain('colchaDeEnderecos');
     // O painel e o laudo falam a mesma língua.
     expect(fonte).toContain('Colcha de Retalhos');
     expect(fonte).toContain('COLCHA DE RETALHOS');
     expect(fonte).toContain('ÁREA DA COLCHA');
+  });
+
+  it('cada um dos cinco modos traz o «hint» do que desenha', () => {
+    renderMapa();
+
+    // Em ecrã pequeno o rótulo está escondido: o ícone sozinho não identifica
+    // o modo, por isso cada botão carrega a sua dica.
+    const dicas = ['Endereço', 'Calor', 'Grade', 'Área', 'Valor'].map((rotulo) => {
+      const botao = screen.getByRole('button', { name: new RegExp(`^${rotulo}:`) });
+      const dica = botao.getAttribute('title') ?? '';
+      expect(dica.length).toBeGreaterThan(20);
+      return dica;
+    });
+
+    expect(dicas[0]).toContain('Perímetro real');
+    expect(dicas[1]).toContain('Mancha de calor radial');
+    expect(dicas[2]).toContain('Malha fixa');
+    expect(dicas[3]).toContain('Contorno convexo');
+    expect(dicas[4]).toContain('valor de aquisição');
+
+    // A vista aberta é a de Endereço.
+    expect(
+      screen.getByRole('button', { name: /^Endereço:/ }).getAttribute('aria-pressed')
+    ).toBe('true');
+  });
+
+  it('não põe cartões escuros nem círculos radiais por cima do mapa', () => {
+    const fonte = readFileSync(join(process.cwd(), 'src', 'components', 'AssetMap.tsx'), 'utf8');
+
+    // Os rótulos eram marcadores HTML com fundo escuro sobre cada retalho.
+    expect(fonte).not.toContain('rotulosRef');
+    expect(fonte).not.toContain('background:rgba(15,23,42,0.88)');
+    // A vista de Endereço deixou de usar o heatmap radial genérico.
+    expect(fonte).toContain('heatmapMode === \'DENSITY\' || heatmapMode === \'VALUE\'');
   });
 });

@@ -12,7 +12,8 @@
  * `--json` imprime só as contagens, num objeto estável (`ativos`,
  * `idsRepetidos`, `conferidos`, `carimbados`, `candidatos`, `provaUnica` por
  * código, `ambiguos`, `semProva`, `historicoIlegivel`, `naoConferidos`,
- * `contradicoes`). É essa a superfície do teste de paridade com
+ * `contradicoes`, `ambiguosPorPar`, `candidatosComTransacao`,
+ * `alinhadasComDataLeitura`, `provaAlinhadaPorCodigo`). É essa a superfície do teste de paridade com
  * `src/utils/avaliacaoOrigemHistorico.ts`: mudar o relatório em texto não
  * quebra a prova.
  *
@@ -116,6 +117,10 @@ const balde = {
   naoConferidos: 0
 };
 const contradicoes = [];
+const ambiguosPorPar = {};
+let candidatosComTransacao = 0;
+let alinhadasComDataLeitura = 0;
+const provaAlinhadaPorCodigo = { '200': 0, '400': 0, '600': 0, '800': 0 };
 
 const idsVistos = new Set();
 let duplicados = 0;
@@ -143,21 +148,48 @@ for (const ativo of ativos) {
     continue;
   }
 
-  const codigos = codigosDoHistorico(historico(ativo));
-  if (codigos.size === 0) {
+  const codigoECraDeOrigem = codigosDoHistorico(historico(ativo));
+  if (codigoECraDeOrigem.size === 0) {
     balde.semCarimbo.semProva.push(id);
     continue;
   }
-  if (codigos.size === 1) {
-    const [codigo] = [...codigos];
+  if (codigoECraDeOrigem.size === 1) {
+    const [codigo] = [...codigoECraDeOrigem];
     (balde.semCarimbo.provaUnica[codigo] ||= []).push(id);
     const transacao = String(ativo._origemTransacao ?? '').trim();
+    if (transacao) candidatosComTransacao++;
     if (transacao && transacao !== codigo) {
       contradicoes.push({ id, prova: codigo, transacao });
     }
+    const dataLeitura = String(ativo._dataLeitura ?? '').trim();
+    if (dataLeitura && codigoECraDeOrigem.size === 1) {
+      const [codigo] = [...codigoECraDeOrigem];
+      const entradas = historico(ativo);
+      const entradasAlinhadas = entradas.filter((e) => {
+        const ts = String(e?.timestamp ?? '').trim();
+        return ts.length && Math.abs(Date.parse(dataLeitura) - Date.parse(ts)) <= 60_000;
+      });
+      const alinhadas = entradasAlinhadas.length;
+      if (alinhadas > 0) {
+        // Regra de escolha do código: entra em prova alinhada só quando a única
+        // entrada alinhada no raio tem esse código (única -> escolha sem inventar);
+        // múltiplas entradas no raio com o mesmo código -> confirmação; códigos
+        // diferentes no raio -> não decide (deixa o candidato sem carimbo).
+        const codigosNoRaio = new Set(entradasAlinhadas.map((e) => {
+          const origin = String(e?.origin ?? '').trim();
+          if (CODIGOS[origin]) return origin;
+          const via = String(e?.details ?? '').match(/via\s+([A-Z_]+)/i);
+          return via ? ECRA_PARA_CODIGO[via[1].toUpperCase()] : undefined;
+        }).filter((c) => c != null));
+        if (codigosNoRaio.size === 1) provaAlinhadaPorCodigo[codigo]++;
+        alinhadasComDataLeitura++;
+      }
+    }
     continue;
   }
-  balde.semCarimbo.ambiguo.push({ id, codigos: [...codigos].sort() });
+  const par = [...codigoECraDeOrigem].sort().join('/');
+  ambiguosPorPar[par] = (ambiguosPorPar[par] || 0) + 1;
+  balde.semCarimbo.ambiguo.push({ id, codigos: [...codigoECraDeOrigem].sort() });
 }
 
 const totalConferidos = balde.carimbados.length +
@@ -180,7 +212,11 @@ const resumo = {
   semProva: balde.semCarimbo.semProva.length,
   historicoIlegivel: balde.semCarimbo.historicoIlegivel.length,
   naoConferidos: balde.naoConferidos,
-  contradicoes: contradicoes.length
+  contradicoes: contradicoes.length,
+  candidatosComTransacao,
+  ambiguosPorPar,
+  alinhadasComDataLeitura,
+  provaAlinhadaPorCodigo
 };
 
 if (saidaJson) {

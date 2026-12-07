@@ -7,6 +7,231 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — endereço com todas as leituras fora do limite de precisão
+
+- **A colcha ficava vazia sem explicar porquê.** Quando nenhuma leitura de um
+  endereço passa o limite de 20 m, o mapa mostrava zero hexágonos, zero
+  perímetro e zero retalhos — e a única pista era um contador no rodapé. Agora
+  há um aviso explícito em ambos os ecrãs: no `AssetMap` (banner âmbar
+  «Leituras fora do limite de precisão») e no `InventoryHeatmapCard` (substitui
+  o «Sem leituras para desenhar» enquanto o motivo for a precisão).
+- **`avisoDeLeiturasForaDoLimite`** (novo, em `utils/h3InventoryProcessor.ts`)
+  devolve a mensagem só quando não há nenhuma leitura utilizável e o descarte
+  foi por precisão, com o número de leituras e a mediana do erro descartado —
+  «3 leituras ficaram fora da colcha por precisão acima de 20 m (mediana
+  ±38 m)». `QualidadeDoGps` ganhou `precisaoMedianaDescartadaM`.
+- A mensagem diz explicitamente que **nada foi apagado** e como repetir a
+  leitura (parado, sem cobertura, alguns segundos de fix antes de bipar).
+
+### Alterado — mapa de calor pronto para touch e salas de alta densidade
+
+- **`components/InventoryHeatmapCard.tsx`, micropontos discretos**: a camada
+  `asset-points-layer` deixou a borda branca (`stroked: false`) e passou a
+  `getRadius: 0.15` m, `1,5–2,5` px de raio em ecrã e preenchimento
+  `[15, 23, 42, 130]`. Numa sala de 10 m² com 146 ativos os pontos
+  sobrepõem-se numa nuvem sutil e a cor do hexágono continua a ler-se por baixo.
+- **Contraste do seletor de resolução**: o botão inativo do `BotaoSegmentado`
+  passou a `bg-slate-900/75 text-white backdrop-blur-md border-white/15`
+  (com `hover:bg-slate-900/90`) e o ativo a `bg-blue-600 text-white shadow-md`,
+  legível tanto no mapa limpo como no satélite. O cartão não tem botões
+  flutuantes sobre o mapa; o `FILTROS` vive no `AssetMap` e não foi tocado.
+- **Card do endereço tocado (touch)**: `inventory-patchwork-layer` e
+  `address-boundary-layer` ganharam `onClick`; o hexágono tocado abre um
+  mini-card no rodapé do mapa com nome/código do endereço, total de ativos do
+  endereço, ativos do retalho tocado e área dimensionada, e botão `X` para
+  fechar. Tocar numa área vazia (nenhum objeto escolhido) limpa a seleção.
+
+### Corrigido — a precisão do GPS chegava ao mapa sem a colcha a ver
+
+- **A colcha H3 recebia `lat`/`lng` e mais nada.** O pipeline documenta (e testa)
+  o descarte de leitura com `accuracy > 20 m`, mas o `AssetScanPoint` construído
+  no `AssetMap` não levava a precisão do ativo (`_gps_accuracy`): nenhuma
+  leitura era recusada e uma leitura a 45 m de erro pintava hexágonos a dezenas
+  de metros da sala onde o ativo foi bipado. `PontoDoMapa` passou a carregar
+  `accuracy` e o `AssetMap` lê-a com `precisaoDoAtivo` (nulo, `''` e `'n/d'`
+  são ausência de leitura, não um `0` de precisão perfeita).
+- **A camada de pontos desenha só o que a colcha aceitou**
+  (`filtrarPontosDoInventario(pontosDaColchaH3).validos`): antes o
+  `ScatterplotLayer` recebia a lista crua e mostrava pontos que não contavam
+  para a área.
+- **A vista enquadra-se pelo contorno H3**, e não pela nuvem convexa: o
+  `fitBounds` voltava a incluir a leitura recusada e afastava o zoom da sala
+  (a nuvem continua a ser a contingência quando não há células).
+- **O painel mostra a qualidade do GPS que desenhou a colcha.**
+  `qualidadeDoGps` (em `utils/h3InventoryProcessor.ts`) devolve a mediana da
+  precisão declarada, as leituras sem precisão (registo legado) e o descarte
+  por coordenada e por precisão; o resumo do endereço passou a mostrar
+  `GPS ±N m` e `N leituras acima de 20 m`, que é o que explica a diferença
+  entre «inventariados no endereço» e «ativos no retalho».
+
+### Alterado — mapa de calor em hexágonos H3 sobre Deck.gl
+
+- **O mapa de calor passou a ser a colcha hexagonal H3.** Cada ativo bipado
+  converte-se numa célula Uber H3 (`latLngToCell`) e o conjunto das células de
+  um mesmo endereço desenha a colcha; a fusão das bordas externas
+  (`cellsToMultiPolygon`) dá o perímetro real e a soma de `cellArea(célula,
+  'm2')` dá a área do endereço — nada de nuvem convexa nem círculo de
+  contingência.
+- **`utils/h3InventoryProcessor.ts`** fecha o pipeline fora do React: descarta
+  leitura com `accuracy > 20 m` e coordenada impossível, agrupa por endereço e
+  célula com `assetCount`, fecha corredores internos com `gridDisk(célula, 1)`
+  (só células com dois lados ocupados, `assetCount = 0`, marcadas como
+  `preenchimento`) e devolve retalhos, `FeatureCollection` de perímetros e os
+  totais. Resolução configurável: 14 (sala, ~6 m²), 13 (galpão, ~43 m²) e 12
+  (pátio, ~307 m²).
+- **`components/InventoryHeatmapCard.tsx`** monta o MapLibre com
+  `MapboxOverlay` do Deck.gl e três camadas ordenadas:
+  `inventory-patchwork-layer` (`H3HexagonLayer`, cor por quantidade de ativos,
+  costura branca e extrusão opcional `assetCount * 2`),
+  `address-boundary-layer` (`GeoJsonLayer`, contorno de 2,5 px) e
+  `asset-points-layer` (`ScatterplotLayer`, só a partir do zoom 17). O cartão
+  traz resumo no cabeçalho, seletor de retalho, alternância mapa/satélite
+  (OpenFreeMap Positron e Esri World Imagery, ambos sem token), 2D/3D, tooltip
+  que segue o cursor e legenda de calor. `fitBounds` enquadra os endereços
+  carregados.
+- **O ecrã «Mapa de calor» (`AssetMap`) usa a mesma colcha H3.** A malha
+  quadrada de 5 m desenhada à mão no MapLibre saiu: as leituras do perímetro
+  passam por `processarInventarioH3` e o `MapboxOverlay` do Deck.gl desenha
+  `layer-colcha-h3` (`H3HexagonLayer`), `layer-perimetro-enderecos`
+  (`GeoJsonLayer` com o contorno fechado por `cellsToMultiPolygon`) e
+  `layer-ativos-pontos` (`ScatterplotLayer`). A dica do mapa passou a ser a do
+  retalho (endereço, ativos na célula e área H3 do endereço) e o painel mostra
+  os retalhos e a área em m².
+- **`utils/h3Demo.ts`** gera 180 leituras determinísticas em quatro endereços
+  (Galpão Produção, Administrativo, Almoxarifado e Pátio Externo), com ~5% de
+  leituras imprecisas para o filtro ser visível.
+- **O endereço passou a viajar com a leitura**: `PontoGps.endereco` é
+  preenchido por `leiturasDoDia` com `effectiveAssetAddress`, para as leituras
+  do dia caírem na colcha do endereço certo.
+- Saíram `SpatialHeatmapCard` e o respetivo teste: a interpolação IDW em malha
+  quadrada deixou de ser a implementação montada no Dashboard. O mapa de calor
+  passou a ser lido só pela quantidade de ativos — sem valores financeiros e
+  sem popups escuros sobre o mapa (que já tinham saído na vista de Endereço).
+
+### Adicionado — dicas nos cinco modos do mapa
+
+- Os cinco botões do seletor de modos (Endereço, Calor, Grade, Área, Valor)
+  passaram a trazer `title`, `aria-label` e `aria-pressed` a dizer o que cada
+  um desenha. Em ecrã pequeno o rótulo está escondido (`hidden md:inline`) e o
+  ícone sozinho não identificava o modo; a lógica de desenho não mudou.
+
+### Alterado — vista de Endereço desenha a colcha de retalhos real
+
+- **Saíram os cartões escuros sobre o mapa e os círculos radiais genéricos.**
+  Os rótulos eram marcadores HTML com fundo `rgba(15,23,42,0.88)` (nome, área,
+  itens e valor) por cima de cada retalho, e o modo Endereço ainda ligava o
+  heatmap radial; ambos desapareceram. A leitura passou a ser a malha e a dica
+  do perímetro.
+- **O módulo `colchaDeEnderecos`** (removido pela colcha H3) fechava a regra
+  espacial fora do React: por
+  endereço, ≥ 4 pontos → `turf.concave` (aresta máxima 50 m) com `turf.convex`
+  de recurso; 3 pontos → `convex`; 1–2 pontos → `turf.buffer` de 15 m; no fim,
+  folga de 3 m. A malha é `turf.squareGrid` de 5 m, cada célula recortada com
+  `turf.intersect` e contada com `turf.pointsWithinPolygon` — o calor mede
+  QUANTIDADE de ativos, nunca valores em R$. Endereços grandes alargam a célula
+  (tecto de 1 200 células por endereço e 12 000 retalhos no total) em vez de
+  travar o ecrã.
+- **`components/AssetMap.tsx`** passa a desenhar exatamente três camadas
+  GeoJSON na vista de Endereço: `layer-colcha-retalhos` (fill a 0,75, borda
+  branca fina, verde → amarelo → laranja → vermelho por ativos; zero ativos
+  quase transparente), `layer-perimetro-enderecos` (linha sólida de 2 px) e
+  `layer-ativos-pontos` (círculo de 3 px). Passar o rato sobre o perímetro
+  mostra só o nome do endereço e o total de ativos inventariados; o painel de
+  informação passou a listar área e ativos, sem R$.
+- Provas: `colchaDeEnderecos` (10 — côncavo com todos os pontos dentro,
+  convexo com 3, área mínima com 1–2 e com colineares, recorte e contagem por
+  célula, células vazias, tecto do endereço grande, um contorno por endereço e
+  lista vazia) e `colchaNoMapa` (4 — sem cartões por baixo do mapa, painel com
+  laudo, as três camadas e ausência de rótulos escuros/heatmap na vista).
+
+### Adicionado — mapa de calor do levantamento (colcha de retalhos)
+
+- **O levantamento de campo passa a ser lido como área, não como pontos.**
+  `utils/spatialProcessor.ts` fecha o pipeline em quatro funções puras:
+  `filterGpsOutliers` recusa HDOP acima de 15 m (ajustável), leitura a mais de
+  50 m da área planejada e coordenada impossível, contando cada motivo;
+  `computeBoundaryPolygon` abraça os pontos externos com `turf.concave`
+  (`maxEdge` 50 m), cai para `turf.convex` quando o côncavo não existe e
+  devolve `null` com menos de 3 leituras — nunca inventa uma área;
+  `generatePatchworkHeatmap` cria a malha quadrada (célula de 5 m por padrão,
+  engrossada acima de 4 000 células em vez de travar o ecrã), interpola cada
+  célula por IDW (p = 2) e normaliza 0–1 na rampa azul → verde → amarelo →
+  vermelho; `clipPatchworkToBoundary` recorta cada célula pelo contorno com
+  `turf.intersect`, descartando as que só tocam a linha.
+- **Cartão do levantamento** (à data `SpatialHeatmapCard`, entretanto
+  substituído pela colcha H3) mostra as quatro camadas do levantamento no
+  MapLibre já usado pelo mapa (perímetro planejado tracejado,
+  colcha a 0,75 de opacidade, contorno real em linha sólida e pontos brutos
+  com interruptor), com estado da coleta («Coletando»/«Concluído»), pontos
+  válidos, área em ha/m², sliders de resolução e de raio do côncavo, botão
+  «Simular leitura GPS», legenda e os descartes por motivo.
+- **Talhão de teste determinístico** (`utils/spatialMock.ts`): «L» de
+  120 m × 80 m com ~59 leituras válidas em contorno e interior e 4 de ruído
+  (2 com HDOP 33–40 m, 2 a mais de 1 km) — o cartão abre com um desenho
+  irregular real e cada teste vê os mesmos números.
+- Integrado no painel de controle (aba operacional) logo abaixo dos cartões de
+  estatística; nenhuma base é lida ou escrita pelo cartão.
+- Provas: `spatialProcessor` (18 — filtro por motivo, contorno com todos os
+  pontos dentro, tecto da folga contra o convexo, colinear → `null`, malha só
+  dentro do contorno, normalização e rampa, superfície constante a 0,5, IDW
+  monótono e recorte sem área fora do contorno) e `spatialHeatmapCard` (4 —
+  montagem, contadores, simulação/reinício, interruptor e slider, e leituras
+  por props).
+
+### Alterado — a colcha de retalhos lê as leituras reais do dia
+
+- **O cartão deixou de pintar sempre o talhão de teste.** A nova ponte
+  `utils/leiturasDoDia.ts` converte os ativos do painel em leituras de campo:
+  só entra o ativo CONFERIDO (`isConferido`), com ponto utilizável
+  (`mapPointOf` — coordenada válida, sem `_gps_source = 'synthetic'`, sem
+  precisão acima do limite de descarte) e com carimbo `_dataLeitura` — ou
+  `_gps_at` em recurso, porque o GPS chega depois da conferência e nesse
+  caminho só a posição é carimbada; o valor pintado é o `vlraquisic` do ativo
+  e a precisão é o `_gps_accuracy`. O dia é o
+  local de hoje e, quando hoje ainda não há leituras, o dia mais recente que
+  tem — nunca se misturam dois dias na mesma interpolação, e o título diz qual
+  é o dia e se é hoje.
+- **`components/Dashboard.tsx`** entrega ao cartão os mesmos ativos que o
+  painel conta (memória ou Dexie, filtrados pela campanha quando o filtro está
+  ligado); o `stats` passou a usar essa mesma lista, para os dois números não
+  divergirem.
+- **Demonstração deixa de se confundir com levantamento.** O cartão só usa o
+  talhão de teste quando a prop `pontos` é omitida; nesse caso mostra o selo
+  «Demonstração», avisa que o desenho é fictício e mantém os botões de
+  simulação. Com leituras reais os botões de simulação desaparecem, e sem
+  leituras nenhumas o cartão mostra um vazio explicado em vez do «L» de teste.
+- Provas: `leiturasDoDia` (9 — dia local, filtragem por conferência, ponto e
+  carimbo, `_gps_at` como carimbo de recurso e `_dataLeitura` a mandar sobre
+  ele, escolha do dia mais recente, sem misturar dias, grafias legadas e lista
+  vazia) e `spatialHeatmapCard` (7 — as anteriores mais o selo de demonstração
+  e o vazio real).
+
+### Adicionado — a guarda do «só leitura» do diagnóstico de origem
+
+- **O diagnóstico da origem passou a ter uma cerca, não só uma promessa.**
+  `src/__tests__/origemDiagnosticoSomenteLeitura.test.ts` falha se o script
+  `scripts/avaliar-origem-historico.mjs` passar a importar outra coisa que não
+  `readFileSync`/`process`, se aparecer nele qualquer escrita em ficheiro ou
+  acesso a base/rede, se a avaliação do app importar outro módulo que não a
+  regra da conferência, ou se o cartão do Gestor de Base abrir outra porta da
+  base que não `localDb.assets.toArray()`. Falha também em execução: o script
+  corre numa pasta de trabalho vazia e, no fim, nada pode ter sido criado nela,
+  o backup tem de ficar byte a byte igual e com a mesma data de modificação, e
+  a avaliação tem de sobreviver a uma lista congelada (uma escrita num ativo
+  lançaria em vez de passar em silêncio).
+
+### Documentado — critério do backfill da origem da conferência
+
+- **O critério deixou de estar implícito no código.** O novo
+  `docs/DECISAO_BACKFILL_ORIGEM_CONFERENCIA.md` descreve,
+  a partir das quatro contagens só-leitura (`alinhadasComDataLeitura`,
+  `provaAlinhadaPorCodigo`, `ambiguosPorPar`, `candidatosComTransacao`), as
+  quatro condições cumulativas para um candidato poder receber
+  `_origemConferencia`, a tabela de cenários que decide entre «escrever a fatia
+  provada» e «não escrever nada», e os invariantes da escrita para quando ela
+  for autorizada. Nada foi escrito na base e o documento não autoriza escrita:
+  falta ler um backup real do aparelho.
+
 ### Removido — cartões de endereço por baixo do mapa
 
 - **A barra de cartões («Todos os endereços» + um cartão por localidade) saiu.**
@@ -86,9 +311,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quantos conferidos têm prova do ecrã no `_history` (por código), quantos são
   ambíguos e quantos não têm prova nenhuma; não escreve nada. Com `--json`
   imprime só as contagens (objeto estável), que é o que a paridade compara.
+  **Acréscimo — quatro contagens de decisão (só leitura):** antes de escrever o
+  backfill, o relatório no aparelho e o `--json` dão agora quatro contagens que
+  decidem em vez de afirmação:
+  - `ambiguosPorPar` — quantos «ambíguos» por par de códigos (ex.: 200/600);
+  - `candidatosComTransacao` — quantos candidatos têm `_origemTransacao`;
+  - `alinhadasComDataLeitura` — quantos têm uma entrada do `_history` com
+  timestamp a 60 s de `_dataLeitura` (o nível A que o backfill poderia escrever);
+  - `provaAlinhadaPorCodigo` — dessas entradas alinhadas, o código do ecrã
+  (200/400/600/800), contado só quando o código é único dentro do raio de 60 s:
+  é o critério que escolhe o código a gravar sem inventar. Quando o raio tem
+  códigos diferentes, o candidato não entra — fica sem carimbo.
   Provas:
-  `avaliarOrigemHistorico` (6, dados sintéticos, `--json` e paridade) e
-  `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
+  `avaliarOrigemHistorico` (6, dados sintéticos, `--json`, paridade e as quatro
+  novas contagens) e `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
 - **Diagnóstico no aparelho, sem exportar nada.** No Gestor de Base, o cartão
   «Origem do Inventariado» tem a ação «AVALIAR ORIGEM (SÓ LEITURA)»: lê a base
   local e conta os conferidos com prova do ecrã no `_history` (200/400/600/800),

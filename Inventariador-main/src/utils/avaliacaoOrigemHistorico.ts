@@ -13,7 +13,16 @@
  *  - quem já tem `_origemConferencia` não precisa de backfill;
  *  - um código só → «prova única»; dois ou mais → «ambíguo» (escolher um seria
  *    inventar); nenhum → «sem prova»;
- *  - `_history` presente mas não interpretável fica em balde próprio.
+ *    - `_history` presente mas não interpretável fica em balde próprio.
+ *  - para decidir o backfill antes de escrever, o relatório dá agora também:
+ *    `ambiguosPorPar` (quantos ambiguos por par de códigos, ex.: 200/600),
+ *    `candidatosComTransacao` (quantos têm `_origemTransacao`),
+ *    `alinhadasComDataLeitura` (quantos têm uma entrada do `_history` com
+ *    timestamp em 60 s de `_dataLeitura` — o nível A que o backfill poderia
+ *    escrever, só leitura), e
+ *    `provaAlinhadaPorCodigo` (entre as entradas alinhadas com `_dataLeitura`,
+ *    o código do ecrã daquela entrada, quando é único nesse raio — só leitura,
+ *    servirá para escolher o código do carimbo).
  *
  * Nada aqui escreve: a função recebe a lista e devolve contagens.
  */
@@ -31,7 +40,7 @@ const ECRA_PARA_CODIGO: Record<string, CodigoDeOrigem> = {
 
 const MAX_EXEMPLOS = 5;
 
-type EntradaDeHistorico = { origin?: unknown; details?: unknown };
+type EntradaDeHistorico = { origin?: unknown; details?: unknown; timestamp?: unknown };
 type AtivoDoHistorico = {
   id?: unknown;
   primarykey?: unknown;
@@ -40,6 +49,7 @@ type AtivoDoHistorico = {
   AUDITOR_STATUS_CONFERENCIA?: unknown;
   _origemConferencia?: unknown;
   _origemTransacao?: unknown;
+  _dataLeitura?: unknown;
   _history?: unknown;
 };
 
@@ -51,10 +61,14 @@ export type RelatorioOrigemHistorico = {
   candidatos: number;
   provaUnica: Record<CodigoDeOrigem, number>;
   ambiguos: number;
+  ambiguosPorPar: Record<string, number>;
   semProva: number;
   historicoIlegivel: number;
   naoConferidos: number;
   contradicoes: number;
+  candidatosComTransacao: number;
+  alinhadasComDataLeitura: number;
+  provaAlinhadaPorCodigo: Record<CodigoDeOrigem, number>;
   exemplos: {
     provaUnica: Partial<Record<CodigoDeOrigem, string[]>>;
     ambiguos: string[];
@@ -113,10 +127,14 @@ export const avaliarOrigemNoHistorico = (ativos: unknown[]): RelatorioOrigemHist
     candidatos: 0,
     provaUnica: { '200': 0, '400': 0, '600': 0, '800': 0 },
     ambiguos: 0,
+    ambiguosPorPar: {},
     semProva: 0,
     historicoIlegivel: 0,
     naoConferidos: 0,
     contradicoes: 0,
+    candidatosComTransacao: 0,
+    alinhadasComDataLeitura: 0,
+    provaAlinhadaPorCodigo: { '200': 0, '400': 0, '600': 0, '800': 0 },
     exemplos: { provaUnica: {}, ambiguos: [], semProva: [], contradicoes: [] }
   };
 
@@ -148,26 +166,56 @@ export const avaliarOrigemNoHistorico = (ativos: unknown[]): RelatorioOrigemHist
       continue;
     }
 
-    const codigos = codigosDoHistorico(entradas);
-    if (codigos.size === 0) {
+    const codigoECraDeOrigem = codigosDoHistorico(entradas);
+    if (codigoECraDeOrigem.size === 0) {
       relatorio.semProva++;
       guardarExemplo(relatorio.exemplos.semProva, id);
       continue;
     }
-    if (codigos.size > 1) {
+    if (codigoECraDeOrigem.size > 1) {
       relatorio.ambiguos++;
-      guardarExemplo(relatorio.exemplos.ambiguos, `${id}[${[...codigos].sort().join('/')}]`);
+      const par = [...codigoECraDeOrigem].sort().join('/');
+      relatorio.ambiguosPorPar[par] = (relatorio.ambiguosPorPar[par] || 0) + 1;
+      guardarExemplo(relatorio.exemplos.ambiguos, `${id}[${[...codigoECraDeOrigem].sort().join('/')}]`);
+      // não altera o percurso: os ambiguos não entram em nenhum balde de prova.
       continue;
     }
 
-    const [codigo] = [...codigos];
+    const [codigo] = [...codigoECraDeOrigem];
     relatorio.provaUnica[codigo]++;
     (relatorio.exemplos.provaUnica[codigo] ||= []).push(id);
 
     const transacao = String(ativo._origemTransacao ?? '').trim();
+    if (transacao) relatorio.candidatosComTransacao++;
     if (transacao && transacao !== codigo) {
       relatorio.contradicoes++;
       guardarExemplo(relatorio.exemplos.contradicoes, `${id}[${codigo}≠${transacao}]`);
+    }
+
+    // Na próxima iteração de backfill: o ativo é uma prova viável do nível A
+    // quando o código do ecrã coincide com uma entrada cujo timestamp ≈ _dataLeitura.
+    const dataLeitura = String(ativo._dataLeitura ?? '').trim();
+    if (dataLeitura && codigoECraDeOrigem.size === 1) {
+      const [codigo] = [...codigoECraDeOrigem];
+      const entradasAlinhadas = entradas.filter((e) => {
+        const ts = String((e as { timestamp?: unknown }).timestamp ?? '').trim();
+        return ts.length && Math.abs(Date.parse(dataLeitura) - Date.parse(ts)) <= 60_000;
+      });
+      const alinhadas = entradasAlinhadas.length;
+      if (alinhadas > 0) {
+        // Regra de escolha do código: entra em prova alinhada só quando a única
+        // entrada alinhada no raio tem esse código (única -> escolha sem inventar);
+        // múltiplas entradas no raio com o mesmo código -> confirmação; códigos
+        // diferentes no raio -> não decide (deixa o candidato sem carimbo).
+        const codigosNoRaio = new Set(entradasAlinhadas.map((e) => {
+          const origin = String((e as { origin?: unknown }).origin ?? '').trim();
+          if ((CODIGOS_DE_ORIGEM as readonly string[]).includes(origin)) return origin as CodigoDeOrigem;
+          const via = String((e as { details?: unknown }).details ?? '').match(/via\s+([A-Z_]+)/i);
+          return via ? ECRA_PARA_CODIGO[via[1].toUpperCase()] : undefined;
+        }).filter((c) => c != null));
+        if (codigosNoRaio.size === 1) relatorio.provaAlinhadaPorCodigo[codigo]++;
+        relatorio.alinhadasComDataLeitura++;
+      }
     }
   }
 
@@ -191,6 +239,12 @@ export const formatarRelatorioOrigem = (relatorio: RelatorioOrigemHistorico): st
     `Ambíguo (dois ecrãs ou mais): ${relatorio.ambiguos}${exemplos(relatorio.exemplos.ambiguos)}`,
     `Sem prova nenhuma no histórico: ${relatorio.semProva}${exemplos(relatorio.exemplos.semProva)}`,
     ...(relatorio.historicoIlegivel ? [`Histórico presente mas ilegível: ${relatorio.historicoIlegivel}`] : []),
-    `Prova a contradizer a última transação: ${relatorio.contradicoes}${exemplos(relatorio.exemplos.contradicoes)}`
+          `Prova a contradizer a última transação: ${relatorio.contradicoes}${exemplos(relatorio.exemplos.contradicoes)}`,
+    `Candidatos com _origemTransacao preenchido: ${relatorio.candidatosComTransacao}`,
+    `Ambíguos por par de códigos: ${Object.entries(relatorio.ambiguosPorPar).map(([par, n]) => `${n} (${par})`).join(' · ')}`,
+    `Entradas do _history com timestamp ≈ _dataLeitura (nível A, só leitura): ${relatorio.alinhadasComDataLeitura}`,
+    `Prova alinhada por código (única entrada no raio):` +
+      ` 200 (${relatorio.provaAlinhadaPorCodigo['200']}) · 400 (${relatorio.provaAlinhadaPorCodigo['400']}) · 600 (${relatorio.provaAlinhadaPorCodigo['600']}) · 800 (${relatorio.provaAlinhadaPorCodigo['800']})`,
   ];
 };
+

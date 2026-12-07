@@ -12,10 +12,11 @@ import {
   formatarRelatorioOrigem
 } from '../utils/avaliacaoOrigemHistorico';
 
-const entrada = (ecra: string, origin: string) => ({
+const entrada = (ecra: string, origin: string, timestamp = '2025-01-10T10:00:00.000Z') => ({
   action: ecra === 'ACCOUNT_RECONCILIATION' ? 'BULK_UPDATE' : 'UPDATE',
   details: `Item atualizado no local SALA 1 via ${ecra}`,
-  origin
+  origin,
+  timestamp
 });
 
 const conferido = (primarykey: string, extra: Record<string, unknown> = {}) => ({
@@ -29,22 +30,24 @@ const conferido = (primarykey: string, extra: Record<string, unknown> = {}) => (
 /**
  * 8 ativos: 1 carimbado, 2 com prova 600, 1 com prova 200, 1 com prova 800,
  * 1 ambíguo (200 e 600), 1 sem prova, 1 ilegível e 1 por conferir.
+ * O timestamp de cada entrada cabe ao _dataLeitura → nível A = total dos provados.
  */
 const AMOSTRA = [
-  conferido('A1', { _origemConferencia: '600' }),
-  conferido('A2', { _history: [entrada('ACCOUNT_RECONCILIATION', '600')] }),
-  conferido('A3', { _origemTransacao: '600', _history: [entrada('INVENTORY', '200')] }),
+  conferido('A1', { _origemConferencia: '600', _dataLeitura: '2025-01-10T10:00:00.000Z' }),
+  conferido('A2', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [entrada('ACCOUNT_RECONCILIATION', '600')] }),
+  conferido('A3', { _dataLeitura: '2025-01-10T10:00:00.000Z', _origemTransacao: '600', _history: [entrada('INVENTORY', '200')] }),
   conferido('A4', {
     _history: [entrada('ACCOUNT_RECONCILIATION', '600'), entrada('INVENTORY', '200')]
   }),
   conferido('A5', {
+    _dataLeitura: '2025-01-10T10:00:00.000Z',
     // O `_history` também chega serializado (linha de Dexie/planilha).
     _conferido: '1',
     _history: JSON.stringify([entrada('ACCOUNT_RECONCILIATION', '600')])
   }),
-  conferido('A6', { _history: [entrada('IMPAIRMENT_AUTOMATION', '800')] }),
-  { primarykey: 'A7', etiqueta: 'A7', _conferido: 1, _history: 'texto-solto' },
-  { primarykey: 'A8', etiqueta: 'A8', AUDITOR_STATUS_CONFERENCIA: 'SIM', _history: [] },
+  conferido('A6', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [entrada('IMPAIRMENT_AUTOMATION', '800')] }),
+  { primarykey: 'A7', etiqueta: 'A7', _conferido: 1, _history: 'texto-solto', _dataLeitura: '2025-01-10T10:00:00.000Z' },
+  { primarykey: 'A8', etiqueta: 'A8', AUDITOR_STATUS_CONFERENCIA: 'SIM', _history: [], _dataLeitura: '2025-01-10T10:00:00.000Z' },
   { primarykey: 'A9', etiqueta: 'A9', _conferido: 0, status: 'EM USO', _history: [] }
 ];
 
@@ -59,13 +62,17 @@ describe('avaliarOrigemNoHistorico — baldes da prova', () => {
     expect(relatorio.carimbados).toBe(1);
     expect(relatorio.candidatos).toBe(7);
     expect(relatorio.provaUnica).toEqual({ '200': 1, '400': 0, '600': 2, '800': 1 });
-    expect(relatorio.ambiguos).toBe(1);
+            expect(relatorio.ambiguos).toBe(1);
     expect(relatorio.semProva).toBe(1);
     expect(relatorio.historicoIlegivel).toBe(1);
     expect(relatorio.contradicoes).toBe(1);
     expect(relatorio.exemplos.ambiguos).toEqual(['A4[200/600]']);
     expect(relatorio.exemplos.contradicoes).toEqual(['A3[200≠600]']);
     expect(relatorio.exemplos.semProva).toEqual(['A8']);
+    expect(relatorio.candidatosComTransacao).toBe(1);
+    expect(relatorio.alinhadasComDataLeitura).toBe(4);
+    expect(relatorio.ambiguosPorPar).toEqual({ '200/600': 1 });
+    expect(relatorio.provaAlinhadaPorCodigo).toEqual({ '200': 1, '400': 0, '600': 2, '800': 1 });
   });
 
   it('conta ids repetidos e não altera a lista recebida', () => {
@@ -77,7 +84,7 @@ describe('avaliarOrigemNoHistorico — baldes da prova', () => {
     expect(JSON.stringify(AMOSTRA)).toBe(antes);
   });
 
-  it('formata o relatório com os totais e o aviso de «sem prova»', () => {
+    it('formata o relatório com os totais e o aviso de «sem prova»', () => {
     const linhas = formatarRelatorioOrigem(avaliarOrigemNoHistorico(AMOSTRA)).join('\n');
 
     expect(linhas).toContain('Ativos no aparelho: 9');
@@ -91,5 +98,10 @@ describe('avaliarOrigemNoHistorico — baldes da prova', () => {
     expect(linhas).toContain('Sem prova nenhuma no histórico: 1');
     expect(linhas).toContain('Histórico presente mas ilegível: 1');
     expect(linhas).toContain('Prova a contradizer a última transação: 1');
+    expect(linhas).toContain('Candidatos com _origemTransacao preenchido: 1');
+    expect(linhas).toContain('Ambíguos por par de códigos:');
+    expect(linhas).toContain('Entradas do _history com timestamp ≈ _dataLeitura (nível A, só leitura): 4');
+    expect(linhas).toContain('Prova alinhada por código (única entrada no raio):');
+    expect(linhas).toContain('600 (2)');
   });
 });
