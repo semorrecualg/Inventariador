@@ -37,6 +37,7 @@ import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import {
+  PRECISAO_MAXIMA_M,
   RESOLUCAO_PADRAO,
   RESOLUCOES_DO_RETALHO,
   corDoRetalho,
@@ -258,18 +259,41 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const resumoPorEndereco = useMemo(() => {
     const resumo = new Map<
       string,
-      { inventariados: number; valorNoPerimetro: number; pontos: PontoDoMapa[] }
+      {
+        inventariados: number;
+        valorNoPerimetro: number;
+        pontos: PontoDoMapa[];
+        /** Pontos que a colcha aceita (precisão até `PRECISAO_MAXIMA_M`). */
+        pontosNoRetalho: PontoDoMapa[];
+        valorNoRetalho: number;
+      }
     >();
+    const vazio = () => ({
+      inventariados: 0,
+      valorNoPerimetro: 0,
+      pontos: [] as PontoDoMapa[],
+      pontosNoRetalho: [] as PontoDoMapa[],
+      valorNoRetalho: 0
+    });
     sourceAssets.forEach(a => {
       if (!participaDoInventario(a)) return;
       const local = localDoAtivo(a);
-      const atual = resumo.get(local) ?? { inventariados: 0, valorNoPerimetro: 0, pontos: [] };
+      const atual = resumo.get(local) ?? vazio();
       atual.inventariados += 1;
       if (selectedOrigin === 'ALL' || origemDoAtivo(a) === selectedOrigin) {
         const gps = mapPointOf(a);
         if (gps) {
-          atual.pontos.push({ lat: gps.lat, lng: gps.lng, accuracy: precisaoDoAtivo(a) });
-          atual.valorNoPerimetro += valorDoAtivo(a);
+          const precisao = precisaoDoAtivo(a);
+          const valor = valorDoAtivo(a);
+          const ponto = { lat: gps.lat, lng: gps.lng, accuracy: precisao };
+          atual.pontos.push(ponto);
+          atual.valorNoPerimetro += valor;
+          // A leitura que a colcha recusa também não entra no perímetro, na
+          // colcha de retalhos nem no laudo: uma só população para o ecrã e o PDF.
+          if (precisao === undefined || precisao <= PRECISAO_MAXIMA_M) {
+            atual.pontosNoRetalho.push(ponto);
+            atual.valorNoRetalho += valor;
+          }
         }
       }
       resumo.set(local, atual);
@@ -559,11 +583,16 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   // O perímetro é a mesma derivação, recortada ao endereço escolhido: nuvem
   // convexa dos pontos lidos, com folga métrica; círculo quando há menos de 3
   // leituras. É por endereço, não por piso — o perímetro é a pegada do local.
+  //
+  // Lê `pontosNoRetalho`: a leitura que a colcha recusa por precisão não pode
+  // aparecer no perímetro, na lista «Retalhos visíveis» nem no laudo. Antes esta
+  // derivação usava todos os pontos com GPS e o PDF/ecrã contavam ativos que o
+  // mapa não desenhava.
   const geojsonPerimetro = useMemo(() => {
     const features: maplibregl.GeoJSONFeature[] = [];
     resumoPorEndereco.forEach((dados, local) => {
       if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
-      const poligono = perimetroDoEndereco(dados.pontos);
+      const poligono = perimetroDoEndereco(dados.pontosNoRetalho);
       if (!poligono) return;
       features.push({
         type: 'Feature',
@@ -571,8 +600,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         properties: {
           location: local,
           area: areaDoPerimetroM2(poligono),
-          count: dados.pontos.length,
-          value: dados.valorNoPerimetro
+          count: dados.pontosNoRetalho.length,
+          value: dados.valorNoRetalho
         }
       } as unknown as maplibregl.GeoJSONFeature);
     });
@@ -1214,11 +1243,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         });
       });
 
-      const pontosDosAtivos: PontoDoMapa[] = [];
-      resumoPorEndereco.forEach((dados, local) => {
-        if (recortado && local !== localDoLaudo) return;
-        dados.pontos.forEach(ponto => pontosDosAtivos.push(ponto));
-      });
+      // As leituras do laudo são as MESMAS que o ecrã desenha: `pontosAceitosH3`
+      // (já sem as leituras que a colcha recusou por precisão) e, quando o laudo
+      // é de um endereço só, recortadas a esse endereço. Antes vinha
+      // `resumoPorEndereco`, que ainda inclui as leituras acima de 20 m — o PDF
+      // mostrava calor e contava ativos que o mapa não tinha.
+      const pontosDosAtivos: PontoDoMapa[] = recortado
+        ? pontosAceitosH3.filter(ponto => ponto.enderecoNome === localDoLaudo)
+        : pontosAceitosH3;
 
       const enquadramento = enquadramentoDosPontos(
         [...pontosDoPerimetro, ...pontosDosAtivos],
@@ -1427,7 +1459,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       );
       ctx.fillText(
         foraDoPerimetro > 0
-          ? `${foraDoPerimetro} conferido(s) deste endereço ficaram fora do perímetro (sem GPS ou excluídos pelos filtros activos).`
+          ? `${foraDoPerimetro} conferido(s) deste endereço ficaram fora do perímetro (sem GPS, precisão acima de ${PRECISAO_MAXIMA_M} m ou excluídos pelos filtros activos).`
           : 'Todos os conferidos do endereço entram no perímetro com os filtros activos.',
         LAUDO.margem,
         LAUDO.altura - 32

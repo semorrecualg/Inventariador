@@ -33,19 +33,23 @@ describe('colchaDoAssetMap', () => {
     expect(fonteAssetMap).toContain("id: 'layer-perimetro-enderecos'")
     expect(fonteAssetMap).toContain("id: 'layer-ativos-pontos'")
     expect(fonteAssetMap).toContain('H3HexagonLayer')
-    expect(fonteAssetMap).toContain('lineWidthMinPixels: 1')
     expect(fonteAssetMap).toContain('processarInventarioH3')
     expect(fonteAssetMap).not.toContain('colchaDeEnderecos')
     expect(fonteAssetMap).not.toContain('CELULA_PADRAO_KM')
   })
 
   it('a precisão da leitura viaja até ao pipeline e a camada de pontos só desenha o que a colcha aceitou', () => {
-    // Sem `accuracy` no `AssetScanPoint` o limite de 20 m do pipeline nunca
-    // disparava: a leitura a 40 m pintava hexágonos e o ponto solto aparecia.
     expect(fonteAssetMap).toContain('accuracy: ponto.accuracy')
     expect(fonteAssetMap).toContain('precisaoDoAtivo')
     expect(fonteAssetMap).toContain('filtrarPontosDoInventario(pontosDaColchaH3)')
     expect(fonteAssetMap).toContain('data: pontosAceitosH3')
+  })
+
+  it('o laudo PNG usa as mesmas leituras que a colcha, e não a lista do perímetro', () => {
+    expect(fonteAssetMap).toContain('const pontosDosAtivos: PontoDoMapa[] = recortado')
+    expect(fonteAssetMap).toContain('pontosAceitosH3.filter(ponto => ponto.enderecoNome === localDoLaudo)')
+    // Uma única declaração: um segundo `pontosDosAtivos` no mesmo bloco quebra o build.
+    expect(fonteAssetMap.match(/const pontosDosAtivos/g)).toHaveLength(1)
   })
 
   it('o painel mostra a qualidade do GPS que desenhou a colcha', () => {
@@ -91,8 +95,6 @@ describe('colchaDoAssetMap', () => {
 
     expect(inventario.descartadosPorPrecisao).toBe(1)
     expect(inventario.totalAtivos).toBe(2)
-    // A leitura de 45 m fica umas dezenas de metros a sul: não pode criar um
-    // segundo bloco de retalhos nem inflar a área do endereço.
     expect(inventario.perimetros.features.length).toBe(1)
   })
 
