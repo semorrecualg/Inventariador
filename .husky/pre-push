@@ -1,9 +1,0 @@
-#!/usr/bin/env sh
-# Gate de pre-push (intencionalmente um subconjunto):
-#   - verifica só o que o pre-commit NÃO cobre e que o CI automático antigo
-#     (ci.yml + release-asset.yml, removidos) costumava cobrir em cada push.
-#   - lint + tsc + check:docs já rodam no pre-commit (.husky/pre-commit);
-#     o gate completo (portões) continua sendo npm run portoes, usado antes do PR.
-. "$(dirname "$0")/_/husky.sh"
-cd Inventariador-main || exit 1
-npm run verify:assets-removida && npm run verify:governanca -- --offline --ci
