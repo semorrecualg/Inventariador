@@ -11,6 +11,7 @@ import { tagParaSaida } from '../services/tagService';
 import { readSessionTenantId } from '../utils/tenantUtils';
 import BackButton from './BackButton';
 import SpatialHeatmapCard from './SpatialHeatmapCard';
+import { leiturasDoDia } from '../utils/leiturasDoDia';
 import { 
   PieChart, Pie, Cell, ResponsiveContainer, 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend
@@ -177,6 +178,18 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
     }
   }, [assets, selectedUnit]);
 
+  // A colcha de retalhos lê os MESMOS ativos do painel: memória (ou Dexie) e,
+  // quando o filtro está ligado, só a campanha corrente. A ponte
+  // ativo → leitura (conferido + GPS + `_dataLeitura`) vive em `leiturasDoDia`.
+  const ativosDoPainel = useMemo(() => {
+    const source = (dexieAssets && dexieAssets.length > 0) ? dexieAssets : assets;
+    return filterByCampaign && currentCampaignId
+      ? source.filter(a => a.currentCampaignId === currentCampaignId)
+      : source;
+  }, [assets, dexieAssets, filterByCampaign, currentCampaignId]);
+
+  const leiturasDaColcha = useMemo(() => leiturasDoDia(ativosDoPainel), [ativosDoPainel]);
+
   // Boas práticas React: stable callback for StatCard hint triggers
   // (rerender-memo) — prevents inline arrow from defeating React.memo
   const handleHint = useCallback(
@@ -228,11 +241,8 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
     const now = new Date();
     const oneDayAgo = new Date(now.getTime() - (24 * 60 * 60 * 1000));
 
-    // ACOPLAMENTO FISICO DEXIE: usa assets do IndexedDB (dexieAssets) quando o array em memoria estiver vazio
-    const source = (dexieAssets && dexieAssets.length > 0) ? dexieAssets : assets;
-    const filteredAssets = filterByCampaign && currentCampaignId 
-      ? source.filter(a => a.currentCampaignId === currentCampaignId)
-      : source;
+    // ACOPLAMENTO FISICO DEXIE: mesmos ativos do painel (ver `ativosDoPainel`)
+    const filteredAssets = ativosDoPainel;
 
     for (let i = 0; i < filteredAssets.length; i++) {
       const a = filteredAssets[i];
@@ -335,7 +345,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
       .slice(0, 10);
 
     return s;
-  }, [assets, filterByCampaign, currentCampaignId, sqlStats, dexieAssets]);
+  }, [ativosDoPainel, sqlStats]);
 
   // ACOPLAMENTO FISICO DEXIE: usa source (dexieAssets fallback) em vez de assets puro
   const auditSource = (dexieAssets && dexieAssets.length > 0) ? dexieAssets : assets;
@@ -862,7 +872,14 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
 
             {/* Mapa de calor do levantamento: perímetro real, colcha IDW e
                 recorte — a leitura espacial do dia, ao lado dos números. */}
-            <SpatialHeatmapCard />
+            <SpatialHeatmapCard
+              titulo={
+                leiturasDaColcha.rotuloDia
+                  ? `${leiturasDaColcha.ehHoje ? 'Leituras de hoje' : 'Últimas leituras'} · ${leiturasDaColcha.rotuloDia}`
+                  : 'Levantamento de campo'
+              }
+              pontos={leiturasDaColcha.pontos}
+            />
           </>
         )}
 

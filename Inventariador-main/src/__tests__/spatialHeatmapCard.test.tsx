@@ -23,6 +23,7 @@ vi.mock('maplibre-gl', () => {
     addLayer = vi.fn();
     setLayoutProperty = vi.fn();
     setPaintProperty = vi.fn();
+    fitBounds = vi.fn();
   }
   return { default: { Map: MapaFalso } };
 });
@@ -83,5 +84,28 @@ describe('SpatialHeatmapCard', () => {
 
     expect(screen.getByText('Talhão do produtor')).toBeTruthy();
     expect(screen.getByText('8 pontos válidos')).toBeTruthy();
+    // Dado real não leva o selo de demonstração nem o ensaio de leitura.
+    expect(screen.queryByTestId('colcha-demonstracao')).toBeNull();
+    expect(screen.queryByRole('button', { name: /simular leitura gps/i })).toBeNull();
+    // Todas as leituras recebidas são mostradas de uma vez.
+    expect(screen.getByText(/leituras 8$/)).toBeTruthy();
+  });
+
+  it('sem props marca-se claramente como demonstração', () => {
+    render(<SpatialHeatmapCard />);
+
+    expect(screen.getByTestId('colcha-demonstracao')).toBeTruthy();
+    expect(screen.getByText(/não é um levantamento real/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /simular leitura gps/i })).toBeTruthy();
+  });
+
+  it('sem leituras reais mostra o vazio explicado, não o talhão de teste', () => {
+    render(<SpatialHeatmapCard titulo="Levantamento de campo" pontos={[]} />);
+
+    expect(screen.getByTestId('colcha-vazia')).toBeTruthy();
+    expect(screen.getByText(/sem leituras gps neste dia/i)).toBeTruthy();
+    expect(screen.queryByTestId('colcha-mapa')).toBeNull();
+    expect(screen.queryByTestId('colcha-demonstracao')).toBeNull();
+    expect(screen.getByText('0 pontos válidos')).toBeTruthy();
   });
 });

@@ -4,20 +4,24 @@
  * Recebe a área planejada e as leituras GPS do dia e mostra quatro coisas no
  * mesmo sítio:
  *
- *   1. o perímetro PLANEJADO (tracejado cinza);
+ *   1. o perímetro PLANEJADO (tracejado cinza), quando existe;
  *   2. a colcha de retalhos interpolada (IDW), recortada pelo contorno real;
  *   3. o perímetro REAL que as leituras fecharam (linha sólida);
  *   4. os pontos brutos (opcional, para conferir o que entrou).
  *
- * A matemática vive em `utils/spatialProcessor.ts` e o levantamento de exemplo
- * em `utils/spatialMock.ts`; aqui só se decide o que mostrar. O cartão não lê
- * nem grava na base: as leituras entram por props (ou pelo mock, quando o
- * utilizador ainda não tem um levantamento em mãos).
+ * A matemática vive em `utils/spatialProcessor.ts` e a ponte com o inventário
+ * (ativo conferido + GPS + `_dataLeitura` → leitura) em `utils/leiturasDoDia.ts`.
+ * O cartão não lê nem grava na base: as leituras entram por props.
+ *
+ * QUANDO NÃO HÁ PROPS, É DEMONSTRAÇÃO — E DIZ-SE. O talhão em «L» do
+ * `utils/spatialMock.ts` continua a servir de exemplo para o cartão aparecer
+ * sozinho, mas o cabeçalho leva o selo «Demonstração» e diz que o desenho é
+ * fictício: um talhão de teste não pode passar por levantamento a sério.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import type { Feature, FeatureCollection, GeoJSON, Geometry, Polygon } from 'geojson';
-import { Crosshair, Eye, EyeOff, RotateCcw, Ruler, Sparkles } from 'lucide-react';
+import { Crosshair, Eye, EyeOff, FlaskConical, RotateCcw, Ruler, Sparkles } from 'lucide-react';
 import { logger } from '../utils/logger';
 import {
   areaEmHectares,
@@ -40,15 +44,40 @@ import {
 interface SpatialHeatmapCardProps {
   /** Título da área levantada. */
   titulo?: string;
-  /** Perímetro planejado. Sem ele, usa o talhão de teste. */
-  referencia?: Feature<Polygon>;
-  /** Leituras do levantamento. Sem elas, usa o mock determinístico. */
+  /**
+   * Perímetro planejado. Sem ele — o normal no inventário, que não guarda
+   * geometria de talhão — a colcha nasce só do contorno das leituras.
+   */
+  referencia?: Feature<Polygon> | null;
+  /**
+   * Leituras do levantamento. **Omitir a prop** põe o cartão em demonstração
+   * (talhão de teste); passar uma lista, mesmo vazia, é sempre dado real.
+   */
   pontos?: PontoGps[];
 }
 
 const VAZIO: FeatureCollection<Geometry> = { type: 'FeatureCollection', features: [] };
 
-/** Faixa de latitudes que o mapa enquadra no arranque (área planejada). */
+/** Caixa que o mapa enquadra no arranque: a área planejada ou os pontos. */
+const caixaDosPontos = (pontos: PontoGps[]): [[number, number], [number, number]] | null => {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  for (const ponto of pontos) {
+    if (!Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) continue;
+    minLng = Math.min(minLng, ponto.lng);
+    minLat = Math.min(minLat, ponto.lat);
+    maxLng = Math.max(maxLng, ponto.lng);
+    maxLat = Math.max(maxLat, ponto.lat);
+  }
+  if (!Number.isFinite(minLng) || !Number.isFinite(minLat)) return null;
+  return [
+    [minLng, minLat],
+    [maxLng, maxLat]
+  ];
+};
+
 const caixaDoPoligono = (poligono: Feature<Polygon>): [[number, number], [number, number]] => {
   let minLng = Infinity;
   let minLat = Infinity;
@@ -76,14 +105,19 @@ const areaLegivel = (poligono: Feature<Polygon>): string => {
 };
 
 export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
-  titulo = 'Talhão de teste · Setor L',
-  referencia = AREA_DE_REFERENCIA,
+  titulo,
+  referencia,
   pontos
 }) => {
-  const fonte = pontos ?? PONTOS_GPS_DE_TESTE;
+  // Sem a prop `pontos` o cartão é uma demonstração — e é isso que o ecrã diz.
+  const demonstracao = pontos === undefined;
+  const fonte = useMemo(() => pontos ?? PONTOS_GPS_DE_TESTE, [pontos]);
+  const areaPlanejada = demonstracao ? AREA_DE_REFERENCIA : (referencia ?? null);
 
   const [coletadas, setColetadas] = useState(() =>
-    Math.min(pontos?.length ?? LEITURAS_INICIAIS, Math.max(1, fonte.length))
+    demonstracao
+      ? Math.min(LEITURAS_INICIAIS, Math.max(1, PONTOS_GPS_DE_TESTE.length))
+      : fonte.length
   );
   const [celulaM, setCelulaM] = useState<number>(PADROES_DO_PROCESSADOR.celulaM);
   const [maxEdgeKm, setMaxEdgeKm] = useState<number>(PADROES_DO_PROCESSADOR.maxEdgeKm);
@@ -92,13 +126,26 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
 
   const contentorRef = useRef<HTMLDivElement | null>(null);
   const mapaRef = useRef<maplibregl.Map | null>(null);
+  const enquadrouRef = useRef(false);
+
+  // O dia real chega de forma assíncrona (Dexie); quando chega, mostra-se todo.
+  useEffect(() => {
+    if (demonstracao) return;
+    setColetadas(fonte.length);
+  }, [demonstracao, fonte.length]);
+
+  const visiveis = useMemo(
+    () => (demonstracao ? fonte.slice(0, coletadas) : fonte),
+    [demonstracao, fonte, coletadas]
+  );
+  const temDados = visiveis.length > 0;
 
   // --------------------------------------------------------------------------
   // Pipeline (só leitura, memoizado por entrada)
   // --------------------------------------------------------------------------
   const filtro = useMemo(
-    () => filterGpsOutliers(fonte.slice(0, coletadas), referencia),
-    [fonte, coletadas, referencia]
+    () => filterGpsOutliers(visiveis, areaPlanejada),
+    [visiveis, areaPlanejada]
   );
 
   const limite = useMemo(
@@ -127,8 +174,8 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
   );
 
   const dadosReferencia = useMemo<FeatureCollection<Geometry>>(
-    () => (referencia ? { type: 'FeatureCollection', features: [referencia] } : VAZIO),
-    [referencia]
+    () => (areaPlanejada ? { type: 'FeatureCollection', features: [areaPlanejada] } : VAZIO),
+    [areaPlanejada]
   );
 
   const dadosPontos = useMemo<FeatureCollection<Geometry>>(
@@ -145,13 +192,29 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
 
   const restantes = Math.max(0, fonte.length - coletadas);
   const fechado = limite.metodo !== 'insuficiente';
+  // Na demonstração o estado é o da coleta simulada; com dado real é o do
+  // contorno (fechado ou à espera de leituras).
+  const estado =
+    demonstracao && fechado && restantes === 0
+      ? 'Concluído'
+      : fechado && !demonstracao
+        ? 'Concluído'
+        : demonstracao
+          ? 'Coletando'
+          : 'Aguardando leituras';
   const descartados = filtro.precisao + filtro.foraDaArea + filtro.invalidos;
 
   // --------------------------------------------------------------------------
   // Mapa: cria-se uma vez; as camadas recebem dados por `setData`
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (!contentorRef.current || mapaRef.current) return;
+    if (!temDados || !contentorRef.current || mapaRef.current) return;
+
+    // Sem perímetro planejado começa-se largo; o efeito de enquadramento
+    // seguinte aproxima-se do contorno assim que as leituras o fecham.
+    const caixa =
+      (areaPlanejada ? caixaDoPoligono(areaPlanejada) : null) ??
+      ([[-74, -34], [-34, 6]] as [[number, number], [number, number]]);
 
     let mapa: maplibregl.Map;
     try {
@@ -169,7 +232,7 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
           },
           layers: [{ id: 'osm-layer', type: 'raster', source: 'osm-raster', minzoom: 0, maxzoom: 19 }]
         },
-        bounds: caixaDoPoligono(referencia),
+        bounds: caixa,
         fitBoundsOptions: { padding: 28 }
       });
     } catch (erro) {
@@ -179,6 +242,7 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
     }
 
     mapaRef.current = mapa;
+    enquadrouRef.current = Boolean(areaPlanejada);
     mapa.on('error', (evento) => {
       logger.warn('>>> [Colcha] Erro não-fatal do MapLibre:', evento?.error?.message);
     });
@@ -229,14 +293,16 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
       mapaRef.current = null;
       setMapaPronto(false);
     };
-  }, [referencia]);
+    // `temDados` entra para o mapa nascer quando as leituras reais chegam; o
+    // enquadramento e o `setData` tratam do resto sem recriar o mapa.
+  }, [areaPlanejada, temDados]);
 
   useEffect(() => {
     const mapa = mapaRef.current;
     if (!mapa || !mapaPronto) return;
 
-    const enviar = (fonte: string, dados: GeoJSON) => {
-      const source = mapa.getSource(fonte) as maplibregl.GeoJSONSource | undefined;
+    const enviar = (fonteDoMapa: string, dados: GeoJSON) => {
+      const source = mapa.getSource(fonteDoMapa) as maplibregl.GeoJSONSource | undefined;
       source?.setData(dados);
     };
     enviar('referencia', dadosReferencia);
@@ -245,6 +311,17 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
     enviar('pontos', dadosPontos);
     mapa.setLayoutProperty('pontos-circulos', 'visibility', mostrarPontos ? 'visible' : 'none');
   }, [mapaPronto, dadosReferencia, dadosColcha, dadosLimite, dadosPontos, mostrarPontos]);
+
+  // Sem perímetro planejado não há caixa à partida: enquadra-se o contorno
+  // uma vez, quando ele existe (nunca a cada mexida nos sliders).
+  useEffect(() => {
+    const mapa = mapaRef.current;
+    if (!mapa || !mapaPronto || enquadrouRef.current || areaPlanejada) return;
+    const caixa = limite.poligono ? caixaDoPoligono(limite.poligono) : caixaDosPontos(filtro.validos);
+    if (!caixa) return;
+    enquadrouRef.current = true;
+    mapa.fitBounds(caixa, { padding: 28, maxZoom: 18 });
+  }, [mapaPronto, areaPlanejada, limite, filtro]);
 
   const simularLeitura = () => {
     setColetadas((atuais) => Math.min(fonte.length, atuais + LEITURAS_POR_SIMULACAO));
@@ -258,14 +335,26 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
             <Sparkles size={18} />
           </div>
           <div>
-            <h3 className="text-[10px] font-black uppercase tracking-widest text-ink">{titulo}</h3>
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-ink">
+              {titulo ?? (demonstracao ? 'Talhão de teste · Setor L' : 'Levantamento de campo')}
+            </h3>
             <p className="text-[9px] font-bold uppercase tracking-wide text-ink-muted mt-1">
-              Colcha de retalhos · interpolação IDW recortada pelo contorno levantado
+              {demonstracao
+                ? 'Demonstração · talhão fictício em «L» com ruído de GPS — não é um levantamento real'
+                : 'Leituras GPS de ativos conferidos · interpolação IDW recortada pelo contorno levantado'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {demonstracao && (
+            <span
+              data-testid="colcha-demonstracao"
+              className="px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border bg-amber-500/15 text-amber-700 border-amber-500/40 flex items-center gap-1"
+            >
+              <FlaskConical size={10} /> Demonstração
+            </span>
+          )}
           <span
             className={`px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border ${
               fechado
@@ -273,7 +362,7 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
                 : 'bg-amber-500/10 text-amber-600 border-amber-500/30'
             }`}
           >
-            {fechado ? (restantes === 0 ? 'Concluído' : 'Coletando') : 'Coletando'}
+            {estado}
           </span>
           <span className="px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-bg-main text-ink-muted border border-border">
             {filtro.validos.length} pontos válidos
@@ -284,11 +373,26 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
         </div>
       </header>
 
-      <div
-        ref={contentorRef}
-        className="w-full h-[320px] rounded-2xl overflow-hidden border border-border bg-bg-main"
-        data-testid="colcha-mapa"
-      />
+      {temDados ? (
+        <div
+          ref={contentorRef}
+          className="w-full h-[320px] rounded-2xl overflow-hidden border border-border bg-bg-main"
+          data-testid="colcha-mapa"
+        />
+      ) : (
+        <div
+          data-testid="colcha-vazia"
+          className="w-full h-[180px] rounded-2xl border border-dashed border-border bg-bg-main flex flex-col items-center justify-center gap-2 px-6 text-center"
+        >
+          <p className="text-[10px] font-black uppercase tracking-widest text-ink">
+            Sem leituras GPS neste dia
+          </p>
+          <p className="text-[9px] font-bold text-ink-muted max-w-md leading-relaxed">
+            A colcha nasce dos ativos conferidos que têm ponto utilizável e o carimbo de leitura
+            (`_dataLeitura`). Confira um ativo com o GPS ligado para o desenho aparecer.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-[9px] font-bold uppercase tracking-widest text-ink-muted">
@@ -326,21 +430,27 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={simularLeitura}
-            disabled={restantes === 0}
-            className="px-3 py-2 rounded-xl bg-accent text-white text-[9px] font-black uppercase tracking-widest disabled:bg-bg-main disabled:text-ink-muted border border-transparent disabled:border-border"
-          >
-            Simular leitura GPS
-          </button>
-          <button
-            type="button"
-            onClick={() => setColetadas(Math.min(pontos?.length ?? LEITURAS_INICIAIS, fonte.length))}
-            className="px-3 py-2 rounded-xl bg-bg-main text-ink-muted text-[9px] font-black uppercase tracking-widest border border-border flex items-center gap-1"
-          >
-            <RotateCcw size={11} /> Reiniciar
-          </button>
+          {demonstracao && (
+            <>
+              <button
+                type="button"
+                onClick={simularLeitura}
+                disabled={restantes === 0}
+                className="px-3 py-2 rounded-xl bg-accent text-white text-[9px] font-black uppercase tracking-widest disabled:bg-bg-main disabled:text-ink-muted border border-transparent disabled:border-border"
+              >
+                Simular leitura GPS
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setColetadas(Math.min(LEITURAS_INICIAIS, Math.max(1, fonte.length)))
+                }
+                className="px-3 py-2 rounded-xl bg-bg-main text-ink-muted text-[9px] font-black uppercase tracking-widest border border-border flex items-center gap-1"
+              >
+                <RotateCcw size={11} /> Reiniciar
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setMostrarPontos((atual) => !atual)}
@@ -371,9 +481,10 @@ export const SpatialHeatmapCard: React.FC<SpatialHeatmapCardProps> = ({
           {filtro.invalidos ? ` · ${filtro.invalidos} inválidos` : ''})
         </span>
         <span>
-          Contorno: {limite.metodo === 'insuficiente' ? 'à espera de 3 pontos' : limite.metodo} ·
-          leituras {coletadas}/{fonte.length}
+          Contorno: {limite.metodo === 'insuficiente' ? 'à espera de 3 pontos' : limite.metodo} ·{' '}
+          {demonstracao ? `leituras ${coletadas}/${fonte.length}` : `leituras ${fonte.length}`}
         </span>
+        {demonstracao && <span>Dados fictícios de exemplo</span>}
       </footer>
     </section>
   );
