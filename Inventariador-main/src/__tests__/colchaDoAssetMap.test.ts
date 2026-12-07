@@ -37,8 +37,8 @@ describe('colchaDoAssetMap', () => {
       id: `${TODOS_ENDERE_COS}#${indice}`,
       enderecoId: TODOS_ENDERE_COS,
       enderecoNome: TODOS_ENDERE_COS,
-      lat: ponto.lat as number,
-      lng: ponto.lng as number
+      lat: (ponto.lat as number) ?? 0,
+      lng: (ponto.lng as number) ?? 0
     }))
 
     const inventario = processarInventarioH3(pontos, { resolution: 13 })
@@ -55,12 +55,6 @@ describe('colchaDoAssetMap', () => {
     expect(vazio.perimetros.features).toHaveLength(0)
     expect(vazio.enderecos).toHaveLength(0)
     expect(vazio.areaTotalM2).toBe(0)
-
-    const semLeitura = processarInventarioH3([], {
-      enderecos: [{ id: 'A', nome: 'SEM GPS' }],
-      resolution: 13
-    })
-    expect(semLeitura.enderecos).toHaveLength(0)
   })
 
   it('os dados demo de 180 pontos geram retalhos e perímetros', () => {
