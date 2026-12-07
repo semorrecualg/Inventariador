@@ -115,16 +115,17 @@ describe('vista de Endereço — colcha de retalhos', () => {
     expect(screen.getByText('OFICINA')).toBeTruthy();
   });
 
-  it('desenha exatamente as três camadas da colcha (retalhos, perímetro, pontos)', () => {
+  it('desenha exatamente as três camadas da colcha H3 (retalhos, perímetro, pontos)', () => {
     const fonte = readFileSync(join(process.cwd(), 'src', 'components', 'AssetMap.tsx'), 'utf8');
 
-    expect(fonte).toContain("id: 'layer-colcha-retalhos'");
+    expect(fonte).toContain("id: 'layer-colcha-h3'");
     expect(fonte).toContain("id: 'layer-perimetro-enderecos'");
     expect(fonte).toContain("id: 'layer-ativos-pontos'");
-    expect(fonte).toContain('fill-outline-color');
-    expect(fonte).toContain("'circle-radius': 3");
-    // A malha vem da regra testável, não do componente.
-    expect(fonte).toContain('colchaDeEnderecos');
+    expect(fonte).toContain('H3HexagonLayer');
+    expect(fonte).toContain('lineWidthMinPixels: 1');
+    // A colcha vem da regra testável (H3), não de uma malha quadrada à mão.
+    expect(fonte).toContain('processarInventarioH3');
+    expect(fonte).not.toContain('colchaDeEnderecos');
     // O painel e o laudo falam a mesma língua.
     expect(fonte).toContain('Colcha de Retalhos');
     expect(fonte).toContain('COLCHA DE RETALHOS');

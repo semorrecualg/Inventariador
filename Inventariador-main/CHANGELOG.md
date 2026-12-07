@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (OpenFreeMap Positron e Esri World Imagery, ambos sem token), 2D/3D, tooltip
   que segue o cursor e legenda de calor. `fitBounds` enquadra os endereços
   carregados.
+- **O ecrã «Mapa de calor» (`AssetMap`) usa a mesma colcha H3.** A malha
+  quadrada de 5 m desenhada à mão no MapLibre saiu: as leituras do perímetro
+  passam por `processarInventarioH3` e o `MapboxOverlay` do Deck.gl desenha
+  `layer-colcha-h3` (`H3HexagonLayer`), `layer-perimetro-enderecos`
+  (`GeoJsonLayer` com o contorno fechado por `cellsToMultiPolygon`) e
+  `layer-ativos-pontos` (`ScatterplotLayer`). A dica do mapa passou a ser a do
+  retalho (endereço, ativos na célula e área H3 do endereço) e o painel mostra
+  os retalhos e a área em m².
 - **`utils/h3Demo.ts`** gera 180 leituras determinísticas em quatro endereços
   (Galpão Produção, Administrativo, Almoxarifado e Pátio Externo), com ~5% de
   leituras imprecisas para o filtro ser visível.

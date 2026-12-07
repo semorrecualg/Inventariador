@@ -32,7 +32,20 @@ import {
   type RetalhoDoMapa
 } from '../utils/colchaRetalhos';
 import { CALOR_DO_MAPA } from '../utils/calorDoMapa';
-import { CELULA_PADRAO_KM, colchaDeEnderecos } from '../utils/colchaDeEnderecos';
+import { MapboxOverlay } from '@deck.gl/mapbox';
+import { H3HexagonLayer } from '@deck.gl/geo-layers';
+import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import type { Layer, PickingInfo } from '@deck.gl/core';
+import {
+  RESOLUCAO_PADRAO,
+  RESOLUCOES_DO_RETALHO,
+  corDoRetalho,
+  formatarAreaInventariada,
+  processarInventarioH3,
+  type AssetScanPoint,
+  type ResolucaoDoRetalho,
+  type RetalhoH3
+} from '../utils/h3InventoryProcessor';
 import { ORIGEM_SEM_REGISTO, origemDaConferencia } from '../utils/origemConferencia';
 
 interface AssetMapProps {
@@ -146,6 +159,8 @@ const retanguloArredondado = (
 const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, readOnly = false, filiaisConhecidas }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
+  /** Overlay Deck.gl da colcha H3 (o MapLibre só serve de base cartográfica). */
+  const overlayRef = useRef<MapboxOverlay | null>(null);
   
   const [showInfo, setShowInfo] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -166,6 +181,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const [selectedLocation, setSelectedLocation] = useState<string | 'ALL'>('ALL');
   const [selectedFloor, setSelectedFloor] = useState<number>(0);
   const [heatmapMode, setHeatmapMode] = useState<MapHeatmapMode>(initialMode ?? 'AREA');
+  /** Resolução H3 do retalho: 14 sala (~6 m²), 13 galpão (~43 m²), 12 pátio (~307 m²). */
+  const [resolucaoH3, setResolucaoH3] = useState<ResolucaoDoRetalho>(RESOLUCAO_PADRAO);
+  /** Os pontos individuais só entram a partir do zoom 17 — senão tapam a colcha. */
+  const [mostrarPontosDoMapa, setMostrarPontosDoMapa] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   
   // Dexie fallback: carrega ativos do IndexedDB se a prop estiver vazia
@@ -263,11 +282,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           },
           layers: [
             {
+              // Sem `maxzoom` na CAMADA: a fonte já limita a z19 e o MapLibre
+              // amplia o último tile. Com `maxzoom: 19` aqui, o mapa base
+              // desaparecia (fundo escuro) exactamente ao ampliar para o nível
+              // de rua onde os hexágonos da colcha se lêem.
               id: 'osm-layer',
               type: 'raster',
               source: 'osm-raster',
-              minzoom: 0,
-              maxzoom: 19
+              minzoom: 0
             }
           ]
         },
@@ -280,34 +302,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         logger.warn('>>> [MAP] Evento de erro nao-fatal do MapLibre (AssetMap):', evt?.error?.message);
       });
 
+      map.on('zoom', () => {
+        if (typeof map.getZoom === 'function') setMostrarPontosDoMapa(map.getZoom() > 17);
+      });
+
       map.on('load', () => {
         mapInstance.current = map;
         setMapReady(true);
         logger.info('>>> [MAP] Asset Map LibLibre Inicializado (Offline Sovereignty).');
-        renderMapData();
+        setMostrarPontosDoMapa(typeof map.getZoom === 'function' ? map.getZoom() > 17 : false);
 
-        // Dica do perímetro: só o nome do endereço e o total inventariado.
-        // Sem popups fixos, sem caixas escuras sobre o desenho.
-        if (typeof map.queryRenderedFeatures === 'function') {
-          map.on('mousemove', evento => {
-            if (!map.getLayer('layer-perimetro-enderecos')) return;
-            const encontrados = map.queryRenderedFeatures(evento.point, {
-              layers: ['layer-perimetro-enderecos']
-            });
-            const atributos = encontrados[0]?.properties as Record<string, unknown> | undefined;
-            if (!atributos?.local) {
-              setDicaDoEndereco(null);
-              return;
-            }
-            setDicaDoEndereco({
-              x: evento.point.x,
-              y: evento.point.y,
-              local: String(atributos.local),
-              inventariados: Number(atributos.inventariados) || 0
-            });
-          });
-          map.on('mouseout', () => setDicaDoEndereco(null));
+        // A colcha é desenhada pelo Deck.gl: o MapLibre fica com o mapa base e
+        // o overlay hexagonal por cima. Sem WebGL o mapa continua funcional e
+        // só a colcha não aparece — nunca se finge um desenho que não existe.
+        try {
+          const overlay = new MapboxOverlay({ interleaved: false, layers: [] });
+          map.addControl(overlay);
+          overlayRef.current = overlay;
+        } catch (erro) {
+          logger.warn('>>> [MAP] Deck.gl indisponível; a colcha H3 não foi desenhada:', erro);
         }
+
+        renderMapData();
       });
     } catch (err) {
       logger.error('>>> [MAP] Falha ao inicializar Asset Map:', err);
@@ -582,32 +598,115 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const resumoDaColchaVisivel = useMemo(() => resumoDaColcha(retalhos), [retalhos]);
 
   /**
-   * COLCHA DESENHADA NO MAPA — perímetro real + retalhos por endereço.
+   * COLCHA HEXAGONAL H3 — um retalho por célula ocupada.
    *
-   * Sai dos mesmos pontos do perímetro (`resumoPorEndereco`), mas com a regra
-   * da vista: côncavo/convexo/área mínima por endereço e uma malha de 5 m
-   * recortada pelo polígono, com o calor medido em QUANTIDADE de ativos —
-   * nada de valores financeiros nem de círculos radiais genéricos.
+   * As leituras do perímetro (as mesmas que desenham o contorno do endereço)
+   * viram células da rede Uber H3: a cor mede a QUANTIDADE de ativos da célula,
+   * o contorno de `cellsToMultiPolygon` é o perímetro real e a área sai de
+   * `cellArea` em m². Substitui a malha quadrada desenhada à mão no MapLibre.
    */
-  const colchaDesenhada = useMemo(
-    () =>
-      colchaDeEnderecos(
-        Array.from(resumoPorEndereco.entries())
-          .filter(([local]) => selectedLocation === 'ALL' || local === selectedLocation)
-          .map(([local, dados]) => ({
-            local,
-            pontos: dados.pontos,
-            inventariados: dados.inventariados
-          })),
-        { celulaKm: CELULA_PADRAO_KM }
-      ),
-    [resumoPorEndereco, selectedLocation]
+  const pontosDaColchaH3 = useMemo<AssetScanPoint[]>(() => {
+    const pontos: AssetScanPoint[] = [];
+    resumoPorEndereco.forEach((dados, local) => {
+      if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
+      dados.pontos.forEach((ponto, indice) => {
+        pontos.push({
+          id: `${local}#${indice}`,
+          enderecoId: local,
+          enderecoNome: local,
+          lat: ponto.lat,
+          lng: ponto.lng
+        });
+      });
+    });
+    return pontos;
+  }, [resumoPorEndereco, selectedLocation]);
+
+  const inventarioH3 = useMemo(
+    () => processarInventarioH3(pontosDaColchaH3, { resolution: resolucaoH3 }),
+    [pontosDaColchaH3, resolucaoH3]
   );
 
-  /** Dica simples do perímetro: nome do endereço e total inventariado. */
+  const enderecoH3PorId = useMemo(
+    () => new Map(inventarioH3.enderecos.map(endereco => [endereco.enderecoId, endereco])),
+    [inventarioH3]
+  );
+
+  /** Dica do retalho: a célula sob o cursor e o endereço a que pertence. */
   const [dicaDoEndereco, setDicaDoEndereco] = useState<
-    { x: number; y: number; local: string; inventariados: number } | null
+    { x: number; y: number; retalho: RetalhoH3 } | null
   >(null);
+
+  /**
+   * As três camadas da vista de Endereço, agora em Deck.gl:
+   *   1. `layer-colcha-h3`           — hexágonos H3 coloridos pela contagem;
+   *   2. `layer-perimetro-enderecos` — contorno real de cada endereço;
+   *   3. `layer-ativos-pontos`       — ponto de cada leitura aceite.
+   * Nada de rótulos fixos nem círculos radiais: a leitura faz-se pela malha e
+   * pela dica do retalho.
+   */
+  const camadasDaColcha = useMemo<Layer[]>(() => {
+    const colcha = new H3HexagonLayer<RetalhoH3>({
+      id: 'layer-colcha-h3',
+      data: inventarioH3.retalhos,
+      getHexagon: (retalho: RetalhoH3) => retalho.h3Index,
+      filled: true,
+      extruded: false,
+      getFillColor: (retalho: RetalhoH3) => corDoRetalho(retalho.assetCount),
+      stroked: true,
+      getLineColor: [255, 255, 255, 140],
+      lineWidthMinPixels: 1,
+      pickable: true,
+      autoHighlight: true,
+      highlightColor: [255, 255, 255, 90],
+      onHover: (info: PickingInfo<RetalhoH3>) => {
+        if (!info.object) {
+          setDicaDoEndereco(null);
+          return;
+        }
+        setDicaDoEndereco({ x: info.x, y: info.y, retalho: info.object });
+      },
+      updateTriggers: { getFillColor: [inventarioH3] }
+    });
+
+    const perimetro = new GeoJsonLayer({
+      id: 'layer-perimetro-enderecos',
+      data: inventarioH3.perimetros,
+      filled: false,
+      stroked: true,
+      getLineColor: [15, 23, 42, 255],
+      lineWidthMinPixels: 2.5,
+      pickable: false
+    });
+
+    const pontos = new ScatterplotLayer<AssetScanPoint>({
+      id: 'layer-ativos-pontos',
+      data: pontosDaColchaH3,
+      visible: mostrarPontosDoMapa,
+      getPosition: (ponto: AssetScanPoint) => [ponto.lng, ponto.lat],
+      getRadius: 2,
+      radiusMinPixels: 3,
+      radiusMaxPixels: 7,
+      getFillColor: [15, 23, 42, 220],
+      stroked: true,
+      getLineColor: [255, 255, 255, 220],
+      lineWidthMinPixels: 1,
+      pickable: false
+    });
+
+    return [colcha, perimetro, pontos];
+  }, [inventarioH3, pontosDaColchaH3, mostrarPontosDoMapa]);
+
+  useEffect(() => {
+    if (!mapReady) return;
+    overlayRef.current?.setProps({
+      layers: heatmapMode === 'ADDRESS' ? camadasDaColcha : []
+    });
+  }, [mapReady, heatmapMode, camadasDaColcha]);
+
+  // A dica pertence a uma célula concreta: quando a colcha é recalculada, a
+  // célula anterior já não existe e a dica é limpa.
+  useEffect(() => setDicaDoEndereco(null), [inventarioH3]);
 
   const geojsonGrid = useMemo(() => {
     if (heatmapMode !== 'GRID') return { type: 'FeatureCollection', features: [] };
@@ -637,7 +736,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     if (mapReady) {
       renderMapDataRef.current();
     }
-  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid, colchaDesenhada]);
+  }, [mapReady, heatmapMode, geojsonAssets, geojsonArea, geojsonGrid]);
 
   // Enquadrar o perímetro do endereço escolhido (ou todos, em «TODOS»).
   const enquadramentoRef = useRef('');
@@ -701,29 +800,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         map.addSource('grid-source', { type: 'geojson', data: geojsonGrid as unknown as maplibregl.GeoJSONSourceSpecification['data'] });
       }
 
-      // COLCHA: retalhos (malha recortada) e contornos reais por endereço.
-      // As três camadas da vista de Endereço leem destas fontes.
-      if (map.getSource('colcha-retalhos-source')) {
-        (map.getSource('colcha-retalhos-source') as maplibregl.GeoJSONSource).setData(
-          colchaDesenhada.retalhos as unknown as maplibregl.GeoJSONSourceSpecification['data']
-        );
-      } else {
-        map.addSource('colcha-retalhos-source', {
-          type: 'geojson',
-          data: colchaDesenhada.retalhos as unknown as maplibregl.GeoJSONSourceSpecification['data']
-        });
-      }
-
-      if (map.getSource('perimetro-enderecos-source')) {
-        (map.getSource('perimetro-enderecos-source') as maplibregl.GeoJSONSource).setData(
-          colchaDesenhada.perimetros as unknown as maplibregl.GeoJSONSourceSpecification['data']
-        );
-      } else {
-        map.addSource('perimetro-enderecos-source', {
-          type: 'geojson',
-          data: colchaDesenhada.perimetros as unknown as maplibregl.GeoJSONSourceSpecification['data']
-        });
-      }
+      // A colcha e o seu perímetro vivem no overlay Deck.gl, não em fontes
+      // MapLibre: não há malha quadrada nem GeoJSON de retalhos nesta vista.
 
       // 2. Gerenciar Camada de Perímetros (Retalhos de Auditoria - BASE)
       // Visível se houver dados de área, independente do modo, para coexistência conforme solicitado
@@ -745,89 +823,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         heatmapMode !== 'ADDRESS' && geojsonArea.features.length > 0 ? 'visible' : 'none'
       );
 
-      // 2-B. AS TRÊS CAMADAS DA COLCHA (vista de Endereço).
-      //   1. layer-colcha-retalhos     — células recortadas, cor por n.º de ativos;
-      //   2. layer-perimetro-enderecos — contorno sólido de 2 px por endereço;
-      //   3. layer-ativos-pontos       — ponto discreto de cada ativo inventariado.
-      // Não há rótulos fixos nem círculos radiais: a leitura faz-se pela malha e
-      // pela dica do perímetro.
-      if (!map.getLayer('layer-colcha-retalhos')) {
-        map.addLayer({
-          id: 'layer-colcha-retalhos',
-          type: 'fill',
-          source: 'colcha-retalhos-source',
-          paint: {
-            'fill-color': [
-              'case',
-              ['==', ['get', 'ativos'], 0],
-              '#E2E8F0',
-              [
-                'interpolate',
-                ['linear'],
-                ['get', 'ativos'],
-                1,
-                '#DCFCE7',
-                2,
-                '#FDE047',
-                4,
-                '#FB923C',
-                8,
-                '#B91C1C'
-              ]
-            ] as unknown as maplibregl.ExpressionSpecification,
-            // Zero ativos: retalho neutro quase invisível; 1+ ativos: calor.
-            'fill-opacity': [
-              'case',
-              ['==', ['get', 'ativos'], 0],
-              0.08,
-              0.75
-            ] as unknown as maplibregl.ExpressionSpecification,
-            'fill-outline-color': 'rgba(255, 255, 255, 0.9)'
-          }
-        });
-      }
-
-      if (!map.getLayer('layer-perimetro-enderecos')) {
-        map.addLayer({
-          id: 'layer-perimetro-enderecos',
-          type: 'line',
-          source: 'perimetro-enderecos-source',
-          paint: {
-            'line-color': '#0F172A',
-            'line-width': 2,
-            'line-opacity': 0.9
-          }
-        });
-      }
-
-      if (!map.getLayer('layer-ativos-pontos')) {
-        map.addLayer({
-          id: 'layer-ativos-pontos',
-          type: 'circle',
-          source: 'assets-source',
-          paint: {
-            'circle-radius': 3,
-            'circle-color': '#0F172A',
-            'circle-stroke-color': '#FFFFFF',
-            'circle-stroke-width': 1
-          }
-        });
-      }
-
-      const colchaVisivel =
-        heatmapMode === 'ADDRESS' && colchaDesenhada.perimetros.features.length > 0
-          ? 'visible'
-          : 'none';
-      map.setLayoutProperty('layer-colcha-retalhos', 'visibility', colchaVisivel);
-      map.setLayoutProperty('layer-perimetro-enderecos', 'visibility', colchaVisivel);
-      map.setLayoutProperty('layer-ativos-pontos', 'visibility', colchaVisivel);
-
-      const filtroDosPontos = [
-        'all',
-        selectedOrigin !== 'ALL' ? ['==', ['get', 'origin'], selectedOrigin] : true,
-        selectedLocation !== 'ALL' ? ['==', ['get', 'location'], selectedLocation] : true
-      ] as unknown as maplibregl.FilterSpecification;
-      map.setFilter('layer-ativos-pontos', filtroDosPontos);
+      // 2-B. AS TRÊS CAMADAS DA COLCHA (vista de Endereço) são Deck.gl e são
+      // aplicadas pelo efeito de `camadasDaColcha`; aqui só resta o mapa base.
 
       // 3. Gerenciar Camadas de Calor / Grade (SOBREPOSIÇÃO)
       const overlayLayers = ['heatmap-layer', 'grid-layer'];
@@ -1453,7 +1450,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           </div>
         ) : null}
 
-        {/* Dica do perímetro: uma linha simples, sem caixa escura fixa. */}
+        {/* Dica do retalho: uma linha simples, sem caixa escura fixa. */}
         {dicaDoEndereco && heatmapMode === 'ADDRESS' && (
           <div
             data-testid="dica-do-endereco"
@@ -1461,11 +1458,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             style={{ left: dicaDoEndereco.x + 12, top: dicaDoEndereco.y + 12 }}
           >
             <p className="max-w-[220px] truncate text-[10px] font-black uppercase tracking-wide">
-              {dicaDoEndereco.local}
+              {dicaDoEndereco.retalho.enderecoNome}
             </p>
             <p className="text-[9px] font-bold text-ink-muted">
-              {dicaDoEndereco.inventariados}{' '}
-              {dicaDoEndereco.inventariados === 1 ? 'ativo inventariado' : 'ativos inventariados'}
+              {dicaDoEndereco.retalho.assetCount}{' '}
+              {dicaDoEndereco.retalho.assetCount === 1
+                ? 'ativo neste retalho'
+                : 'ativos neste retalho'}
+            </p>
+            <p className="text-[9px] font-bold text-ink-muted">
+              Área do endereço:{' '}
+              {formatarAreaInventariada(
+                enderecoH3PorId.get(dicaDoEndereco.retalho.enderecoId)?.areaTotalM2 ?? 0
+              )}
             </p>
           </div>
         )}
@@ -1556,7 +1561,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                 id: 'ADDRESS',
                 label: 'Endereço',
                 icon: Hexagon,
-                hint: 'Perímetro real de cada endereço a partir do GPS dos ativos, com a malha pintada pela quantidade de ativos do local.'
+                hint: 'Perímetro real de cada endereço a partir do GPS dos ativos, com a colcha hexagonal H3 pintada pela quantidade de ativos do local.'
               },
               {
                 id: 'DENSITY',
@@ -1621,6 +1626,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           <ChevronDown size={12} className="text-white/40" />
         </button>
       </div>
+
+      {/* Resolução do retalho H3: muda o tamanho do hexágono (e a área em m²). */}
+      {heatmapMode === 'ADDRESS' && (
+        <div className="absolute left-6 top-[11.5rem] z-[1001] flex items-center gap-1 rounded-2xl border border-white/10 bg-white/10 p-1 backdrop-blur-md">
+          {RESOLUCOES_DO_RETALHO.map(opcao => (
+            <button
+              key={opcao.valor}
+              type="button"
+              onClick={() => setResolucaoH3(opcao.valor)}
+              aria-pressed={resolucaoH3 === opcao.valor}
+              title={`Retalho de ${opcao.areaMediaM2} m² — resolução H3 ${opcao.valor}`}
+              className={`rounded-xl px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all ${
+                resolucaoH3 === opcao.valor
+                  ? 'bg-[#3B82F6] text-white shadow-lg'
+                  : 'text-white/50 hover:text-white/80'
+              }`}
+            >
+              {opcao.rotulo} ({opcao.areaMediaM2}m²)
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Endereços do inventário em andamento: a vista de calor é recortada
           pelo perímetro do endereço escolhido. */}
@@ -1912,14 +1939,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               </div>
 
               {heatmapMode === 'ADDRESS' && (
-                <div className="flex items-center justify-between mb-6 px-1 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-2 px-1 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
                   <span>
                     Inventariados no endereço{' '}
                     <span className="text-white">{resumoDoPerimetro.inventariados}</span>
                   </span>
                   <span>
-                    Área do perímetro{' '}
-                    <span className="text-cyan-300">{formatarArea(resumoDoPerimetro.area)}</span>
+                    Retalhos H3 <span className="text-white">{inventarioH3.retalhos.length}</span>
+                  </span>
+                  <span>
+                    Área da colcha{' '}
+                    <span className="text-cyan-300">
+                      {formatarAreaInventariada(inventarioH3.areaTotalM2)}
+                    </span>
                   </span>
                 </div>
               )}
@@ -1981,7 +2013,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
               <div className="flex items-center justify-between pt-4 border-t border-slate-800">
                 <p className="text-xs text-ink-muted leading-tight opacity-70 max-w-[70%]">
                   {heatmapMode === 'ADDRESS'
-                    ? 'Cada endereço é a pegada GPS dos seus ativos (côncavo, convexo ou área mínima com 1–2 leituras). A malha de 5 m é recortada por esse contorno e colorida pela quantidade de ativos: verde → amarelo → laranja → vermelho.'
+                    ? 'Cada leitura aceite vira um hexágono H3 e o conjunto dos hexágonos do mesmo endereço é a colcha: o contorno é o perímetro real, a área sai em m² e a cor segue a quantidade de ativos — verde → amarelo → laranja → vermelho.'
                     : heatmapMode === 'VALUE' 
                     ? 'Calor representa o valor acumulado. Áreas vermelhas indicam concentração de capital.'
                     : heatmapMode === 'AREA'
