@@ -129,6 +129,6 @@ script sobre o `.db` exportado do Gestor de Base não se sabe se a fatia provada
 
 - `docs/DIAGNOSTICO_CONFERENCIA.md` — o mesmo tipo de pergunta, mas sobre a
   conferência na nuvem, com SQL só de leitura.
-- `docs/DECISAO_MERGE_CONFERIDO.md` — como as três tabelas locais se unem em
+- `docs/DECISAO_MERGE_CONFERIDO.md` — como as tabelas locais se unem em
   `_conferido`, e porque a desmarcação não se perde.
 - `docs/GOVERNANCA.md` — regra versão ↔ `CHANGELOG` e fluxo de entrega.
