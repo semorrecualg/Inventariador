@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — a guarda do «só leitura» do diagnóstico de origem
+
+- **O diagnóstico da origem passou a ter uma cerca, não só uma promessa.**
+  `src/__tests__/origemDiagnosticoSomenteLeitura.test.ts` falha se o script
+  `scripts/avaliar-origem-historico.mjs` passar a importar outra coisa que não
+  `readFileSync`/`process`, se aparecer nele qualquer escrita em ficheiro ou
+  acesso a base/rede, se a avaliação do app importar outro módulo que não a
+  regra da conferência, ou se o cartão do Gestor de Base abrir outra porta da
+  base que não `localDb.assets.toArray()`. Falha também em execução: o script
+  corre numa pasta de trabalho vazia e, no fim, nada pode ter sido criado nela,
+  o backup tem de ficar byte a byte igual e com a mesma data de modificação, e
+  a avaliação tem de sobreviver a uma lista congelada (uma escrita num ativo
+  lançaria em vez de passar em silêncio).
+
 ### Documentado — critério do backfill da origem da conferência
 
 - **O critério deixou de estar implícito no código.** O novo
