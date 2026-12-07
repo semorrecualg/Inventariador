@@ -1,0 +1,460 @@
+/**
+ * MAPA DE CALOR — ENDEREÇOS INVENTARIADOS (colcha hexagonal H3)
+ * ============================================================================
+ * O mapa deixa de ser uma malha quadrada desenhada à mão no MapLibre e passa a
+ * ser uma rede hexagonal Uber H3 renderizada em WebGL pelo Deck.gl, sobre o
+ * MapLibre:
+ *
+ *   - Camada 1 `inventory-patchwork-layer` — H3HexagonLayer: um retalho por
+ *     célula ocupada, cor pela QUANTIDADE de ativos e costura branca nítida;
+ *     em 3D a altura é `assetCount * 2` metros.
+ *   - Camada 2 `address-boundary-layer` — GeoJsonLayer: o contorno externo do
+ *     endereço que `cellsToMultiPolygon` fechou (nada de nuvem convexa).
+ *   - Camada 3 `asset-points-layer` — ScatterplotLayer: os pontos GPS exatos,
+ *     só a partir do zoom 17, para não poluir a leitura da colcha.
+ *
+ * A matemática está em `utils/h3InventoryProcessor.ts`; aqui só há ecrã. Sem
+ * WebGL (jsdom, aparelho antigo) o cartão continua a mostrar os totais e diz
+ * que o mapa não desenhou — nunca finge uma colcha que não existe.
+ *
+ * Nada de valores financeiros: o calor mede ativos, não R$.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import maplibregl from 'maplibre-gl';
+import type { StyleSpecification } from 'maplibre-gl';
+import { MapboxOverlay } from '@deck.gl/mapbox';
+import { H3HexagonLayer } from '@deck.gl/geo-layers';
+import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import type { Layer, PickingInfo } from '@deck.gl/core';
+import { Box, Layers, Map as MapIcon, Satellite, Square } from 'lucide-react';
+import { logger } from '../utils/logger';
+import { DISTRITO_INDUSTRIAL_DEMO } from '../utils/h3Demo';
+import {
+  CORES_DO_CALOR,
+  formatarAreaInventariada,
+  processarInventarioH3,
+  RESOLUCOES_DO_RETALHO,
+  RESOLUCAO_PADRAO,
+  corDoRetalho,
+  filtrarPontosDoInventario,
+  type AssetScanPoint,
+  type ResolucaoDoRetalho,
+  type RetalhoH3
+} from '../utils/h3InventoryProcessor';
+
+interface InventoryHeatmapCardProps {
+  /** Título do cartão. */
+  titulo?: string;
+  /**
+   * Leituras reais (`_localMaster`/endereço + GPS). Omitir a prop deixa o
+   * cartão vazio à espera do botão de demonstração; passar uma lista, mesmo
+   * vazia, é sempre dado real.
+   */
+  pontos?: AssetScanPoint[];
+}
+
+interface DicaDoRetalho {
+  x: number;
+  y: number;
+  retalho: RetalhoH3;
+}
+
+/** Mapa limpo, sem token: estilos vetoriais públicos do OpenFreeMap. */
+const ESTILO_MAPA = 'https://tiles.openfreemap.org/styles/positron';
+
+/** Satélite gratuito (Esri World Imagery) — visão dos telhados e galpões. */
+const ESTILO_SATELITE: StyleSpecification = {
+  version: 8,
+  sources: {
+    'esri-imagery': {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+      ],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Esri, Maxar, Earthstar Geographics'
+    }
+  },
+  layers: [{ id: 'esri-imagery', type: 'raster', source: 'esri-imagery' }]
+};
+
+/** Centro inicial: distrito industrial de Goiânia (onde o demo vive). */
+const CENTRO_INICIAL: [number, number] = [-49.2602, -16.6798];
+
+/** Botão segmentado do cartão — um só estilo para toda a barra. */
+const BotaoSegmentado: React.FC<{
+  ativo: boolean;
+  onClick: () => void;
+  rotulo: string;
+  dica?: string;
+  children: React.ReactNode;
+}> = ({ ativo, onClick, rotulo, dica, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-pressed={ativo}
+    aria-label={rotulo}
+    title={dica ?? rotulo}
+    className={`px-2.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border flex items-center gap-1 transition-colors ${
+      ativo
+        ? 'bg-accent text-white border-transparent'
+        : 'bg-bg-main text-ink-muted border-border'
+    }`}
+  >
+    {children}
+  </button>
+);
+
+export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
+  titulo,
+  pontos
+}) => {
+  const [resolucao, setResolucao] = useState<ResolucaoDoRetalho>(RESOLUCAO_PADRAO);
+  const [satelite, setSatelite] = useState(false);
+  const [tresD, setTresD] = useState(false);
+  const [dados, setDados] = useState<AssetScanPoint[]>(() => pontos ?? []);
+  const [pronto, setPronto] = useState(false);
+  const [mostrarPontos, setMostrarPontos] = useState(false);
+  const [dica, setDica] = useState<DicaDoRetalho | null>(null);
+
+  const contentorRef = useRef<HTMLDivElement | null>(null);
+  const mapaRef = useRef<maplibregl.Map | null>(null);
+  const overlayRef = useRef<MapboxOverlay | null>(null);
+  const estiloAplicadoRef = useRef(false);
+
+  // Leitura real que chega depois (Dexie é assíncrono) substitui o estado.
+  useEffect(() => {
+    if (pontos) setDados(pontos);
+  }, [pontos]);
+
+  // ── Pipeline espacial (memoizado pela entrada) ─────────────────────────
+  const inventario = useMemo(
+    () => processarInventarioH3(dados, { resolution: resolucao }),
+    [dados, resolucao]
+  );
+
+  const enderecoPorId = useMemo(
+    () => new Map(inventario.enderecos.map(endereco => [endereco.enderecoId, endereco])),
+    [inventario]
+  );
+
+  const pontosFiltrados = useMemo(() => filtrarPontosDoInventario(dados).validos, [dados]);
+
+  // ── Mapa + overlay Deck.gl (cria-se uma vez) ───────────────────────────
+  useEffect(() => {
+    const contentor = contentorRef.current;
+    if (!contentor) return;
+
+    let mapa: maplibregl.Map;
+    try {
+      mapa = new maplibregl.Map({
+        container: contentor,
+        style: ESTILO_MAPA,
+        center: CENTRO_INICIAL,
+        zoom: 14,
+        attributionControl: { compact: true }
+      });
+    } catch (erro) {
+      // Sem WebGL o cartão continua a mostrar os números.
+      logger.warn('>>> [H3] MapLibre indisponível; o resumo continua a ser calculado:', erro);
+      return;
+    }
+
+    mapaRef.current = mapa;
+    try {
+      mapa.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    } catch {
+      /* controlo opcional: sem ele o mapa continua a desenhar */
+    }
+
+    mapa.on('load', () => {
+      try {
+        const overlay = new MapboxOverlay({ interleaved: false, layers: [] });
+        mapa.addControl(overlay);
+        overlayRef.current = overlay;
+        setPronto(true);
+      } catch (erro) {
+        logger.warn('>>> [H3] Deck.gl indisponível; a colcha não foi desenhada:', erro);
+      }
+    });
+
+    mapa.on('zoom', () => setMostrarPontos(mapa.getZoom() > 17));
+    mapa.on('error', evento => {
+      logger.warn('>>> [H3] Erro não-fatal do MapLibre:', evento?.error?.message);
+    });
+
+    return () => {
+      setPronto(false);
+      overlayRef.current = null;
+      mapaRef.current = null;
+      mapa.remove();
+    };
+  }, []);
+
+  // ── Base mapa ↔ satélite ───────────────────────────────────────────────
+  useEffect(() => {
+    const mapa = mapaRef.current;
+    if (!mapa || !pronto) return;
+    // O primeiro `pronto` não troca de estilo: o mapa já nasceu no limpo.
+    if (!estiloAplicadoRef.current) {
+      estiloAplicadoRef.current = true;
+      return;
+    }
+    mapa.setStyle(satelite ? ESTILO_SATELITE : ESTILO_MAPA);
+  }, [satelite, pronto]);
+
+  // ── Enquadramento automático nos endereços carregados ──────────────────
+  useEffect(() => {
+    const mapa = mapaRef.current;
+    if (!mapa || !pronto || dados.length === 0) return;
+
+    let minLng = Infinity;
+    let minLat = Infinity;
+    let maxLng = -Infinity;
+    let maxLat = -Infinity;
+    for (const ponto of dados) {
+      if (!Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) continue;
+      minLng = Math.min(minLng, ponto.lng);
+      minLat = Math.min(minLat, ponto.lat);
+      maxLng = Math.max(maxLng, ponto.lng);
+      maxLat = Math.max(maxLat, ponto.lat);
+    }
+    if (![minLng, minLat, maxLng, maxLat].every(Number.isFinite)) return;
+
+    try {
+      mapa.fitBounds(
+        [
+          [minLng, minLat],
+          [maxLng, maxLat]
+        ],
+        { padding: 48, maxZoom: 18, duration: 600 }
+      );
+    } catch (erro) {
+      logger.warn('>>> [H3] fitBounds falhou (mapa ainda sem dimensão?):', erro);
+    }
+  }, [pronto, dados]);
+
+  // ── Camadas do Deck.gl ─────────────────────────────────────────────────
+  const camadas = useMemo<Layer[]>(() => {
+    const colcha = new H3HexagonLayer<RetalhoH3>({
+      id: 'inventory-patchwork-layer',
+      data: inventario.retalhos,
+      getHexagon: (retalho: RetalhoH3) => retalho.h3Index,
+      filled: true,
+      extruded: tresD,
+      getElevation: (retalho: RetalhoH3) => (tresD ? retalho.assetCount * 2 : 0),
+      getFillColor: (retalho: RetalhoH3) => corDoRetalho(retalho.assetCount),
+      stroked: true,
+      getLineColor: [255, 255, 255, 140],
+      lineWidthMinPixels: 1,
+      pickable: true,
+      autoHighlight: true,
+      highlightColor: [255, 255, 255, 90],
+      onHover: (info: PickingInfo<RetalhoH3>) => {
+        if (!info.object) {
+          setDica(null);
+          return;
+        }
+        setDica({ x: info.x, y: info.y, retalho: info.object });
+      },
+      updateTriggers: {
+        getFillColor: [inventario],
+        getElevation: [tresD]
+      }
+    });
+
+    const perimetro = new GeoJsonLayer({
+      id: 'address-boundary-layer',
+      data: inventario.perimetros,
+      filled: false,
+      stroked: true,
+      getLineColor: [15, 23, 42, 255],
+      lineWidthMinPixels: 2.5,
+      pickable: false
+    });
+
+    const pontosDosAtivos = new ScatterplotLayer<AssetScanPoint>({
+      id: 'asset-points-layer',
+      data: pontosFiltrados,
+      visible: mostrarPontos,
+      getPosition: (ponto: AssetScanPoint) => [ponto.lng, ponto.lat],
+      getRadius: 2,
+      radiusMinPixels: 2.5,
+      radiusMaxPixels: 6,
+      getFillColor: [15, 23, 42, 220],
+      stroked: true,
+      getLineColor: [255, 255, 255, 220],
+      lineWidthMinPixels: 1,
+      pickable: false
+    });
+
+    return [colcha, perimetro, pontosDosAtivos];
+  }, [inventario, tresD, mostrarPontos, pontosFiltrados]);
+
+  useEffect(() => {
+    if (!pronto) return;
+    overlayRef.current?.setProps({ layers: camadas });
+  }, [pronto, camadas]);
+
+  // Limpa a dica quando a colcha é recalculada (o objeto antigo já não vale).
+  useEffect(() => setDica(null), [inventario, tresD]);
+
+  const enderecoDaDica = dica ? enderecoPorId.get(dica.retalho.enderecoId) : undefined;
+
+  return (
+    <section className="bg-surface border border-border rounded-[2rem] p-5 shadow-sm space-y-4">
+      <header className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center">
+            <Layers size={18} />
+          </div>
+          <div>
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-ink">
+              {titulo ?? 'Mapa de Calor — Endereços Inventariados'}
+            </h3>
+            <p className="text-[9px] font-bold uppercase tracking-wide text-ink-muted mt-1">
+              Colcha hexagonal H3 · resolução {resolucao} · perímetro fechado pelas leituras
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-bg-main text-ink-muted border border-border">
+            Endereços mapeados {inventario.totalEnderecos}
+          </span>
+          <span className="px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-bg-main text-ink-muted border border-border">
+            Ativos bipados {inventario.totalAtivos}
+          </span>
+          <span className="px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-accent/10 text-accent border border-accent/30">
+            Área total {formatarAreaInventariada(inventario.areaTotalM2)}
+          </span>
+        </div>
+      </header>
+
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {RESOLUCOES_DO_RETALHO.map(opcao => (
+            <BotaoSegmentado
+              key={opcao.valor}
+              ativo={resolucao === opcao.valor}
+              onClick={() => setResolucao(opcao.valor)}
+              rotulo={`${opcao.rotulo} (${opcao.areaMediaM2}m²)`}
+              dica={`Retalho de ${opcao.areaMediaM2} m² — resolução H3 ${opcao.valor}`}
+            >
+              <Square size={10} /> {opcao.rotulo} ({opcao.areaMediaM2}m²)
+            </BotaoSegmentado>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <BotaoSegmentado
+            ativo={!satelite}
+            onClick={() => setSatelite(false)}
+            rotulo="Mapa"
+            dica="Mapa limpo (OpenFreeMap Positron)"
+          >
+            <MapIcon size={10} /> Mapa
+          </BotaoSegmentado>
+          <BotaoSegmentado
+            ativo={satelite}
+            onClick={() => setSatelite(true)}
+            rotulo="Satélite"
+            dica="Satélite gratuito (Esri World Imagery)"
+          >
+            <Satellite size={10} /> Satélite
+          </BotaoSegmentado>
+          <BotaoSegmentado
+            ativo={tresD}
+            onClick={() => setTresD(atual => !atual)}
+            rotulo={tresD ? '3D' : '2D'}
+            dica="Altura dos hexágonos pela densidade de ativos"
+          >
+            <Box size={10} /> {tresD ? '3D' : '2D'}
+          </BotaoSegmentado>
+          <button
+            type="button"
+            onClick={() => setDados(DISTRITO_INDUSTRIAL_DEMO)}
+            className="px-2.5 py-2 rounded-xl bg-bg-main text-ink-muted text-[9px] font-black uppercase tracking-widest border border-border"
+          >
+            Carregar dados demo (distrito industrial)
+          </button>
+        </div>
+      </div>
+
+      <div className="relative">
+        <div
+          ref={contentorRef}
+          data-testid="h3-mapa"
+          className="w-full h-[380px] rounded-2xl overflow-hidden border border-border bg-bg-main"
+        />
+
+        {dica && (
+          <div
+            className="pointer-events-none absolute z-20"
+            style={{
+              left: dica.x,
+              top: dica.y,
+              transform: 'translate(-50%, -125%)'
+            }}
+            data-testid="h3-tooltip"
+          >
+            <div className="rounded-xl border border-border bg-surface/95 px-3 py-2 shadow-lg leading-relaxed">
+              <p className="text-[9px] font-black uppercase tracking-widest text-ink">
+                {dica.retalho.enderecoNome}
+              </p>
+              <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
+                Ativos neste retalho: {dica.retalho.assetCount}
+              </p>
+              <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
+                Área do endereço: {formatarAreaInventariada(enderecoDaDica?.areaTotalM2 ?? 0)}
+              </p>
+              <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
+                Total de ativos no endereço: {enderecoDaDica?.totalAtivos ?? 0}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {inventario.retalhos.length === 0 && (
+          <div className="absolute inset-0 flex items-center justify-center px-6 text-center pointer-events-none">
+            <p className="text-[9px] font-bold uppercase tracking-widest text-ink-muted max-w-sm leading-relaxed bg-surface/90 border border-border rounded-xl px-4 py-3">
+              Sem leituras para desenhar. Confira ativos com GPS ou carregue os dados demo do
+              distrito industrial.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <footer className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {CORES_DO_CALOR.map(item => (
+            <span
+              key={item.rotulo}
+              className="flex items-center gap-1 text-[8px] font-bold uppercase tracking-widest text-ink-muted"
+            >
+              <span
+                className="w-3 h-3 rounded-sm border border-border"
+                style={{
+                  backgroundColor: `rgba(${item.cor[0]}, ${item.cor[1]}, ${item.cor[2]}, ${
+                    item.cor[3] / 255
+                  })`
+                }}
+              />
+              {item.rotulo}
+            </span>
+          ))}
+        </div>
+
+        <span className="text-[8px] font-bold uppercase tracking-widest text-ink-muted">
+          {inventario.retalhos.length} retalhos · {pontosFiltrados.length} pontos
+          {inventario.descartadosPorPrecisao + inventario.descartadosPorCoordenada > 0
+            ? ` · ${inventario.descartadosPorPrecisao + inventario.descartadosPorCoordenada} descartados`
+            : ''}
+        </span>
+      </footer>
+    </section>
+  );
+};
+
+export default InventoryHeatmapCard;

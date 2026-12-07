@@ -10,8 +10,9 @@ import { rotuloDePara } from '../utils/assetAddress';
 import { tagParaSaida } from '../services/tagService';
 import { readSessionTenantId } from '../utils/tenantUtils';
 import BackButton from './BackButton';
-import SpatialHeatmapCard from './SpatialHeatmapCard';
+import InventoryHeatmapCard from './InventoryHeatmapCard';
 import { leiturasDoDia } from '../utils/leiturasDoDia';
+import type { AssetScanPoint } from '../utils/h3InventoryProcessor';
 import { 
   PieChart, Pie, Cell, ResponsiveContainer, 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend
@@ -189,6 +190,21 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
   }, [assets, dexieAssets, filterByCampaign, currentCampaignId]);
 
   const leiturasDaColcha = useMemo(() => leiturasDoDia(ativosDoPainel), [ativosDoPainel]);
+
+  // A colcha hexagonal lê o mesmo levantamento do dia, com o endereço de cada
+  // ativo: é o endereço que separa uma colcha da outra no mapa de calor.
+  const pontosDoInventarioH3 = useMemo<AssetScanPoint[]>(
+    () =>
+      leiturasDaColcha.pontos.map((ponto, indice) => ({
+        id: `leitura-${indice}`,
+        enderecoId: ponto.endereco ?? 'SEM_ENDERECO',
+        enderecoNome: ponto.endereco ?? 'Sem endereço',
+        lat: ponto.lat,
+        lng: ponto.lng,
+        accuracy: ponto.accuracy
+      })),
+    [leiturasDaColcha.pontos]
+  );
 
   // Boas práticas React: stable callback for StatCard hint triggers
   // (rerender-memo) — prevents inline arrow from defeating React.memo
@@ -872,13 +888,13 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
 
             {/* Mapa de calor do levantamento: perímetro real, colcha IDW e
                 recorte — a leitura espacial do dia, ao lado dos números. */}
-            <SpatialHeatmapCard
+            <InventoryHeatmapCard
               titulo={
                 leiturasDaColcha.rotuloDia
                   ? `${leiturasDaColcha.ehHoje ? 'Leituras de hoje' : 'Últimas leituras'} · ${leiturasDaColcha.rotuloDia}`
-                  : 'Levantamento de campo'
+                  : 'Mapa de Calor — Endereços Inventariados'
               }
-              pontos={leiturasDaColcha.pontos}
+              pontos={pontosDoInventarioH3}
             />
           </>
         )}

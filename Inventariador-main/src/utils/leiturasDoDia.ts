@@ -28,6 +28,7 @@
  * financeiros. Sem valor legível o ponto entra na mesma (o processador assume
  * 1); o que não se faz é inventar uma coordenada ou um dia.
  */
+import { effectiveAssetAddress, type AssetAddressFields } from './assetAddress';
 import { mapPointOf } from './assetGps';
 import { isConferido } from './conferencia';
 import type { PontoGps } from './spatialProcessor';
@@ -155,12 +156,16 @@ export const leiturasDoDia = (
     }
 
     const lista = porDia.get(carimbo.dia) ?? [];
+    // O endereço acompanha a leitura: é ele que separa uma colcha H3 da outra
+    // no mapa de calor (sem endereço, todas as leituras cairiam na mesma).
+    const endereco = effectiveAssetAddress(row as AssetAddressFields).trim();
     lista.push({
       lat: ponto.lat,
       lng: ponto.lng,
       value: valorDoAtivo(row),
       accuracy: precisaoDoAtivo(row),
-      timestamp: carimbo.instante
+      timestamp: carimbo.instante,
+      endereco: endereco || undefined
     });
     porDia.set(carimbo.dia, lista);
   }

@@ -32,6 +32,11 @@ export interface PontoGps {
   /** Precisão horizontal em metros (HDOP). Ausente = não declarada. */
   accuracy?: number;
   timestamp?: string;
+  /**
+   * Endereço da leitura (`_localMaster` → endereço → …). É o que agrupa as
+   * leituras em colchas H3 distintas; ausente = leitura sem endereço.
+   */
+  endereco?: string;
 }
 
 /** Limites padrão do pipeline, expostos para o ecrã poder mostrá-los. */

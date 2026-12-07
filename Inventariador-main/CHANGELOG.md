@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — mapa de calor em hexágonos H3 sobre Deck.gl
+
+- **O mapa de calor passou a ser a colcha hexagonal H3.** Cada ativo bipado
+  converte-se numa célula Uber H3 (`latLngToCell`) e o conjunto das células de
+  um mesmo endereço desenha a colcha; a fusão das bordas externas
+  (`cellsToMultiPolygon`) dá o perímetro real e a soma de `cellArea(célula,
+  'm2')` dá a área do endereço — nada de nuvem convexa nem círculo de
+  contingência.
+- **`utils/h3InventoryProcessor.ts`** fecha o pipeline fora do React: descarta
+  leitura com `accuracy > 20 m` e coordenada impossível, agrupa por endereço e
+  célula com `assetCount`, fecha corredores internos com `gridDisk(célula, 1)`
+  (só células com dois lados ocupados, `assetCount = 0`, marcadas como
+  `preenchimento`) e devolve retalhos, `FeatureCollection` de perímetros e os
+  totais. Resolução configurável: 14 (sala, ~6 m²), 13 (galpão, ~43 m²) e 12
+  (pátio, ~307 m²).
+- **`components/InventoryHeatmapCard.tsx`** monta o MapLibre com
+  `MapboxOverlay` do Deck.gl e três camadas ordenadas:
+  `inventory-patchwork-layer` (`H3HexagonLayer`, cor por quantidade de ativos,
+  costura branca e extrusão opcional `assetCount * 2`),
+  `address-boundary-layer` (`GeoJsonLayer`, contorno de 2,5 px) e
+  `asset-points-layer` (`ScatterplotLayer`, só a partir do zoom 17). O cartão
+  traz resumo no cabeçalho, seletor de retalho, alternância mapa/satélite
+  (OpenFreeMap Positron e Esri World Imagery, ambos sem token), 2D/3D, tooltip
+  que segue o cursor e legenda de calor. `fitBounds` enquadra os endereços
+  carregados.
+- **`utils/h3Demo.ts`** gera 180 leituras determinísticas em quatro endereços
+  (Galpão Produção, Administrativo, Almoxarifado e Pátio Externo), com ~5% de
+  leituras imprecisas para o filtro ser visível.
+- **O endereço passou a viajar com a leitura**: `PontoGps.endereco` é
+  preenchido por `leiturasDoDia` com `effectiveAssetAddress`, para as leituras
+  do dia caírem na colcha do endereço certo.
+- Saíram `SpatialHeatmapCard` e o respetivo teste: a interpolação IDW em malha
+  quadrada deixou de ser a implementação montada no Dashboard. O mapa de calor
+  passou a ser lido só pela quantidade de ativos — sem valores financeiros e
+  sem popups escuros sobre o mapa (que já tinham saído na vista de Endereço).
+
 ### Adicionado — dicas nos cinco modos do mapa
 
 - Os cinco botões do seletor de modos (Endereço, Calor, Grade, Área, Valor)
@@ -56,8 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   célula por IDW (p = 2) e normaliza 0–1 na rampa azul → verde → amarelo →
   vermelho; `clipPatchworkToBoundary` recorta cada célula pelo contorno com
   `turf.intersect`, descartando as que só tocam a linha.
-- **`components/SpatialHeatmapCard.tsx`** mostra as quatro camadas do
-  levantamento no MapLibre já usado pelo mapa (perímetro planejado tracejado,
+- **Cartão do levantamento** (à data `SpatialHeatmapCard`, entretanto
+  substituído pela colcha H3) mostra as quatro camadas do levantamento no
+  MapLibre já usado pelo mapa (perímetro planejado tracejado,
   colcha a 0,75 de opacidade, contorno real em linha sólida e pontos brutos
   com interruptor), com estado da coleta («Coletando»/«Concluído»), pontos
   válidos, área em ha/m², sliders de resolução e de raio do côncavo, botão
