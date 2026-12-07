@@ -149,7 +149,7 @@ jobs:
           ref: ${{ steps.request.outputs.sha || github.sha }}
           repository: ${{ steps.request.outputs.repo || github.repository }}
 
-      # Mesma versão do ci.yml: lê o .nvmrc em vez do "22" flutuante.
+      # Mesma versão do antigo workflow de CI automático: lê o .nvmrc em vez do "22" flutuante.
       - name: Setup Node.js (.nvmrc → 22.22.2)
         uses: actions/setup-node@v5
         with:
@@ -160,7 +160,7 @@ jobs:
       - name: Install Dependencies
         run: npm install --legacy-peer-deps
 
-      # Docs: link/referência quebrada falha a geração do APK — mesmo gate do ci.yml.
+      # Docs: link/referência quebrada falha a geração do APK — mesmo gate do antigo workflow de CI automático.
       - name: Docs (links e referências)
         run: npm run check:docs
 
