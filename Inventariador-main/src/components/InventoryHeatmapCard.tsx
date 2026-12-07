@@ -26,7 +26,7 @@ import { MapboxOverlay } from '@deck.gl/mapbox';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Layer, PickingInfo } from '@deck.gl/core';
-import { Box, Layers, Map as MapIcon, Satellite, Square } from 'lucide-react';
+import { Box, Layers, Map as MapIcon, Satellite, Square, X } from 'lucide-react';
 import { logger } from '../utils/logger';
 import { DISTRITO_INDUSTRIAL_DEMO } from '../utils/h3Demo';
 import {
@@ -59,6 +59,29 @@ interface DicaDoRetalho {
   retalho: RetalhoH3;
 }
 
+/**
+ * ENDEREÇO TOCADO — o que o cartão do rodapé mostra.
+ *
+ * Em ecrã touch não existe hover contínuo: sem este estado, tocar num hexágono
+ * não dava informação nenhuma. `ativosNoRetalho` é `null` quando o toque caiu no
+ * contorno do endereço (aí não há um retalho específico).
+ */
+interface EnderecoTocado {
+  enderecoId: string;
+  enderecoNome: string;
+  totalAtivosNoEndereco: number;
+  ativosNoRetalho: number | null;
+  areaM2: number;
+}
+
+/** Propriedades que o `GeoJsonLayer` do perímetro devolve no `pick`. */
+interface PropriedadesDoPerimetro {
+  enderecoId: string;
+  enderecoNome: string;
+  areaTotalM2: number;
+  totalAtivos: number;
+}
+
 /** Mapa limpo, sem token: estilos vetoriais públicos do OpenFreeMap. */
 const ESTILO_MAPA = 'https://tiles.openfreemap.org/styles/positron';
 
@@ -82,7 +105,13 @@ const ESTILO_SATELITE: StyleSpecification = {
 /** Centro inicial: distrito industrial de Goiânia (onde o demo vive). */
 const CENTRO_INICIAL: [number, number] = [-49.2602, -16.6798];
 
-/** Botão segmentado do cartão — um só estilo para toda a barra. */
+/**
+ * Botão segmentado do cartão — um só estilo para toda a barra.
+ *
+ * O inativo leva fundo escuro translúcido com desfoque para ficar legível
+ * tanto sobre o mapa limpo (claro) como sobre o satélite; o ativo mantém o
+ * destaque azul com sombra.
+ */
 const BotaoSegmentado: React.FC<{
   ativo: boolean;
   onClick: () => void;
@@ -98,8 +127,8 @@ const BotaoSegmentado: React.FC<{
     title={dica ?? rotulo}
     className={`px-2.5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border flex items-center gap-1 transition-colors ${
       ativo
-        ? 'bg-accent text-white border-transparent'
-        : 'bg-bg-main text-ink-muted border-border'
+        ? 'bg-blue-600 text-white border-transparent shadow-md'
+        : 'bg-slate-900/75 text-white backdrop-blur-md border-white/15 hover:bg-slate-900/90'
     }`}
   >
     {children}
@@ -117,6 +146,7 @@ export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
   const [pronto, setPronto] = useState(false);
   const [mostrarPontos, setMostrarPontos] = useState(false);
   const [dica, setDica] = useState<DicaDoRetalho | null>(null);
+  const [enderecoTocado, setEnderecoTocado] = useState<EnderecoTocado | null>(null);
 
   const contentorRef = useRef<HTMLDivElement | null>(null);
   const mapaRef = useRef<maplibregl.Map | null>(null);
@@ -258,47 +288,88 @@ export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
         }
         setDica({ x: info.x, y: info.y, retalho: info.object });
       },
+      // Touch não tem hover: o toque no hexágono abre o mini-card do rodapé.
+      onClick: (info: PickingInfo<RetalhoH3>) => {
+        const retalho = info.object;
+        if (!retalho) return;
+        const endereco = enderecoPorId.get(retalho.enderecoId);
+        setEnderecoTocado({
+          enderecoId: retalho.enderecoId,
+          enderecoNome: retalho.enderecoNome,
+          totalAtivosNoEndereco: endereco?.totalAtivos ?? retalho.assetCount,
+          ativosNoRetalho: retalho.assetCount,
+          areaM2: retalho.areaM2
+        });
+      },
       updateTriggers: {
         getFillColor: [inventario],
         getElevation: [tresD]
       }
     });
 
-    const perimetro = new GeoJsonLayer({
+    const perimetro = new GeoJsonLayer<PropriedadesDoPerimetro>({
       id: 'address-boundary-layer',
       data: inventario.perimetros,
       filled: false,
       stroked: true,
       getLineColor: [15, 23, 42, 255],
       lineWidthMinPixels: 2.5,
-      pickable: false
+      // Tocável: no telemóvel o toque no contorno do endereço dá o mesmo card,
+      // ainda que sem um retalho específico.
+      pickable: true,
+      onClick: (info: PickingInfo) => {
+        const atributos = (
+          info.object as { properties?: PropriedadesDoPerimetro } | undefined
+        )?.properties;
+        if (!atributos) return;
+        setEnderecoTocado({
+          enderecoId: atributos.enderecoId,
+          enderecoNome: atributos.enderecoNome,
+          totalAtivosNoEndereco: atributos.totalAtivos,
+          ativosNoRetalho: null,
+          areaM2: atributos.areaTotalM2
+        });
+      }
     });
 
+    // Micropontos discretos, sem borda: numa sala de 10 m² com 146 ativos os
+    // pontos sobrepõem-se numa nuvem sutil e a cor do hexágono continua a ler-se
+    // por baixo. Antes o ponto branco de 6 px escondia o retalho.
     const pontosDosAtivos = new ScatterplotLayer<AssetScanPoint>({
       id: 'asset-points-layer',
       data: pontosFiltrados,
       visible: mostrarPontos,
       getPosition: (ponto: AssetScanPoint) => [ponto.lng, ponto.lat],
-      getRadius: 2,
-      radiusMinPixels: 2.5,
-      radiusMaxPixels: 6,
-      getFillColor: [15, 23, 42, 220],
-      stroked: true,
-      getLineColor: [255, 255, 255, 220],
-      lineWidthMinPixels: 1,
+      getRadius: 0.15,
+      radiusMinPixels: 1.5,
+      radiusMaxPixels: 2.5,
+      getFillColor: [15, 23, 42, 130],
+      stroked: false,
+      lineWidthMinPixels: 0,
       pickable: false
     });
 
     return [colcha, perimetro, pontosDosAtivos];
-  }, [inventario, tresD, mostrarPontos, pontosFiltrados]);
+  }, [inventario, enderecoPorId, tresD, mostrarPontos, pontosFiltrados]);
 
   useEffect(() => {
     if (!pronto) return;
-    overlayRef.current?.setProps({ layers: camadas });
+    overlayRef.current?.setProps({
+      layers: camadas,
+      // Toque numa área vazia do mapa (fora de qualquer hexágono ou contorno)
+      // fecha o mini-card do rodapé.
+      onClick: (info: PickingInfo) => {
+        if (!info.object) setEnderecoTocado(null);
+      }
+    });
   }, [pronto, camadas]);
 
-  // Limpa a dica quando a colcha é recalculada (o objeto antigo já não vale).
-  useEffect(() => setDica(null), [inventario, tresD]);
+  // Limpa a dica e o endereço tocado quando a colcha é recalculada (o objeto
+  // antigo já não vale para o desenho novo).
+  useEffect(() => {
+    setDica(null);
+    setEnderecoTocado(null);
+  }, [inventario, tresD]);
 
   const enderecoDaDica = dica ? enderecoPorId.get(dica.retalho.enderecoId) : undefined;
 
@@ -412,6 +483,56 @@ export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
               <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
                 Total de ativos no endereço: {enderecoDaDica?.totalAtivos ?? 0}
               </p>
+            </div>
+          </div>
+        )}
+
+        {/* Mini-card do endereço tocado — em ecrã touch é isto (e não a dica
+            de hover) que dá nome, contagens e área do que foi tocado. */}
+        {enderecoTocado && (
+          <div
+            data-testid="card-endereco-tocado"
+            className="absolute bottom-3 left-3 right-3 z-30 rounded-2xl border border-border bg-surface/95 backdrop-blur-md px-3 py-2.5 shadow-lg"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <p className="min-w-0 truncate text-[9px] font-black uppercase tracking-widest text-ink">
+                {enderecoTocado.enderecoNome}
+              </p>
+              <button
+                type="button"
+                aria-label="Fechar cartão do endereço"
+                onClick={() => setEnderecoTocado(null)}
+                className="shrink-0 rounded-lg border border-border bg-bg-main p-1 text-ink-muted active:scale-95 transition-transform"
+              >
+                <X size={12} />
+              </button>
+            </div>
+
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+              <div className="min-w-0">
+                <span className="block text-[7px] font-black uppercase tracking-widest text-ink-muted">
+                  Ativos no endereço
+                </span>
+                <span className="text-[10px] font-black text-ink">
+                  {enderecoTocado.totalAtivosNoEndereco}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[7px] font-black uppercase tracking-widest text-ink-muted">
+                  Neste retalho
+                </span>
+                <span className="text-[10px] font-black text-ink">
+                  {enderecoTocado.ativosNoRetalho ?? '—'}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[7px] font-black uppercase tracking-widest text-ink-muted">
+                  Área dimensionada
+                </span>
+                <span className="text-[10px] font-black text-ink">
+                  {formatarAreaInventariada(enderecoTocado.areaM2)}
+                </span>
+              </div>
             </div>
           </div>
         )}

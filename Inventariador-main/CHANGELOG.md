@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — mapa de calor pronto para touch e salas de alta densidade
+
+- **`components/InventoryHeatmapCard.tsx`, micropontos discretos**: a camada
+  `asset-points-layer` deixou a borda branca (`stroked: false`) e passou a
+  `getRadius: 0.15` m, `1,5–2,5` px de raio em ecrã e preenchimento
+  `[15, 23, 42, 130]`. Numa sala de 10 m² com 146 ativos os pontos
+  sobrepõem-se numa nuvem sutil e a cor do hexágono continua a ler-se por baixo.
+- **Contraste do seletor de resolução**: o botão inativo do `BotaoSegmentado`
+  passou a `bg-slate-900/75 text-white backdrop-blur-md border-white/15`
+  (com `hover:bg-slate-900/90`) e o ativo a `bg-blue-600 text-white shadow-md`,
+  legível tanto no mapa limpo como no satélite. O cartão não tem botões
+  flutuantes sobre o mapa; o `FILTROS` vive no `AssetMap` e não foi tocado.
+- **Card do endereço tocado (touch)**: `inventory-patchwork-layer` e
+  `address-boundary-layer` ganharam `onClick`; o hexágono tocado abre um
+  mini-card no rodapé do mapa com nome/código do endereço, total de ativos do
+  endereço, ativos do retalho tocado e área dimensionada, e botão `X` para
+  fechar. Tocar numa área vazia (nenhum objeto escolhido) limpa a seleção.
+
 ### Corrigido — a precisão do GPS chegava ao mapa sem a colcha a ver
 
 - **A colcha H3 recebia `lat`/`lng` e mais nada.** O pipeline documenta (e testa)
