@@ -86,9 +86,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quantos conferidos têm prova do ecrã no `_history` (por código), quantos são
   ambíguos e quantos não têm prova nenhuma; não escreve nada. Com `--json`
   imprime só as contagens (objeto estável), que é o que a paridade compara.
+  **Acréscimo — quatro contagens de decisão (só leitura):** antes de escrever o
+  backfill, o relatório no aparelho e o `--json` dão agora quatro contagens que
+  decidem em vez de afirmação:
+  - `ambiguosPorPar` — quantos «ambíguos» por par de códigos (ex.: 200/600);
+  - `candidatosComTransacao` — quantos candidatos têm `_origemTransacao`;
+  - `alinhadasComDataLeitura` — quantos têm uma entrada do `_history` com
+  timestamp a 60 s de `_dataLeitura` (o nível A que o backfill poderia escrever);
+  - `provaAlinhadaPorCodigo` — dessas entradas alinhadas, o código do ecrã
+  (200/400/600/800), contado só quando o código é único dentro do raio de 60 s:
+  é o critério que escolhe o código a gravar sem inventar. Quando o raio tem
+  códigos diferentes, o candidato não entra — fica sem carimbo.
   Provas:
-  `avaliarOrigemHistorico` (6, dados sintéticos, `--json` e paridade) e
-  `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
+  `avaliarOrigemHistorico` (6, dados sintéticos, `--json`, paridade e as quatro
+  novas contagens) e `conciliacaoPorContaContabil` (3, com a quebra no cartão da conta).
 - **Diagnóstico no aparelho, sem exportar nada.** No Gestor de Base, o cartão
   «Origem do Inventariado» tem a ação «AVALIAR ORIGEM (SÓ LEITURA)»: lê a base
   local e conta os conferidos com prova do ecrã no `_history` (200/400/600/800),

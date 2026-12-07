@@ -22,10 +22,11 @@ import { avaliarOrigemNoHistorico } from '../utils/avaliacaoOrigemHistorico';
 const SCRIPT = fileURLToPath(new URL('../../scripts/avaliar-origem-historico.mjs', import.meta.url));
 
 /** Histórico mínimo no formato que o `commitAssetUpdate` grava. */
-const entrada = (ecra: string, origin: string) => ({
+const entrada = (ecra: string, origin: string, timestamp = '2025-01-10T10:00:00.000Z') => ({
   action: ecra === 'ACCOUNT_RECONCILIATION' ? 'BULK_UPDATE' : 'UPDATE',
   details: `Item atualizado no local SALA 1 via ${ecra}`,
-  origin
+  origin,
+  timestamp
 });
 
 const conferido = (primarykey: string, extra: Record<string, unknown> = {}) => ({
@@ -62,19 +63,19 @@ const AMOSTRA = [
  * ilegível, id repetido, contradição e não conferido.
  */
 const PARIDADE = [
-  conferido('P1', { _origemConferencia: '600' }),
-  conferido('P2', { _history: [entrada('ACCOUNT_RECONCILIATION', '600')] }),
-  conferido('P3', { _history: [{ details: 'Item atualizado no local SALA 1 via INVENTORY' }] }),
-  conferido('P4', { _history: [entrada('LABELING', '400')] }),
-  conferido('P5', { _history: [entrada('IMPAIRMENT_AUTOMATION', '800')] }),
+  conferido('P1', { _origemConferencia: '600', _dataLeitura: '2025-01-10T10:00:00.000Z' }),
+  conferido('P2', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [entrada('ACCOUNT_RECONCILIATION', '600', '2025-01-10T10:00:00.000Z')] }),
+  conferido('P3', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [{ details: 'Item atualizado no local SALA 1 via INVENTORY', timestamp: '2025-01-10T10:00:00.000Z' }] }),
+  conferido('P4', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [entrada('LABELING', '400', '2025-01-10T10:00:00.000Z')] }),
+  conferido('P5', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [entrada('IMPAIRMENT_AUTOMATION', '800', '2025-01-10T10:00:00.000Z')] }),
   conferido('P6', {
-    _history: [entrada('ACCOUNT_RECONCILIATION', '600'), entrada('INVENTORY', '200')]
+    _history: [entrada('ACCOUNT_RECONCILIATION', '600', '2025-01-10T10:00:00.000Z'), entrada('INVENTORY', '200', '2025-01-10T10:00:01.000Z')]
   }),
-  conferido('P7'),
-  conferido('P8', { _history: JSON.stringify([entrada('ACCOUNT_RECONCILIATION', '600')]) }),
-  { primarykey: 'P9', etiqueta: 'P9', _conferido: 1, _history: 'historico-antigo' },
-  { primarykey: 'P10', etiqueta: 'P10', _conferido: 0, _history: [] },
-  conferido('P11', { _origemTransacao: '600', _history: [entrada('INVENTORY', '200')] }),
+  conferido('P7', { _dataLeitura: '2025-01-10T10:00:00.000Z' }),
+  conferido('P8', { _dataLeitura: '2025-01-10T10:00:00.000Z', _history: JSON.stringify([entrada('ACCOUNT_RECONCILIATION', '600', '2025-01-10T10:00:00.000Z')]) }),
+  { primarykey: 'P9', etiqueta: 'P9', _conferido: 1, _history: 'historico-antigo', _dataLeitura: '2025-01-10T10:00:00.000Z' },
+  { primarykey: 'P10', etiqueta: 'P10', _conferido: 0, _history: [], _dataLeitura: '2025-01-10T10:00:00.000Z' },
+  conferido('P11', { _origemTransacao: '600', _dataLeitura: '2025-01-10T10:00:00.000Z', _history: [entrada('INVENTORY', '200', '2025-01-10T10:00:00.000Z')] }),
   conferido('P1', { _origemConferencia: '600' })
 ];
 
@@ -88,6 +89,10 @@ const escrever = (nome: string, conteudo: unknown): string => {
 
 const correr = (...args: string[]) => {
   const resultado = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+  if (resultado.status !== 0) {
+    console.error('correr stderr:', resultado.stderr || '(vazio)');
+    console.error('correr stdout:', resultado.stdout || '(vazio)');
+  }
   return { status: resultado.status, stdout: resultado.stdout || '', stderr: resultado.stderr || '' };
 };
 
@@ -156,39 +161,46 @@ describe('avaliar-origem-historico — números com dados sintéticos', () => {
   it('`--json` imprime só as contagens, num objeto válido', () => {
     const ficheiro = escrever('json.json', PARIDADE);
 
-    const { status, stdout } = correr(ficheiro, '--json');
+    const { status, stdout, stderr } = correr(ficheiro, '--json');
 
     expect(status).toBe(0);
+    expect(stderr).toBe('');
     // Nada de relatório em texto: a saída inteira é o objeto.
     expect(stdout.trim().startsWith('{')).toBe(true);
     expect(stdout).not.toContain('Nada foi alterado');
     const contagens = JSON.parse(stdout) as Record<string, unknown>;
     expect(Object.keys(contagens).sort()).toEqual([
+      'alinhadasComDataLeitura',
       'ambiguos',
+      'ambiguosPorPar',
       'ativos',
       'candidatos',
+      'candidatosComTransacao',
       'carimbados',
       'conferidos',
       'contradicoes',
       'historicoIlegivel',
       'idsRepetidos',
       'naoConferidos',
+      'provaAlinhadaPorCodigo',
       'provaUnica',
       'semProva'
     ]);
   });
 
-  it('paridade: script e avaliação do app dão os mesmos números no mesmo fixture', () => {
+  it('paridade: script e avaliação do app dão os mesmos números e as três contagens de decisão no mesmo fixture', () => {
     const ficheiro = escrever('paridade.json', PARIDADE);
 
     // A prova compara DADOS (o `--json`), não o texto do relatório: mudar a
     // formatação das linhas não pode fazer a paridade falhar.
-    const { status, stdout } = correr(ficheiro, '--json');
-    expect(status).toBe(0);
+    const saida = correr(ficheiro, '--json');
+    expect(saida.status).toBe(0);
+    expect(saida.stderr).toBe('');
 
     const doApp = avaliarOrigemNoHistorico(PARIDADE);
 
-    expect(JSON.parse(stdout)).toEqual({
+    const saidaJSON = JSON.parse(saida.stdout);
+    expect(saidaJSON).toEqual({
       ativos: doApp.ativos,
       idsRepetidos: doApp.idsRepetidos,
       conferidos: doApp.conferidos,
@@ -196,10 +208,16 @@ describe('avaliar-origem-historico — números com dados sintéticos', () => {
       candidatos: doApp.candidatos,
       provaUnica: doApp.provaUnica,
       ambiguos: doApp.ambiguos,
+      ambiguosPorPar: doApp.ambiguosPorPar,
       semProva: doApp.semProva,
       historicoIlegivel: doApp.historicoIlegivel,
       naoConferidos: doApp.naoConferidos,
-      contradicoes: doApp.contradicoes
+      contradicoes: doApp.contradicoes,
+      candidatosComTransacao: doApp.candidatosComTransacao,
+      alinhadasComDataLeitura: doApp.alinhadasComDataLeitura,
+      provaAlinhadaPorCodigo: doApp.provaAlinhadaPorCodigo,
     });
+    expect(JSON.stringify(saidaJSON)).toContain('"alinhadasComDataLeitura"');
+    expect(JSON.stringify(saidaJSON)).toContain('"provaAlinhadaPorCodigo"');
   });
 });
