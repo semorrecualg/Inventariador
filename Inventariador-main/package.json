@@ -23,7 +23,8 @@
     "test:e2e:debug": "playwright test --debug",
     "test:e2e:report": "playwright show-report",
     "test:e2e:install": "npx playwright install --with-deps",
-    "build:android": "npx cap sync android && cd android && ./gradlew assembleDebug"
+    "build:android": "npx cap sync android && cd android && ./gradlew assembleDebug",
+    "portoes": "npm run lint && npm run check:docs && npm run verify:assets-removida && npm run verify:governanca -- --offline --ci && npx tsc --noEmit"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "8.0.2",
