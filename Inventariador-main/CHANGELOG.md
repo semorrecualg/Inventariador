@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentado — critério do backfill da origem da conferência
+
+- **O critério deixou de estar implícito no código.** O novo
+  `docs/DECISAO_BACKFILL_ORIGEM_CONFERENCIA.md` descreve,
+  a partir das quatro contagens só-leitura (`alinhadasComDataLeitura`,
+  `provaAlinhadaPorCodigo`, `ambiguosPorPar`, `candidatosComTransacao`), as
+  quatro condições cumulativas para um candidato poder receber
+  `_origemConferencia`, a tabela de cenários que decide entre «escrever a fatia
+  provada» e «não escrever nada», e os invariantes da escrita para quando ela
+  for autorizada. Nada foi escrito na base e o documento não autoriza escrita:
+  falta ler um backup real do aparelho.
+
 ### Removido — cartões de endereço por baixo do mapa
 
 - **A barra de cartões («Todos os endereços» + um cartão por localidade) saiu.**
