@@ -73,7 +73,9 @@ Executar dentro de `Inventariador-main/` (Node do `.nvmrc`, ≥ 22):
   governança § 9.1): valida estrutura e a regra versão ↔ CHANGELOG e trata ambiente e
   "branch atrás de `main`" como aviso. Sem `--ci`, o mesmo comando também verifica
   `VITE_SUPABASE_*` e exige a branch em dia — é o modo para a máquina local. Não existe
-  mais um `ci.yml` a correr esse passo automaticamente.
+     mais um workflow de CI automático (agora removido) a correr esse passo em cada push: o
+  gate de qualidade agora é `npm run portoes` e o único workflow de GitHub que
+  permanece é `android-build.yml`, sob demanda.
 - Corrigir a causa de uma falha. É proibido mascarar com `eslint-disable`,
   `@ts-ignore`, asserções enfraquecidas ou saltar testes para "ficar verde".
 - Os hooks Husky (`.husky/pre-commit` = lint + tsc + check:docs, `pre-push` = build) podem não

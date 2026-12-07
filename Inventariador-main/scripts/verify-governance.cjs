@@ -205,7 +205,7 @@ function checkGit() {
 
 function checkEnv() {
   if (CI_MODE) {
-    warn('env', '--ci: ambiente local não verificado (o ci.yml valida as credenciais)');
+    warn('env', '--ci: ambiente local não verificado (as credenciais eram validadas pelo ci.yml, que foi removido; o gate de qualidade agora é npm run portoes)');
     return { url: '', key: '', ready: false };
   }
   const env = resolveEnv();

@@ -239,7 +239,7 @@ Supabase → tabelas essenciais.
 `--ci` é o modo de gate de PR: valida **estrutura** e **versão ↔ CHANGELOG**,
 ignora ambiente/Supabase e trata "branch atrás de `main`" como aviso — num PR isso é
 normal. O gate de qualidade agora é `npm run portoes` rodado localmente; não existe
-mais um `ci.yml` a correr esse passo automaticamente em cada push.
+mais um workflow de CI automático (agora removido) a correr esse passo em cada push.
 
 Saída: `0` = governança íntegra · `1` = pelo menos uma falha (com o motivo).
 
@@ -276,9 +276,10 @@ quando alguém o pede. Três gestos, e só três:
 
 Regras:
 
-1. O merge em `main` não produz mais CI automático — os workflows `ci.yml` e
-   `release-asset.yml` foram removidos com este commit; o único workflow que
-   permanece é `android-build.yml`, sob demanda. Nada de APK automático (era
+1. O merge em `main` não produz mais CI automático — os workflows de CI
+   automático e de anexo de artefacto (antes workflow-automático-ci e
+   workflow-anexo-artefacto) foram removidos com este commit; o único workflow
+   que permanece é `android-build.yml`, sob demanda. Nada de APK automático (era
    runner gasto e artefato que ninguém usava).
 2. O workflow valida o que dói no campo e **falha em vez de publicar**: URL do
    Supabase embutida no bundle (senão o APK arranca em INTERNAL) e assinatura
