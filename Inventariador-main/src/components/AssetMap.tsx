@@ -39,6 +39,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import {
   PRECISAO_MAXIMA_M,
   RESOLUCAO_PADRAO,
+  avisoDeLeiturasForaDoLimite,
   RESOLUCOES_DO_RETALHO,
   corDoRetalho,
   filtrarPontosDoInventario,
@@ -712,6 +713,15 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     () => qualidadeDoGps(pontosDaColchaH3),
     [pontosDaColchaH3]
   );
+
+  /**
+   * Todas as leituras do endereço acima do limite de precisão: a colcha fica
+   * vazia e o ecrã tem de dizer PORQUÊ, em vez de aparecer limpo.
+   */
+  const avisoDePrecisaoDaColcha =
+    inventarioH3.retalhos.length === 0
+      ? avisoDeLeiturasForaDoLimite(qualidadeDoGpsDaVista)
+      : null;
 
   const enderecoH3PorId = useMemo(
     () => new Map(inventarioH3.enderecos.map(endereco => [endereco.enderecoId, endereco])),
@@ -1749,6 +1759,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
       {/* Endereços do inventário em andamento: a vista de calor é recortada
           pelo perímetro do endereço escolhido. */}
+      {heatmapMode === 'ADDRESS' && avisoDePrecisaoDaColcha && (
+        <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
+          <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
+              Leituras fora do limite de precisão
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-white/60 leading-snug">
+              {avisoDePrecisaoDaColcha}
+            </p>
+          </div>
+        </div>
+      )}
+
       {heatmapMode === 'ADDRESS' && semGpsNoInventario && (
         <div className="absolute bottom-24 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">

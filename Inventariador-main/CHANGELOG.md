@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — endereço com todas as leituras fora do limite de precisão
+
+- **A colcha ficava vazia sem explicar porquê.** Quando nenhuma leitura de um
+  endereço passa o limite de 20 m, o mapa mostrava zero hexágonos, zero
+  perímetro e zero retalhos — e a única pista era um contador no rodapé. Agora
+  há um aviso explícito em ambos os ecrãs: no `AssetMap` (banner âmbar
+  «Leituras fora do limite de precisão») e no `InventoryHeatmapCard` (substitui
+  o «Sem leituras para desenhar» enquanto o motivo for a precisão).
+- **`avisoDeLeiturasForaDoLimite`** (novo, em `utils/h3InventoryProcessor.ts`)
+  devolve a mensagem só quando não há nenhuma leitura utilizável e o descarte
+  foi por precisão, com o número de leituras e a mediana do erro descartado —
+  «3 leituras ficaram fora da colcha por precisão acima de 20 m (mediana
+  ±38 m)». `QualidadeDoGps` ganhou `precisaoMedianaDescartadaM`.
+- A mensagem diz explicitamente que **nada foi apagado** e como repetir a
+  leitura (parado, sem cobertura, alguns segundos de fix antes de bipar).
+
 ### Alterado — mapa de calor pronto para touch e salas de alta densidade
 
 - **`components/InventoryHeatmapCard.tsx`, micropontos discretos**: a camada

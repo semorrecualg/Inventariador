@@ -216,7 +216,21 @@ export interface QualidadeDoGps {
   semPrecisao: number;
   /** Mediana da precisão declarada, em metros; `null` sem amostras. */
   precisaoMedianaM: number | null;
+  /** Mediana da precisão das leituras DESCARTADAS (m); `null` sem amostras. */
+  precisaoMedianaDescartadaM: number | null;
 }
+
+/** Mediana arredondada de uma lista de números; `null` quando está vazia. */
+const medianaDe = (valores: number[]): number | null => {
+  if (valores.length === 0) return null;
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  const mediana =
+    ordenados.length % 2 === 1
+      ? ordenados[meio]
+      : (ordenados[meio - 1] + ordenados[meio]) / 2;
+  return Math.round(mediana);
+};
 
 /** Lê a precisão das leituras: o que entrou, o que caiu e a mediana. */
 export const qualidadeDoGps = (
@@ -225,6 +239,7 @@ export const qualidadeDoGps = (
 ): QualidadeDoGps => {
   const filtro = filtrarPontosDoInventario(pontos, precisaoMaximaM);
   const declaradas: number[] = [];
+  const declaradasDescartadas: number[] = [];
   let semPrecisao = 0;
 
   for (const ponto of filtro.validos) {
@@ -233,14 +248,11 @@ export const qualidadeDoGps = (
     else semPrecisao += 1;
   }
 
-  declaradas.sort((a, b) => a - b);
-  const meio = Math.floor(declaradas.length / 2);
-  const mediana =
-    declaradas.length === 0
-      ? null
-      : declaradas.length % 2 === 1
-        ? declaradas[meio]
-        : (declaradas[meio - 1] + declaradas[meio]) / 2;
+  for (const ponto of Array.isArray(pontos) ? pontos : []) {
+    const precisao = Number(ponto.accuracy);
+    if (!Number.isFinite(precisao) || precisao <= precisaoMaximaM) continue;
+    declaradasDescartadas.push(precisao);
+  }
 
   return {
     lidas: Array.isArray(pontos) ? pontos.length : 0,
@@ -249,8 +261,31 @@ export const qualidadeDoGps = (
     descartadasPorPrecisao: filtro.descartadosPorPrecisao,
     descartadas: filtro.descartadosPorCoordenada + filtro.descartadosPorPrecisao,
     semPrecisao,
-    precisaoMedianaM: mediana === null ? null : Math.round(mediana)
+    precisaoMedianaM: medianaDe(declaradas),
+    precisaoMedianaDescartadaM: medianaDe(declaradasDescartadas)
   };
+};
+
+/**
+ * AVISO EXPLÍCITO: todas as leituras ficaram fora do limite de precisão.
+ *
+ * Sem isto o ecrã ficava vazio — hexágonos, perímetro e retalhos a zero — e a
+ * única explicação era um contador no rodapé. Devolve `null` quando há pelo
+ * menos uma leitura utilizável (aí não há nada a avisar).
+ */
+export const avisoDeLeiturasForaDoLimite = (
+  qualidade: QualidadeDoGps,
+  precisaoMaximaM: number = PRECISAO_MAXIMA_M
+): string | null => {
+  if (qualidade.utilizaveis > 0) return null;
+  if (qualidade.descartadasPorPrecisao === 0) return null;
+
+  const total = qualidade.descartadasPorPrecisao;
+  const leituras = total === 1 ? '1 leitura ficou' : `${total} leituras ficaram`;
+  const mediana = qualidade.precisaoMedianaDescartadaM;
+  const erroTipico = mediana === null ? '' : ` (mediana ±${mediana} m)`;
+
+  return `${leituras} fora da colcha por precisão acima de ${precisaoMaximaM} m${erroTipico}. Nada foi apagado: repita as leituras com melhor sinal — parado, sem cobertura, e alguns segundos de fix antes de bipar.`;
 };
 
 /**

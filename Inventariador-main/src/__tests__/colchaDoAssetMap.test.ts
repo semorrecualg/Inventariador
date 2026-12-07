@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  avisoDeLeiturasForaDoLimite,
   processarInventarioH3,
   qualidadeDoGps,
   type AssetScanPoint
@@ -114,6 +115,46 @@ describe('colchaDoAssetMap', () => {
     expect(qualidade.descartadas).toBe(2)
     expect(qualidade.semPrecisao).toBe(1)
     expect(qualidade.precisaoMedianaM).toBe(15)
+  })
+
+  it('todas as leituras acima do limite: aviso explícito, com a mediana descartada', () => {
+    const qualidade = qualidadeDoGps([
+      ponto('a', -16.68, -49.25, 32),
+      ponto('b', -16.68, -49.2499, 38),
+      ponto('c', -16.68, -49.2498, 40)
+    ])
+
+    expect(qualidade.utilizaveis).toBe(0)
+    expect(qualidade.descartadasPorPrecisao).toBe(3)
+    expect(qualidade.precisaoMedianaM).toBeNull()
+    expect(qualidade.precisaoMedianaDescartadaM).toBe(38)
+
+    const aviso = avisoDeLeiturasForaDoLimite(qualidade)
+    expect(aviso).toContain('3 leituras ficaram')
+    expect(aviso).toContain('acima de 20 m')
+    expect(aviso).toContain('±38 m')
+    expect(aviso).toContain('Nada foi apagado')
+  })
+
+  it('com uma leitura aceite não há aviso de colcha vazia', () => {
+    const qualidade = qualidadeDoGps([
+      ponto('boa', -16.68, -49.25, 9),
+      ponto('ruim', -16.68, -49.2492, 45)
+    ])
+    expect(avisoDeLeiturasForaDoLimite(qualidade)).toBeNull()
+    expect(avisoDeLeiturasForaDoLimite(qualidadeDoGps([ponto('x', -16.68, -49.25)]))).toBeNull()
+  })
+
+  it('o ecrã e o cartão usam o aviso quando a colcha fica vazia', () => {
+    expect(fonteAssetMap).toContain('avisoDeLeiturasForaDoLimite')
+    expect(fonteAssetMap).toContain('avisoDePrecisaoDaColcha')
+
+    const fonteCartao = readFileSync(
+      join(process.cwd(), 'src', 'components', 'InventoryHeatmapCard.tsx'),
+      'utf8'
+    )
+    expect(fonteCartao).toContain('avisoDePrecisao')
+    expect(fonteCartao).toContain('avisoDeLeiturasForaDoLimite')
   })
 
   it('sem leituras, a qualidade não inventa mediana', () => {

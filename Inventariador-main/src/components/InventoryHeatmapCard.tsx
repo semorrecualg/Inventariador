@@ -31,8 +31,10 @@ import { logger } from '../utils/logger';
 import { DISTRITO_INDUSTRIAL_DEMO } from '../utils/h3Demo';
 import {
   CORES_DO_CALOR,
+  avisoDeLeiturasForaDoLimite,
   formatarAreaInventariada,
   processarInventarioH3,
+  qualidadeDoGps,
   RESOLUCOES_DO_RETALHO,
   RESOLUCAO_PADRAO,
   corDoRetalho,
@@ -170,6 +172,14 @@ export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
   );
 
   const pontosFiltrados = useMemo(() => filtrarPontosDoInventario(dados).validos, [dados]);
+  const qualidade = useMemo(() => qualidadeDoGps(dados), [dados]);
+
+  /**
+   * Todas as leituras acima do limite de precisão: o cartão fica sem colcha e
+   * tem de dizer porquê. Sem isto, o mapa vazio lia-se como «não há dados».
+   */
+  const avisoDePrecisao =
+    inventario.retalhos.length === 0 ? avisoDeLeiturasForaDoLimite(qualidade) : null;
 
   // ── Mapa + overlay Deck.gl (cria-se uma vez) ───────────────────────────
   useEffect(() => {
@@ -539,9 +549,15 @@ export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
 
         {inventario.retalhos.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center px-6 text-center pointer-events-none">
-            <p className="text-[9px] font-bold uppercase tracking-widest text-ink-muted max-w-sm leading-relaxed bg-surface/90 border border-border rounded-xl px-4 py-3">
-              Sem leituras para desenhar. Confira ativos com GPS ou carregue os dados demo do
-              distrito industrial.
+            <p
+              className={`text-[9px] font-bold uppercase tracking-widest max-w-sm leading-relaxed rounded-xl px-4 py-3 border ${
+                avisoDePrecisao
+                  ? 'text-amber-300 border-amber-400/40 bg-[#1E293B]/95'
+                  : 'text-ink-muted border-border bg-surface/90'
+              }`}
+            >
+              {avisoDePrecisao ??
+                'Sem leituras para desenhar. Confira ativos com GPS ou carregue os dados demo do distrito industrial.'}
             </p>
           </div>
         )}
