@@ -10,6 +10,7 @@ import { rotuloDePara } from '../utils/assetAddress';
 import { tagParaSaida } from '../services/tagService';
 import { readSessionTenantId } from '../utils/tenantUtils';
 import BackButton from './BackButton';
+import SpatialHeatmapCard from './SpatialHeatmapCard';
 import { 
   PieChart, Pie, Cell, ResponsiveContainer, 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend
@@ -858,6 +859,10 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
                 onClick={() => handleExport(a => a.TAG_INVENTARIO === TagInventario.ADOTADO, 'ADOTADOS')}
               />
             </div>
+
+            {/* Mapa de calor do levantamento: perímetro real, colcha IDW e
+                recorte — a leitura espacial do dia, ao lado dos números. */}
+            <SpatialHeatmapCard />
           </>
         )}
 

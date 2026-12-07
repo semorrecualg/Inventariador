@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — mapa de calor do levantamento (colcha de retalhos)
+
+- **O levantamento de campo passa a ser lido como área, não como pontos.**
+  `utils/spatialProcessor.ts` fecha o pipeline em quatro funções puras:
+  `filterGpsOutliers` recusa HDOP acima de 15 m (ajustável), leitura a mais de
+  50 m da área planejada e coordenada impossível, contando cada motivo;
+  `computeBoundaryPolygon` abraça os pontos externos com `turf.concave`
+  (`maxEdge` 50 m), cai para `turf.convex` quando o côncavo não existe e
+  devolve `null` com menos de 3 leituras — nunca inventa uma área;
+  `generatePatchworkHeatmap` cria a malha quadrada (célula de 5 m por padrão,
+  engrossada acima de 4 000 células em vez de travar o ecrã), interpola cada
+  célula por IDW (p = 2) e normaliza 0–1 na rampa azul → verde → amarelo →
+  vermelho; `clipPatchworkToBoundary` recorta cada célula pelo contorno com
+  `turf.intersect`, descartando as que só tocam a linha.
+- **`components/SpatialHeatmapCard.tsx`** mostra as quatro camadas do
+  levantamento no MapLibre já usado pelo mapa (perímetro planejado tracejado,
+  colcha a 0,75 de opacidade, contorno real em linha sólida e pontos brutos
+  com interruptor), com estado da coleta («Coletando»/«Concluído»), pontos
+  válidos, área em ha/m², sliders de resolução e de raio do côncavo, botão
+  «Simular leitura GPS», legenda e os descartes por motivo.
+- **Talhão de teste determinístico** (`utils/spatialMock.ts`): «L» de
+  120 m × 80 m com ~59 leituras válidas em contorno e interior e 4 de ruído
+  (2 com HDOP 33–40 m, 2 a mais de 1 km) — o cartão abre com um desenho
+  irregular real e cada teste vê os mesmos números.
+- Integrado no painel de controle (aba operacional) logo abaixo dos cartões de
+  estatística; nenhuma base é lida ou escrita pelo cartão.
+- Provas: `spatialProcessor` (18 — filtro por motivo, contorno com todos os
+  pontos dentro, tecto da folga contra o convexo, colinear → `null`, malha só
+  dentro do contorno, normalização e rampa, superfície constante a 0,5, IDW
+  monótono e recorte sem área fora do contorno) e `spatialHeatmapCard` (4 —
+  montagem, contadores, simulação/reinício, interruptor e slider, e leituras
+  por props).
+
 ### Adicionado — a guarda do «só leitura» do diagnóstico de origem
 
 - **O diagnóstico da origem passou a ter uma cerca, não só uma promessa.**
