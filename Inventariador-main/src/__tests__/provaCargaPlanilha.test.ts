@@ -6,9 +6,10 @@
 // de Base (`extrairDadosDaPlanilha` + `injetarDadosEmLotes`) e compara, linha por
 // linha, o que o arquivo trazia com o que ficou na base.
 //
-// Corre sempre no CI: o passo "Testes unitários" do `.github/workflows/ci.yml`
-// liga `PROVA_CARGA_SINTETICA=1`, e a planilha sintética abaixo tem a forma do
-// arquivo do cliente (duas filiais, chaves repetidas, linhas sem chave).
+// Corre sempre no CI: o passo "Testes unitários" do workflow agora removido
+// o CI por workflow de CI automático (agora removido) ligava `PROVA_CARGA_SINTETICA=1`; o gate de qualidade
+// passou a ser `npm run portoes` (lint · tsc · test · build · check:docs ·
+// verify:assets-removida · verify:governanca --offline --ci).
 // Na máquina continua opt-in, para não penalizar cada `npm test`:
 //
 //   CARGA_PLANILHA=/caminho/CICOPAL.xlsx npm run prova:carga

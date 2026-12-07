@@ -90,10 +90,13 @@ chaves de origem repetidas e linhas sem chave) só para provar o caminho técnic
 PROVA_CARGA_SINTETICA=1 npm run prova:carga
 ```
 
-No CI esta forma sintética corre sempre, dentro de `npm test`: o passo "Testes
-unitários (com prova da carga)" do `ci.yml` define `PROVA_CARGA_SINTETICA=1`. Se
-alguém a remover do workflow, o ficheiro do teste falha em vez de voltar a ficar
-`saltado`. Na máquina continua opt-in, para não pesar cada execução da suíte.
+No CI esta forma sintética corria sempre, dentro de `npm test`: o passo "Testes
+unitários (com prova da carga)" do workflow agora removido definia
+`PROVA_CARGA_SINTETICA=1` (antes no workflow de CI automático, que já saiu).
+O gate de qualidade passou a ser `npm run portoes`
+(lint · tsc · test · build · check:docs · verify:assets-removida ·
+verify:governanca --offline --ci); o workflow de CI automático e o de anexo
+de artefacto (antes workflow-automático-ci e workflow-anexo-artefacto) saíram com este commit. Na máquina continua opt-in, para não pesar cada execução da suíte.
 
 ## 6. Abrir a campanha depois da carga
 

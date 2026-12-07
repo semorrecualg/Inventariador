@@ -1831,7 +1831,14 @@ botão intruso feito à mão antes do PR.
 
 ### Adicionado — anexar o APK de um run à release (fim da dependência dos 7 dias)
 
-- `.github/workflows/release-asset.yml` (dispatch): baixa o artefacto
+- Removidos os workflows de CI automático e de anexo de artefacto (agora
+  workflow-automático-ci e workflow-anexo-artefacto): o gate de qualidade agora é
+  local (`npm run portoes`) e o APK continua sob demanda em
+  `.github/workflows/android-build.yml`. O workflow de CI automático (lint · tipos
+  · testes · build em cada commit) e o de anexo de artefacto (baixar o artefacto
+  automaticamente) saíram porque ninguém usava o build automático e ninguém
+  baixava o artefacto fora de `/apk` / tag / `workflow_dispatch` — deixaram de
+  existir em vez de se manterem como fluxo muéto.
   `gbr-kardek-apk` de um run indicado e anexa o `.apk` e o `.sha256` à release
   do tag, com `--clobber`. Não reconstrói nada — o ficheiro é o mesmo do run
   (mesmo SHA-256 e mesmo certificado).
@@ -3812,7 +3819,7 @@ incluindo a reimportação idempotente.
 
 - **Prova da carga da planilha a correr no CI:** `provaCargaPlanilha.test.ts`
   estava sempre `skipped` — existia, mas nunca provava nada. O passo dos testes
-  do `ci.yml` passa a definir `PROVA_CARGA_SINTETICA=1`, e a prova importa
+     do workflow de CI automático (agora removido) passa a definir `PROVA_CARGA_SINTETICA=1`, e a prova importa
   4.000 linhas pelo caminho real do Gestor de Base (duas filiais, chaves de
   origem repetidas e linhas sem chave), comparando planilha N · base N linha
   por linha. Se a variável desaparecer do workflow, o ficheiro falha em vez de

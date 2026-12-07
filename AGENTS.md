@@ -36,7 +36,7 @@ trabalhar apenas localmente, essa instrução prevalece nesse turno.
 main ──▶ ramo de trabalho ──▶ commit ──▶ push ──▶ PR ──▶ CI verde ──▶ merge
 ```
 
-- O PR para `main` é **obrigatório**; o merge só acontece com `ci.yml` verde.
+- O PR para `main` é **obrigatório**; o merge só acontece quando o gate local (`npm run portoes`) é verde. O workflow de entrega do aparelho é `android-build.yml` (APK sob demanda), não um CI automático em cada push.
 - `main` é a única branch de release — não criar branch de produção paralela.
 - Nomes de ramo sugeridos: `agent/<escopo-curto>` ou `fix/<escopo>`,
   `feat/<escopo>`, `docs/<escopo>`.
@@ -69,10 +69,13 @@ Executar dentro de `Inventariador-main/` (Node do `.nvmrc`, ≥ 22):
 
 - Só correr os portões que o pedido justifica; em alterações de código, no mínimo
   `lint` + `tsc`.
-- O `verify:governanca --ci` é o modo do CI (`ci.yml`, passo "Governança (versão ↔
-  CHANGELOG)"): valida estrutura e a regra versão ↔ CHANGELOG da governança § 9.1 e trata
-  ambiente e "branch atrás de `main`" como aviso. Sem `--ci`, o mesmo comando também
-  verifica `VITE_SUPABASE_*` e exige a branch em dia — é o modo para a máquina local.
+- O `verify:governanca --ci` é o modo de gate de PR (estrutura + versão ↔ CHANGELOG,
+  governança § 9.1): valida estrutura e a regra versão ↔ CHANGELOG e trata ambiente e
+  "branch atrás de `main`" como aviso. Sem `--ci`, o mesmo comando também verifica
+  `VITE_SUPABASE_*` e exige a branch em dia — é o modo para a máquina local. Não existe
+     mais um workflow de CI automático (agora removido) a correr esse passo em cada push: o
+  gate de qualidade agora é `npm run portoes` e o único workflow de GitHub que
+  permanece é `android-build.yml`, sob demanda.
 - Corrigir a causa de uma falha. É proibido mascarar com `eslint-disable`,
   `@ts-ignore`, asserções enfraquecidas ou saltar testes para "ficar verde".
 - Os hooks Husky (`.husky/pre-commit` = lint + tsc + check:docs, `pre-push` = build) podem não
