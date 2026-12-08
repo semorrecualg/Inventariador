@@ -944,6 +944,84 @@ const Inventory: React.FC<InventoryProps> = ({
     setDisplayValue('');
   };
 
+  /**
+   * Etiqueta da cópia feita a partir de um bem localizado em OUTRA filial:
+   * `CMD_R_<NOME DA FILIAL DE ORIGEM>_*`. É o prefixo que identifica, na
+   * filial de contrato, que aquele registo veio de outro inventário.
+   */
+  const etiquetaDeCopiaDeOutraFilial = (filial: unknown): string =>
+    `CMD_R_${String(filial ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'SEM_FILIAL'}_*`;
+
+  /**
+   * CONFIRMAR AQUI (bem encontrado em outra filial): grava na filial de
+   * contrato um registo NOVO com os dados descritivos do bem, etiquetado com
+   * `CMD_R_<FILIAL DE ORIGEM>_*` e com o seu próprio registro adotado.
+   * O registo de origem não é movido nem reescrito nesta etapa.
+   */
+  const handleConfirmOutrasFiliais = async (origem: Asset) => {
+    if (!selectedUnit) {
+      alert('Selecione a filial de contrato antes de confirmar a cópia.');
+      return;
+    }
+    setIsHierarchyLoading(true);
+    try {
+      const dispositivo = getDeviceCode();
+      const filialOrigem = origem.filial || origem._unitid || '';
+      const copia = buildCopyForNewItem(
+        origem,
+        {
+          unidade: selectedUnit,
+          endereco: selectedLocation,
+          etiqueta: etiquetaDeCopiaDeOutraFilial(filialOrigem),
+          dispositivo,
+          ultimoContador: readRadCounter(selectedUnit, dispositivo),
+          hoje: new Date().toLocaleDateString('pt-BR'),
+        },
+        allAssets,
+      );
+      const sequenciaRad = radSequenceOf(copia.rad_recno);
+      if (sequenciaRad !== null) writeRadCounter(selectedUnit, dispositivo, sequenciaRad);
+
+      const novoAsset: Asset = {
+        ...copia,
+        id: generateUUID(),
+        tenantid: origem.tenantid || user?.tenantid || '',
+        filial: selectedUnit,
+        _localMaster: selectedLocation || '',
+        currentCampaignId: currentCampaignId || origem.currentCampaignId,
+        TAG_INVENTARIO: TagInventario.NOVO_ITEM,
+        _isNew: true,
+        ...marcarConferido(),
+        ...marcarAlteracaoLocal(),
+      } as Asset;
+
+      await handleUpdateAssetWithBackup(novoAsset);
+
+      setSreNotification({
+        type: 'success',
+        message: 'Cópia gravada na filial de contrato',
+        subText: `${novoAsset.etiqueta} · registro ${String(novoAsset.registro || '')} (origem ${filialOrigem || 'não informada'})`,
+      });
+      setFichaPreview(null);
+      setShowGlobalSearchResolution(null);
+      setGlobalSearchResults([]);
+      setGlobalSearchTerm(null);
+      setCommittedSearch('');
+      setDisplayValue('');
+    } catch (err) {
+      logger.error('>>> [Inventory] Falha ao copiar bem de outra filial:', err);
+      alert(`Falha ao copiar o bem para esta filial: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsHierarchyLoading(false);
+    }
+  };
+
   const renderHierarchyResolutionModals = () => {
     if (!showGlobalSearchResolution) return null;
 
@@ -1026,6 +1104,13 @@ const Inventory: React.FC<InventoryProps> = ({
                           className="flex-1 py-3 bg-blue-600 text-white rounded-xl text-[9px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md"
                         >
                           Ver Ficha do Ativo
+                        </button>
+                        <button 
+                          onClick={() => handleConfirmOutrasFiliais(asset)}
+                          disabled={isHierarchyLoading}
+                          className="flex-1 py-3 bg-emerald-600 text-white rounded-xl text-[9px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md disabled:opacity-50"
+                        >
+                          Confirmar aqui
                         </button>
                       </div>
                     </div>
