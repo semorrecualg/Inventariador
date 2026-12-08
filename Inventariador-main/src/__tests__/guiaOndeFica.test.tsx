@@ -90,7 +90,8 @@ describe('PAINEL DE CONTROLE — guia «onde fica cada coisa»', () => {
 
     // 30 segundos de leitura: 6 destinos, cada um com o sítio.
     for (const destino of [
-      'Gestor de Base',
+      // Nome igual ao da porta da secção Base: quem lê o guia encontra o botão.
+      'Abrir o Gestor de Base',
       'Filiais · Cargas · Licenças',
       'Campos · QR Code',
       'Usuários',

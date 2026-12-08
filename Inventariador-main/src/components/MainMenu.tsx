@@ -565,7 +565,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               <div className="bg-surface border border-accent/20 rounded-2xl px-4 py-3 shadow-sm text-left">
                 <p className="text-[9px] font-black text-ink uppercase tracking-[0.3em] mb-2">Onde fica cada coisa</p>
                 <ul className="space-y-1.5">
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Gestor de Base</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Abrir o Gestor de Base</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
                   <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Filiais · Cargas · Licenças</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
                   <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Campos · QR Code</span> <span className="text-ink-muted font-bold uppercase">→ secção Configuração · aqui</span></li>
                   <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Usuários</span> <span className="text-ink-muted font-bold uppercase">→ secção Acessos · aqui</span></li>
