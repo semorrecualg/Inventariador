@@ -1,6 +1,7 @@
 import { TagInventario, Asset } from '../types';
 import { normalizeFlag } from '../utils/normalize';
 import { isConferido } from '../utils/conferencia';
+import { ehCopiaDeOutraFilial } from '../utils/copiaDeOutraFilial';
 import { 
   AlertCircle, 
   CheckCircle2, 
@@ -284,6 +285,12 @@ export const determineAssetTag = (asset: Asset, targetLocation: string, selected
       asset.TAG_INVENTARIO === TagInventario.ETIQUETADO;
     return isEtiquetado ? TagInventario.ETIQUETADO : TagInventario.FALTA_ETIQUETAR;
   }
+
+  // 1.5 ADOTADO DE OUTRA FILIAL (cópia `CMD_R_…`): a etiqueta do registo criado
+  // na filial de contrato é a prova DURÁVEL do vínculo — `TAG_INVENTARIO` não
+  // é coluna da nuvem e o pull remonta a linha. Derivar do prefixo mantém a tag
+  // certa no destino depois de sincronizar, reinstalar ou noutro aparelho.
+  if (ehCopiaDeOutraFilial(asset.etiqueta)) return TagInventario.ADOTADO_OUTRA_FILIAL;
 
   // 2. ADOTADO EXTERNO (Empresa/Unidade diferente)
   // A adoção externa pressupõe um «de → para»: o registo veio de outra unidade
