@@ -197,6 +197,9 @@ const Inventory: React.FC<InventoryProps> = ({
   const [committedSearch, setCommittedSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<'pending' | 'checked'>('pending');
   const [globalSearchResults, setGlobalSearchResults] = useState<Asset[]>([]);
+  // Etiqueta cuja busca nas OUTRAS filiais já terminou: distingue «ainda não
+  // perguntei» de «perguntei e não há nenhum ativo com esta plaqueta».
+  const [globalSearchTerm, setGlobalSearchTerm] = useState<string | null>(null);
   const [sreNotification, setSreNotification] = useState<{ type: 'success' | 'warning' | 'error' | 'info'; message: string; subText?: string } | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -647,13 +650,21 @@ const Inventory: React.FC<InventoryProps> = ({
         if (foundAsset) {
           // Lote por plaqueta: se a mesma etiqueta tem 2+ pendentes, aborta a
           // confirmação à cegas.
+          // Lote da LEITURA: só a filial de trabalho do contrato. Um irmão da
+          // mesma plaqueta noutra filial não entra neste lote — a leitura
+          // consulta primeiro a filial do contrato. Quem quer ver as outras
+          // filiais responde ao pedido do «bem não localizado», onde nada é
+          // adotado sem confirmação.
           const etiquetaLida = normalizeKey(foundAsset.etiqueta || '');
+          const unidadeLida = unitKey({ filial: currentUnit });
           const grupoFiltrado = etiquetaLida && etiquetaLida !== 'ETIQUETAR'
             ? allAssetsRef.current.filter(a => {
                 const mesmaEtiqueta = normalizeKey(String(a.etiqueta || '')) === etiquetaLida;
                 const naoConferido = !isConferido(a);
                 const naoBaixado = !String(a.status || '').toUpperCase().includes('BAIXA') && !a.databaixa;
-                return mesmaEtiqueta && naoConferido && naoBaixado;
+                const filialDoAtivo = unitKey(a);
+                const mesmaFilial = !unidadeLida || !filialDoAtivo || filialDoAtivo === unidadeLida;
+                return mesmaEtiqueta && naoConferido && naoBaixado && mesmaFilial;
               })
             : [];
           if (grupoFiltrado.length >= 2) {
@@ -856,12 +867,12 @@ const Inventory: React.FC<InventoryProps> = ({
     if (!showGlobalSearchResolution) return;
     setIsHierarchyLoading(true);
     try {
+      // «Sim» no pedido do «bem não localizado»: mostra TODOS os ativos com a
+      // mesma plaqueta nas outras filiais (ou diz que não há nenhum) — a
+      // inclusão de item novo é escolha do operador, não um salto automático.
       const results = await assetRepository.findAllByEtiqueta(showGlobalSearchResolution);
       setGlobalSearchResults(results);
-      if (results.length === 0) {
-        // Se não achou nada globalmente também, vai para inclusão direta
-        handleCreateNewFromHierarchy();
-      }
+      setGlobalSearchTerm(showGlobalSearchResolution);
     } catch (err) {
       logger.error(">>> [Inventory] Erro na busca global:", err);
       alert(`Falha ao realizar a busca global de ativos: ${err instanceof Error ? err.message : String(err)}`);
@@ -874,6 +885,7 @@ const Inventory: React.FC<InventoryProps> = ({
     const etiqueta = showGlobalSearchResolution || '';
     setShowGlobalSearchResolution(null);
     setGlobalSearchResults([]);
+    setGlobalSearchTerm(null);
     setManualAsset({
       etiqueta: etiqueta,
       filial: selectedUnit || "",
@@ -945,12 +957,12 @@ const Inventory: React.FC<InventoryProps> = ({
              </div>
              <h3 className="text-xl font-black uppercase italic tracking-tighter leading-none">Bem não localizado</h3>
              <p className="text-[10px] font-bold text-white/50 uppercase tracking-widest mt-2 px-4 italic leading-relaxed">
-               A etiqueta <span className="text-amber-400">{showGlobalSearchResolution}</span> não foi localizada nesta unidade. Nada é movido de outra unidade: você só copia os dados se confirmar.
+               A etiqueta <span className="text-amber-400">{showGlobalSearchResolution}</span> não foi localizada na filial de trabalho{selectedUnit ? ` (${selectedUnit})` : ''}. Deseja consultar nas outras filiais? Nada é movido de outra filial: você só copia os dados se confirmar.
              </p>
           </div>
 
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {globalSearchResults.length === 0 ? (
+            {globalSearchResults.length === 0 && globalSearchTerm !== showGlobalSearchResolution ? (
               // NÍVEL 2 - Escolha inicial
               <div className="space-y-3">
                 <button 
@@ -963,8 +975,8 @@ const Inventory: React.FC<InventoryProps> = ({
                   ) : (
                     <Search size={18} />
                   )}
-                  <span className="text-[10px] font-black uppercase tracking-widest">Pesquisar em outras Unidades</span>
-                  <span className="text-[8px] opacity-70 font-bold uppercase">Busca global em todo o banco de dados</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest">Sim · consultar nas outras filiais</span>
+                  <span className="text-[8px] opacity-70 font-bold uppercase">Ativos com a mesma plaqueta nas outras filiais</span>
                 </button>
 
                 <button 
@@ -972,8 +984,8 @@ const Inventory: React.FC<InventoryProps> = ({
                   className="w-full p-6 bg-emerald-600 text-white rounded-3xl flex flex-col items-center text-center space-y-2 active:scale-95 transition-all shadow-xl hover:bg-emerald-700"
                 >
                   <FilePlus2 size={18} />
-                  <span className="text-[10px] font-black uppercase tracking-widest">Item Novo / Não Cadastrado</span>
-                  <span className="text-[8px] opacity-70 font-bold uppercase">Incluir novo registro nesta unidade</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest">Não · incluir item novo</span>
+                  <span className="text-[8px] opacity-70 font-bold uppercase">Incluir novo registro nesta filial</span>
                 </button>
 
                 <div className="pt-4">
@@ -988,7 +1000,14 @@ const Inventory: React.FC<InventoryProps> = ({
             ) : (
               // NÍVEL 3 - Resultados da Busca Global
               <div className="space-y-4">
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center">Registros Encontrados ({globalSearchResults.length})</p>
+                {globalSearchResults.length > 0 && (
+                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center">Ativos com a mesma plaqueta nas outras filiais ({globalSearchResults.length})</p>
+                )}
+                {globalSearchResults.length === 0 && (
+                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center leading-relaxed">
+                  Nenhum ativo com a plaqueta {showGlobalSearchResolution} nas outras filiais.
+                </p>
+                )}
                 
                 <div className="space-y-2">
                   {globalSearchResults.map((asset) => (
@@ -2269,7 +2288,7 @@ const Inventory: React.FC<InventoryProps> = ({
                     className="w-full py-3.5 rounded-xl bg-slate-950 text-amber-300 border border-amber-400 font-black uppercase text-[10px] tracking-widest active:scale-[0.98] transition-all flex items-center justify-center gap-2"
                   >
                     <Database size={14} />
-                    Pesquisar em outras Unidades
+                    Consultar nas outras filiais
                   </button>
                 </div>
               )}
@@ -2579,7 +2598,7 @@ const Inventory: React.FC<InventoryProps> = ({
                   className="w-full py-4 bg-blue-600 text-white rounded-xl font-black uppercase text-xs tracking-widest active:scale-95 transition-all flex items-center justify-center space-x-2 shadow-lg shadow-blue-600/20"
                 >
                   <Search size={16} />
-                  <span>Pesquisar em outras Unidades</span>
+                  <span>Consultar nas outras filiais</span>
                 </button>
                 <button 
                   onClick={() => setScannedResult(null)} 

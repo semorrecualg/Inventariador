@@ -483,4 +483,58 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(String(emDexieB!.status || '').toUpperCase()).toBe('EM USO');
     expect(String(emDexieB!.etiqueta || '').toUpperCase()).toBe('LOTE001');
   });
+
+  it('irmão da mesma plaqueta noutra filial não entra no lote da leitura', async () => {
+    // A leitura consulta primeiro a filial de trabalho do contrato: confirmar
+    // o bem dela não pode arrastar o irmão de outra filial para o lote.
+    const irmaoOutraFilial = {
+      ...baseAsset,
+      id: 'AT-OUTRA-FILIAL',
+      primarykey: 'AT-OUTRA-FILIAL',
+      filial: 'F2',
+      etiqueta: 'ETQ001',
+      descricaodoativo: 'CADEIRA DA OUTRA FILIAL'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([irmaoOutraFilial as never]);
+
+    const { onUpdateAsset } = renderInventory(undefined, {
+      allAssets: [baseAsset, irmaoOutraFilial]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('ETQ001');
+    });
+
+    // Sem lote: confirma o ativo da filial de trabalho directamente.
+    expect(desfecho).toBe(true);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/conferência em lote/i)).toBeNull();
+
+    // A filial vizinha ficou intocada.
+    const irmao = await localDb.assets.scanAsset('ETQ001', 'F2');
+    expect(irmao).not.toBeNull();
+    expect(Number(irmao!._conferido)).toBe(0);
+    expect(String(irmao!.status || '').toUpperCase()).toBe('EM USO');
+  });
+
+  it('etiqueta ausente na filial de trabalho pergunta se deve consultar as outras filiais', async () => {
+    renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('NAO-EXISTE-AQUI');
+    });
+
+    expect(desfecho).toBe(false);
+    expect(await screen.findByText(/Deseja consultar nas outras filiais\?/i)).toBeTruthy();
+    expect(screen.getByText(/Sim · consultar nas outras filiais/i)).toBeTruthy();
+    expect(screen.getByText(/Não · incluir item novo/i)).toBeTruthy();
+  });
 });
