@@ -11,6 +11,7 @@ import { tagParaSaida } from '../services/tagService';
 import { readSessionTenantId } from '../utils/tenantUtils';
 import BackButton from './BackButton';
 import InventoryHeatmapCard from './InventoryHeatmapCard';
+import InventarioAreas from './InventarioAreas';
 import { leiturasDoDia } from '../utils/leiturasDoDia';
 import type { AssetScanPoint } from '../utils/h3InventoryProcessor';
 import { 
@@ -896,6 +897,10 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
               }
               pontos={pontosDoInventarioH3}
             />
+
+            {/* Inventário por área: cada área com cor fixa, contorno pelos
+                ativos de borda, colcha hexagonal recortada e micropontos. */}
+            <InventarioAreas pontos={pontosDoInventarioH3} />
           </>
         )}
 
