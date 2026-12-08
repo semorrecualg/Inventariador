@@ -104,7 +104,7 @@ describe('PAINEL DE CONTROLE — topologia congelada', () => {
       [
         // «Voltar» é só a seta (padrão iOS/Material): sem texto visível.
         '',
-        'Gestão e Manutenção Modo de base, sincronização, backup e limpeza',
+        'Gestão e Manutenção Modo de base · vínculo de diretório',
         'ABRIR O GESTOR DE BASE Contadores, carga, purga e logs SRE',
         'Filiais Configurador e Sincronizador de Unidades',
         'Histórico de Cargas IMPORT / SYNC por contrato',
