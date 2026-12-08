@@ -189,7 +189,7 @@ describe('TAG_POLICY — cores de alta visibilidade', () => {
   it('ADOTADO DE OUTRA FILIAL tem etiqueta própria e cor distinta', () => {
     const meta = getTagMetadata(TagInventario.ADOTADO_OUTRA_FILIAL);
     expect(meta.label).toBe('ADOTADO DE OUTRA FILIAL');
-    expect(meta.color.bg).toContain('cyan');
+    expect(meta.color.bg).toContain('sky');
   });
 
   it('FALTA ETIQUETAR é âmbar e ETIQUETADO é violeta (Matriz de Tags)', () => {

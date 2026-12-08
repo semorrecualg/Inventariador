@@ -20,6 +20,12 @@ import { isConferido } from '../utils/conferencia';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
+import {
+  COLUNA_CODIGO_DESTINO,
+  COLUNA_FILIAL_CONTRATO,
+  assetVinculoColumns,
+  vinculoDaNuvem,
+} from '../utils/assetVinculoOutraFilial';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
 import { buildUnitConfigRowPayload } from '../utils/unitConfigPayload';
 import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
@@ -1797,6 +1803,11 @@ export const syncAssetsToCloud = async (
         // devolvia o ativo com o campo vazio, enquanto a ficha repetia o
         // endereço da base como «novo local».
         ...assetLocalColumns(cleanAsset),
+        // VÍNCULO DE OUTRA FILIAL: filial de contrato e código atribuído no
+        // destino (scripts/assets-vinculo-outra-filial.sql). Sem valor local as
+        // colunas ficam fora do payload e não apagam o vínculo de outro
+        // aparelho; sem a coluna no schema, o laço de PGRST204 reenvia sem ela.
+        ...assetVinculoColumns(cleanAsset),
         // CONFERÊNCIA (quem e quando): viaja no schema quando as colunas existem
         // (scripts/assets-conferencia.sql). Se ainda não existirem, o sendBatch
         // remove a coluna e reenvia o lote — nunca derruba a sincronização.
@@ -2137,7 +2148,10 @@ export const downloadBaseToLocal = async (
     'serial', 'dataaqusic', 'cnpj', 'nomefornecedor', 'notafiscal', 'endereco',
     'registro', 'subreg', 'databaixa', 'contacontabil', 'primarykey',
     'centrodecusto', 'vlraquisic', 'sn1_recno', 'sn3_recno', 'gps_lat', 'gps_lng',
-    'conferido', 'auditor', 'data_leitura', 'origem_conferencia'
+    'conferido', 'auditor', 'data_leitura', 'origem_conferencia',
+    // Vínculo de outra filial (scripts/assets-vinculo-outra-filial.sql);
+    // ausente do schema, sai da lista e a carga repete sem ela.
+    COLUNA_FILIAL_CONTRATO, COLUNA_CODIGO_DESTINO
   ];
 
   const dropMissingColumn = (message: string): boolean => {
@@ -3101,6 +3115,11 @@ export const mapCloudAssetRow = (row: Record<string, unknown>): Asset => {
     // LOCAL ONDE FOI ENCONTRADO: `local_master` da nuvem → `_localMaster`.
     // Sem esta ponte o pull/restauro descia o ativo sem o local auditado.
     ...localMasterDaNuvem(row),
+    // VÍNCULO DE OUTRA FILIAL: `filial_contrato_inventariado` /
+    // `codigo_atribuido_destino` → `_filialContratoInventariado` /
+    // `_codigoAtribuidoDestino`, e `_inventariadoEmOutraFilial` ligado — é
+    // desta marca que `determineAssetTag` deriva ADOTADO DE OUTRA FILIAL.
+    ...vinculoDaNuvem(row),
     // ORIGEM DO INVENTÁRIO: `origem_conferencia` → `_origemConferencia`. Sem
     // esta ponte o pull devolvia o ativo conferido sem a tela que o conferiu e
     // o filtro do mapa contava todos como inventário.

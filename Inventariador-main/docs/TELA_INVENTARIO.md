@@ -107,6 +107,7 @@ tela ficava vazia em todos os endereços).
 | **RE-ADOTADO** | já conferido em um endereço e reencontrado em outro durante o inventário | **Violeta/fúcsia** (`fuchsia-600`) |
 | **NOVO ITEM** | inclusão manual, fora da malha original | **Laranja** (`orange-600`) |
 | **ADOTADO EXTERNO** | **legado**: dado antigo trazido por adoção entre unidades. O app **não cria mais** esta tag | **Preto + âmbar** (`slate-950` / `amber-300`, com anel) |
+| **ADOTADO DE OUTRA FILIAL** | bem localizado noutra filial e **copiado** para a filial de contrato (`CMD_R_<FILIAL>_*`). Os dois lados do vínculo levam a tag: a cópia (pela etiqueta) e o registo de origem (por `_inventariadoEmOutraFilial` / `filial_contrato_inventariado`) | **Azul-céu** (`sky-600`) |
 | **DIVERGÊNCIA** | etiqueta física ≠ `_plaquetaMaster`, ou `STATUS` ATIVO com `databaixa` (regra de ouro) | **Rose/vermelho** (`rose-600`) |
 | **FALTA ETIQUETAR** | plaqueta mestre (ou etiqueta física) com a instrução `ETIQUETAR` e emplaquetamento **não confirmado** | **Âmbar/amarelo** (`amber-400`) |
 | **ETIQUETADO** | era FALTA ETIQUETAR e o auditor confirmou a etiquetagem (`_plaquetado` / `TAG_INVENTARIO = ETIQUETADO`) | **Violeta** (`violet-600`) |
@@ -119,25 +120,32 @@ Regras de cálculo (`determineAssetTag`, na ordem):
    ETIQUETAR**; só vira **ETIQUETADO** com confirmação explícita do
    emplaquetamento (`_plaquetado`). Conferir a presença do bem **não** conclui
    a etiquetagem.
-4. `filial` diferente da unidade em auditoria → **ADOTADO EXTERNO** (só para
+4. Cópia de outra filial (`etiqueta` com prefixo `CMD_R_`) **ou** registo de
+   origem com vínculo (`_inventariadoEmOutraFilial`, que o pull liga a partir de
+   `assets.filial_contrato_inventariado`) → **ADOTADO DE OUTRA FILIAL**. A tag é
+   derivada dessas provas duráveis porque `TAG_INVENTARIO` não é coluna da
+   nuvem: o pull remonta a linha e só a etiqueta e as colunas do vínculo
+   sobrevivem.
+5. `filial` diferente da unidade em auditoria → **ADOTADO EXTERNO** (só para
    dado legado; a UI não produz mais este caso — ver "não localizado" abaixo).
    A tag exige um «de → para»: se o ativo foi encontrado no **mesmo endereço da
    base** (`_localMaster` = `endereco`), não houve adoção e a regra normal
    decide — **CONFERIDO** quando conferido, **PENDENTE** caso contrário. Um
    `ADOTADO EXTERNO` gravado antes desta regra também deixa de ser preservado
    nesse caso.
-5. `_isNew` / `TAG_INVENTARIO = NOVO ITEM` → **NOVO ITEM**.
-6. Etiqueta atual ≠ plaqueta mestre → **DIVERGÊNCIA**.
-7. Não conferido → **PENDENTE**.
-8. `_localMaster` diferente do local em auditoria → **RE-ADOTADO**.
-9. `endereco` original igual ao local em auditoria → **CONFERIDO**; caso contrário **ADOTADO**.
+6. `_isNew` / `TAG_INVENTARIO = NOVO ITEM` → **NOVO ITEM**.
+7. Etiqueta atual ≠ plaqueta mestre → **DIVERGÊNCIA**.
+8. Não conferido → **PENDENTE**.
+9. `_localMaster` diferente do local em auditoria → **RE-ADOTADO**.
+10. `endereco` original igual ao local em auditoria → **CONFERIDO**; caso contrário **ADOTADO**.
 
 **Persistência e retorno ao usuário**
 
 - `TAG_INVENTARIO` é calculada **sobre o estado anterior** (antes de gravar
   `_localMaster`) e gravada junto com `_conferido`, para não perder RE-ADOTADO.
-- Tags de decisão explícita (`ADOTADO EXTERNO`, `NOVO ITEM`, `RE-ADOTADO`) são
-  preservadas por `resolvePersistedTag` em vez de recalculadas.
+- Tags de decisão explícita (`ADOTADO EXTERNO`, `ADOTADO DE OUTRA FILIAL`,
+  `NOVO ITEM`, `RE-ADOTADO`) são preservadas por `resolvePersistedTag` em vez de
+  recalculadas.
 - A conferência de um baixado **não** sobrescreve `status` com `CONFERIDO`.
 - A ficha (`AssetDetail`) grava `TAG_INVENTARIO` ao «Salvar e Conferir»,
   calculada com a **unidade em auditoria** (prop `unit` — nunca o `tenantid`

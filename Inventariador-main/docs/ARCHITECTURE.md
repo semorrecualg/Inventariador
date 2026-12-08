@@ -503,6 +503,18 @@ cai para INTERNAL em vez de rebentar.
   `status = 'CONFERIDO'`, mas fica sem autor/data: correr o script não é pré-requisito para
   sincronizar, é o que impede perder o autor e a data ao reinstalar o app.
 
+- **O vínculo de outra filial também é durável:** quem foi inventariado noutra filial
+  guarda `assets.filial_contrato_inventariado` (filial de contrato) e
+  `assets.codigo_atribuido_destino` (etiqueta `CMD_R_<FILIAL>_*` atribuída à cópia),
+  criadas por `scripts/assets-vinculo-outra-filial.sql` (idempotente). O envio só inclui
+  as colunas quando há valor local — assim um aparelho antigo não apaga o vínculo que
+  outro subiu — e, sem o script, a coluna em falta sai do lote (`PGRST204`) e o download
+  da base repete sem ela. No pull, `utils/assetVinculoOutraFilial` devolve
+  `_filialContratoInventariado`/`_codigoAtribuidoDestino` e liga
+  `_inventariadoEmOutraFilial`: é dessa marca (e do prefixo `CMD_R_` da etiqueta no
+  destino) que `tagService` deriva **ADOTADO DE OUTRA FILIAL** — a tag não é coluna da
+  nuvem e sem essa derivação voltava a CONFERIDO/PENDENTE ao reinstalar o app.
+
 **A trilha de auditoria tem destino durável (F2).** `logAuditEvent` grava sempre em
 `audit_logs` do Dexie, em Base Local e em Base Oficial; a fila
 `services/auditoriaNuvem.ts` sobe lotes de 200 por `upsert` com `client_event_id`

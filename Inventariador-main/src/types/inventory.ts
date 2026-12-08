@@ -83,6 +83,19 @@ export interface Asset {
    * (`utils/origemConferencia.ts`).
    */
   _origemConferencia?: string;
+  /**
+   * VÍNCULO DE OUTRA FILIAL (ver `utils/assetVinculoOutraFilial`): o bem foi
+   * localizado noutra filial e copiado para a filial de contrato. Os três
+   * campos existem nas duas pontas do vínculo — na origem (este registo, com
+   * o código que a cópia recebeu) e no destino (a cópia, com a origem).
+   * Na nuvem viajam em `filial_contrato_inventariado` e
+   * `codigo_atribuido_destino`; `_inventariadoEmOutraFilial` é derivado da
+   * presença da filial de contrato no pull.
+   */
+  _inventariadoEmOutraFilial?: boolean;
+  _filialContratoInventariado?: string;
+  _codigoAtribuidoDestino?: string;
+  _dataInventarioOutraFilial?: string;
   // Proveniência do ponto do Mapa de Calor (docs/GPS_ANCORA_E_MAPA_DE_CALOR.md).
   // `synthetic` é coordenada de contingência (âncora/admin/sandbox) e NUNCA
   // entra no mapa; `_gps_accuracy` acima de `GPS_ACCURACY.DISCARD` (150 m) é

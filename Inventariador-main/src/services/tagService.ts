@@ -41,7 +41,7 @@ export interface TagMetadata {
  *   BAIXADO        → Vermelho crítico (permanente e imutável)
  *   DIVERGÊNCIA    → Rose/vermelho (etiqueta física ≠ lógica)
  *   ADOTADO EXTERNO→ Preto com destaque âmbar (outra empresa) — ênfase intencional
- *   ADOTADO DE OUTRA FILIAL→ Ciano (copiado de outra filial, com vínculo nos dois lados)
+ *   ADOTADO DE OUTRA FILIAL→ Azul-céu (copiado de outra filial, vínculo nos dois lados)
  *   NOVO ITEM      → Laranja (não consta na base mestre)
  *   ADOTADO        → Indigo/azul (endereço diferente do original)
  *   RE-ADOTADO     → Fúcsia (movimentação dentro da sessão)
@@ -104,13 +104,13 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
     label: 'ADOTADO DE OUTRA FILIAL',
     description: 'Bem localizado em outra filial e copiado para a filial de contrato (CMD_R_<FILIAL>_*).',
     color: {
-      bg: 'bg-cyan-600',
+      bg: 'bg-sky-600',
       text: 'text-white',
-      border: 'border-cyan-700',
-      badge: 'bg-cyan-600 text-white border-cyan-700',
-      button: 'bg-cyan-600 hover:bg-cyan-700 text-white',
-      icon: 'text-cyan-700 dark:text-cyan-300',
-      softBg: 'bg-cyan-500/10'
+      border: 'border-sky-700',
+      badge: 'bg-sky-600 text-white border-sky-700',
+      button: 'bg-sky-600 hover:bg-sky-700 text-white',
+      icon: 'text-sky-700 dark:text-sky-300',
+      softBg: 'bg-sky-500/10'
     },
     icon: ExternalLink,
     priority: 3
@@ -286,11 +286,15 @@ export const determineAssetTag = (asset: Asset, targetLocation: string, selected
     return isEtiquetado ? TagInventario.ETIQUETADO : TagInventario.FALTA_ETIQUETAR;
   }
 
-  // 1.5 ADOTADO DE OUTRA FILIAL (cópia `CMD_R_…`): a etiqueta do registo criado
-  // na filial de contrato é a prova DURÁVEL do vínculo — `TAG_INVENTARIO` não
-  // é coluna da nuvem e o pull remonta a linha. Derivar do prefixo mantém a tag
-  // certa no destino depois de sincronizar, reinstalar ou noutro aparelho.
-  if (ehCopiaDeOutraFilial(asset.etiqueta)) return TagInventario.ADOTADO_OUTRA_FILIAL;
+  // 1.5 ADOTADO DE OUTRA FILIAL — as duas pontas do vínculo, por prova durável.
+  // `TAG_INVENTARIO` não é coluna da nuvem e o pull remonta a linha; o que
+  // desce é a etiqueta (destino, `CMD_R_…`) e as colunas do vínculo (origem,
+  // `filial_contrato_inventariado` → `_inventariadoEmOutraFilial`). Derivar
+  // delas mantém a tag certa depois de sincronizar, reinstalar ou noutro
+  // aparelho — nos dois lados.
+  if (asset._inventariadoEmOutraFilial || ehCopiaDeOutraFilial(asset.etiqueta)) {
+    return TagInventario.ADOTADO_OUTRA_FILIAL;
+  }
 
   // 2. ADOTADO EXTERNO (Empresa/Unidade diferente)
   // A adoção externa pressupõe um «de → para»: o registo veio de outra unidade

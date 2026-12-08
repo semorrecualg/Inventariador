@@ -1,5 +1,6 @@
 import localforage from 'localforage';
 import { SyncQueueItem } from '../types';
+import type { Asset } from '../types';
 import { isQuotaExceededError, supabase, registerCampaignSyncQueueDelegate, getDatabaseMode, fetchCloudDeletedKeys, fetchCloudConflictRows, chaveDaNuvem, exigirGeracaoBaseCorrente, estadoDaSessaoNuvem, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './supabaseService';
 import { MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { BaseGenerationBlockedError } from '../utils/baseGeneration';
@@ -15,6 +16,7 @@ import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns } from '../utils/assetAddress';
+import { assetVinculoColumns } from '../utils/assetVinculoOutraFilial';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,
@@ -978,6 +980,11 @@ const _syncService = {
             // LOCAL ONDE FOI ENCONTRADO: sobe como `local_master` — a coluna
             // ausente do payload não apaga a da nuvem (regra do GPS acima).
             ...assetLocalColumns(record),
+            // VÍNCULO DE OUTRA FILIAL: filial de contrato e código atribuído no
+            // destino (scripts/assets-vinculo-outra-filial.sql). Sem valor local
+            // as colunas ficam fora do payload; sem a coluna no schema, o laço
+            // de PGRST204 reenvia sem ela.
+            ...assetVinculoColumns(record as unknown as Asset),
             currentCampaignId: record.currentCampaignId !== undefined && record.currentCampaignId !== null ? String(record.currentCampaignId).trim() : null,
             // CONFERÊNCIA (quem e quando): sem estas três colunas o ativo subia,
             // mas a nuvem nunca sabia que ele tinha sido conferido no aparelho.
