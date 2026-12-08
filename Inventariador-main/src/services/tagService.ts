@@ -40,6 +40,7 @@ export interface TagMetadata {
  *   BAIXADO        → Vermelho crítico (permanente e imutável)
  *   DIVERGÊNCIA    → Rose/vermelho (etiqueta física ≠ lógica)
  *   ADOTADO EXTERNO→ Preto com destaque âmbar (outra empresa) — ênfase intencional
+ *   ADOTADO DE OUTRA FILIAL→ Ciano (copiado de outra filial, com vínculo nos dois lados)
  *   NOVO ITEM      → Laranja (não consta na base mestre)
  *   ADOTADO        → Indigo/azul (endereço diferente do original)
  *   RE-ADOTADO     → Fúcsia (movimentação dentro da sessão)
@@ -93,6 +94,22 @@ export const TAG_POLICY: Record<TagInventario, TagMetadata> = {
       button: 'bg-slate-950 hover:bg-slate-800 text-amber-300',
       icon: 'text-amber-700 dark:text-amber-300',
       softBg: 'bg-amber-400/15'
+    },
+    icon: ExternalLink,
+    priority: 3
+  },
+  [TagInventario.ADOTADO_OUTRA_FILIAL]: {
+    id: TagInventario.ADOTADO_OUTRA_FILIAL,
+    label: 'ADOTADO DE OUTRA FILIAL',
+    description: 'Bem localizado em outra filial e copiado para a filial de contrato (CMD_R_<FILIAL>_*).',
+    color: {
+      bg: 'bg-cyan-600',
+      text: 'text-white',
+      border: 'border-cyan-700',
+      badge: 'bg-cyan-600 text-white border-cyan-700',
+      button: 'bg-cyan-600 hover:bg-cyan-700 text-white',
+      icon: 'text-cyan-700 dark:text-cyan-300',
+      softBg: 'bg-cyan-500/10'
     },
     icon: ExternalLink,
     priority: 3
@@ -318,6 +335,7 @@ export const determineAssetTag = (asset: Asset, targetLocation: string, selected
  */
 const DECISIVE_TAGS: TagInventario[] = [
   TagInventario.ADOTADO_EXTERNO,
+  TagInventario.ADOTADO_OUTRA_FILIAL,
   TagInventario.NOVO_ITEM,
   TagInventario.RE_ADOTADO
 ];

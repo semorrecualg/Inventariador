@@ -127,6 +127,24 @@ describe('resolvePersistedTag — tags de decisão são preservadas', () => {
     });
     expect(resolvePersistedTag(legado, 'CORREDOR B', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
   });
+
+  it('preserva ADOTADO DE OUTRA FILIAL nos dois lados do vínculo', () => {
+    // Destino (item copiado, `_isNew`) e origem (conferida noutra filial): a
+    // tag é decisiva e não pode voltar a CONFERIDO/NOVO ITEM ao reconferir.
+    const destino = asset({
+      _conferido: true,
+      _isNew: true,
+      _localMaster: 'CORREDOR A',
+      TAG_INVENTARIO: TagInventario.ADOTADO_OUTRA_FILIAL
+    });
+    const origem = asset({
+      _conferido: true,
+      _localMaster: 'CORREDOR B',
+      TAG_INVENTARIO: TagInventario.ADOTADO_OUTRA_FILIAL
+    });
+    expect(resolvePersistedTag(destino, 'CORREDOR A', 'MATRIZ')).toBe(TagInventario.ADOTADO_OUTRA_FILIAL);
+    expect(resolvePersistedTag(origem, 'CORREDOR B', 'MATRIZ')).toBe(TagInventario.ADOTADO_OUTRA_FILIAL);
+  });
 });
 
 describe('tagParaSaida — exportação, BOOK e impressão', () => {
@@ -151,6 +169,7 @@ describe('tagParaSaida — exportação, BOOK e impressão', () => {
   it('as restantes tags saem como foram gravadas', () => {
     expect(tagParaSaida(asset({ TAG_INVENTARIO: TagInventario.BAIXADO }))).toBe(TagInventario.BAIXADO);
     expect(tagParaSaida(asset({ TAG_INVENTARIO: TagInventario.FALTA_ETIQUETAR }))).toBe(TagInventario.FALTA_ETIQUETAR);
+    expect(tagParaSaida(asset({ TAG_INVENTARIO: TagInventario.ADOTADO_OUTRA_FILIAL }))).toBe(TagInventario.ADOTADO_OUTRA_FILIAL);
     expect(tagParaSaida(asset())).toBe(TagInventario.PENDENTE);
   });
 });
@@ -165,6 +184,12 @@ describe('TAG_POLICY — cores de alta visibilidade', () => {
   it('NOVO ITEM usa laranja e CONFERIDO verde esmeralda', () => {
     expect(getTagMetadata(TagInventario.NOVO_ITEM).color.bg).toContain('orange');
     expect(getTagMetadata(TagInventario.CONFERIDO).color.bg).toContain('emerald');
+  });
+
+  it('ADOTADO DE OUTRA FILIAL tem etiqueta própria e cor distinta', () => {
+    const meta = getTagMetadata(TagInventario.ADOTADO_OUTRA_FILIAL);
+    expect(meta.label).toBe('ADOTADO DE OUTRA FILIAL');
+    expect(meta.color.bg).toContain('cyan');
   });
 
   it('FALTA ETIQUETAR é âmbar e ETIQUETADO é violeta (Matriz de Tags)', () => {

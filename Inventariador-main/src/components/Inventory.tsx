@@ -1001,7 +1001,9 @@ const Inventory: React.FC<InventoryProps> = ({
         filial: selectedUnit,
         _localMaster: selectedLocation || '',
         currentCampaignId: currentCampaignId || origem.currentCampaignId,
-        TAG_INVENTARIO: TagInventario.NOVO_ITEM,
+        // O destino também leva a tag: os dois lados do vínculo mostram que o
+        // bem veio de outra filial (e a tag é decisiva — não é recalculada).
+        TAG_INVENTARIO: TagInventario.ADOTADO_OUTRA_FILIAL,
         _isNew: true,
         ...marcarConferido(),
         ...marcarAlteracaoLocal(),
@@ -1023,6 +1025,7 @@ const Inventory: React.FC<InventoryProps> = ({
       const origemAtualizada = {
         ...origem,
         ...marcarConferido(agora),
+        TAG_INVENTARIO: TagInventario.ADOTADO_OUTRA_FILIAL,
         _auditor: auditor,
         _inventariadoEmOutraFilial: true,
         _filialContratoInventariado: filialContrato,
