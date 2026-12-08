@@ -481,17 +481,17 @@ export const InventoryHeatmapCard: React.FC<InventoryHeatmapCardProps> = ({
             data-testid="h3-tooltip"
           >
             <div className="rounded-xl border border-border bg-surface/95 px-3 py-2 shadow-lg leading-relaxed">
-              <p className="text-[9px] font-black uppercase tracking-widest text-ink">
+              <p className="text-[9px] font-black uppercase tracking-widest text-ink line-clamp-2">
                 {dica.retalho.enderecoNome}
+              </p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-accent">
+                Total de ativos no endereço: {enderecoDaDica?.totalAtivos ?? 0}
               </p>
               <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
                 Ativos neste retalho: {dica.retalho.assetCount}
               </p>
               <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
                 Área do endereço: {formatarAreaInventariada(enderecoDaDica?.areaTotalM2 ?? 0)}
-              </p>
-              <p className="text-[8px] font-bold uppercase tracking-wide text-ink-muted">
-                Total de ativos no endereço: {enderecoDaDica?.totalAtivos ?? 0}
               </p>
             </div>
           </div>

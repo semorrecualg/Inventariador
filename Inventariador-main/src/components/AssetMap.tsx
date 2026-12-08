@@ -40,7 +40,6 @@ import {
   PRECISAO_MAXIMA_M,
   RESOLUCAO_PADRAO,
   avisoDeLeiturasForaDoLimite,
-  RESOLUCOES_DO_RETALHO,
   corDoRetalho,
   filtrarPontosDoInventario,
   formatarAreaInventariada,
@@ -367,7 +366,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       });
 
       map.on('zoom', () => {
-        if (typeof map.getZoom === 'function') setMostrarPontosDoMapa(map.getZoom() > 17);
+        const zoom = typeof map.getZoom === 'function' ? map.getZoom() : 13;
+        setMostrarPontosDoMapa(zoom > 17);
+        // Resolução automática do retalho: 13 (zoom < 18) para galpões/pátios
+        // maiores e 14 (zoom >= 18) para salas e detalhe de rua, sem botão.
+        if (Number.isFinite(zoom)) {
+          setResolucaoH3(zoom < 18 ? 13 : 14);
+        }
       });
 
       map.on('load', () => {
@@ -750,8 +755,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       extruded: false,
       getFillColor: (retalho: RetalhoH3) => corDoRetalho(retalho.assetCount),
       stroked: true,
-      getLineColor: [255, 255, 255, 140],
-      lineWidthMinPixels: 1,
+      getLineColor: [255, 255, 255, 110],
+      lineWidthMinPixels: 0.8,
       pickable: true,
       autoHighlight: true,
       highlightColor: [255, 255, 255, 90],
@@ -770,7 +775,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       data: inventarioH3.perimetros,
       filled: false,
       stroked: true,
-      getLineColor: [15, 23, 42, 255],
+      getLineColor: [30, 41, 59, 240],
       lineWidthMinPixels: 2.5,
       pickable: false
     });
@@ -780,13 +785,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       data: pontosAceitosH3,
       visible: mostrarPontosDoMapa,
       getPosition: (ponto: AssetScanPoint) => [ponto.lng, ponto.lat],
-      getRadius: 2,
-      radiusMinPixels: 3,
-      radiusMaxPixels: 7,
-      getFillColor: [15, 23, 42, 220],
-      stroked: true,
-      getLineColor: [255, 255, 255, 220],
-      lineWidthMinPixels: 1,
+      getRadius: 0.12,
+      radiusMinPixels: 1.5,
+      radiusMaxPixels: 2.5,
+      getFillColor: [15, 23, 42, 130],
+      stroked: false,
+      lineWidthMinPixels: 0,
       pickable: false
     });
 
@@ -1558,27 +1562,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           </div>
         ) : null}
 
-        {/* Dica do retalho: uma linha simples, sem caixa escura fixa. */}
+        {/* Resumo do endereço: nome completo, total de ativos inventariados em
+            destaque, área delimitada e ativos neste retalho. */}
         {dicaDoEndereco && heatmapMode === 'ADDRESS' && (
           <div
             data-testid="dica-do-endereco"
-            className="pointer-events-none absolute z-[1002] rounded-lg border border-border bg-surface px-2.5 py-1.5 text-ink shadow-lg"
+            className="pointer-events-none absolute z-[1002] rounded-lg border border-border bg-surface px-3 py-2 text-ink shadow-lg"
             style={{ left: dicaDoEndereco.x + 12, top: dicaDoEndereco.y + 12 }}
           >
-            <p className="max-w-[220px] truncate text-[10px] font-black uppercase tracking-wide">
+            <p className="max-w-[240px] line-clamp-2 text-[10px] font-black uppercase tracking-wide break-words">
               {dicaDoEndereco.retalho.enderecoNome}
             </p>
-            <p className="text-[9px] font-bold text-ink-muted">
-              {dicaDoEndereco.retalho.assetCount}{' '}
+            <p className="mt-1 text-[11px] font-black text-[#3B82F6] tracking-tight">
+              {enderecoH3PorId.get(dicaDoEndereco.retalho.enderecoId)?.totalAtivos ?? 0} ativos
+            </p>
+            <p className="mt-0.5 text-[9px] font-medium text-slate-400 leading-snug">
+              {formatarAreaInventariada(
+                enderecoH3PorId.get(dicaDoEndereco.retalho.enderecoId)?.areaTotalM2 ?? 0
+              )}{' '}
+              · {dicaDoEndereco.retalho.assetCount}{' '}
               {dicaDoEndereco.retalho.assetCount === 1
                 ? 'ativo neste retalho'
                 : 'ativos neste retalho'}
-            </p>
-            <p className="text-[9px] font-bold text-ink-muted">
-              Área do endereço:{' '}
-              {formatarAreaInventariada(
-                enderecoH3PorId.get(dicaDoEndereco.retalho.enderecoId)?.areaTotalM2 ?? 0
-              )}
             </p>
           </div>
         )}
@@ -1716,11 +1721,11 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       </div>
 
-      {/* Botão de Filtros Flutuante (Ilha) */}
+      {/* Botão de Filtros Flutuante (ilhas) */}
       <div className="absolute top-32 left-6 z-[1001]">
-        <button 
+        <button
           onClick={() => setIsFilterModalOpen(true)}
-          className="bg-white/10 backdrop-blur-md border border-white/10 px-4 py-2.5 rounded-2xl shadow-2xl flex items-center space-x-3 active:scale-95 transition-all group"
+          className="bg-white/95 text-slate-800 shadow-md border border-slate-200 px-4 py-2.5 rounded-2xl flex items-center space-x-3 active:scale-95 transition-all group"
         >
           <div className="relative">
             <SlidersHorizontal size={16} className="text-[#3B82F6] group-hover:rotate-12 transition-transform" />
@@ -1735,27 +1740,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </button>
       </div>
 
-      {/* Resolução do retalho H3: muda o tamanho do hexágono (e a área em m²). */}
-      {heatmapMode === 'ADDRESS' && (
-        <div className="absolute left-6 top-[11.5rem] z-[1001] flex items-center gap-1 rounded-2xl border border-white/10 bg-white/10 p-1 backdrop-blur-md">
-          {RESOLUCOES_DO_RETALHO.map(opcao => (
-            <button
-              key={opcao.valor}
-              type="button"
-              onClick={() => setResolucaoH3(opcao.valor)}
-              aria-pressed={resolucaoH3 === opcao.valor}
-              title={`Retalho de ${opcao.areaMediaM2} m² — resolução H3 ${opcao.valor}`}
-              className={`rounded-xl px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all ${
-                resolucaoH3 === opcao.valor
-                  ? 'bg-[#3B82F6] text-white shadow-lg'
-                  : 'text-white/50 hover:text-white/80'
-              }`}
-            >
-              {opcao.rotulo} ({opcao.areaMediaM2}m²)
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Resolução do retalho: automática — 13 (zoom < 18) ou 14 (zoom >= 18),
+          sem botão manual. O valor inicial (RESOLUCAO_PADRAO = 13) só é usado antes
+          da primeira leitura do zoom, quando o mapa ainda não reports seu nível. */}
 
       {/* Endereços do inventário em andamento: a vista de calor é recortada
           pelo perímetro do endereço escolhido. */}

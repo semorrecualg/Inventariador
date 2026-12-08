@@ -120,7 +120,7 @@ export const CORES_DO_CALOR: ReadonlyArray<{
   rotulo: string;
   cor: [number, number, number, number];
 }> = [
-  { limite: 0, rotulo: 'Área vazia', cor: [148, 163, 184, 70] },
+  { limite: 0, rotulo: 'Área vazia', cor: [148, 163, 184, 45] },
   { limite: 1, rotulo: 'Baixa (1-3)', cor: [52, 211, 153, 160] },
   { limite: 4, rotulo: 'Média (4-10)', cor: [250, 204, 21, 180] },
   { limite: 11, rotulo: 'Alta (11-25)', cor: [249, 115, 22, 200] },
