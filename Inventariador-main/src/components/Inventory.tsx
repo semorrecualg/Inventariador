@@ -29,6 +29,7 @@ import { sqliteService } from '../services/sqliteService';
 import { MemoryGuardService } from '../services/MemoryGuardService';
 import { normalizeKey } from '../utils/schema';
 import { isConferido, marcarConferido } from '../utils/conferencia';
+import { adicionarAoHistorico, serializarHistorico } from '../utils/historicoDoAtivo';
 import { canonicalKey } from '../utils/normalize';
 import { formatDateBR, formatCurrency, formatEtiqueta } from '../utils/formatUtils';
 import { findSerialDuplicates } from '../utils/assetDuplicates';
@@ -961,8 +962,13 @@ const Inventory: React.FC<InventoryProps> = ({
   /**
    * CONFIRMAR AQUI (bem encontrado em outra filial): grava na filial de
    * contrato um registo NOVO com os dados descritivos do bem, etiquetado com
-   * `CMD_R_<FILIAL DE ORIGEM>_*` e com o seu próprio registro adotado.
-   * O registo de origem não é movido nem reescrito nesta etapa.
+   * `CMD_R_<FILIAL DE ORIGEM>_*` e com o seu próprio registro adotado, e marca
+   * o registo de ORIGEM como já inventariado em outra filial.
+   *
+   * O registo de origem não é movido nem tem a filial/endereço alterados: fica
+   * com a prova de conferência, com o vínculo para a filial de contrato e o
+   * código que lá recebeu, e com a entrada de histórico que regista data,
+   * auditor, filial de contrato e código atribuído no destino.
    */
   const handleConfirmOutrasFiliais = async (origem: Asset) => {
     if (!selectedUnit) {
@@ -1003,10 +1009,55 @@ const Inventory: React.FC<InventoryProps> = ({
 
       await handleUpdateAssetWithBackup(novoAsset);
 
+      // ORIGEM: o bem não foi movido — fica marcado como inventariado em outra
+      // filial, com a filial de contrato, o código que lá recebeu e o historico
+      // (data · auditor · filial de contrato · código atribuído no destino).
+      const agora = new Date().toISOString();
+      const auditor = user?.email || user?.name || 'operador';
+      const codigoAtribuidoDestino = String(novoAsset.etiqueta || '');
+      const filialContrato = selectedUnit;
+
+      // `_history` é TEXT na base e array no ecrã: a escrita passa por
+      // `serializarHistorico`, por isso o patch é tipado como o resto do
+      // repositório (`Asset & Record<string, unknown>`).
+      const origemAtualizada = {
+        ...origem,
+        ...marcarConferido(agora),
+        _auditor: auditor,
+        _inventariadoEmOutraFilial: true,
+        _filialContratoInventariado: filialContrato,
+        _codigoAtribuidoDestino: codigoAtribuidoDestino,
+        _dataInventarioOutraFilial: agora,
+        _history: serializarHistorico(
+          adicionarAoHistorico(origem._history, {
+            action: 'INVENTARIADO_EM_OUTRA_FILIAL',
+            details: `Inventariado na filial de contrato ${filialContrato}. Código atribuído no destino: ${codigoAtribuidoDestino}`,
+            timestamp: agora,
+            user: auditor,
+            filial_contrato_inventariado: filialContrato,
+            codigo_atribuido_destino: codigoAtribuidoDestino,
+            filial_origem: filialOrigem,
+          }),
+        ),
+        ...marcarAlteracaoLocal(),
+      } as unknown as Asset;
+
+      await handleUpdateAssetWithBackup(origemAtualizada);
+
+      await localDb.auditLogs.add({
+        timestamp: agora,
+        user: auditor,
+        action: 'INVENTARIADO_EM_OUTRA_FILIAL',
+        table_name: 'ativos',
+        record_id: String(origem.id || origem.primarykey || origem.registro || ''),
+        details: `Bem ${origem.etiqueta || '(sem plaqueta)'} de ${filialOrigem || 'filial não informada'} inventariado em ${filialContrato}; código atribuído no destino: ${codigoAtribuidoDestino}`,
+        tenantid: origem.tenantid || user?.tenantid || '',
+      });
+
       setSreNotification({
         type: 'success',
         message: 'Cópia gravada na filial de contrato',
-        subText: `${novoAsset.etiqueta} · registro ${String(novoAsset.registro || '')} (origem ${filialOrigem || 'não informada'})`,
+        subText: `${novoAsset.etiqueta} · registro ${String(novoAsset.registro || '')} (origem ${filialOrigem || 'não informada'}, marcada como inventariada em ${filialContrato})`,
       });
       setFichaPreview(null);
       setShowGlobalSearchResolution(null);
