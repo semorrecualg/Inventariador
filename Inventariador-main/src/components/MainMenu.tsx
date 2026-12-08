@@ -565,12 +565,13 @@ const MainMenu: React.FC<MainMenuProps> = ({
               <div className="bg-surface border border-accent/20 rounded-2xl px-4 py-3 shadow-sm text-left">
                 <p className="text-[9px] font-black text-ink uppercase tracking-[0.3em] mb-2">Onde fica cada coisa</p>
                 <ul className="space-y-1.5">
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Gestor de Base de Dados</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Filiais · Cargas · Licenças</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Campos · QR Code</span> <span className="text-ink-muted font-bold uppercase">→ secção Configuração · aqui</span></li>
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Usuários</span> <span className="text-ink-muted font-bold uppercase">→ secção Acessos · aqui</span></li>
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Mapa de Calor</span> <span className="text-ink-muted font-bold uppercase">→ hub Auditoria Inteligente · fora do painel</span></li>
-                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">Conciliação · Assinatura</span> <span className="text-ink-muted font-bold uppercase">→ hub Auditoria Inteligente</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">ABRIR O GESTOR DE BASE</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">GESTÃO E MANUTENÇÃO</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">FILIAIS · CARGAS · LICENÇAS</span> <span className="text-ink-muted font-bold uppercase">→ secção Base · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">CAMPOS · QR CODE</span> <span className="text-ink-muted font-bold uppercase">→ secção Configuração · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">USUÁRIOS</span> <span className="text-ink-muted font-bold uppercase">→ secção Acessos · aqui</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">MAPA DE CALOR</span> <span className="text-ink-muted font-bold uppercase">→ hub Auditoria Inteligente · fora do painel</span></li>
+                  <li className="text-[10px] leading-snug"><span className="font-black text-ink uppercase">CONCILIAÇÃO · ASSINATURA</span> <span className="text-ink-muted font-bold uppercase">→ hub Auditoria Inteligente</span></li>
                 </ul>
               </div>
               )}
@@ -578,7 +579,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
               {/* Base — uma secção só. */}
               {canSeeSeccaoBase(user) && (<>
               <p className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.3em] pt-2">Base</p>
-              {/* GESTOR DE BASE DE DADOS primeiro — porta direta da secção Base. */}
+              {/* ABRIR O GESTOR DE BASE primeiro — porta direta da secção Base. */}
               {canOpenGestorBase(user) && (
               <button onClick={() => { setIsAdminMenuOpen(false); onNavigate(AppScreen.DATABASE_MANAGER); }} className="w-full flex items-center p-4 bg-surface border border-accent/20 rounded-2xl active:scale-[0.98] transition-all text-left shadow-sm">
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><Database size={16} /></div>
@@ -593,7 +594,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="w-8 h-8 bg-accent-soft text-accent rounded-lg flex items-center justify-center mr-4 border border-accent/10"><DatabaseZap size={16} /></div>
                 <div className="flex-1">
                   <h4 className="text-[13px] font-bold text-ink uppercase tracking-tight">GESTÃO E MANUTENÇÃO</h4>
-                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">MODO DE BASE, SINCRONIZAÇÃO, BACKUP E LIMPEZA</p>
+                  <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest mt-0.5">MODO DE BASE · VÍNCULO DE DIRETÓRIO</p>
                 </div>
               </button>
               )}
