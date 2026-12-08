@@ -25,7 +25,7 @@ import {
   COLUNA_FILIAL_CONTRATO,
   assetVinculoColumns,
   vinculoDaNuvem,
-} from '../utils/assetVinculoOutraFilial';
+} from '../utils/copiaDeOutraFilial';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
 import { buildUnitConfigRowPayload } from '../utils/unitConfigPayload';
 import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';

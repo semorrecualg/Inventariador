@@ -1,16 +1,21 @@
+// @vitest-environment jsdom
 // src/__tests__/copiaDeOutraFilial.test.ts
-// Cópia de bem localizado noutra filial: etiqueta `CMD_R_`, patch da origem e a
-// tag que sobrevive ao pull (derivada da etiqueta, que é coluna da nuvem).
+// Cópia de bem localizado noutra filial: etiqueta `CMD_R_`, patch da origem, a
+// ponte das colunas da nuvem e a tag que sobrevive ao pull (derivada da
+// etiqueta no destino e do vínculo na origem).
 import { describe, it, expect } from 'vitest';
 import type { Asset, TagInventario } from '../types';
 import { TagInventario as T } from '../types';
 import {
+  assetVinculoColumns,
   etiquetaDeCopiaDeOutraFilial,
   ehCopiaDeOutraFilial,
   marcarOrigemInventariadaEmOutraFilial,
+  vinculoDaNuvem,
 } from '../utils/copiaDeOutraFilial';
 import { entradasDoHistorico } from '../utils/historicoDoAtivo';
 import { determineAssetTag, resolvePersistedTag } from '../services/tagService';
+import { mapCloudAssetRow } from '../services/supabaseService';
 
 const origem = (patch: Partial<Asset> = {}): Asset => ({
   id: 'origem-1',
@@ -150,5 +155,130 @@ describe('tag ADOTADO DE OUTRA FILIAL — sobrevive ao sync', () => {
       TAG_INVENTARIO: T.ADOTADO_OUTRA_FILIAL as TagInventario,
     } as unknown as Asset;
     expect(resolvePersistedTag(gravado, 'X', 'MATRIZ')).toBe(T.ADOTADO_OUTRA_FILIAL);
+  });
+});
+
+describe('assetVinculoColumns — o envio não apaga o vínculo de outro aparelho', () => {
+  const comVinculo = (patch: Partial<Asset> = {}): Asset =>
+    origem({
+      _filialContratoInventariado: '020202 MATRIZ',
+      _codigoAtribuidoDestino: 'CMD_R_010101_CICOPAL_GO_*',
+      ...patch,
+    });
+
+  it('envia as duas colunas quando há vínculo local', () => {
+    expect(assetVinculoColumns(comVinculo())).toEqual({
+      filial_contrato_inventariado: '020202 MATRIZ',
+      codigo_atribuido_destino: 'CMD_R_010101_CICOPAL_GO_*',
+    });
+  });
+
+  it('manda só a coluna que existe', () => {
+    expect(assetVinculoColumns(comVinculo({ _codigoAtribuidoDestino: undefined }))).toEqual({
+      filial_contrato_inventariado: '020202 MATRIZ',
+    });
+    expect(assetVinculoColumns(comVinculo({ _filialContratoInventariado: undefined }))).toEqual({
+      codigo_atribuido_destino: 'CMD_R_010101_CICOPAL_GO_*',
+    });
+  });
+
+  it('sem vínculo não envia coluna nenhuma (nada é apagado na nuvem)', () => {
+    expect(assetVinculoColumns(origem())).toEqual({});
+    expect(assetVinculoColumns(comVinculo({ _filialContratoInventariado: '   ' }))).toEqual({
+      codigo_atribuido_destino: 'CMD_R_010101_CICOPAL_GO_*',
+    });
+  });
+
+  it('aparelho antigo com as colunas já no registo continua a enviá-las', () => {
+    expect(
+      assetVinculoColumns({
+        filial_contrato_inventariado: '020202',
+        codigo_atribuido_destino: 'CMD_R_X_*',
+      } as unknown as Asset),
+    ).toEqual({ filial_contrato_inventariado: '020202', codigo_atribuido_destino: 'CMD_R_X_*' });
+  });
+});
+
+describe('vinculoDaNuvem — o pull devolve o vínculo ao vocabulário do app', () => {
+  it('mapeia as colunas e liga a marca de inventariado noutra filial', () => {
+    expect(
+      vinculoDaNuvem({
+        filial_contrato_inventariado: '020202 MATRIZ',
+        codigo_atribuido_destino: 'CMD_R_010101_CICOPAL_GO_*',
+      }),
+    ).toEqual({
+      _inventariadoEmOutraFilial: true,
+      _filialContratoInventariado: '020202 MATRIZ',
+      _codigoAtribuidoDestino: 'CMD_R_010101_CICOPAL_GO_*',
+    });
+  });
+
+  it('linha sem vínculo (base antiga) devolve nada', () => {
+    expect(vinculoDaNuvem({ id: 'a', etiqueta: '000123' })).toEqual({});
+    expect(vinculoDaNuvem({ filial_contrato_inventariado: '  ' })).toEqual({});
+  });
+});
+
+describe('mapCloudAssetRow — ida e volta do vínculo', () => {
+  it('a origem volta marcada, com filial de contrato e código do destino', () => {
+    const asset = mapCloudAssetRow({
+      id: 'origem-1',
+      tenantid: 'CICOPAL',
+      filial: '010101 CICOPAL GO',
+      status: 'ATIVO',
+      etiqueta: '000123',
+      filial_contrato_inventariado: '020202 MATRIZ',
+      codigo_atribuido_destino: 'CMD_R_010101_CICOPAL_GO_*',
+    });
+    expect(asset._inventariadoEmOutraFilial).toBe(true);
+    expect(asset._filialContratoInventariado).toBe('020202 MATRIZ');
+    expect(asset._codigoAtribuidoDestino).toBe('CMD_R_010101_CICOPAL_GO_*');
+  });
+
+  it('base antiga (linhas sem as colunas) continua a carregar normalmente', () => {
+    const asset = mapCloudAssetRow({
+      id: 'origem-2',
+      tenantid: 'CICOPAL',
+      filial: '010101 CICOPAL GO',
+      status: 'ATIVO',
+      etiqueta: '000123',
+    });
+    expect(asset._inventariadoEmOutraFilial).toBeUndefined();
+    expect(asset._filialContratoInventariado).toBeUndefined();
+    expect(asset.etiqueta).toBe('000123');
+  });
+});
+
+describe('tag ADOTADO DE OUTRA FILIAL nos dois lados, depois do pull', () => {
+  it('a ORIGEM remontada da nuvem mantém a tag pelo vínculo', () => {
+    const daNuvem = mapCloudAssetRow({
+      id: 'origem-3',
+      tenantid: 'CICOPAL',
+      filial: '010101 CICOPAL GO',
+      status: 'ATIVO',
+      etiqueta: '000123',
+      endereco: 'CORREDOR A',
+      conferido: true,
+      filial_contrato_inventariado: '020202 MATRIZ',
+      codigo_atribuido_destino: 'CMD_R_010101_CICOPAL_GO_*',
+    });
+    expect(determineAssetTag(daNuvem, 'CORREDOR A', '010101 CICOPAL GO')).toBe(
+      T.ADOTADO_OUTRA_FILIAL as TagInventario,
+    );
+  });
+
+  it('o DESTINO remontado da nuvem mantém a tag pela etiqueta CMD_R', () => {
+    const daNuvem = mapCloudAssetRow({
+      id: 'destino-1',
+      tenantid: 'CICOPAL',
+      filial: '020202 MATRIZ',
+      status: 'ATIVO',
+      etiqueta: 'CMD_R_010101_CICOPAL_GO_*',
+      endereco: 'CORREDOR A',
+      conferido: true,
+    });
+    expect(determineAssetTag(daNuvem, 'CORREDOR A', '020202 MATRIZ')).toBe(
+      T.ADOTADO_OUTRA_FILIAL as TagInventario,
+    );
   });
 });

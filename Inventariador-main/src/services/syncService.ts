@@ -16,7 +16,7 @@ import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetLocalColumns } from '../utils/assetAddress';
-import { assetVinculoColumns } from '../utils/assetVinculoOutraFilial';
+import { assetVinculoColumns } from '../utils/copiaDeOutraFilial';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,

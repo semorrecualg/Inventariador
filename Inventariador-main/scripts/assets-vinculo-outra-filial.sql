@@ -31,10 +31,6 @@ ALTER TABLE public.assets
   ADD COLUMN IF NOT EXISTS filial_contrato_inventariado text,
   ADD COLUMN IF NOT EXISTS codigo_atribuido_destino text;
 
--- Consulta de apoio: o que já tem vínculo registado (somente leitura).
-CREATE INDEX IF NOT EXISTS assets_tenant_filial_contrato_idx
-  ON public.assets (tenantid, filial_contrato_inventariado);
-
 -- Conferência depois de aplicar: por contrato, quantos registos têm vínculo e
 -- por qual filial de contrato — separa «nada migrado» de «nada inventariado».
 SELECT tenantid,

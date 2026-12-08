@@ -109,3 +109,64 @@ export const marcarOrigemInventariadaEmOutraFilial = (
     // já serializado (mesma forma que a ficha e o cartão gravam).
   } as unknown as Asset;
 };
+
+/* ============================================================================
+ * PONTE COM A NUVEM — `filial_contrato_inventariado` / `codigo_atribuido_destino`
+ * O vínculo vivia só no aparelho e o pull remonta a linha a partir da nuvem:
+ * ao reinstalar ou noutro telemóvel a origem voltava sem vínculo. As duas
+ * colunas de `scripts/assets-vinculo-outra-filial.sql` fecham esse buraco, com
+ * a mesma forma de `utils/assetAddress` (`local_master`) e `utils/assetGps`:
+ *
+ *   envio — a coluna só entra no payload quando há valor local, por isso um
+ *           aparelho antigo (ou um ativo sem vínculo) nunca apaga o que outro
+ *           já subiu;
+ *   pull  — a linha volta ao vocabulário do app e a presença da filial de
+ *           contrato liga `_inventariadoEmOutraFilial`, a marca de que
+ *           `tagService` deriva a tag ADOTADO DE OUTRA FILIAL na origem.
+ *
+ * Coluna ausente não quebra nada: o envio remove-a do lote e reenvia
+ * (PGRST204) e o download da base pede-a só se ela existir.
+ * ========================================================================== */
+
+/** Coluna da nuvem: filial de contrato onde a cópia foi gravada. */
+export const COLUNA_FILIAL_CONTRATO = 'filial_contrato_inventariado';
+/** Coluna da nuvem: etiqueta `CMD_R_…_*` atribuída à cópia no destino. */
+export const COLUNA_CODIGO_DESTINO = 'codigo_atribuido_destino';
+
+const textoDe = (valor: unknown): string =>
+  valor === null || valor === undefined ? '' : String(valor).trim();
+
+/**
+ * Colunas do vínculo a enviar no upsert.
+ *
+ * Sem valor local a coluna fica FORA do payload — a mesma regra do GPS e do
+ * `local_master`: a ausência não é uma decisão, e um `null` apagaria o vínculo
+ * que outro aparelho já subiu.
+ */
+export const assetVinculoColumns = (asset: Asset): Record<string, string> => {
+  const campos = asset as unknown as Record<string, unknown>;
+  const filial = textoDe(campos._filialContratoInventariado) || textoDe(campos[COLUNA_FILIAL_CONTRATO]);
+  const codigo = textoDe(campos._codigoAtribuidoDestino) || textoDe(campos[COLUNA_CODIGO_DESTINO]);
+  return {
+    ...(filial ? { [COLUNA_FILIAL_CONTRATO]: filial } : {}),
+    ...(codigo ? { [COLUNA_CODIGO_DESTINO]: codigo } : {}),
+  };
+};
+
+/**
+ * Vínculo que desceu da nuvem, no vocabulário do app.
+ *
+ * A coluna é a prova durável: se a filial de contrato está gravada, o registo
+ * foi inventariado noutra filial — mesmo que a tag runtime e o `_history`
+ * tenham ficado pelo caminho. Devolve `{}` quando a linha não tem vínculo.
+ */
+export const vinculoDaNuvem = (row: Record<string, unknown>): Record<string, unknown> => {
+  const filial = textoDe(row[COLUNA_FILIAL_CONTRATO]);
+  const codigo = textoDe(row[COLUNA_CODIGO_DESTINO]);
+  if (!filial && !codigo) return {};
+  return {
+    _inventariadoEmOutraFilial: true,
+    ...(filial ? { _filialContratoInventariado: filial } : {}),
+    ...(codigo ? { _codigoAtribuidoDestino: codigo } : {}),
+  };
+};
