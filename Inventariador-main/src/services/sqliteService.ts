@@ -966,6 +966,13 @@ export class SqliteService {
     // os omite (ver o bloco que os aplica mais abaixo).
     const CAMPOS_DO_APARELHO: Array<keyof DexieAsset> = [
       '_localMaster',
+      // A ÁREA DO INVENTÁRIO: a coluna `area_id` nasceu depois dos ativos já
+      // estarem na nuvem, e o primeiro pull devolve essas linhas sem área. Sem
+      // esta lista o `bulkPut` substituía o registo inteiro e apagava no
+      // aparelho a única cópia da área (a nuvem ainda não tem nenhuma). O
+      // valor da nuvem só ganha quando chega preenchido.
+      'areaId',
+      'areaName',
       // A ORIGEM DO INVENTÁRIO só existe no aparelho enquanto a coluna
       // `origem_conferencia` não estiver aplicada na nuvem. Sem esta lista, o
       // pull seguinte apagava-a (o `bulkPut` substitui o registo inteiro) e o

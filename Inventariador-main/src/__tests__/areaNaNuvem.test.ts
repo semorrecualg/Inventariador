@@ -11,12 +11,14 @@
 // guardar os dois campos: o `bulkPut` da carga substitui o registo inteiro.
 // ============================================================================
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { areaDaNuvem, assetAreaColumns } from '../utils/assetAddress';
 import { mapCloudAssetRow } from '../services/supabaseService';
+import { db, sqliteService } from '../services/sqliteService';
 
 // jsdom não tem `import.meta.url` de ficheiro: a raiz vem do cwd do vitest.
 const srcRoot = join(process.cwd(), 'src');
@@ -108,5 +110,61 @@ describe('as pontas da sincronização usam a ponte da área', () => {
   it('o mapeamento do Dexie guarda a área (o bulkPut substitui o registo)', () => {
     const dexie = semComentarios(fonte('services/sqliteService.ts'));
     expect(dexie, 'o mapeamento do lote perde a área').toMatch(/areaId:\s*asset\.areaId/);
+    expect(dexie, 'a área deixou de ser campo do aparelho no pull')
+      .toMatch(/CAMPOS_DO_APARELHO[\s\S]*'areaId'[\s\S]*'areaName'/);
+  });
+});
+describe('a área do aparelho sobrevive à descarga da base', () => {
+  const KEY = '001288';
+  const TENANT = 'CICOPAL';
+  const baseRow = (extra: Record<string, unknown> = {}) => ({
+    id: KEY,
+    primarykey: KEY,
+    tenantid: TENANT,
+    filial: '010101 CICOPAL GO',
+    status: 'CONFERIDO',
+    etiqueta: 'ETQ-1',
+    qt: 1,
+    descricaodoativo: 'ATIVO',
+    endereco: 'ALMOX CENTRAL',
+    ...extra
+  });
+
+  beforeEach(async () => {
+    await db.local_assets.clear();
+    await db.ativos.clear();
+  });
+
+  it('linha da nuvem sem `area_id` não apaga a área gravada no aparelho', async () => {
+    // O caso real: `area_id` foi criada depois, com a tabela já cheia (0 de
+    // 12088 com área). O primeiro pull traz estas linhas sem área.
+    await sqliteService.bulkInsertAssetsOfflineFirst([
+      baseRow({ areaId: 'SALA 1', areaName: 'SALA 1' })
+    ]);
+    await sqliteService.bulkInsertAssetsOfflineFirst(
+      [mapCloudAssetRow(baseRow()) as unknown as Record<string, unknown>],
+      undefined,
+      { markSynced: true }
+    );
+
+    const row = await db.local_assets.get([TENANT, KEY]);
+    expect(row?.areaId).toBe('SALA 1');
+    expect(row?.areaName).toBe('SALA 1');
+    expect(row?._is_synced).toBe(1);
+  });
+
+  it('linha da nuvem com `area_id` substitui a área do aparelho', async () => {
+    await sqliteService.bulkInsertAssetsOfflineFirst([
+      baseRow({ areaId: 'SALA 1', areaName: 'SALA 1' })
+    ]);
+    await sqliteService.bulkInsertAssetsOfflineFirst(
+      [mapCloudAssetRow(baseRow({ area_id: 'PÁTIO EXTERNO' })) as unknown as Record<string, unknown>],
+      undefined,
+      { markSynced: true }
+    );
+
+    const row = await db.local_assets.get([TENANT, KEY]);
+    expect(row?.areaId).toBe('PÁTIO EXTERNO');
+    expect(row?.areaName).toBe('PÁTIO EXTERNO');
   });
 });
