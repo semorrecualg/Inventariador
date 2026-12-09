@@ -14,7 +14,7 @@ import { UPSERT_TIMEOUT_MS, withUpsertTimeout, isSyncTimeoutError } from './sync
 import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
-import { assetLocalColumns } from '../utils/assetAddress';
+import { assetAreaColumns, assetLocalColumns } from '../utils/assetAddress';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,
@@ -978,6 +978,10 @@ const _syncService = {
             // LOCAL ONDE FOI ENCONTRADO: sobe como `local_master` — a coluna
             // ausente do payload não apaga a da nuvem (regra do GPS acima).
             ...assetLocalColumns(record),
+            // ÁREA DO INVENTÁRIO: sobe como `area_id` (ponte em
+            // `utils/assetAddress`). Sem esta coluna a área ficava só no
+            // aparelho e o pull devolvia o ativo sem ela.
+            ...assetAreaColumns(record),
             currentCampaignId: record.currentCampaignId !== undefined && record.currentCampaignId !== null ? String(record.currentCampaignId).trim() : null,
             // CONFERÊNCIA (quem e quando): sem estas três colunas o ativo subia,
             // mas a nuvem nunca sabia que ele tinha sido conferido no aparelho.

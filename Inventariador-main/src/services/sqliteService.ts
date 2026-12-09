@@ -71,6 +71,14 @@ export interface DexieAsset {
   // qualquer carga (`bulkInsertAssets`/pull/restauro) apagava-a do aparelho:
   // 2.648 ativos conferidos e nenhum local encontrado.
   _localMaster?: string | null;
+  /**
+   * ÁREA DO INVENTÁRIO: o `endereco` escolhido antes da leitura. Viaja na nuvem
+   * como `area_id` (ponte em `utils/assetAddress`). Sem estes dois campos no
+   * mapeamento do lote, o `bulkPut` da carga/pull substituía o registo inteiro
+   * e a área desaparecia do aparelho no primeiro pull.
+   */
+  areaId?: string | null;
+  areaName?: string | null;
   /** Localização legada (coluna `LOCALIZACAO`): endereço alternativo. */
   LOCALIZACAO?: string | null;
   /** Centro de custo legado (coluna `CENTRO_CUSTO`): último fallback. */
@@ -1069,6 +1077,14 @@ export class SqliteService {
       // linha SEM o campo — o pior apagamento era o da própria carga da base.
       _localMaster: asset._localMaster !== undefined && asset._localMaster !== null
         ? String(asset._localMaster).trim() || null
+        : null,
+      // ÁREA DO INVENTÁRIO: o pull já a traz em `areaId` (`areaDaNuvem`). Sem
+      // esta linha o `bulkPut` da carga gravava a linha SEM a área.
+      areaId: asset.areaId !== undefined && asset.areaId !== null
+        ? String(asset.areaId).trim() || null
+        : null,
+      areaName: asset.areaName !== undefined && asset.areaName !== null
+        ? String(asset.areaName).trim() || null
         : null,
       _auditor: asset._auditor !== undefined && asset._auditor !== null ? String(asset._auditor) : null,
       _dataLeitura: asset._dataLeitura !== undefined && asset._dataLeitura !== null ? String(asset._dataLeitura) : null,

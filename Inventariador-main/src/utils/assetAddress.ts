@@ -130,3 +130,42 @@ export const localMasterDaNuvem = (row: Record<string, unknown>): { _localMaster
   const local = String(row.local_master ?? '').trim();
   return local ? { _localMaster: local } : {};
 };
+
+/**
+ * PONTE `areaId` ↔ `area_id` (a coluna da nuvem)
+ * ============================================================================
+ * A área do inventário é o `endereco` escolhido antes da leitura. O `areaId`
+ * vivia só no aparelho: a projeção do envio leva as 21 colunas do contrato e as
+ * pontes conhecidas, e não há `areaId` em nenhuma delas. O pull/restauro
+ * devolvia o ativo sem área e o carimbo da conferência desaparecia.
+ *
+ * Sem área devolve `{}` e não `{ area_id: null }`: no `ON CONFLICT DO UPDATE`
+ * a coluna ausente do payload fica como está, por isso um ativo gravado sem
+ * área não apaga a que outro aparelho subiu (a mesma regra do GPS e do local
+ * encontrado). Se a coluna ainda não existir na nuvem, o envio remove-a do
+ * lote e reenvia (PGRST204) — a sincronização não depende do script.
+ *
+ * PORQUE NÃO SE LÊ A ÁREA DE `local_master`: são valores diferentes. O local
+ * encontrado é o endereço ABERTO no inventário (`localDoLote` recebe
+ * `selectedLocation`); a área é a que o operador escolhe, ou seja
+ * `areaEscolhida || selectedLocation`. Quando ele escolhe outra área, ou quando
+ * a unidade não tem endereço e a área é digitada, `local_master` fica com outro
+ * valor (ou vazio). Derivar a área dele daria a área errada.
+ */
+export const assetAreaColumns = (asset: unknown): { area_id?: string } => {
+  if (!asset || typeof asset !== 'object') return {};
+  const row = asset as Record<string, unknown>;
+  const area = String(row.areaId ?? row.area_id ?? '').trim();
+  return area ? { area_id: area } : {};
+};
+
+/**
+ * O caminho inverso: `area_id` da nuvem → `areaId`/`areaName` do app.
+ * Os dois campos locais têm o mesmo texto: a área é o nome do endereço.
+ */
+export const areaDaNuvem = (
+  row: Record<string, unknown>
+): { areaId?: string; areaName?: string } => {
+  const area = String(row.area_id ?? '').trim();
+  return area ? { areaId: area, areaName: area } : {};
+};
