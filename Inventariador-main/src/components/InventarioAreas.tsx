@@ -264,7 +264,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
     <section className="bg-surface border border-border rounded-[2rem] shadow-sm overflow-hidden">
       <header className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
         <div className="flex items-center gap-2">
-          <Layers size={18} className="text-sky-600" />
+          <Layers size={18} className="text-accent" />
           <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-ink-muted">
             {titulo ?? 'Inventário por Área'}
           </h3>
@@ -275,20 +275,20 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
       </header>
 
       <div className="relative">
-        <div ref={mapaRef} className="w-full h-[420px] bg-slate-100" data-testid="mapa-das-areas" />
+        <div ref={mapaRef} className="w-full h-[420px] bg-accent-soft" data-testid="mapa-das-areas" />
         {mapaFalhou && (
-          <p className="absolute top-3 left-3 right-3 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-800">
+          <p className="absolute top-3 left-3 right-3 rounded-xl bg-warning/10 border border-warning/20 px-3 py-2 text-[11px] font-semibold text-warning">
             O mapa não abriu neste aparelho. As contagens e a área continuam válidas.
           </p>
         )}
 
         {/* Cartão flutuante, acima dos badges de status. */}
-        <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-white shadow-lg border border-slate-200 p-4">
+        <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-surface shadow-lg border border-border p-4">
           {!areaAtiva ? (
             <>
               <label
                 htmlFor="area-do-inventario"
-                className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2"
+                className="block text-[10px] font-black uppercase tracking-widest text-ink-muted mb-2"
               >
                 Selecione uma Área para Iniciar o Inventário
               </label>
@@ -297,7 +297,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
                   id="area-do-inventario"
                   value={areaEscolhida}
                   onChange={(evento) => setAreaEscolhida(evento.target.value)}
-                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800"
+                  className="flex-1 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink"
                 >
                   <option value="">— escolher área —</option>
                   {grupos.map((grupo) => (
@@ -309,7 +309,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
                 <button
                   type="button"
                   disabled
-                  className="rounded-xl bg-slate-200 px-4 py-2 text-[11px] font-black uppercase tracking-widest text-slate-500"
+                  className="rounded-xl bg-accent-soft px-4 py-2 text-[11px] font-black uppercase tracking-widest text-ink-muted"
                 >
                   Iniciar
                 </button>
@@ -324,14 +324,14 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
                     style={{ backgroundColor: desenhoAtivo?.cor ?? '#0F172A' }}
                     aria-hidden
                   />
-                  <span className="truncate text-sm font-black text-slate-900">
+                  <span className="truncate text-sm font-black text-ink">
                     {desenhoAtivo?.area.name ?? areaAtiva}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setAreaEscolhida('')}
-                  className="rounded-xl border border-slate-300 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-slate-600"
+                  className="rounded-xl border border-border px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-ink-muted"
                 >
                   Trocar área
                 </button>
@@ -339,19 +339,19 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
 
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Ativos lidos</p>
-                  <p className="text-lg font-black text-slate-900">{desenhoAtivo?.ativos.length ?? 0}</p>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-ink-muted">Ativos lidos</p>
+                  <p className="text-lg font-black text-ink">{desenhoAtivo?.ativos.length ?? 0}</p>
                 </div>
                 <div>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Área física</p>
-                  <p className="text-lg font-black text-slate-900">
+                  <p className="text-[9px] font-black uppercase tracking-widest text-ink-muted">Área física</p>
+                  <p className="text-lg font-black text-ink">
                     {formatarAreaInventariada(desenhoAtivo?.areaM2 ?? 0)}
                   </p>
                 </div>
               </div>
 
               <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted">
                   Fechar bordas: {(maxEdgeKm * 1000).toFixed(0)} m
                 </span>
                 <div className="flex items-center gap-1">
@@ -359,7 +359,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
                     type="button"
                     aria-label="Diminuir aresta do contorno"
                     onClick={() => setMaxEdgeKm((atual) => ajustarMaxEdgeKm(atual, -1))}
-                    className="h-8 w-8 rounded-lg border border-slate-300 text-base font-black text-slate-700"
+                    className="h-8 w-8 rounded-lg border border-border text-base font-black text-ink"
                   >
                     −
                   </button>
@@ -367,7 +367,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
                     type="button"
                     aria-label="Aumentar aresta do contorno"
                     onClick={() => setMaxEdgeKm((atual) => ajustarMaxEdgeKm(atual, 1))}
-                    className="h-8 w-8 rounded-lg border border-slate-300 text-base font-black text-slate-700"
+                    className="h-8 w-8 rounded-lg border border-border text-base font-black text-ink"
                   >
                     +
                   </button>
@@ -375,7 +375,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
               </div>
 
               {desenhoAtivo && !desenhoAtivo.poligono && (
-                <p className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-amber-700">
+                <p className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-warning">
                   <MapPin size={12} /> Faltam leituras para fechar a área (mínimo {PADROES_DAS_AREAS.minimoDeAtivos}).
                 </p>
               )}
