@@ -20,6 +20,7 @@ import { isConferido } from '../utils/conferencia';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
 import { areaDaNuvem, assetAreaColumns, assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
+import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
 import { buildUnitConfigRowPayload } from '../utils/unitConfigPayload';
 import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
@@ -1886,6 +1887,8 @@ export const syncAssetsToCloud = async (
       if ((code === 'PGRST204' || /schema cache/i.test(message)) && missingColumn && !omittedColumns.has(missingColumn)) {
         omittedColumns.add(missingColumn);
         logger.warn(`>>> [Supabase] Coluna '${missingColumn}' não existe em assets: ignorada no payload do espelhamento.`);
+        // Mesmo aviso do envio da fila: o ativo sobe sem a coluna retirada.
+        avisarColunaEmFalta(missingColumn);
         continue;
       }
 

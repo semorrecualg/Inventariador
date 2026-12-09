@@ -15,6 +15,7 @@ import { isConferido } from '../utils/conferencia';
 import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetAreaColumns, assetLocalColumns } from '../utils/assetAddress';
+import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,
@@ -1050,6 +1051,9 @@ const _syncService = {
               || /column "([a-zA-Z0-9_]+)"/.exec(message)?.[1];
             if (!missingColumn || !(missingColumn in payload)) break;
             logger.warn(`>>> [Sync] Coluna "${missingColumn}" não existe na nuvem — reenviando sem ela.`);
+            // O ativo sobe, mas sem esta coluna. Se for a área, o operador tem
+            // de saber que ela não chegou à nuvem (utils/avisoAreaNaNuvem).
+            avisarColunaEmFalta(missingColumn);
             delete payload[missingColumn];
           }
 

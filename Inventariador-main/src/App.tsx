@@ -30,6 +30,12 @@ import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
 import { preservarGpsMaisRecente } from './utils/assetGps';
+import {
+  AVISO_AREA_NAO_SUBIU,
+  EVENTO_AREA_NAO_SINCRONIZOU,
+  lerAvisoAreaNaNuvem,
+  limparAvisoAreaNaNuvem
+} from './utils/avisoAreaNaNuvem';
 import { comTecto, TempoEsgotadoError } from './utils/comTecto';
 import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
@@ -952,6 +958,10 @@ useEffect(() => {
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [lastLocalSave, setLastLocalSave] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  // A área não chegou à nuvem (coluna `area_id` em falta): o ativo subiu sem
+  // ela e o operador tem de ver isso. O sinal é lido do disco ao abrir, porque
+  // o envio pode ter retirado a coluna num ciclo anterior.
+  const [avisoAreaNaNuvem, setAvisoAreaNaNuvem] = useState<boolean>(() => lerAvisoAreaNaNuvem());
   // Os cartões pendentes leem daqui se o aparelho está sem sessão da nuvem.
   const setSessaoNuvemAusente = useSyncStore((estado) => estado.setSessaoNuvemAusente);
   const [lastQueryLog, setLastQueryLog] = useState<string | null>(null);
@@ -1942,6 +1952,15 @@ useEffect(() => {
     const handleBaseGenerationAdopted = () => setSyncError(null);
     window.addEventListener('gbr_base_generation_adopted', handleBaseGenerationAdopted);
     return () => window.removeEventListener('gbr_base_generation_adopted', handleBaseGenerationAdopted);
+  }, []);
+
+  // ÁREA NÃO GRAVADA NA NUVEM: o envio retirou `area_id` do lote (a coluna ainda
+  // não existe) e o ativo subiu sem a área. O aviso tem de aparecer, senão o
+  // operador acredita que a área está na base oficial.
+  useEffect(() => {
+    const handleAreaNaoSincronizou = () => setAvisoAreaNaNuvem(true);
+    window.addEventListener(EVENTO_AREA_NAO_SINCRONIZOU, handleAreaNaoSincronizou);
+    return () => window.removeEventListener(EVENTO_AREA_NAO_SINCRONIZOU, handleAreaNaoSincronizou);
   }, []);
 
   // A espera de sessão termina quando deixa de haver erro de sincronização
@@ -8237,6 +8256,23 @@ useEffect(() => {
         )}
         
         <div className="flex-1 w-full flex flex-col relative overflow-y-auto z-[500] no-scrollbar min-h-0">
+          {avisoAreaNaNuvem && screen !== AppScreen.LOGIN && (
+            <div className="fixed top-36 left-4 right-4 z-[100] bg-amber-600 text-white p-4 rounded-2xl shadow-2xl border-2 border-white/20 flex items-center space-x-3">
+              <AlertTriangle className="flex-shrink-0" size={24} />
+              <div className="flex-1">
+                <p className="text-xs font-black uppercase tracking-widest">Área não gravada na nuvem</p>
+                <p className="text-[10px] opacity-90 font-medium">{AVISO_AREA_NAO_SUBIU}</p>
+              </div>
+              <button
+                onClick={() => { limparAvisoAreaNaNuvem(); setAvisoAreaNaNuvem(false); }}
+                aria-label="Fechar aviso da área"
+                className="p-1 hover:bg-white/10 rounded-lg"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          )}
+
           {integrityFailed && (
         <div className="fixed top-20 left-4 right-4 z-[100] bg-red-600 text-white p-4 rounded-2xl shadow-2xl border-2 border-white/20 animate-bounce flex items-center space-x-3">
           <AlertTriangle className="flex-shrink-0" size={24} />
