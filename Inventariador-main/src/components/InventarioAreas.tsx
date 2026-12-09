@@ -277,7 +277,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
       <div className="relative">
         <div ref={mapaRef} className="w-full h-[420px] bg-accent-soft" data-testid="mapa-das-areas" />
         {mapaFalhou && (
-          <p className="absolute top-3 left-3 right-3 rounded-xl bg-warning/10 border border-warning/20 px-3 py-2 text-[11px] font-semibold text-warning">
+          <p className="absolute top-3 left-3 right-3 rounded-xl bg-warning/10 border border-warning/30 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
             O mapa não abriu neste aparelho. As contagens e a área continuam válidas.
           </p>
         )}
@@ -375,7 +375,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
               </div>
 
               {desenhoAtivo && !desenhoAtivo.poligono && (
-                <p className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-warning">
+                <p className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
                   <MapPin size={12} /> Faltam leituras para fechar a área (mínimo {PADROES_DAS_AREAS.minimoDeAtivos}).
                 </p>
               )}
