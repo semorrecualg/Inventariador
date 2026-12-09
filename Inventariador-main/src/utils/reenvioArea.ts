@@ -103,6 +103,75 @@ export const deveReenviarArea = (
   sessao: SessaoDeReenvio
 ): boolean => classificarReenvioArea(linha, sessao) === 'entra';
 
+/**
+ * Um número com milhares separados («12 088»).
+ *
+ * O reenvio toca em milhares de ativos de uma vez: «12088 ativos» esconde a
+ * grandeza de quem vai confirmar a acção.
+ */
+export const numeroLegivel = (valor: unknown): string => {
+  const numero = Math.max(0, Math.trunc(Number(valor) || 0));
+  return String(numero).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+};
+
+/**
+ * Conta os motivos de uma lista de linhas (o resumo da contagem).
+ * Puro e sem base de dados, como `contarMotivosDoReenvio` para o local.
+ */
+export const contarMotivosDoReenvioArea = (
+  motivos: Iterable<MotivoDoReenvioArea>
+): ResumoDoReenvioArea => {
+  const resumo: ResumoDoReenvioArea = { entra: 0, semArea: 0, outro: 0 };
+  for (const motivo of motivos) resumo[motivo] += 1;
+  return resumo;
+};
+
+/** O texto do diálogo que pede confirmação antes de marcar os ativos. */
+export type ConfirmacaoDoReenvioArea = {
+  title: string;
+  message: string;
+  confirmText: string;
+};
+
+/**
+ * O QUE O OPERADOR LÊ ANTES DE CONFIRMAR
+ * ============================================================================
+ * A acção marca de uma vez milhares de ativos como pendentes («Pendente
+ * Nuvem») e começa a subir para a nuvem. Sem o número à frente, o botão pedia
+ * um acto grande às cegas. Aqui o resumo da leitura vira o texto do diálogo:
+ * quantos entram, quantos ficam de fora e o que vai acontecer.
+ */
+export const confirmacaoDoReenvioDeAreas = (
+  resumo: ResumoDoReenvioArea
+): ConfirmacaoDoReenvioArea => {
+  const alvos = Math.max(0, Math.trunc(resumo?.entra ?? 0) || 0);
+  const fora = Math.max(0, Math.trunc(resumo?.outro ?? 0) || 0);
+  const detalheFora =
+    fora > 0
+      ? `\n\nFicam de fora ${numeroLegivel(fora)} ativo(s): apagados neste aparelho, de outro contrato/filial ou sem chave.`
+      : '';
+
+  if (alvos === 0) {
+    return {
+      title: 'Nada a enviar',
+      message:
+        'Nenhum ativo deste contrato/filial tem a área do inventário gravada neste aparelho.' +
+        detalheFora,
+      confirmText: 'Fechar'
+    };
+  }
+
+  return {
+    title: 'Reenviar a área?',
+    message:
+      `${numeroLegivel(alvos)} ativo(s) deste contrato/filial têm a área gravada neste aparelho.\n\n` +
+      'Eles passam a «Pendente Nuvem» e sobem para a Base Oficial nos próximos ciclos. ' +
+      'Pode levar algum tempo: deixe o aparelho com rede e bateria.' +
+      detalheFora,
+    confirmText: `Reenviar ${numeroLegivel(alvos)}`
+  };
+};
+
 /** O que dizer ao operador quando o reenvio da área termina. */
 export const feedbackDoReenvioDeAreas = (
   resultado: ResultadoReenvioArea

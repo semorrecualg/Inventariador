@@ -1887,6 +1887,49 @@ export type PreparacaoDoReenvioArea = {
   paraMarcar: Array<Record<string, unknown>>;
 };
 
+/** O resultado da leitura que o diálogo de confirmação mostra. */
+export type ContagemDoReenvioArea = {
+  sessao: SessaoDeReenvio | null;
+  resumo: ResumoDoReenvioArea;
+  erro?: string;
+};
+
+/**
+ * QUANTOS ATIVOS ENTRAM NO REENVIO DA ÁREA, SEM MEXER EM NADA
+ * ============================================================================
+ * O botão marca milhares de ativos como pendentes de uma vez. Antes de o fazer
+ * tem de dizer o número: esta leitura conta quem entra e quem fica de fora, sem
+ * escrever, sem apagar e sem chamar a fila. A regra é a do reenvio
+ * (`classificarReenvioArea`), por isso o número do diálogo é o mesmo que a
+ * acção vai marcar.
+ */
+export const contarAreasGravadasNoAparelho = async (): Promise<ContagemDoReenvioArea> => {
+  const resumo: ResumoDoReenvioArea = { entra: 0, semArea: 0, outro: 0 };
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) {
+    return {
+      sessao: null,
+      resumo,
+      erro: 'Sessão sem contrato/filial: entre de novo para ver quantos ativos entram no reenvio da área.'
+    };
+  }
+
+  const sessao: SessaoDeReenvio = {
+    tenantid: String(rawTenant).trim().toUpperCase(),
+    filial: String(rawFilial).trim()
+  };
+
+  await db.local_assets.each((linha) => {
+    const motivo = classificarReenvioArea(linha as unknown as LinhaDeReenvioArea, sessao);
+    resumo[motivo] += 1;
+  });
+
+  return { sessao, resumo };
+};
+
 /**
  * UMA passagem de leitura do reenvio da área do inventário.
  *

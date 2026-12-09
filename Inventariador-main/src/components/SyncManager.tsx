@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, reenviarAreasGravadas, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, reenviarAreasGravadas, contarAreasGravadasNoAparelho, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
 import {
   feedbackDoReenvioDeLocais,
@@ -25,7 +25,11 @@ import {
   type AtivoForaDoReenvio,
   type ResumoDoReenvio
 } from '../utils/reenvioLocais';
-import { feedbackDoReenvioDeAreas } from '../utils/reenvioArea';
+import {
+  confirmacaoDoReenvioDeAreas,
+  feedbackDoReenvioDeAreas,
+  type ConfirmacaoDoReenvioArea
+} from '../utils/reenvioArea';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -49,6 +53,8 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
   const [isReenviandoAreas, setIsReenviandoAreas] = useState(false);
+  const [isContandoAreas, setIsContandoAreas] = useState(false);
+  const [confirmacaoAreas, setConfirmacaoAreas] = useState<ConfirmacaoDoReenvioArea | null>(null);
   const [isRecuperandoLocais, setIsRecuperandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
   const [painelForaAberto, setPainelForaAberto] = useState(false);
@@ -185,12 +191,47 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   };
 
   /**
+   * Lê quantos ativos entram no reenvio da área e pede confirmação.
+   *
+   * Só leitura: nada é marcado nem enviado. O número aparece no diálogo antes
+   * de a acção tocar em milhares de ativos ao mesmo tempo.
+   */
+  const handlePedirReenvioAreas = async () => {
+    if (!isOnline || isSyncing || isReenviandoAreas || isContandoAreas) return;
+    setIsContandoAreas(true);
+    try {
+      const contagem = await contarAreasGravadasNoAparelho();
+      if (contagem.erro) {
+        setFeedback({ type: 'warning', title: 'Sem sessão', message: contagem.erro });
+        return;
+      }
+      const confirmacao = confirmacaoDoReenvioDeAreas(contagem.resumo);
+      if (contagem.resumo.entra === 0) {
+        // Sem alvos não há nada a confirmar: o aviso diz logo porquê.
+        setFeedback({ type: 'warning', title: confirmacao.title, message: confirmacao.message });
+        return;
+      }
+      setConfirmacaoAreas(confirmacao);
+    } catch (error) {
+      console.error('Erro ao contar os ativos com área:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha ao contar os ativos',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      setIsContandoAreas(false);
+    }
+  };
+
+  /**
    * Sobe de uma vez a área do inventário que já está neste aparelho.
    * Os ativos sincronizados antes da coluna `area_id` existir nunca voltariam a
    * subir sozinhos, porque a fila só leva `_is_synced = 0`.
    */
   const handleReenviarAreas = async () => {
     if (!isOnline || isSyncing || isReenviandoAreas) return;
+    setConfirmacaoAreas(null);
     setIsReenviandoAreas(true);
     try {
       const resultado = await reenviarAreasGravadas();
@@ -280,6 +321,16 @@ const SyncManager: React.FC<SyncManagerProps> = ({
         message="Deseja realmente limpar toda a fila de sincronização? As fotos não enviadas serão perdidas permanentemente."
         type="confirm"
         confirmText="Limpar Tudo"
+        cancelText="Cancelar"
+      />
+      <Modal
+        isOpen={!!confirmacaoAreas}
+        onClose={() => setConfirmacaoAreas(null)}
+        onConfirm={handleReenviarAreas}
+        title={confirmacaoAreas?.title || ''}
+        message={confirmacaoAreas?.message}
+        type="confirm"
+        confirmText={confirmacaoAreas?.confirmText || 'Reenviar'}
         cancelText="Cancelar"
       />
       <Modal
@@ -470,16 +521,16 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           <button
             id="sync-reenviar-areas-btn"
             type="button"
-            onClick={handleReenviarAreas}
-            disabled={!isOnline || isSyncing || isReenviandoAreas}
+            onClick={handlePedirReenvioAreas}
+            disabled={!isOnline || isSyncing || isReenviandoAreas || isContandoAreas}
             className="w-full py-3 bg-surface border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-30"
           >
-            {isReenviandoAreas ? <Loader2 size={14} className="animate-spin" /> : <MapPin size={14} />}
+            {isReenviandoAreas || isContandoAreas ? <Loader2 size={14} className="animate-spin" /> : <MapPin size={14} />}
             <span>Reenviar Áreas Gravadas</span>
           </button>
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
-            Sobe a área do inventário que já está neste aparelho (só o contrato e a filial da sessão).
-            Usar uma vez, depois de a coluna da área existir na nuvem.
+            Conta os ativos com área gravada neste aparelho (só o contrato e a filial da sessão) e
+            pede confirmação antes de enviar. Usar uma vez, depois de a coluna da área existir na nuvem.
           </p>
         </div>
 

@@ -19,8 +19,11 @@ import { join } from 'node:path';
 import {
   areaDaLinha,
   classificarReenvioArea,
+  confirmacaoDoReenvioDeAreas,
+  contarMotivosDoReenvioArea,
   deveReenviarArea,
   feedbackDoReenvioDeAreas,
+  numeroLegivel,
   type LinhaDeReenvioArea,
   type ResultadoReenvioArea
 } from '../utils/reenvioArea';
@@ -108,6 +111,53 @@ describe('areaDaLinha — a área como texto', () => {
     expect(areaDaLinha({ areaName: 'ALMOX' })).toBe('ALMOX');
     expect(areaDaLinha({})).toBe('');
     expect(areaDaLinha(null)).toBe('');
+  });
+});
+
+describe('numeroLegivel — a grandeza do reenvio', () => {
+  it('separa os milhares e não inventa negativos', () => {
+    expect(numeroLegivel(12088)).toBe('12 088');
+    expect(numeroLegivel(1000)).toBe('1 000');
+    expect(numeroLegivel(999)).toBe('999');
+    expect(numeroLegivel(0)).toBe('0');
+    expect(numeroLegivel(-5)).toBe('0');
+    expect(numeroLegivel('2500')).toBe('2 500');
+    expect(numeroLegivel(undefined)).toBe('0');
+  });
+});
+
+describe('contarMotivosDoReenvioArea — uma contagem por motivo', () => {
+  it('conta cada motivo, sem depender da ordem', () => {
+    expect(
+      contarMotivosDoReenvioArea(['entra', 'outro', 'entra', 'semArea', 'entra'])
+    ).toEqual({ entra: 3, semArea: 1, outro: 1 });
+  });
+
+  it('sem linhas, tudo a zero', () => {
+    expect(contarMotivosDoReenvioArea([])).toEqual({ entra: 0, semArea: 0, outro: 0 });
+  });
+});
+
+describe('confirmacaoDoReenvioDeAreas — o número vem antes do envio', () => {
+  it('diz quantos ativos entram, com o número legível e no botão', () => {
+    const confirmacao = confirmacaoDoReenvioDeAreas({ entra: 12088, semArea: 400, outro: 0 });
+    expect(confirmacao.title).toBe('Reenviar a área?');
+    expect(confirmacao.message).toContain('12 088 ativo(s)');
+    expect(confirmacao.confirmText).toBe('Reenviar 12 088');
+    // O aviso diz o que vai acontecer e quanto tempo pode levar.
+    expect(confirmacao.message).toContain('Pendente Nuvem');
+  });
+
+  it('diz quantos ficam de fora', () => {
+    const confirmacao = confirmacaoDoReenvioDeAreas({ entra: 10, semArea: 0, outro: 3 });
+    expect(confirmacao.message).toContain('Ficam de fora 3 ativo(s)');
+  });
+
+  it('sem alvos não se pede confirmação de envio nenhum', () => {
+    const confirmacao = confirmacaoDoReenvioDeAreas({ entra: 0, semArea: 12088, outro: 0 });
+    expect(confirmacao.title).toBe('Nada a enviar');
+    expect(confirmacao.message).toContain('Nenhum ativo');
+    expect(confirmacao.confirmText).toBe('Fechar');
   });
 });
 
@@ -234,6 +284,29 @@ describe('ligação real — serviço e botão usam a mesma regra', () => {
     expect(codigo).toContain('reenviarAreasGravadas');
     expect(codigo).toContain('feedbackDoReenvioDeAreas');
     expect(codigo).toContain('handleReenviarAreas');
+  });
+
+  it('o botão conta primeiro e só envia depois de confirmar', () => {
+    const codigo = semComentarios(fonte('components/SyncManager.tsx'));
+    // O clique abre a contagem; a confirmação é que chama o reenvio.
+    expect(codigo).toContain('onClick={handlePedirReenvioAreas}');
+    expect(codigo).toContain('onConfirm={handleReenviarAreas}');
+    expect(codigo).toContain('contarAreasGravadasNoAparelho');
+    expect(codigo).toContain('confirmacaoDoReenvioDeAreas');
+    expect(codigo).toContain('confirmacaoAreas');
+  });
+
+  it('a contagem é só leitura: não marca nem chama a fila', () => {
+    const codigo = semComentarios(fonte('services/syncService.ts'));
+    const de = codigo.indexOf('export const contarAreasGravadasNoAparelho');
+    const ate = codigo.indexOf('export const prepararMarcacaoDoReenvioArea', de);
+    expect(de, 'a contagem desapareceu do serviço').toBeGreaterThan(-1);
+    expect(ate).toBeGreaterThan(de);
+    const contagem = codigo.slice(de, ate);
+    expect(contagem).toContain('classificarReenvioArea');
+    expect(contagem).not.toContain('bulkPut(');
+    expect(contagem).not.toContain('.modify(');
+    expect(contagem).not.toContain('processDataSyncQueue');
   });
 
   it('o envio continua a levar `area_id` — o reenvio só marca pendente', () => {
