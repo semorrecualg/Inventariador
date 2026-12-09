@@ -1808,7 +1808,9 @@ export const prepararMarcacaoDoReenvio = async (
  * recuo), desfaz a marcação: um reenvio que não correu não pode deixar 12 mil
  * ativos pintados de «Pendente Nuvem».
  */
-export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocais> => {
+export const reenviarLocaisEncontrados = async (
+  aoProgresso?: (progresso: ProgressoDaMarcacao) => void
+): Promise<ResultadoReenvioLocais> => {
   const user = getUserFromLocalStorage();
   const rawTenant = user ? resolveTenantId(user) : null;
   const rawFilial = readActiveFilial();
@@ -1842,29 +1844,52 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
     };
   }
 
+  /** Devolve a «sincronizado» quem foi marcado e ainda não era pendente. */
+  const desfazer = async (chaves: Iterable<string>): Promise<number> => {
+    const devolver = new Set(Array.from(chaves).filter((chave) => !jaPendentes.has(chave)));
+    if (devolver.size === 0) return 0;
+    await db.local_assets
+      .filter((linha) => {
+        const registo = linha as unknown as LinhaDeReenvio;
+        return deveReenviarLocal(registo, sessao) && devolver.has(chaveDaLinha(registo));
+      })
+      .modify((linha) => {
+        (linha as unknown as Record<string, unknown>)._is_synced = 1;
+      });
+    return devolver.size;
+  };
+
   // A pendência é da COLUNA nova, não de um toque do operador: `_lastUpdated`
   // fica como está para o selo não inventar uma idade que ninguém deu. Só as
-  // linhas que mudam de estado são escritas.
+  // linhas que mudam de estado são escritas, em lotes pequenos: 12 mil linhas
+  // de uma vez pesavam o aparelho e não mostravam nada.
   if (paraMarcar.length > 0) {
-    await db.local_assets.bulkPut(paraMarcar as never);
+    let marcadas: string[] = [];
+    try {
+      marcadas = await marcarPendentesEmLotes(paraMarcar, aoProgresso);
+    } catch (error) {
+      // Um lote a meio deixaria o aparelho pintado de «Pendente Nuvem» sem
+      // envio nenhum: desfaz-se o que já foi gravado e diz-se o que falhou.
+      const devolvidos = await desfazer(marcadas);
+      const restantes = await contarPendentesDoReenvio(alvos);
+      return {
+        alvos: alvos.size,
+        restantes,
+        devolvidos,
+        semGps: diagnostico.semGps,
+        semStatus: diagnostico.semStatus,
+        erro: `Falha ao marcar o reenvio dos locais: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      };
+    }
   }
 
   const resultado = await processDataSyncQueue();
 
   let devolvidos = 0;
   if (!cicloTentouEnviar(resultado)) {
-    const devolver = new Set(Array.from(alvos).filter((chave) => !jaPendentes.has(chave)));
-    if (devolver.size > 0) {
-      await db.local_assets
-        .filter((linha) => {
-          const registo = linha as unknown as LinhaDeReenvio;
-          return deveReenviarLocal(registo, sessao) && devolver.has(chaveDaLinha(registo));
-        })
-        .modify((linha) => {
-          (linha as unknown as Record<string, unknown>)._is_synced = 1;
-        });
-      devolvidos = devolver.size;
-    }
+    devolvidos = await desfazer(alvos);
   }
 
   const restantes = await contarPendentesDoReenvio(alvos);

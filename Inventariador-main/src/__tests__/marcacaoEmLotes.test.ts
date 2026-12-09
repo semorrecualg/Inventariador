@@ -20,7 +20,11 @@ import {
   type ProgressoDaMarcacao
 } from '../utils/marcacaoEmLotes';
 import { db } from '../services/sqliteService';
-import { marcarPendentesEmLotes, prepararMarcacaoDoReenvioArea } from '../services/syncService';
+import {
+  marcarPendentesEmLotes,
+  prepararMarcacaoDoReenvio,
+  prepararMarcacaoDoReenvioArea
+} from '../services/syncService';
 
 const srcRoot = join(process.cwd(), 'src');
 const fonte = (rel: string): string => readFileSync(join(srcRoot, rel), 'utf8');
@@ -138,6 +142,36 @@ describe('marcarPendentesEmLotes — escreve em lotes, com progresso', () => {
     expect(marcadas).toEqual([]);
     expect(progressos).toEqual([]);
   }, 30000);
+
+  it('os locais encontrados usam a mesma escrita: local intacto no disco', async () => {
+    await db.local_assets.bulkPut(
+      [1, 2, 3].map((i) => ({
+        tenantid: 'CICOPAL',
+        primarykey: `AT-${i}`,
+        filial: '010101',
+        _localMaster: 'CORREDOR A',
+        latitude: -8.5,
+        longitude: 13.2,
+        status: 'CONFERIDO',
+        _is_synced: 1
+      })) as never
+    );
+
+    const { paraMarcar } = await prepararMarcacaoDoReenvio(SESSAO);
+    expect(paraMarcar).toHaveLength(3);
+
+    const progressos: ProgressoDaMarcacao[] = [];
+    const marcadas = await marcarPendentesEmLotes(paraMarcar, (progresso) =>
+      progressos.push(progresso)
+    );
+
+    expect(marcadas).toHaveLength(3);
+    expect(progressos).toEqual([{ gravados: 3, total: 3 }]);
+    const pendentes = await db.local_assets.filter((l) => Number(l._is_synced) === 0).toArray();
+    expect(pendentes).toHaveLength(3);
+    // O lote mantém a linha inteira: o local onde foi encontrado não se perde.
+    expect(pendentes.every((l) => String(l._localMaster) === 'CORREDOR A')).toBe(true);
+  }, 30000);
 });
 
 describe('ligação ao serviço e ao botão', () => {
@@ -177,5 +211,24 @@ describe('ligação ao serviço e ao botão', () => {
     expect(codigo).toContain('percentagemDaMarcacao(');
     expect(codigo).toContain('textoDaMarcacao(');
     expect(codigo).toContain('progressoAreas');
+  });
+
+  it('o reenvio dos locais encontrados também grava por lotes', () => {
+    const codigo = semComentarios(fonte('services/syncService.ts'));
+    const de = codigo.indexOf('export const reenviarLocaisEncontrados');
+    const ate = codigo.indexOf('export type PreparacaoDoReenvioArea', de);
+    expect(de).toBeGreaterThan(-1);
+    expect(ate).toBeGreaterThan(de);
+    const reenvio = codigo.slice(de, ate);
+    expect(reenvio).toContain('marcarPendentesEmLotes(paraMarcar, aoProgresso)');
+    expect(reenvio).toContain('aoProgresso');
+    // O padrão antigo — a lista inteira de uma vez — desapareceu também aqui.
+    expect(reenvio).not.toContain('bulkPut(');
+  });
+
+  it('o botão dos locais passa o progresso ao reenvio e pinta-o', () => {
+    const codigo = semComentarios(fonte('components/SyncManager.tsx'));
+    expect(codigo).toContain('reenviarLocaisEncontrados(setProgressoLocais)');
+    expect(codigo).toContain('progressoLocais');
   });
 });

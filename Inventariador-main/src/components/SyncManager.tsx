@@ -61,6 +61,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isContandoAreas, setIsContandoAreas] = useState(false);
   const [confirmacaoAreas, setConfirmacaoAreas] = useState<ConfirmacaoDoReenvioArea | null>(null);
   const [progressoAreas, setProgressoAreas] = useState<ProgressoDaMarcacao | null>(null);
+  const [progressoLocais, setProgressoLocais] = useState<ProgressoDaMarcacao | null>(null);
   const [isRecuperandoLocais, setIsRecuperandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
   const [painelForaAberto, setPainelForaAberto] = useState(false);
@@ -179,7 +180,8 @@ const SyncManager: React.FC<SyncManagerProps> = ({
     if (!isOnline || isSyncing || isReenviandoLocais) return;
     setIsReenviandoLocais(true);
     try {
-      const resultado = await reenviarLocaisEncontrados();
+      // A marcação corre em lotes pequenos: cada lote actualiza a barra.
+      const resultado = await reenviarLocaisEncontrados(setProgressoLocais);
       await loadItems();
       setFeedback(feedbackDoReenvioDeLocais(resultado));
       if (painelForaAberto) void carregarFora();
@@ -193,6 +195,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsReenviandoLocais(false);
+      setProgressoLocais(null);
     }
   };
 
@@ -523,6 +526,19 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
             Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
           </p>
+          {progressoLocais && (
+            <div className="pt-1 space-y-1" role="status" aria-live="polite">
+              <div className="h-1.5 w-full rounded-full bg-accent-soft overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${percentagemDaMarcacao(progressoLocais)}%` }}
+                />
+              </div>
+              <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+                {textoDaMarcacao(progressoLocais)}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="space-y-1">
