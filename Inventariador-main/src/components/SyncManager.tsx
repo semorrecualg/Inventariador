@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
-import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
+import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, reenviarAreasGravadas, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
 import {
   feedbackDoReenvioDeLocais,
@@ -25,6 +25,7 @@ import {
   type AtivoForaDoReenvio,
   type ResumoDoReenvio
 } from '../utils/reenvioLocais';
+import { feedbackDoReenvioDeAreas } from '../utils/reenvioArea';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -47,6 +48,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isReenviandoLocais, setIsReenviandoLocais] = useState(false);
+  const [isReenviandoAreas, setIsReenviandoAreas] = useState(false);
   const [isRecuperandoLocais, setIsRecuperandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
   const [painelForaAberto, setPainelForaAberto] = useState(false);
@@ -179,6 +181,32 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsReenviandoLocais(false);
+    }
+  };
+
+  /**
+   * Sobe de uma vez a área do inventário que já está neste aparelho.
+   * Os ativos sincronizados antes da coluna `area_id` existir nunca voltariam a
+   * subir sozinhos, porque a fila só leva `_is_synced = 0`.
+   */
+  const handleReenviarAreas = async () => {
+    if (!isOnline || isSyncing || isReenviandoAreas) return;
+    setIsReenviandoAreas(true);
+    try {
+      const resultado = await reenviarAreasGravadas();
+      await loadItems();
+      setFeedback(feedbackDoReenvioDeAreas(resultado));
+      if (painelForaAberto) void carregarFora();
+      if (onSyncSuccess) onSyncSuccess();
+    } catch (error) {
+      console.error('Erro ao reenviar a área gravada:', error);
+      setFeedback({
+        type: 'error',
+        title: 'Falha no reenvio da área',
+        message: error instanceof Error ? error.message : String(error)
+      });
+    } finally {
+      setIsReenviandoAreas(false);
     }
   };
 
@@ -435,6 +463,23 @@ const SyncManager: React.FC<SyncManagerProps> = ({
           </button>
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
             Sobe o «local onde foi encontrado» que já está neste aparelho (só o contrato e a filial da sessão).
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <button
+            id="sync-reenviar-areas-btn"
+            type="button"
+            onClick={handleReenviarAreas}
+            disabled={!isOnline || isSyncing || isReenviandoAreas}
+            className="w-full py-3 bg-surface border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-30"
+          >
+            {isReenviandoAreas ? <Loader2 size={14} className="animate-spin" /> : <MapPin size={14} />}
+            <span>Reenviar Áreas Gravadas</span>
+          </button>
+          <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+            Sobe a área do inventário que já está neste aparelho (só o contrato e a filial da sessão).
+            Usar uma vez, depois de a coluna da área existir na nuvem.
           </p>
         </div>
 

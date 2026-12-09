@@ -30,6 +30,13 @@ import {
   type ResumoDoReenvio,
   type SessaoDeReenvio
 } from '../utils/reenvioLocais';
+import {
+  classificarReenvioArea,
+  deveReenviarArea,
+  type LinhaDeReenvioArea,
+  type ResultadoReenvioArea,
+  type ResumoDoReenvioArea
+} from '../utils/reenvioArea';
 import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
 import { normalizeFlag } from '../utils/normalize';
 import { resolverConflitoDeSubida } from '../utils/conflitoSubida';
@@ -1864,6 +1871,131 @@ export const reenviarLocaisEncontrados = async (): Promise<ResultadoReenvioLocai
     devolvidos,
     semGps: diagnostico.semGps,
     semStatus: diagnostico.semStatus,
+    erro: resultado.error
+  };
+};
+
+/** O que uma passagem de leitura da área deixa pronto para o reenvio escrever. */
+export type PreparacaoDoReenvioArea = {
+  /** Contagem por motivo, para o feedback do operador. */
+  resumo: ResumoDoReenvioArea;
+  /** Chaves de quem entra no reenvio. */
+  alvos: Set<string>;
+  /** Quem já ia subir de qualquer forma: o desfazer não lhe toca. */
+  jaPendentes: Set<string>;
+  /** Linhas a marcar como pendentes (`_is_synced = 0`), já copiadas. */
+  paraMarcar: Array<Record<string, unknown>>;
+};
+
+/**
+ * UMA passagem de leitura do reenvio da área do inventário.
+ *
+ * Classifica cada linha, conta os motivos e separa as que precisam de ser
+ * marcadas — **sem escrever nada** e sem chamar a fila. A escrita é feita por
+ * quem chama (`reenviarAreasGravadas`), de forma explícita, como no reenvio dos
+ * locais encontrados: a leitura fica provável e o ecrã pode mostrá-la sem
+ * mexer no aparelho.
+ */
+export const prepararMarcacaoDoReenvioArea = async (
+  sessao: SessaoDeReenvio
+): Promise<PreparacaoDoReenvioArea> => {
+  const preparacao: PreparacaoDoReenvioArea = {
+    resumo: { entra: 0, semArea: 0, outro: 0 },
+    alvos: new Set<string>(),
+    jaPendentes: new Set<string>(),
+    paraMarcar: []
+  };
+
+  await db.local_assets.each((linha) => {
+    const registo = linha as unknown as Record<string, unknown>;
+    const motivo = classificarReenvioArea(registo as LinhaDeReenvioArea, sessao);
+    preparacao.resumo[motivo] += 1;
+    if (motivo !== 'entra') return;
+
+    const chave = chaveDaLinha(registo as LinhaDeReenvioArea);
+    preparacao.alvos.add(chave);
+    if (Number(registo._is_synced) === 0) {
+      preparacao.jaPendentes.add(chave);
+      return;
+    }
+    preparacao.paraMarcar.push({ ...registo, ...marcarPendenteLocal() });
+  });
+
+  return preparacao;
+};
+
+/**
+ * REENVIO ÚNICO DA ÁREA GRAVADA NO APARELHO
+ * ============================================================================
+ * `area_id` nasceu sem backfill e o envio só leva `_is_synced = 0`: os ativos já
+ * sincronizados antes da coluna existir nunca voltariam a subir, e a nuvem
+ * seguiria a mostrar a área em branco em tudo o que foi inventariado.
+ *
+ * A acção marca como pendente só o que tem área no contrato/filial da sessão
+ * (`utils/reenvioArea`), chama a fila normal — é ela que monta o payload com
+ * `area_id`, respeita conflito e recuo, e volta a marcar como sincronizado cada
+ * registo aceite — e conta o que sobrou. Se a fila não chegar a tentar nada
+ * (portão fechado, offline, sem sessão na nuvem, importação a correr, tudo em
+ * recuo), desfaz a marcação: um reenvio que não correu não pode deixar 12 mil
+ * ativos pintados de «Pendente Nuvem».
+ */
+export const reenviarAreasGravadas = async (): Promise<ResultadoReenvioArea> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) {
+    return {
+      alvos: 0,
+      restantes: 0,
+      devolvidos: 0,
+      erro: 'Sessão sem contrato/filial: entre de novo para reenviar a área gravada.'
+    };
+  }
+
+  const sessao: SessaoDeReenvio = {
+    tenantid: String(rawTenant).trim().toUpperCase(),
+    filial: String(rawFilial).trim()
+  };
+
+  const { resumo, alvos, jaPendentes, paraMarcar } =
+    await prepararMarcacaoDoReenvioArea(sessao);
+
+  if (alvos.size === 0) {
+    return { alvos: 0, restantes: 0, devolvidos: 0, fora: resumo.outro };
+  }
+
+  // A pendência é da COLUNA nova, não de um toque do operador: `_lastUpdated`
+  // fica como está. Só as linhas que mudam de estado são escritas.
+  if (paraMarcar.length > 0) {
+    await db.local_assets.bulkPut(paraMarcar as never);
+  }
+
+  const resultado = await processDataSyncQueue();
+
+  let devolvidos = 0;
+  if (!cicloTentouEnviar(resultado)) {
+    const devolver = new Set(Array.from(alvos).filter((chave) => !jaPendentes.has(chave)));
+    if (devolver.size > 0) {
+      await db.local_assets
+        .filter((linha) => {
+          const registo = linha as unknown as LinhaDeReenvioArea;
+          return deveReenviarArea(registo, sessao) && devolver.has(chaveDaLinha(registo));
+        })
+        .modify((linha) => {
+          (linha as unknown as Record<string, unknown>)._is_synced = 1;
+        });
+      devolvidos = devolver.size;
+    }
+  }
+
+  const restantes = await contarPendentesDoReenvio(alvos);
+
+  return {
+    alvos: alvos.size,
+    restantes,
+    devolvidos,
+    fora: resumo.outro,
     erro: resultado.error
   };
 };

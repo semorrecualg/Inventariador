@@ -337,9 +337,11 @@ describe('uma só passagem — ler, contar e marcar sem efeitos escondidos', () 
   });
 
   it('o reenvio escreve de forma explícita, sem contar dentro de um predicado', () => {
+    // O corpo acaba no reenvio da área, que vem logo a seguir: o mesmo padrão
+    // com o seu próprio `db.local_assets` não entra nesta contagem.
     const reenvio = corpoDe(
       'export const reenviarLocaisEncontrados',
-      'export const addToSyncQueue'
+      'export const prepararMarcacaoDoReenvioArea'
     );
     expect(reenvio).toContain('await prepararMarcacaoDoReenvio(sessao)');
     expect(reenvio).toContain('bulkPut(paraMarcar');
