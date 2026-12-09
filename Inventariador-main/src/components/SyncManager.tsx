@@ -30,6 +30,11 @@ import {
   feedbackDoReenvioDeAreas,
   type ConfirmacaoDoReenvioArea
 } from '../utils/reenvioArea';
+import {
+  percentagemDaMarcacao,
+  textoDaMarcacao,
+  type ProgressoDaMarcacao
+} from '../utils/marcacaoEmLotes';
 import Modal from './Modal';
 
 interface SyncManagerProps {
@@ -55,6 +60,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [isReenviandoAreas, setIsReenviandoAreas] = useState(false);
   const [isContandoAreas, setIsContandoAreas] = useState(false);
   const [confirmacaoAreas, setConfirmacaoAreas] = useState<ConfirmacaoDoReenvioArea | null>(null);
+  const [progressoAreas, setProgressoAreas] = useState<ProgressoDaMarcacao | null>(null);
   const [isRecuperandoLocais, setIsRecuperandoLocais] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackEnvioManual | null>(null);
   const [painelForaAberto, setPainelForaAberto] = useState(false);
@@ -234,7 +240,8 @@ const SyncManager: React.FC<SyncManagerProps> = ({
     setConfirmacaoAreas(null);
     setIsReenviandoAreas(true);
     try {
-      const resultado = await reenviarAreasGravadas();
+      // A marcação corre em lotes pequenos: cada lote actualiza a barra.
+      const resultado = await reenviarAreasGravadas(setProgressoAreas);
       await loadItems();
       setFeedback(feedbackDoReenvioDeAreas(resultado));
       if (painelForaAberto) void carregarFora();
@@ -248,6 +255,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       });
     } finally {
       setIsReenviandoAreas(false);
+      setProgressoAreas(null);
     }
   };
 
@@ -532,6 +540,19 @@ const SyncManager: React.FC<SyncManagerProps> = ({
             Conta os ativos com área gravada neste aparelho (só o contrato e a filial da sessão) e
             pede confirmação antes de enviar. Usar uma vez, depois de a coluna da área existir na nuvem.
           </p>
+          {progressoAreas && (
+            <div className="pt-1 space-y-1" role="status" aria-live="polite">
+              <div className="h-1.5 w-full rounded-full bg-accent-soft overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${percentagemDaMarcacao(progressoAreas)}%` }}
+                />
+              </div>
+              <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
+                {textoDaMarcacao(progressoAreas)}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="space-y-1">

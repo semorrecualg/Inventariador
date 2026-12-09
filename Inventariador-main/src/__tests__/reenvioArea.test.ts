@@ -299,7 +299,7 @@ describe('ligação real — serviço e botão usam a mesma regra', () => {
   it('a contagem é só leitura: não marca nem chama a fila', () => {
     const codigo = semComentarios(fonte('services/syncService.ts'));
     const de = codigo.indexOf('export const contarAreasGravadasNoAparelho');
-    const ate = codigo.indexOf('export const prepararMarcacaoDoReenvioArea', de);
+    const ate = codigo.indexOf('export const marcarPendentesEmLotes', de);
     expect(de, 'a contagem desapareceu do serviço').toBeGreaterThan(-1);
     expect(ate).toBeGreaterThan(de);
     const contagem = codigo.slice(de, ate);

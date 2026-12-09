@@ -37,6 +37,10 @@ import {
   type ResultadoReenvioArea,
   type ResumoDoReenvioArea
 } from '../utils/reenvioArea';
+import {
+  dividirEmLotes,
+  type ProgressoDaMarcacao
+} from '../utils/marcacaoEmLotes';
 import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
 import { normalizeFlag } from '../utils/normalize';
 import { resolverConflitoDeSubida } from '../utils/conflitoSubida';
@@ -1931,6 +1935,44 @@ export const contarAreasGravadasNoAparelho = async (): Promise<ContagemDoReenvio
 };
 
 /**
+ * Devolve o ecrã ao browser entre dois lotes.
+ * Sem isto o laço de `bulkPut` corre de seguida e o progresso só aparece no fim.
+ */
+const cederAoEcra = (): Promise<void> =>
+  new Promise<void>((resolve) => {
+    if (typeof setTimeout === 'function') setTimeout(resolve, 0);
+    else resolve();
+  });
+
+/**
+ * GRAVA A MARCAÇÃO EM LOTES PEQUENOS, COM PROGRESSO
+ * ============================================================================
+ * Um só `bulkPut` com 12 mil linhas segura o IndexedDB e não deixa pintar nada.
+ * Aqui a lista vai em lotes (`utils/marcacaoEmLotes`), o ecrã é entregue entre
+ * eles e cada lote chama `aoProgresso`. Devolve as chaves já marcadas: se um
+ * lote falhar a meio, quem chama sabe o que desfazer.
+ */
+export const marcarPendentesEmLotes = async (
+  linhas: Array<Record<string, unknown>>,
+  aoProgresso?: (progresso: ProgressoDaMarcacao) => void
+): Promise<string[]> => {
+  const marcadas: string[] = [];
+  const lotes = dividirEmLotes(linhas);
+
+  for (let indice = 0; indice < lotes.length; indice += 1) {
+    await db.local_assets.bulkPut(lotes[indice] as never);
+    for (const linha of lotes[indice]) {
+      marcadas.push(chaveDaLinha(linha as unknown as LinhaDeReenvioArea));
+    }
+    aoProgresso?.({ gravados: marcadas.length, total: linhas.length });
+    // Antes do último lote: o ecrã pinta o progresso e o aparelho respira.
+    if (indice < lotes.length - 1) await cederAoEcra();
+  }
+
+  return marcadas;
+};
+
+/**
  * UMA passagem de leitura do reenvio da área do inventário.
  *
  * Classifica cada linha, conta os motivos e separa as que precisam de ser
@@ -1982,7 +2024,9 @@ export const prepararMarcacaoDoReenvioArea = async (
  * recuo), desfaz a marcação: um reenvio que não correu não pode deixar 12 mil
  * ativos pintados de «Pendente Nuvem».
  */
-export const reenviarAreasGravadas = async (): Promise<ResultadoReenvioArea> => {
+export const reenviarAreasGravadas = async (
+  aoProgresso?: (progresso: ProgressoDaMarcacao) => void
+): Promise<ResultadoReenvioArea> => {
   const user = getUserFromLocalStorage();
   const rawTenant = user ? resolveTenantId(user) : null;
   const rawFilial = readActiveFilial();
@@ -2008,28 +2052,50 @@ export const reenviarAreasGravadas = async (): Promise<ResultadoReenvioArea> => 
     return { alvos: 0, restantes: 0, devolvidos: 0, fora: resumo.outro };
   }
 
+  /** Devolve a «sincronizado» quem foi marcado e ainda não era pendente. */
+  const desfazer = async (chaves: Iterable<string>): Promise<number> => {
+    const devolver = new Set(Array.from(chaves).filter((chave) => !jaPendentes.has(chave)));
+    if (devolver.size === 0) return 0;
+    await db.local_assets
+      .filter((linha) => {
+        const registo = linha as unknown as LinhaDeReenvioArea;
+        return deveReenviarArea(registo, sessao) && devolver.has(chaveDaLinha(registo));
+      })
+      .modify((linha) => {
+        (linha as unknown as Record<string, unknown>)._is_synced = 1;
+      });
+    return devolver.size;
+  };
+
   // A pendência é da COLUNA nova, não de um toque do operador: `_lastUpdated`
-  // fica como está. Só as linhas que mudam de estado são escritas.
+  // fica como está. Só as linhas que mudam de estado são escritas, em lotes
+  // pequenos: 12 mil linhas de uma vez pesavam o aparelho e não mostravam nada.
   if (paraMarcar.length > 0) {
-    await db.local_assets.bulkPut(paraMarcar as never);
+    let marcadas: string[] = [];
+    try {
+      marcadas = await marcarPendentesEmLotes(paraMarcar, aoProgresso);
+    } catch (error) {
+      // Um lote a meio deixaria o aparelho pintado de «Pendente Nuvem» sem
+      // envio nenhum: desfaz-se o que já foi gravado e diz-se o que falhou.
+      const devolvidos = await desfazer(marcadas);
+      const restantes = await contarPendentesDoReenvio(alvos);
+      return {
+        alvos: alvos.size,
+        restantes,
+        devolvidos,
+        fora: resumo.outro,
+        erro: `Falha ao marcar o reenvio da área: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      };
+    }
   }
 
   const resultado = await processDataSyncQueue();
 
   let devolvidos = 0;
   if (!cicloTentouEnviar(resultado)) {
-    const devolver = new Set(Array.from(alvos).filter((chave) => !jaPendentes.has(chave)));
-    if (devolver.size > 0) {
-      await db.local_assets
-        .filter((linha) => {
-          const registo = linha as unknown as LinhaDeReenvioArea;
-          return deveReenviarArea(registo, sessao) && devolver.has(chaveDaLinha(registo));
-        })
-        .modify((linha) => {
-          (linha as unknown as Record<string, unknown>)._is_synced = 1;
-        });
-      devolvidos = devolver.size;
-    }
+    devolvidos = await desfazer(alvos);
   }
 
   const restantes = await contarPendentesDoReenvio(alvos);
