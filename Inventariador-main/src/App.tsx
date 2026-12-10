@@ -8606,7 +8606,6 @@ useEffect(() => {
                 <Inventory 
                   assets={filteredAssetsByUnit}
                   allAssets={inventory.assets}
-                  onBack={popScreen} 
                   onUpdateAsset={updateAsset}
                   onBulkUpdateAssets={bulkUpdateAssets}
                   onSelectAsset={handleSelectAsset}

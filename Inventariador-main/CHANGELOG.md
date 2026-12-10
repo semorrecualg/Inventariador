@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O nome deixou de ser cortado: um `<select>` nativo corta o texto, por isso o
   nome é escrito num `span` que quebra linha dentro do cartão (`break-words`). O
   `<select>` fica invisível por cima, para o toque abrir a lista de áreas.
+- O ecrã tinha dois botões de voltar: «VOLTAR» na barra do topo e uma seta
+  na linha da busca. Os dois chamavam `popScreen`. A seta saiu (`onBack` deixou
+  de existir em `Inventory`), porque a barra do topo já está visível e é o
+  primeiro elemento do Tab. A busca ganha a largura da seta.
 - O `<select>` invisível não mostrava o foco do teclado. A linha inteira passa
   a ganhar contorno com `focus-within` (borda accent + anel), sem segunda linha.
 - `currentSelectedAddress` e o `Marquee` deixaram de ser usados em
