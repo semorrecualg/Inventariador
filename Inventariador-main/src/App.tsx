@@ -101,6 +101,7 @@ import AssetMap from './components/AssetMap';
 import ActiveSearch from './components/ActiveSearch';
 import ModuleSelector from './components/ModuleSelector';
 import AssetControlModule from './components/AssetControlModule';
+import EntrarNaNuvemModal from './components/EntrarNaNuvemModal';
 import TenantWorkSelector from './components/TenantWorkSelector';
 import WorkContextSelector from './components/WorkContextSelector';
 import { processarRoteamentoPosLoginSaas, resolveModuleEntryScreen, shouldReturnHubToWorkContext, historicoAposVoltar, SupabaseUserProfile } from './utils/routingUtils';
@@ -165,7 +166,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, isSessaoDeEnvioEmMassa } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -960,6 +961,8 @@ useEffect(() => {
   const [recordedCampaignUnits, setRecordedCampaignUnits] = useState<Set<string>>(() => new Set());
 
   const [unitConfigs, setUnitConfigs] = useState<UnitConfig[]>([]);
+  /** Formulário da nuvem aberto na troca para Base Oficial sem sessão. */
+  const [entradaNaNuvemAberta, setEntradaNaNuvemAberta] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const isSyncingRef = useRef(false);
   // ETAPA VISÍVEL DA SINCRONIZAÇÃO: o ecrã de «SINCRONIZANDO BASE» dizia
@@ -5618,6 +5621,15 @@ useEffect(() => {
         logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. A enviar os pendentes da Base Local...`);
         await syncFromCloud(undefined, mode);
       }
+
+      // BASE OFICIAL SEM SESSÃO: abre já o formulário da nuvem. Antes só havia
+      // o texto «verá a base vazia até fazer login», sem porta de entrada — o
+      // operador ficava na base vazia até sair da conta.
+      if (mode !== DatabaseMode.INTERNAL && (await estadoDaSessaoNuvem()) === 'ausente') {
+        logger.info('>>> [ModeSwitch] Base Oficial sem sessão: a pedir e-mail e senha da nuvem.');
+        setEntradaNaNuvemAberta(true);
+        return;
+      }
       
       // Fluxo guiado (blindagem removida + troca): o único modal já foi o de
       // confirmação. O fecho é determinístico — espera a auditoria do
@@ -9144,6 +9156,26 @@ useEffect(() => {
         confirmText={modalConfig.confirmText}
         cancelText={modalConfig.cancelText}
       />
+
+      {entradaNaNuvemAberta && (
+        <EntrarNaNuvemModal
+          emailInicial={user?.email || ''}
+          onSucesso={() => {
+            setEntradaNaNuvemAberta(false);
+            logger.info('>>> [ModeSwitch] Sessão da nuvem aberta na troca; a reiniciar a app.');
+            reiniciarAposTroca();
+          }}
+          onCancelar={() => {
+            setEntradaNaNuvemAberta(false);
+            setModalConfig({
+              isOpen: true,
+              title: 'Base Oficial sem sessão',
+              message: 'O modo já está na Base Oficial, mas sem a sua sessão a base aparece vazia. Entre quando tiver internet e a senha da nuvem para ver os dados.',
+              type: 'warning'
+            });
+          }}
+        />
+      )}
 
       <Modal
         isOpen={isDuplicateModalOpen}

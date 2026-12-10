@@ -55,6 +55,7 @@ import {
   type InventoriedAsset
 } from '../utils/areasInventario';
 import { ORIGEM_SEM_REGISTO, origemDaConferencia } from '../utils/origemConferencia';
+import { ancoraDaFilial, centroDosPontos } from '../utils/centroDoMapa';
 
 interface AssetMapProps {
   assets: Asset[];
@@ -264,6 +265,18 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   
   const sourceAssets = dexieAssets.length > 0 ? dexieAssets : assets;
 
+  /**
+   * ÂNCORA GPS DA FILIAL — onde a base diz que o contrato fica.
+   *
+   * Sem âncora o mapa abria no literal de São Paulo e a filial do CICOPAL
+   * aparecia a 900 km do sítio. A ordem é: leituras do inventário → âncora da
+   * filial → centro do país (e aí o mapa avisa que não está posicionado).
+   */
+  const ancoraDaFilialDoContrato = useMemo(
+    () => ancoraDaFilial(filial ?? ''),
+    [filial]
+  );
+
   // ── PERÍMETRO POR ENDEREÇO — derivação única ──────────────────────────────
   // O inventário é feito por ENDEREÇO: os ativos de um mesmo local partilham a
   // posição GPS lida no campo, e é essa nuvem que define a pegada do local.
@@ -375,7 +388,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           ]
         },
         center: safeCenter,
-        zoom: 13
+        zoom: initialZoom
       });
 
       // Erros de estilo/tile/geojson sao nao-fatais: loga e segue (previne crash da esteira)
@@ -794,6 +807,29 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const areaFoco =
     areasDaVista.find((area) => area.area.id === areaEmFoco) ?? areasDaVista[0] ?? null;
 
+  /**
+   * LEITURAS DA VISTA — contadas no recorte que o cartão descreve.
+   *
+   * Sem contorno fechado o cartão mostrava «0 ativos», mesmo com leituras no
+   * endereço: o zero vinha da área (que só existe com leitura no retalho) e não
+   * da vista. Estes números respondem à pergunta «quantas faltam».
+   */
+  const leiturasDaVista = useMemo(() => {
+    let noRetalho = 0;
+    let foraDoLimite = 0;
+    resumoPorEndereco.forEach((dados, local) => {
+      if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
+      noRetalho += dados.pontosNoRetalho.length;
+      foraDoLimite += dados.pontos.length - dados.pontosNoRetalho.length;
+    });
+    return { noRetalho, foraDoLimite };
+  }, [resumoPorEndereco, selectedLocation]);
+
+  const leiturasParaFechar = Math.max(
+    0,
+    PADROES_DAS_AREAS.minimoDeAtivos - (areaFoco?.ativos.length ?? leiturasDaVista.noRetalho)
+  );
+
   const areaAtivaId = areaFoco?.area.id ?? '';
 
   /**
@@ -917,24 +953,48 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           !!area.poligono
       )
       .map(area => area.poligono.geometry);
-    if (geometrias.length === 0) return;
 
-    const chave = `${selectedLocation}|${maxEdgeKm}|${areasDaVista.length}|${sourceAssets.length}`;
+    // CONTORNO FECHADO → enquadra a área. SEM CONTORNO → enquadra as leituras
+    // aceites: com 1 ou 2 leituras o operador via o mapa no centro do país e o
+    // cartão «sem área desenhada», sem forma de saber que o mapa não estava
+    // onde ele bipou.
+    const pares: number[][] = [];
+    geometrias.forEach(geometria => {
+      paresDaGeometria(geometria).forEach(pair => pares.push(pair));
+    });
+    if (geometrias.length === 0) {
+      pontosAceitosH3.forEach(ponto => pares.push([ponto.lng, ponto.lat]));
+    }
+
+    const chave = `${selectedLocation}|${maxEdgeKm}|${areasDaVista.length}|${sourceAssets.length}|${pares.length}`;
     if (enquadramentoRef.current === chave) return;
+
+    if (pares.length === 0) {
+      // Sem uma única leitura: fica na âncora da filial, uma só vez.
+      if (ancoraDaFilialDoContrato) {
+        try {
+          map.jumpTo({
+            center: [ancoraDaFilialDoContrato.lng, ancoraDaFilialDoContrato.lat],
+            zoom: 16
+          });
+          enquadramentoRef.current = chave;
+        } catch (err) {
+          logger.warn('>>> [MAP] Falha ao posicionar na âncora da filial:', err);
+        }
+      }
+      return;
+    }
 
     let minLng = Infinity;
     let minLat = Infinity;
     let maxLng = -Infinity;
     let maxLat = -Infinity;
-    geometrias.forEach(geometria => {
-      paresDaGeometria(geometria).forEach(pair => {
-        const [lng, lat] = pair;
-        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-        minLng = Math.min(minLng, lng);
-        minLat = Math.min(minLat, lat);
-        maxLng = Math.max(maxLng, lng);
-        maxLat = Math.max(maxLat, lat);
-      });
+    pares.forEach(([lng, lat]) => {
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      minLng = Math.min(minLng, lng);
+      minLat = Math.min(minLat, lat);
+      maxLng = Math.max(maxLng, lng);
+      maxLat = Math.max(maxLat, lat);
     });
     if (![minLng, minLat, maxLng, maxLat].every(Number.isFinite)) return;
 
@@ -947,7 +1007,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     } catch (err) {
       logger.warn('>>> [MAP] Falha ao enquadrar o perímetro do endereço:', err);
     }
-  }, [mapReady, heatmapMode, selectedLocation, maxEdgeKm, areasDaVista, sourceAssets]);
+  }, [mapReady, heatmapMode, selectedLocation, maxEdgeKm, areasDaVista, sourceAssets, pontosAceitosH3, ancoraDaFilialDoContrato]);
 
   const renderMapData = () => {
     if (!mapInstance.current || !mapReady) return;
@@ -1230,12 +1290,24 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   }, [filteredAssets]);
 
   const initialCenter = useMemo(() => {
-    const validPoints = filteredAssets.map(a => mapPointOf(a)).filter(Boolean) as Array<{ lat: number; lng: number }>;
-    if (validPoints.length === 0) return [-23.5505, -46.6333] as [number, number];
-    const sumLat = validPoints.reduce((acc, p) => acc + p.lat, 0);
-    const sumLng = validPoints.reduce((acc, p) => acc + p.lng, 0);
-    return [sumLat / validPoints.length, sumLng / validPoints.length] as [number, number];
-  }, [filteredAssets]);
+    const pontos = sourceAssets
+      .filter(participaDoInventario)
+      .map(a => mapPointOf(a))
+      .filter(Boolean) as Array<{ lat: number; lng: number }>;
+    const centro = centroDosPontos(pontos);
+    if (centro) return [centro.lat, centro.lng] as [number, number];
+    if (ancoraDaFilialDoContrato) {
+      return [ancoraDaFilialDoContrato.lat, ancoraDaFilialDoContrato.lng] as [number, number];
+    }
+    return [-15.7939, -47.8828] as [number, number];
+  }, [sourceAssets, ancoraDaFilialDoContrato]);
+
+  /** Zoom de abertura: rua quando o centro é a âncora, cidade quando há leituras. */
+  const initialZoom = useMemo(() => {
+    const pontos = sourceAssets.filter(participaDoInventario).map(a => mapPointOf(a)).filter(Boolean);
+    if (pontos.length > 0) return 15;
+    return ancoraDaFilialDoContrato ? 16 : 4;
+  }, [sourceAssets, ancoraDaFilialDoContrato]);
 
   /**
    * Laudo do endereço em PNG: perímetro + calor + resumo, para anexar ao
@@ -1658,11 +1730,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
             <div className="mt-1.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-wider text-ink-muted">
-                <span>{areaFoco?.ativos.length ?? 0} ativos</span>
+                <span>{areaFoco?.ativos.length ?? leiturasDaVista.noRetalho} ativos</span>
                 {/* Área ainda aberta não tem 0 m²: não tem contorno fechado. */}
                 <span>{areaFoco && !areaFoco.poligono
                   ? 'sem contorno'
-                  : formatarAreaInventariada(areaFoco?.areaM2 ?? 0)}</span>
+                  : areaFoco
+                    ? formatarAreaInventariada(areaFoco.areaM2)
+                    : `${PADROES_DAS_AREAS.minimoDeAtivos} leituras para fechar`}</span>
               </div>
               <div className="flex items-center gap-1">
                 <span className="mr-1 text-[8px] font-black uppercase tracking-widest text-ink-muted">
@@ -1686,6 +1760,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                 </button>
               </div>
             </div>
+
+            {(!areaFoco || !areaFoco.poligono) && (
+              <p className="mt-1.5 text-[9px] font-bold uppercase leading-snug tracking-wide text-ink-muted">
+                {leiturasParaFechar > 0
+                  ? `Faltam ${leiturasParaFechar} ${leiturasParaFechar === 1 ? 'leitura' : 'leituras'} com GPS para fechar o contorno${leiturasDaVista.foraDoLimite > 0 ? ` · ${leiturasDaVista.foraDoLimite} fora do limite de precisão` : ''}`
+                  : 'As leituras não fecham contorno: repita parado, com melhor sinal, antes de bipar.'}
+              </p>
+            )}
 
             {areasDaVista.length > 1 && (
               <div className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5">
