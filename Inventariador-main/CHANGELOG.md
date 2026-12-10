@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o login do dono abre na filial do CONTRATO DE TRABALHO
+
+- A conta de dono (perfil global) gravava `TODAS` como unidade da sessão no
+  login em nuvem e na restauração de sessão. A sessão passava a dizer «todas as
+  filiais» até alguém escolher no contrato.
+- `filialInicialDoDono` (`utils/workContextUtils`): a sessão do dono abre na
+  filial escolhida no CONTRATO DE TRABALHO, desde que a escolha seja do mesmo
+  contrato. Sem escolha guardada a unidade fica vazia e o contrato pede a filial
+  — nunca se grava uma sentinela como unidade de trabalho.
+- Aplicado nos quatro pontos que escreviam a unidade: restauração da sessão,
+  login em nuvem, contexto recuperado do SQLite e estado inicial de
+  `selectedUnit`.
+- Provas: `workContextUtils` 40/40 (inclui escolha de outro contrato e escolha
+  gravada com sentinela).
+
 ### Corrigido — a barra do app mostra a filial em uso, não «TODAS»
 
 - **A barra do topo dizia «TODAS».** O perfil global (dono/admin) entra com a

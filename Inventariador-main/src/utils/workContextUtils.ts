@@ -66,6 +66,28 @@ export function isFilialSentinela(valor: string | null | undefined): boolean {
 }
 
 /**
+ * Filial com que a sessão do DONO (perfil global) abre.
+ *
+ * O dono não tem filial no perfil: o login gravava `TODAS` como unidade da
+ * sessão e a app ficava «em todas as filiais» até alguém escolher no CONTRATO
+ * DE TRABALHO. Agora a sessão abre já na filial escolhida nesse contrato
+ * (última escolha guardada), desde que a escolha seja do MESMO contrato.
+ * Sem escolha guardada devolve vazio — e o CONTRATO pede a filial, em vez de
+ * gravar uma sentinela.
+ */
+export function filialInicialDoDono(
+  tenantid: string | null | undefined,
+  ultimaEscolha: LastWorkContext | null | undefined
+): string {
+  if (!ultimaEscolha) return '';
+  const contrato = normalizeWorkTenant(String(tenantid || ''));
+  const contratoDaEscolha = normalizeWorkTenant(ultimaEscolha.tenantid);
+  if (contrato && contratoDaEscolha && contrato !== contratoDaEscolha) return '';
+  const filial = normalizeWorkFilial(ultimaEscolha.filial);
+  return isInvalidFilial(filial) ? '' : filial;
+}
+
+/**
  * Nome da FILIAL que a barra do app mostra.
  *
  * O dono/admin entra com `selectedUnit` = `TODAS` — sentinela de «todas as

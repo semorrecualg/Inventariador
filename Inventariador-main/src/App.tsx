@@ -108,7 +108,7 @@ import { resolveTenantId, firstTenantid, readSessionTenantId, readLocalTenantId,
 import { isSovereigntyLocked, sealSovereignty, unsealSovereignty, notifySovereigntyChanged } from './utils/sovereignty';
 import { planBaseModeSwitch } from './utils/baseModeTransition';
 import { fecharComAuditoriaGravada } from './utils/baseModeRestart';
-import { buildWorkContexts, persistWorkContext, normalizeWorkTenant, normalizeWorkFilial, persistLastWorkContext, readLastWorkContext, resolveWorkContextPreselection, nomeDaFilialDaBarra } from './utils/workContextUtils';
+import { buildWorkContexts, persistWorkContext, normalizeWorkTenant, normalizeWorkFilial, persistLastWorkContext, readLastWorkContext, resolveWorkContextPreselection, nomeDaFilialDaBarra, isFilialSentinela, filialInicialDoDono } from './utils/workContextUtils';
 import type { WorkContext } from './utils/workContextUtils';
 import { buildUnitReleaseMap, campaignUnitKeys, collectConfiguredUnitNames, describeUnitReleaseMissing, isActiveCampaign, isUnitInReleaseSet, readActiveCampaignCache, readUnitRelease, type UnitReleaseMap } from './utils/unitRelease';
 import { loadCampaignUnitsForRelease } from './utils/campaignRelease';
@@ -488,6 +488,11 @@ const App: React.FC = () => {
     if (s) {
       const cleaned = s.replace(/%22|%2522|"/g, '').trim();
       if (cleaned) {
+        // O dono entrava com a sentinela `TODAS` na sessão: a unidade da sessão
+        // passa a ser a filial do CONTRATO DE TRABALHO.
+        if (isFilialSentinela(cleaned)) {
+          return filialInicialDoDono(sessionStorage.getItem('tenantid'), readLastWorkContext()) || null;
+        }
         try {
           const parsed = JSON.parse(cleaned);
           if (parsed) return typeof parsed === 'string' ? parsed.replace(/%22|%2522|"/g, '').trim() : parsed;
@@ -526,7 +531,18 @@ const App: React.FC = () => {
         if (lowerEmail === ADMIN_EMAIL.toLowerCase()) {
           // v25.70: tenant 100% da base — registro/sessao mandam; nada fixo.
           resolvedTenantid = resolveTenantId(parsed) || readSessionTenantId() || readLocalTenantId() || '';
-          resolvedFilial = 'TODAS';
+          // O dono abre na filial escolhida no CONTRATO DE TRABALHO; sem
+          // escolha guardada fica vazio e o contrato pede a filial. A
+          // sentinela `TODAS` deixa de entrar como unidade da sessão.
+          resolvedFilial = filialInicialDoDono(resolvedTenantid, readLastWorkContext());
+          try {
+            if (resolvedFilial) {
+              sessionStorage.setItem('filial', resolvedFilial);
+              sessionStorage.setItem('selectedUnit', resolvedFilial);
+            }
+          } catch {
+            // Storage indisponível (sandbox) — a sessão segue em memória.
+          }
         }
 
         if (!resolvedTenantid || resolvedTenantid === 'NULL' || resolvedTenantid === 'UNDEFINED' || !resolvedFilial || resolvedFilial === 'NULL' || resolvedFilial === 'UNDEFINED') {
@@ -2042,11 +2058,17 @@ useEffect(() => {
       }
 
       // Tratamento com coalescência elegante prático
-      const finalUnit = recoveredUnit || 
+      const candidato = recoveredUnit || 
                         sessionStorage.getItem('filial') || 
                         localStorage.getItem('filial') || 
                         sessionStorage.getItem('selectedUnit') || 
                         localStorage.getItem('app_selected_unit') || null;
+      // A sentinela do dono (`TODAS`) não é unidade de trabalho: vale a filial
+      // escolhida no CONTRATO DE TRABALHO. Sem escolha guardada fica nulo e o
+      // contrato pede a filial, em vez de a sessão ficar «em todas».
+      const finalUnit = candidato && isFilialSentinela(candidato)
+        ? (filialInicialDoDono(sessionStorage.getItem('tenantid'), readLastWorkContext()) || null)
+        : candidato;
       setSelectedUnit(finalUnit);
 
       const finalCampaign = recoveredCampaign || 
@@ -2552,7 +2574,14 @@ useEffect(() => {
           const sqlConfigs = await sqliteService.getUnitConfigs(tenantid);
           if (sqlConfigs && sqlConfigs.length > 0 && sqlConfigs[0].selectedUnit) {
             logger.info(`>>> [Governance] Contexto recuperado do SQL: ${sqlConfigs[0].selectedUnit}`);
-            setSelectedUnit(sqlConfigs[0].selectedUnit as string);
+            const unidadeSql = String(sqlConfigs[0].selectedUnit);
+            // Contexto gravado com a sentinela do dono: vale a filial do
+            // CONTRATO DE TRABALHO (nunca «TODAS» como unidade de trabalho).
+            setSelectedUnit(
+              isFilialSentinela(unidadeSql)
+                ? (filialInicialDoDono(tenantid, readLastWorkContext()) || null)
+                : unidadeSql
+            );
           }
         }
       }
@@ -4965,7 +4994,8 @@ useEffect(() => {
           // contrato de uma sessão velha (ex.: CLIENTETESTE após purga/logout).
           const baseTenant = resolveTenantId(permissions) || resolveTenantId(permissionsObj) || '';
           resolvedTenantid = baseTenant.trim().toUpperCase() === 'GBR_SUPER_ADMIN_CORINGA' ? '' : baseTenant;
-          resolvedUnitId = 'TODAS';
+          // Sessão do dono na filial do CONTRATO DE TRABALHO (nunca `TODAS`).
+          resolvedUnitId = filialInicialDoDono(resolvedTenantid, readLastWorkContext());
         }
 
         const isOwnerAccount = session.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();

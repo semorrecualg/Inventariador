@@ -18,6 +18,7 @@ import {
   splitTenantList,
   isFilialSentinela,
   nomeDaFilialDaBarra,
+  filialInicialDoDono,
   type WorkContext
 } from '../utils/workContextUtils';
 import { AppModule } from '../types';
@@ -65,6 +66,33 @@ describe('nomeDaFilialDaBarra — a barra mostra a filial, nunca a sentinela TOD
       expect(isFilialSentinela(v)).toBe(true);
     }
     expect(isFilialSentinela('010101 CICOPAL GO')).toBe(false);
+  });
+});
+
+describe('filialInicialDoDono — a sessão do dono abre na filial do contrato', () => {
+  const escolha = (tenantid: string, filial: string) => ({
+    tenantid,
+    filial,
+    module: AppModule.INVENTORY,
+    savedAt: '2026-12-10T00:00:00.000Z'
+  });
+
+  it('usa a filial escolhida no contrato do dono', () => {
+    expect(filialInicialDoDono('CICOPAL', escolha('CICOPAL', '010101 CICOPAL GO'))).toBe(
+      '010101 CICOPAL GO'
+    );
+  });
+
+  it('ignora a escolha de outro contrato', () => {
+    expect(filialInicialDoDono('CICOPAL', escolha('GRUPOCISCO', '020202 MATRIZ'))).toBe('');
+  });
+
+  it('sem escolha guardada devolve vazio (o contrato pede a filial)', () => {
+    expect(filialInicialDoDono('CICOPAL', null)).toBe('');
+  });
+
+  it('escolha gravada com sentinela não vira unidade da sessão', () => {
+    expect(filialInicialDoDono('CICOPAL', escolha('CICOPAL', 'TODAS'))).toBe('');
   });
 });
 
