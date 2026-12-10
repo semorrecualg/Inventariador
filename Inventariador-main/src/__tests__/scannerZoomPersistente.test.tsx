@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // src/__tests__/scannerZoomPersistente.test.tsx
 // O scanner esquecia o zoom a cada arranque: `startScanner` removia o
-// `--scanner-zoom` e repunha 1x. O auditor punha 2x, encostava o telemóvel, o
-// standby térmico reiniciava a câmara — e o zoom desaparecia, o que continua a
-// parecer «cliquei e não vi efeito nenhum». Estes testes fixam a reposição do
-// factor guardado, por modo, em `initZoom`.
+// `--scanner-zoom` e repunha 1x. O zoom guardado só se repõe no QR: nos
+// barras, repor um 2x de outra sessão encolhia o canvas de descodificação (o
+// `qrbox`) para 1/2 da fatia do sensor e a leitura só voltava ao afastar o
+// telemóvel — o modo barras arranca sempre a 1,0x e o zoom vive na sessão.
+// Estes testes fixam essa regra em `initZoom`.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, act, fireEvent, cleanup } from '@testing-library/react';
@@ -109,18 +110,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Scanner — o zoom sobrevive ao reinício da câmara', () => {
-  it('repõe no arranque o factor guardado para o modo barras', async () => {
+describe('Scanner — o zoom dos barras arranca a 1,0x', () => {
+  it('não repõe no arranque o factor guardado para os barras', async () => {
     localStorage.setItem(SCANNER_ZOOM_STORAGE_KEY, JSON.stringify({ barcode: 2 }));
 
     render(scanner(ScannerMode.BARCODE));
     attachVideo(makeTrack());
     await flush();
 
-    expect(zoomCss()).toBe('2');
+    expect(zoomCss()).toBe('1');
   });
 
-  it('cada modo repõe o seu próprio factor', async () => {
+  it('o QR repõe o factor guardado do próprio modo', async () => {
     localStorage.setItem(SCANNER_ZOOM_STORAGE_KEY, JSON.stringify({ barcode: 2, qr: 3 }));
 
     render(scanner(ScannerMode.QRCODE));
@@ -130,20 +131,18 @@ describe('Scanner — o zoom sobrevive ao reinício da câmara', () => {
     expect(zoomCss()).toBe('3');
   });
 
-  it('guarda o factor quando o auditor toca em aumentar zoom', async () => {
+  it('aumenta o zoom dos barras na sessão sem gravar preferência', async () => {
     render(scanner(ScannerMode.BARCODE));
     attachVideo(makeTrack());
     await flush();
 
-    expect(zoomCss()).toBe('1.5');
+    expect(zoomCss()).toBe('1');
 
-    // Um passo de software é 0.5, então o próximo clique de "Aumentar zoom"
-    // sobe de 1.5 para 2.0 em vez de 2.5 (respeita o clamp do topo).
+    // Um passo de software é 0.5: do 1,0x o primeiro toque leva a 1,5x.
     fireEvent.click(document.querySelector('button[aria-label="Aumentar zoom"]') as HTMLButtonElement);
 
-    expect(zoomCss()).toBe('2');
-    expect(JSON.parse(localStorage.getItem(SCANNER_ZOOM_STORAGE_KEY) || '{}')).toMatchObject({
-      barcode: 2
-    });
+    expect(zoomCss()).toBe('1.5');
+    // O zoom dos barras não é preferência: não sobrevive ao arranque seguinte.
+    expect(localStorage.getItem(SCANNER_ZOOM_STORAGE_KEY)).toBeNull();
   });
 });

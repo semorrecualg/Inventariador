@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
+import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, SwitchCamera, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
@@ -99,6 +99,13 @@ const SCAN_PROFILES = {
   performance: { decodeFps: 10, captureFps: 15, width: 1280, height: 720 },
   saver: { decodeFps: 8, captureFps: 12, width: 1280, height: 720 }
 } as const;
+
+/**
+ * Altura da caixa de leitura dos barras. O `qrbox` é o canvas de
+ * descodificação; 200 px de altura dão folga vertical a um Code 128 (as barras
+ * ocupam ~30–60 px) sem chegar à altura do viewfinder num telemóvel.
+ */
+const BARCODE_BOX_HEIGHT = 200;
 
 /**
  * Um código parado no enquadramento é descodificado ~10x por segundo: sem esta
@@ -381,8 +388,13 @@ const Scanner: React.FC<ScannerProps> = ({
   // valores que o dispositivo ignora.
   const initZoom = useCallback((track: MediaStreamTrack, capabilities: ExtendedCameraCapabilities) => {
     // Um reinício da câmara (standby térmico, troca de câmara) não pode apagar
-    // o factor que o auditor escolheu: repõe-se o do modo em uso.
-    const savedFactor = loadScannerZoomFactor(mode);
+    // o factor que o auditor escolheu no QR: aí repõe-se o do modo em uso.
+    // Nos barras o zoom guardado NÃO é reposto: um 2x de outra sessão abria o
+    // leitor ampliado e o canvas de descodificação (o `qrbox`) encolhia para
+    // 1/2 da fatia do sensor — as barras chegavam ao ZXing com menos píxeis e
+    // a leitura só voltava ao afastar o telemóvel até ~20 cm. O zoom dos
+    // barras vive na sessão e começa sempre em 1,0x.
+    const savedFactor = mode === ScannerMode.QRCODE ? loadScannerZoomFactor(mode) : null;
     const caps = capabilities.zoom;
     if (caps && caps.max > caps.min) {
       const { min, max } = caps;
@@ -406,15 +418,12 @@ const Scanner: React.FC<ScannerProps> = ({
     }
 
     setZoomRange({ min: SOFTWARE_ZOOM_MIN, max: SOFTWARE_ZOOM_MAX, step: SOFTWARE_ZOOM_STEP });
-    const factor = savedFactor === null
-      ? (mode === ScannerMode.BARCODE ? clampSoftwareZoom(1.5) : SOFTWARE_ZOOM_MIN)
-      : clampSoftwareZoom(savedFactor);
+    const factor = savedFactor === null ? SOFTWARE_ZOOM_MIN : clampSoftwareZoom(savedFactor);
     setZoomLevel(factor);
-          // Sem região de leitura não há zoom digital honesto: o controlo fica
+      // Sem região de leitura não há zoom digital honesto: o controlo fica
       // desactivado em vez de ampliar a imagem sem ampliar a leitura.
-      // Nos barras o default é 1.5x para ler etiquetas a 18–25 cm; se a
-      // região não existir, o leitor volta a NÃO ter zoom digital — o zoom
-      // inicial do modo continua a ser o que `setZoomLevel` já fixou.
+      // Nos barras o arranque é 1,0x (o zoom guardado não é reposto): a
+      // ampliação fica só para quem a pede, com «Aumentar zoom».
       setZoomMode(applySoftwareZoom(factor) ? 'software' : null);
   }, [applySoftwareZoom, mode]);
 
@@ -645,13 +654,22 @@ const Scanner: React.FC<ScannerProps> = ({
       // segundo: um Code 128 pequeno só era lido com a mão parada. 10 leituras/s
       // é o que torna a leitura utilizável em movimento.
       fps: profile.decodeFps,
-      // Região fixa (350x150 para barras, 280x280 para QR). Uma função que
-      // calculasse a região a partir do viewfinder deixava o canvas dependente
-      // de uma medição que pode chegar a zero no arranque — e um canvas de 0 px
-      // nunca descodifica nada, sem erro visível. A caixa azul do ecrã continua
-      // a marcar a zona onde o código deve ficar.
+      // A área descodificada É o `qrbox`: o canvas nasce com
+      // `qrRegion.width × qrRegion.height` (html5-qrcode 2.3.8). Em 280×95 um
+      // Code 128 chegava ao ZXing com ~1–2 px por módulo e só era lido com a
+      // etiqueta perfeitamente emoldurada. Nos barras a caixa passa a usar a
+      // largura do viewfinder e 200 px de altura (~2,6× mais píxeis de canvas).
+      // É uma função, e não um objecto medido aqui: aqui o viewfinder ainda não
+      // tem layout (chegava a 0 e a caixa caía na largura da janela); a função
+      // é chamada quando o vídeo está pronto, com a largura do viewfinder. A
+      // rede (mínimo 180 px) impede um canvas de 0 px, que não descodifica
+      // nada sem erro visível. A caixa azul do ecrã é a mesma medida
+      // (`w-full h-[200px]`), para marcar exactamente a zona descodificada.
       qrbox: isBarcode
-        ? { width: 280, height: 95 }
+        ? (viewfinderWidth: number) => ({
+            width: Math.max(180, Math.round(viewfinderWidth || 0)),
+            height: BARCODE_BOX_HEIGHT
+          })
         : { width: 250, height: 250 },
       aspectRatio: window.innerHeight > window.innerWidth ? 0.5625 : 1.7777778,
       // Não gasta metade dos quadros a testar a imagem espelhada: a câmara é
@@ -1094,8 +1112,11 @@ const Scanner: React.FC<ScannerProps> = ({
       const applied = (track.getSettings() as MediaTrackSettings & { zoom?: number }).zoom;
       const appliedZoom = typeof applied === 'number' ? applied : clamped;
       setZoomLevel(appliedZoom);
-      // Guarda o factor relativo: é isto que sobrevive ao reinício da câmara.
-      saveScannerZoomFactor(mode, zoomRange.min > 0 ? appliedZoom / zoomRange.min : appliedZoom);
+      // Guarda o factor relativo que sobrevive ao reinício da câmara — só no
+      // QR: o zoom dos barras é da sessão e não se repõe no arranque.
+      if (mode === ScannerMode.QRCODE) {
+        saveScannerZoomFactor(mode, zoomRange.min > 0 ? appliedZoom / zoomRange.min : appliedZoom);
+      }
     } catch (e) {
       logger.warn(">>> [Scanner] Zoom falhou", e);
     }
@@ -1112,7 +1133,7 @@ const Scanner: React.FC<ScannerProps> = ({
         return;
       }
       setZoomLevel(next);
-      saveScannerZoomFactor(mode, next);
+      if (mode === ScannerMode.QRCODE) saveScannerZoomFactor(mode, next);
       return;
     }
     const { min, max, step } = zoomRange;
@@ -1248,7 +1269,7 @@ const Scanner: React.FC<ScannerProps> = ({
         {/* Bounding Box Simulation */}
         <div className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
           mode === ScannerMode.BARCODE
-            ? (isInline ? 'w-[240px] h-[85px]' : 'w-[76vw] max-w-[300px] h-[96px]')
+            ? 'w-full h-[200px]'
             : (isInline ? 'w-[200px] h-[200px]' : 'w-[68vw] max-w-[260px] h-[68vw] max-h-[260px]')
         }`}>
           {/* Scanner Line — a animação corre em `transform` (só composição);
@@ -1258,9 +1279,9 @@ const Scanner: React.FC<ScannerProps> = ({
             <div
               className="absolute left-0 right-0 top-0 h-0.5 bg-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.8)] animate-scanLine"
               style={{
-                '--scan-travel': isInline
-                  ? (mode === ScannerMode.BARCODE ? '83px' : '198px')
-                  : (mode === ScannerMode.BARCODE ? '94px' : '278px')
+                '--scan-travel': mode === ScannerMode.BARCODE
+                  ? '198px'
+                  : (isInline ? '198px' : '278px')
               } as React.CSSProperties}
             />
           )}
@@ -1325,7 +1346,7 @@ const Scanner: React.FC<ScannerProps> = ({
               className={`p-3 bg-white/10 backdrop-blur-md rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center ${isInline ? 'min-w-[48px]' : 'min-w-[64px]'} pointer-events-auto shadow-xl`}
               title="Reiniciar Câmera"
             >
-              <Camera size={isInline ? 16 : 20} className={`mb-1 ${isLoading ? 'animate-spin' : ''}`} />
+              <RotateCcw size={isInline ? 16 : 20} className={`mb-1 ${isLoading ? 'animate-spin' : ''}`} />
               <span className={`font-black uppercase tracking-tighter ${isInline ? 'text-[6px]' : 'text-[8px]'}`}>
                 Reiniciar
               </span>
@@ -1348,10 +1369,13 @@ const Scanner: React.FC<ScannerProps> = ({
             {availableCameras.length > 1 && !isInline && (
               <button
                 onClick={switchCamera}
-                className="p-3 bg-slate-900/70 rounded-2xl text-white active:scale-90 transition-all border border-white/10 shadow-xl pointer-events-auto"
+                className="p-3 bg-slate-900/70 rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center min-w-[64px] shadow-xl pointer-events-auto"
                 title="Trocar Câmera"
               >
-                <Camera size={20} />
+                <SwitchCamera size={20} className="mb-1" />
+                <span className="font-black uppercase tracking-tighter text-[8px]">
+                  Trocar
+                </span>
               </button>
             )}
           </div>
@@ -1486,9 +1510,14 @@ const Scanner: React.FC<ScannerProps> = ({
           border: none !important;
         }
         /* O zoom digital amplia o elemento de vídeo pela largura/altura (e não
-           por transform), para o html5-qrcode medir o novo tamanho, e centra-o. */
+           por transform), para o html5-qrcode medir o novo tamanho, e centra-o.
+           contain e não cover: um quadro 1280×720 num viewfinder vertical era
+           ampliado para encher e ~3/4 da largura ficava fora do ecrã — a figura
+           entrava «com zoom muito grande» e a caixa azul apontava para um
+           enquadramento que o operador não via. Com contain cabe o quadro
+           inteiro e a caixa é a zona descodificada. */
         #reader video {
-          object-fit: cover !important;
+          object-fit: contain !important;
           position: absolute !important;
           left: 50% !important;
           top: 50% !important;
