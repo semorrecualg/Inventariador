@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a barra do app mostra a filial em uso, não «TODAS»
+
+- **A barra do topo dizia «TODAS».** O perfil global (dono/admin) entra com a
+  sentinela `TODAS` em `selectedUnit`; a barra imprimia esse valor como se fosse
+  o local de trabalho, apesar de a sessão já estar na filial do CONTRATO DE
+  TRABALHO (ex.: `010101 CICOPAL GO`).
+- `nomeDaFilialDaBarra` (`utils/workContextUtils`): usa a filial activa, senão a
+  última escolha do contrato, senão a filial do perfil, e só no fim «CONTRATO».
+  A sentinela nunca é apresentada como filial.
+- O inventário continua a trabalhar na filial escolhida no contrato; a escolha
+  do contrato é que define a base carregada.
+- Provas: `workContextUtils` 36/36 (inclui `TODAS` → filial do contrato).
+
 ### Corrigido — cabeçalho do inventário sem texto repetido nem sobreposto
 
 - **«TODAS AS LOCALIDADES» aparecia três vezes na barra de endereço.** O

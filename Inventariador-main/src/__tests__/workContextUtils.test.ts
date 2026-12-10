@@ -16,6 +16,8 @@ import {
   clearLastWorkContext,
   isValidLastContext,
   splitTenantList,
+  isFilialSentinela,
+  nomeDaFilialDaBarra,
   type WorkContext
 } from '../utils/workContextUtils';
 import { AppModule } from '../types';
@@ -29,6 +31,42 @@ function user(overrides: Partial<User>): User {
     ...overrides
   };
 }
+
+describe('nomeDaFilialDaBarra — a barra mostra a filial, nunca a sentinela TODAS', () => {
+  const escolha = (filial: string) => ({
+    tenantid: 'CICOPAL',
+    filial,
+    module: AppModule.INVENTORY,
+    savedAt: '2026-12-10T00:00:00.000Z'
+  });
+
+  it('filial real escolhida no contrato aparece como está', () => {
+    expect(nomeDaFilialDaBarra('010101 CICOPAL GO', escolha('010105 CICOPAL PA'), '')).toBe(
+      '010101 CICOPAL GO'
+    );
+  });
+
+  it('perfil global com TODAS mostra a filial do CONTRATO DE TRABALHO', () => {
+    expect(nomeDaFilialDaBarra('TODAS', escolha('010101 CICOPAL GO'), 'TODAS')).toBe(
+      '010101 CICOPAL GO'
+    );
+  });
+
+  it('sem última escolha usa a filial do perfil', () => {
+    expect(nomeDaFilialDaBarra('TODAS', null, '010201 SNACKS PA')).toBe('010201 SNACKS PA');
+  });
+
+  it('sem filial nenhuma a barra diz CONTRATO', () => {
+    expect(nomeDaFilialDaBarra('', null, 'TODAS')).toBe('CONTRATO');
+  });
+
+  it('as sentinelas conhecidas não são filial', () => {
+    for (const v of ['TODAS', 'NULL', 'UNDEFINED', 'DEFAULT', '0', '', null]) {
+      expect(isFilialSentinela(v)).toBe(true);
+    }
+    expect(isFilialSentinela('010101 CICOPAL GO')).toBe(false);
+  });
+});
 
 describe('buildWorkContexts — lista de contextos autorizados', () => {
   beforeEach(() => {
