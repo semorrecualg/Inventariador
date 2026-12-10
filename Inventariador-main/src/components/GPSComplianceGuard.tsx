@@ -7,8 +7,6 @@ import { canonicalRole } from '../utils/roles';
 import { getCurrentDeviceLocation } from '../utils/gpsUtils';
 import { DecisorDePerimetro } from '../utils/gpsPerimeter';
 import { logger } from '../utils/logger';
-import { useDeviceMetrics } from '../hooks/useDeviceMetrics';
-import Marquee from './Marquee';
 
 interface GPSComplianceGuardProps {
   children: React.ReactNode;
@@ -26,7 +24,6 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
   isFieldMode = true
 }) => {
   const [status, setStatus] = useState<'checking' | 'granted' | 'denied' | 'out-of-range' | 'bypassed'>('checking');
-  const deviceMetrics = useDeviceMetrics();
   const [currentDistance, setCurrentDistance] = useState<number | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -411,27 +408,8 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
 
   return (
     <div className="relative">
-      {/* Banner inline do bypass administrativo — renderizado no FLUXO normal,
-          logo abaixo do header da filial; nunca sobreposto ao conteúdo. */}
-      {status === 'bypassed' && (
-        <div className="bg-success/10 border-b border-success/25 px-4 py-2 flex items-center gap-2">
-          <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse shrink-0" />
-          {/* Uma linha só, em marquee: o estado de homologação já é longo e
-              agora inclui a telemetria do dispositivo no fim. */}
-          <Marquee className="flex-1 min-w-0" speed={42}>
-            <span className="text-[9px] font-black text-emerald-700 uppercase tracking-widest leading-tight whitespace-nowrap">
-              🔓 Bypass Síncrono Imediato Ativo — Status de Homologação: Liberado{' '}
-              <span className="text-emerald-600/80 font-bold">({unitConfig?.unit_id || 'Âncora'})</span>{' '}
-              <span className="text-emerald-800/80 font-bold">
-                [ Telemetria: {Math.round(deviceMetrics.temp)}°C
-                {deviceMetrics.source === 'device' ? '' : ' (simulada)'} | Bat: {deviceMetrics.battery}%
-                {' | Térmico: '}{deviceMetrics.thermalStatus ?? '—'} ]
-              </span>
-            </span>
-          </Marquee>
-        </div>
-      )}
-
+      {/* Sem faixa verde em marquee: o aviso passava sem parar e a telemetria
+          do aparelho passou para a linha dos contadores do inventário. */}
       {children}
     </div>
   );

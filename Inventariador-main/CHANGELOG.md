@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O nome deixou de ser cortado: um `<select>` nativo corta o texto, por isso o
   nome é escrito num `span` que quebra linha dentro do cartão (`break-words`). O
   `<select>` fica invisível por cima, para o toque abrir a lista de áreas.
+- O topo do inventário passou a ter os contadores numa linha baixa
+  (`CONFERIDOS 8/45`, barra fina e `18%`), com a temperatura e a bateria do
+  aparelho à direita. A barra verde em marquee (`GPSComplianceGuard`) saiu: ia
+  de lado sem parar e repetia esses dados.
+- O seletor «ENDEREÇO» desceu para a segunda linha do topo, abaixo dos
+  contadores.
 - O ecrã tinha dois botões de voltar: «VOLTAR» na barra do topo e uma seta
   na linha da busca. Os dois chamavam `popScreen`. A seta saiu (`onBack` deixou
   de existir em `Inventory`), porque a barra do topo já está visível e é o
