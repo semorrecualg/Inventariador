@@ -29,21 +29,23 @@ const ponto = (
 })
 
 describe('colchaDoAssetMap', () => {
-  it('a vista de Endereço do AssetMap ganhou as três camadas H3 e perdeu a malha quadrada', () => {
-    expect(fonteAssetMap).toContain("id: 'layer-colcha-h3'")
-    expect(fonteAssetMap).toContain("id: 'layer-perimetro-enderecos'")
-    expect(fonteAssetMap).toContain("id: 'layer-ativos-pontos'")
-    expect(fonteAssetMap).toContain('H3HexagonLayer')
-    expect(fonteAssetMap).toContain('processarInventarioH3')
+  it('a vista de Endereço desenha o perímetro real, a colcha recortada e os pontos, sem a colcha H3 antiga', () => {
+    expect(fonteAssetMap).toContain("id: 'area-colcha'")
+    expect(fonteAssetMap).toContain("id: 'area-perimetro'")
+    expect(fonteAssetMap).toContain("id: 'area-pontos'")
+    expect(fonteAssetMap).toContain('processarArea')
+    expect(fonteAssetMap).toContain('colecaoDeCelulas')
+    expect(fonteAssetMap).not.toContain('H3HexagonLayer')
+    expect(fonteAssetMap).not.toContain("id: 'layer-colcha-h3'")
     expect(fonteAssetMap).not.toContain('colchaDeEnderecos')
     expect(fonteAssetMap).not.toContain('CELULA_PADRAO_KM')
   })
 
-  it('a precisão da leitura viaja até ao pipeline e a camada de pontos só desenha o que a colcha aceitou', () => {
+  it('a precisão da leitura viaja até ao pipeline e os pontos usam só as leituras aceites', () => {
     expect(fonteAssetMap).toContain('accuracy: ponto.accuracy')
     expect(fonteAssetMap).toContain('precisaoDoAtivo')
     expect(fonteAssetMap).toContain('filtrarPontosDoInventario(pontosDaColchaH3)')
-    expect(fonteAssetMap).toContain('data: pontosAceitosH3')
+    expect(fonteAssetMap).toContain('pontosAceitosH3')
   })
 
   it('o laudo PNG usa as mesmas leituras que a colcha, e não a lista do perímetro', () => {
@@ -59,8 +61,8 @@ describe('colchaDoAssetMap', () => {
     expect(fonteAssetMap).toContain('descartadas')
   })
 
-  it('a vista enquadra-se pelo contorno H3, não pela nuvem convexa', () => {
-    expect(fonteAssetMap).toContain('inventarioH3.perimetros.features')
+  it('a vista enquadra-se pelo contorno real das áreas, não pela nuvem convexa', () => {
+    expect(fonteAssetMap).toContain('areasDaVista')
     expect(fonteAssetMap).toContain('paresDaGeometria')
   })
 

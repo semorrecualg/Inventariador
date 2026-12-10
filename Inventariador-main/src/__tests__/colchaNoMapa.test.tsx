@@ -90,12 +90,17 @@ afterEach(() => cleanup());
 describe('vista de Endereço — colcha de retalhos', () => {
   // A barra de cartões por endereço saiu (milhares de endereços, utilidade
   // nenhuma): o recorte por localidade passou a viver só no modal de Filtros.
-  it('não desenha cartões de endereço por baixo do mapa', () => {
+  it('mostra o cartão resumo da área, sem a barra antiga de cartões por endereço', () => {
     renderMapa();
 
     expect(screen.queryByText('Todos os endereços')).toBeNull();
-    expect(screen.queryByText('CICOPAL GO')).toBeNull();
-    expect(screen.queryByText('OFICINA')).toBeNull();
+    const cartao = screen.getByTestId('card-resumo-area');
+    expect(cartao.textContent).toContain('CICOPAL GO');
+    expect(cartao.textContent).toContain('2 área(s)');
+    // O cartão compacto traz os três números e o controlo do contorno.
+    expect(cartao.textContent).toContain('ativos');
+    expect(screen.getByLabelText('Diminuir aresta do contorno')).toBeTruthy();
+    expect(screen.getByLabelText('Aumentar aresta do contorno')).toBeTruthy();
   });
 
   it('o «Laudo PNG» vive no painel de informações, ao lado dos retalhos', () => {
@@ -110,21 +115,23 @@ describe('vista de Endereço — colcha de retalhos', () => {
     expect(laudo).toBeTruthy();
     // É a mesma linha do título «Retalhos visíveis» (o painel, não a coluna).
     expect(laudo.parentElement?.textContent).toContain('Retalhos visíveis');
-    // E os retalhos continuam listados ao lado dele.
-    expect(screen.getByText('CICOPAL GO')).toBeTruthy();
-    expect(screen.getByText('OFICINA')).toBeTruthy();
+    // E os retalhos continuam listados ao lado dele (fora do cartão resumo).
+    const noPainel = (texto: string) =>
+      screen.getAllByText(texto).some((el) => el.closest('[data-testid="card-resumo-area"]') === null);
+    expect(noPainel('CICOPAL GO')).toBe(true);
+    expect(noPainel('OFICINA')).toBe(true);
   });
 
-  it('desenha exatamente as três camadas da colcha H3 (retalhos, perímetro, pontos)', () => {
+  it('desenha exatamente as três camadas da vista (colcha recortada, perímetro, pontos)', () => {
     const fonte = readFileSync(join(process.cwd(), 'src', 'components', 'AssetMap.tsx'), 'utf8');
 
-    expect(fonte).toContain("id: 'layer-colcha-h3'");
-    expect(fonte).toContain("id: 'layer-perimetro-enderecos'");
-    expect(fonte).toContain("id: 'layer-ativos-pontos'");
-    expect(fonte).toContain('H3HexagonLayer');
-    expect(fonte).toContain('lineWidthMinPixels: 1');
-    // A colcha vem da regra testável (H3), não de uma malha quadrada à mão.
-    expect(fonte).toContain('processarInventarioH3');
+    expect(fonte).toContain("id: 'area-colcha'");
+    expect(fonte).toContain("id: 'area-perimetro'");
+    expect(fonte).toContain("id: 'area-pontos'");
+    // A geometria vem de `processarArea`: côncavo/convexo + malha recortada.
+    expect(fonte).toContain('processarArea');
+    expect(fonte).toContain('colecaoDeCelulas');
+    expect(fonte).not.toContain('H3HexagonLayer');
     expect(fonte).not.toContain('colchaDeEnderecos');
     // O painel e o laudo falam a mesma língua.
     expect(fonte).toContain('Colcha de Retalhos');

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a vista de Auditoria desenha o perímetro real de cada área
+
+- A colcha H3 antiga saiu da vista de Endereço (`#/map`): deixaram de aparecer
+  hexágonos vazios fora dos pontos lidos.
+- Cada área tem agora o contorno real das leituras (`concave`, com `convex` como
+  contingência e folga de 1,5 m), sólido a 2,5 px e com cor própria — GALPÃO
+  `#2563EB`, SALA `#059669`, PÁTIO `#D97706`.
+- A malha hexagonal de 3 m nasce recortada dentro do contorno (`intersect` célula
+  a célula), com `fill-opacity` 0,25 e costura branca a 60%.
+- Os pontos pretos (3,5 px, borda branca de 1 px) ficam na camada de cima.
+- Novo cartão resumo branco acima do chip «por enviar»: nome e cor da área,
+  ativos lidos, área em m² e botões `-`/`+` para a aresta do contorno.
+- Os testes `colchaDoAssetMap` e `colchaNoMapa` passaram a travar as três
+  camadas novas (`area-colcha`, `area-perimetro`, `area-pontos`) e o cartão.
+
 ### Alterado — o ecrã de inventário mostra a área numa linha só
 
 - O cabeçalho tinha duas linhas com o mesmo texto: «ENDEREÇO:» (só leitura) e o
