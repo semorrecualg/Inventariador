@@ -2339,8 +2339,10 @@ const Inventory: React.FC<InventoryProps> = ({
             texto). O <select> nativo fica invisível por cima do nome, para o
             toque abrir a lista de áreas da base. */}
         <div className="space-y-1">
+          {/* O <select> é invisível: o foco aparece na LINHA (`focus-within`),
+              senão não se vê onde está o cursor do teclado. */}
           <label
-            className={`relative flex items-start gap-2 rounded-2xl border px-2.5 py-2 bg-bg-main/50 ${semAreaEscolhida(areaEfetiva) ? 'border-amber-300' : 'border-border'}`}
+            className={`relative flex items-start gap-2 rounded-2xl border px-2.5 py-2 bg-bg-main/50 transition-shadow focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40 ${semAreaEscolhida(areaEfetiva) ? 'border-amber-300' : 'border-border'}`}
           >
             <MapPin size={12} className={`mt-[3px] shrink-0 ${semAreaEscolhida(areaEfetiva) ? 'text-amber-500' : 'text-accent'}`} />
             <span className="text-[7.5px] font-black text-accent uppercase tracking-widest leading-none shrink-0 select-none mt-[5px]">Endereço:</span>
