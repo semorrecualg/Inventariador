@@ -105,7 +105,7 @@ describe('marcarOrigemInventariadaEmOutraFilial — prova nos dois lados', () =>
   });
 });
 
-describe('tag ADOTADO DE OUTRA FILIAL — sobrevive ao sync', () => {
+describe('tag da cópia — legenda da adoção, derivada e durável', () => {
   it('é derivada da etiqueta quando o runtime se perdeu no pull', () => {
     // Linha remontada da nuvem: sem TAG_INVENTARIO, sem _conferido local — só
     // as colunas que descem (etiqueta, endereco, local_master, conferido).
@@ -119,11 +119,11 @@ describe('tag ADOTADO DE OUTRA FILIAL — sobrevive ao sync', () => {
       _conferido: true,
       AUDITOR_STATUS_CONFERENCIA: 'SIM',
     } as unknown as Asset;
-    expect(determineAssetTag(doPull, 'CORREDOR A', '020202 MATRIZ')).toBe(T.ADOTADO_OUTRA_FILIAL);
-    expect(resolvePersistedTag(doPull, 'CORREDOR A', '020202 MATRIZ')).toBe(T.ADOTADO_OUTRA_FILIAL);
+    expect(determineAssetTag(doPull, 'CORREDOR A', '020202 MATRIZ')).toBe(T.ADOTADO_EXTERNO);
+    expect(resolvePersistedTag(doPull, 'CORREDOR A', '020202 MATRIZ')).toBe(T.ADOTADO_EXTERNO);
   });
 
-  it('não deixa a cópia cair em ADOTADO EXTERNO noutra unidade', () => {
+  it('a cópia é o registo que recebe a legenda ADOTADO EXTERNO, em qualquer unidade', () => {
     const doPull = {
       id: 'destino-2',
       etiqueta: 'CMD_R_010101_CICOPAL_GO_*',
@@ -131,12 +131,25 @@ describe('tag ADOTADO DE OUTRA FILIAL — sobrevive ao sync', () => {
       filial: '010101 CICOPAL GO',
       endereco: 'CORREDOR A',
     } as Asset;
-    expect(determineAssetTag(doPull, 'CORREDOR Z', '020202 MATRIZ')).toBe(T.ADOTADO_OUTRA_FILIAL);
+    expect(determineAssetTag(doPull, 'CORREDOR Z', '020202 MATRIZ')).toBe(T.ADOTADO_EXTERNO);
+  });
+
+  it('cópia gravada com a tag antiga (`ADOTADO DE OUTRA FILIAL`) mostra a legenda da adoção', () => {
+    const gravada = {
+      id: 'destino-legado',
+      etiqueta: 'CMD_R_010101_CICOPAL_GO_*',
+      status: 'ATIVO',
+      filial: '020202 MATRIZ',
+      endereco: 'CORREDOR A',
+      TAG_INVENTARIO: T.ADOTADO_OUTRA_FILIAL as TagInventario,
+    } as unknown as Asset;
+    expect(resolvePersistedTag(gravada, 'CORREDOR A', '020202 MATRIZ')).toBe(T.ADOTADO_EXTERNO);
   });
 
   it('não muda a tag de um ativo comum', () => {
     const comum = { id: 'a', etiqueta: '000123', status: 'ATIVO', filial: 'MATRIZ', endereco: 'X' } as Asset;
     expect(determineAssetTag(comum, 'X', 'MATRIZ')).not.toBe(T.ADOTADO_OUTRA_FILIAL);
+    expect(determineAssetTag(comum, 'X', 'MATRIZ')).not.toBe(T.ADOTADO_EXTERNO);
   });
 
   it('a tag é decisiva: reconferir não a troca por CONFERIDO', () => {
@@ -149,6 +162,6 @@ describe('tag ADOTADO DE OUTRA FILIAL — sobrevive ao sync', () => {
       _conferido: true,
       TAG_INVENTARIO: T.ADOTADO_OUTRA_FILIAL as TagInventario,
     } as unknown as Asset;
-    expect(resolvePersistedTag(gravado, 'X', 'MATRIZ')).toBe(T.ADOTADO_OUTRA_FILIAL);
+    expect(resolvePersistedTag(gravado, 'X', 'MATRIZ')).toBe(T.ADOTADO_EXTERNO);
   });
 });
