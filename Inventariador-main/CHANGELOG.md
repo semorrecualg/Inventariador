@@ -12,8 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O cabeçalho tinha duas linhas com o mesmo texto: «ENDEREÇO:» (só leitura) e o
   seletor «ÁREA». A linha «ENDEREÇO:» lia o valor da sessão ao abrir o ecrã e
   ficava parada quando a área mudava no seletor. Removida.
-- Fica o seletor «ÁREA», que é o controlo e mostra o nome completo da área. O
-  ecrã ganha uma linha e a linha «CONFERIDOS» sobe.
+- A linha que fica chama-se «ENDEREÇO» e leva o seletor da área (antes chamava-se
+  «ÁREA», abaixo da busca). O ecrã ganha uma linha e «CONFERIDOS» sobe.
+- O nome deixou de ser cortado: um `<select>` nativo corta o texto, por isso o
+  nome é escrito num `span` que quebra linha dentro do cartão (`break-words`). O
+  `<select>` fica invisível por cima, para o toque abrir a lista de áreas.
 - `currentSelectedAddress` e o `Marquee` deixaram de ser usados em
   `Inventory.tsx` (o endereço continua gravado na sessão para os outros ecrãs).
 
