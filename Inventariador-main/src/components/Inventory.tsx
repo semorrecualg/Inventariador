@@ -1115,10 +1115,11 @@ const Inventory: React.FC<InventoryProps> = ({
         filial: selectedUnit,
         _localMaster: selectedLocation || '',
         currentCampaignId: currentCampaignId || origem.currentCampaignId,
-        // O destino também leva a tag: os dois lados do vínculo mostram que o
-        // bem veio de outra filial. Sem `_isNew` — a cópia é adotada, não é
+        // O destino leva a legenda da adoção (ADOTADO EXTERNO): é o único
+        // registo com direito a ela — o bem foi localizado noutra filial e o
+        // utilizador confirmou a cópia. Sem `_isNew` — a cópia é adotada, não é
         // item novo (o painel contava-a em «novos itens»).
-        TAG_INVENTARIO: TagInventario.ADOTADO_OUTRA_FILIAL,
+        TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO,
         ...marcarConferido(),
         ...marcarAlteracaoLocal(),
       } as Asset;

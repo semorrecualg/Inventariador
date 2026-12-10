@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a legenda ADOTADO EXTERNO voltou aos registos certos
+
+- **O cartão marcava dezenas de ativos com «ADOTADO EXTERNO — registro de outra
+  empresa».** O `_localMaster` vazio (bem ainda não lido) era lido como «o bem
+  não está no endereço da base», e a `filial` divergente fechava a conta: todo o
+  registo pendente de outra filial aparecia como adoção externa nunca feita.
+  Agora `determineAssetTag` e `tagParaSaida` tratam `_localMaster` vazio como
+  «nunca saiu da base» — só há «de → para» com a auditoria gravada noutro
+  endereço.
+- **A legenda de adoção é do registo copiado.** Quando o utilizador lê uma
+  etiqueta que não é da filial do contrato, o app pergunta se deve procurar nas
+  outras filiais; localizado e confirmado, o registo é **copiado** para a filial
+  em andamento e é essa cópia (`CMD_R_<FILIAL>_*`) que recebe `ADOTADO EXTERNO`,
+  com a faixa «registro de outra empresa». A cópia continua a ser derivada da
+  etiqueta, por isso a legenda sobrevive ao pull e à reinstalação. A cópia
+  gravada com a tag antiga (`ADOTADO DE OUTRA FILIAL`) passa a mostrar a mesma
+  legenda; o registo de **origem** mantém a tag ciano dele.
+- Provas: `tagService` (30) e `copiaDeOutraFilial` (14), verdes.
+
 ### Corrigido — endereço com todas as leituras fora do limite de precisão
 
 - **A colcha ficava vazia sem explicar porquê.** Quando nenhuma leitura de um

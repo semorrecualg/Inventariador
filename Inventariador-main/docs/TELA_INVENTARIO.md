@@ -106,7 +106,8 @@ tela ficava vazia em todos os endereços).
 | **ADOTADO** | localizado em endereço diferente do original, mas da mesma empresa | **Indigo/azul** (`indigo-600`) |
 | **RE-ADOTADO** | já conferido em um endereço e reencontrado em outro durante o inventário | **Violeta/fúcsia** (`fuchsia-600`) |
 | **NOVO ITEM** | inclusão manual, fora da malha original | **Laranja** (`orange-600`) |
-| **ADOTADO EXTERNO** | **legado**: dado antigo trazido por adoção entre unidades. O app **não cria mais** esta tag | **Preto + âmbar** (`slate-950` / `amber-300`, com anel) |
+| **ADOTADO EXTERNO** | **só no registo copiado** de outra filial após a confirmação do utilizador (`CMD_R_…`), ou em dado antigo com o «de → para» provado (`_localMaster` noutro endereço) | **Preto + âmbar** (`slate-950` / `amber-300`, com anel) |
+| **ADOTADO DE OUTRA FILIAL** | registo de **origem** que ficou inventariado por outra filial — não é exibido na filial de contrato | **Ciano** (`cyan-600`) |
 | **DIVERGÊNCIA** | etiqueta física ≠ `_plaquetaMaster`, ou `STATUS` ATIVO com `databaixa` (regra de ouro) | **Rose/vermelho** (`rose-600`) |
 | **FALTA ETIQUETAR** | plaqueta mestre (ou etiqueta física) com a instrução `ETIQUETAR` e emplaquetamento **não confirmado** | **Âmbar/amarelo** (`amber-400`) |
 | **ETIQUETADO** | era FALTA ETIQUETAR e o auditor confirmou a etiquetagem (`_plaquetado` / `TAG_INVENTARIO = ETIQUETADO`) | **Violeta** (`violet-600`) |
@@ -119,13 +120,17 @@ Regras de cálculo (`determineAssetTag`, na ordem):
    ETIQUETAR**; só vira **ETIQUETADO** com confirmação explícita do
    emplaquetamento (`_plaquetado`). Conferir a presença do bem **não** conclui
    a etiquetagem.
-4. `filial` diferente da unidade em auditoria → **ADOTADO EXTERNO** (só para
-   dado legado; a UI não produz mais este caso — ver "não localizado" abaixo).
-   A tag exige um «de → para»: se o ativo foi encontrado no **mesmo endereço da
-   base** (`_localMaster` = `endereco`), não houve adoção e a regra normal
-   decide — **CONFERIDO** quando conferido, **PENDENTE** caso contrário. Um
-   `ADOTADO EXTERNO` gravado antes desta regra também deixa de ser preservado
-   nesse caso.
+4. **ADOTADO EXTERNO** — duas situações, e só estas:
+   - a etiqueta é uma **cópia confirmada de outra filial** (`CMD_R_<FILIAL>_*`,
+     ver "não localizado" abaixo): o registo criado na filial de contrato é o
+     único que recebe a legenda. A derivação lê a etiqueta porque é a única
+     prova do vínculo que desce da nuvem;
+   - dado antigo de outra unidade com o «de → para» **provado**: `_localMaster`
+     preenchido com um endereço diferente do `endereco`. Sem marca de auditoria
+     (bem nunca lido) ou no **mesmo endereço da base**, não houve adoção e a
+     regra normal decide — **CONFERIDO** se conferido, **PENDENTE** caso
+     contrário. Um `ADOTADO EXTERNO` gravado antes desta regra também deixa de
+     ser preservado nesses casos.
 5. `_isNew` / `TAG_INVENTARIO = NOVO ITEM` → **NOVO ITEM**.
 6. Etiqueta atual ≠ plaqueta mestre → **DIVERGÊNCIA**.
 7. Não conferido → **PENDENTE**.

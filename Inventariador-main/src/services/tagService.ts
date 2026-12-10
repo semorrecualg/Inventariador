@@ -243,16 +243,20 @@ export const isAssetBaixado = (asset: Asset): boolean => {
 };
 
 /**
- * O ativo foi encontrado no MESMO endereço da base?
+ * O ativo foi encontrado no MESMO endereço da base (ou nunca saiu de lá)?
  *
  * Compara o local auditado (`_localMaster`) com o endereço original, com a
- * mesma tolerância de `normalizeString`. Só conta quando o local auditado
- * existe: sem ele não há prova de que o bem esteja onde a base diz.
+ * mesma tolerância de `normalizeString`. O bem SÓ mudou quando a auditoria
+ * gravou outro endereço: `_localMaster` vazio é um bem ainda não lido, que
+ * continua onde a base diz. Sem esta tolerância, todo o registo pendente de
+ * outra filial aparecia como «ADOTADO EXTERNO» sem nunca ter sido encontrado
+ * noutro lugar (o ecrã marcava 150 itens com a legenda de adoção).
  */
 const encontradoNoLocalDaBase = (asset: Asset): boolean => {
   const base = normalizeString(asset.endereco || '');
+  if (base === '') return false;
   const achado = normalizeString(asset._localMaster || '');
-  return base !== '' && base === achado;
+  return achado === '' || achado === base;
 };
 
 export const determineAssetTag = (asset: Asset, targetLocation: string, selectedUnit: string | null): TagInventario => {
@@ -286,18 +290,18 @@ export const determineAssetTag = (asset: Asset, targetLocation: string, selected
     return isEtiquetado ? TagInventario.ETIQUETADO : TagInventario.FALTA_ETIQUETAR;
   }
 
-  // 1.5 ADOTADO DE OUTRA FILIAL (cópia `CMD_R_…`): a etiqueta do registo criado
-  // na filial de contrato é a prova DURÁVEL do vínculo — `TAG_INVENTARIO` não
-  // é coluna da nuvem e o pull remonta a linha. Derivar do prefixo mantém a tag
-  // certa no destino depois de sincronizar, reinstalar ou noutro aparelho.
-  if (ehCopiaDeOutraFilial(asset.etiqueta)) return TagInventario.ADOTADO_OUTRA_FILIAL;
+  // 1.5 ADOTADO EXTERNO pela CÓPIA confirmada de outra filial (`CMD_R_…`): é o
+  // ÚNICO registo que recebe esta legenda — o bem que o utilizador mandou
+  // pesquisar noutra filial, foi localizado e confirmado, e por isso entrou no
+  // contrato em andamento como registro adotado. A etiqueta é a prova DURÁVEL
+  // do vínculo: `TAG_INVENTARIO` não é coluna da nuvem e o pull remonta a linha;
+  // derivar do prefixo mantém a tag certa depois de sincronizar ou reinstalar.
+  if (ehCopiaDeOutraFilial(asset.etiqueta)) return TagInventario.ADOTADO_EXTERNO;
 
-  // 2. ADOTADO EXTERNO (Empresa/Unidade diferente)
-  // A adoção externa pressupõe um «de → para»: o registo veio de outra unidade
-  // e está agora noutro local. Encontrado no MESMO endereço da base, o bem
-  // está onde a base diz — segue a regra normal (CONFERIDO/PENDENTE). Sem esta
-  // guarda, um registo legado de outra filial ficava «ADOTADO EXTERNO» mesmo
-  // conferido no próprio endereço.
+  // 2. ADOTADO EXTERNO de dado antigo (outra unidade, «de → para» provado)
+  // A adoção externa pressupõe que o bem foi ENCONTRADO noutro local: sem marca
+  // de auditoria (`_localMaster`) ou no MESMO endereço da base, o registo nunca
+  // saiu de onde a base diz e segue a regra normal (CONFERIDO/PENDENTE).
   if (selectedUnit) {
     const assetCompKey = normalizeString(asset.filial || asset._unitid || asset.GRUPO_EMPRESARIAL || '');
     const currentCompKey = normalizeString(selectedUnit);
@@ -354,6 +358,12 @@ export const resolvePersistedTag = (
 ): TagInventario => {
   const calculated = determineAssetTag(asset, targetLocation, selectedUnit);
   const stored = asset.TAG_INVENTARIO as TagInventario | undefined;
+  // Cópia `CMD_R_` gravada antes de a legenda voltar a «ADOTADO EXTERNO»: o
+  // vínculo é o mesmo, e o cartão do destino passa a mostrar a legenda da
+  // adoção (a de origem continua «ADOTADO DE OUTRA FILIAL»).
+  if (stored === TagInventario.ADOTADO_OUTRA_FILIAL && ehCopiaDeOutraFilial(asset)) {
+    return TagInventario.ADOTADO_EXTERNO;
+  }
   if (stored && DECISIVE_TAGS.includes(stored)) {
     // `ADOTADO EXTERNO` é dado legado: só sobrevive enquanto a regra ainda o
     // produz. Um ativo no mesmo endereço da base deixa de ser externo e passa

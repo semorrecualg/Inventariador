@@ -50,8 +50,13 @@ describe('determineAssetTag — Regras de Ouro', () => {
     expect(determineAssetTag(asset({ databaixa: '01/01/2025' }), 'CORREDOR A', 'MATRIZ')).toBe(TagInventario.DIVERGENCIA);
   });
 
-  it('registro de outra empresa é ADOTADO EXTERNO', () => {
-    expect(determineAssetTag(asset(), 'CORREDOR A', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
+  it('registro de outra empresa ainda NÃO auditado não é ADOTADO EXTERNO', () => {
+    // A legenda de adoção é do bem que foi encontrado noutro lugar e copiado.
+    // Sem `_localMaster` (ou no endereço da base) não houve «de → para»: o
+    // cartão segue a regra normal, mesmo com a `filial` a divergir.
+    expect(determineAssetTag(asset(), 'CORREDOR A', 'FILIAL-2')).toBe(TagInventario.PENDENTE);
+    expect(determineAssetTag(asset({ _conferido: true }), 'CORREDOR A', 'FILIAL-2'))
+      .toBe(TagInventario.CONFERIDO);
   });
 
   it('registro de outra empresa no MESMO endereço da base não é ADOTADO EXTERNO', () => {
@@ -61,7 +66,7 @@ describe('determineAssetTag — Regras de Ouro', () => {
     expect(determineAssetTag(noLocalDaBase, 'CORREDOR A', 'FILIAL-2')).toBe(TagInventario.CONFERIDO);
   });
 
-  it('registro de outra empresa noutro endereço continua ADOTADO EXTERNO', () => {
+  it('registro de outra empresa encontrado noutro endereço é ADOTADO EXTERNO', () => {
     const movido = asset({ _conferido: true, _localMaster: 'CORREDOR B' });
     expect(determineAssetTag(movido, 'CORREDOR B', 'FILIAL-2')).toBe(TagInventario.ADOTADO_EXTERNO);
   });
@@ -155,6 +160,13 @@ describe('tagParaSaida — exportação, BOOK e impressão', () => {
       TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO
     });
     expect(tagParaSaida(legado)).toBe(TagInventario.CONFERIDO);
+  });
+
+  it('legado ADOTADO EXTERNO sem marca de auditoria sai pela regra normal', () => {
+    // Registos marcados antes da correção e nunca lidos: não há prova de que o
+    // bem saiu da base, por isso o ficheiro de retorno não repete a legenda.
+    const legado = asset({ TAG_INVENTARIO: TagInventario.ADOTADO_EXTERNO });
+    expect(tagParaSaida(legado)).toBe(TagInventario.PENDENTE);
   });
 
   it('legado ADOTADO EXTERNO noutro endereço continua a sair como ADOTADO EXTERNO', () => {
