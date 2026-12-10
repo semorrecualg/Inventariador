@@ -12,6 +12,7 @@ import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
 import { serializarHistorico } from '../utils/historicoDoAtivo';
+import { listasDoEstado } from '../utils/estadoInventario';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
@@ -1359,8 +1360,10 @@ export class SqliteService {
     const assets = await this.getAllAssets();
     const selectedUnit = await this.getSelectedUnit() || '';
     const currentCampaignId = await this.getActiveCampaign() || '';
+    // `companies` sai daqui já como array: quem consome este estado (o
+    // arranque em contingência) percorre a lista com `.map`.
     return {
-      assets,
+      ...listasDoEstado({ assets }),
       selectedUnit,
       currentCampaignId,
       status: assets.length > 0 ? DatabaseStatus.LOADED : DatabaseStatus.EMPTY,

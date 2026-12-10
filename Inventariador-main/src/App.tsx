@@ -28,6 +28,7 @@ import { useBackgroundSyncTimer } from './hooks/useBackgroundSyncTimer';
 import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/conferencia';
 import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
+import { listasDoEstado } from './utils/estadoInventario';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
 import { preservarGpsMaisRecente } from './utils/assetGps';
 import {
@@ -3920,8 +3921,11 @@ useEffect(() => {
               // legado é a base inteira e é gravado como veio.
               parsed.assets = normalizarLeiturasDeConferencia(parsed.assets).assets;
 
-              setInventory(prev => ({ ...prev, ...parsed }));
-              await saveInventory(parsed);
+              // O JSON legado pode não trazer `companies`: a lista sai daqui
+              // como array, senão o memo das unidades rebentava no `.map`.
+              const legado = { ...parsed, ...listasDoEstado(parsed) };
+              setInventory(prev => ({ ...prev, ...legado }));
+              await saveInventory(legado);
               if (Capacitor.isNativePlatform()) {
                 setShowRecoveryToast(true);
                 setTimeout(() => setShowRecoveryToast(false), 5000);
@@ -4019,12 +4023,18 @@ useEffect(() => {
             // em memória, e o blob só entra quando o cache está vazio.
             const baixados = (cloudData.assets as Asset[]).map(a => ({ ...a, _is_synced: 1 }));
             await sqliteService.persistAssetsBatch(baixados as unknown as Record<string, unknown>[]);
-            const newState: InventoryState = {
+            const novoEstado: InventoryState = {
               ...inventoryRef.current,
               ...cloudData.config,
               assets: baixados,
               status: DatabaseStatus.LOADED,
               lastUpdated: new Date().toISOString()
+            };
+            // A config da nuvem pode vir sem `companies` (ou com `null`): as
+            // listas entram seguras no estado, com a base atual como reserva.
+            const newState: InventoryState = {
+              ...novoEstado,
+              ...listasDoEstado(novoEstado, inventoryRef.current)
             };
             setInventory(newState);
             // SÓ CONFIGURAÇÃO: as linhas foram gravadas acima, com o selo.
@@ -4103,12 +4113,17 @@ useEffect(() => {
                 if (isLocalEmptySec && cloudData.assets && cloudData.assets.length > 0 && !justClearedSec) {
                   logger.info('Base local vazia detectada em verificação secundária. Sincronizando com a nuvem...');
                   const baixados = (cloudData.assets as Asset[]).map(a => ({ ...a, _is_synced: 1 }));
-                  const newState: InventoryState = {
+                  const novoEstado: InventoryState = {
                     ...inventoryRef.current,
                     ...cloudData.config,
                     assets: baixados,
                     status: DatabaseStatus.LOADED,
                     lastUpdated: new Date().toISOString()
+                  };
+                  // Mesma regra do arranque principal: nenhuma lista indefinida.
+                  const newState: InventoryState = {
+                    ...novoEstado,
+                    ...listasDoEstado(novoEstado, inventoryRef.current)
                   };
                   // Mesmo caso do arranque principal: o pull só lê, por isso as
                   // linhas são gravadas antes do save, com o selo do download.

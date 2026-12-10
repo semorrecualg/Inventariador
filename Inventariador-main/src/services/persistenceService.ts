@@ -9,6 +9,7 @@ import { generateChecksum } from './utils';
 import { recordPerf, scheduleIdle, startPerf } from '../utils/perfMetrics';
 import { normalizeAssetContract } from '../utils/schema';
 import { empresasDaBase } from '../utils/empresasDaBase';
+import { listasDoEstado } from '../utils/estadoInventario';
 import { FileSystemStorageService } from './FileSystemStorageService';
 import { logger } from '../utils/logger';
 import { sanitizeAssetKey } from '../utils/assetKey';
@@ -211,7 +212,7 @@ export const restoreInventory = async (file: File, mode: DatabaseMode): Promise<
 
         const newState: InventoryState = {
           ...(data.config || {}),
-          assets: data.assets,
+          ...listasDoEstado({ ...(data.config || {}), assets: data.assets }),
           lastUpdated: new Date().toISOString(),
           status: DatabaseStatus.LOADED,
           databaseMode: mode
@@ -592,6 +593,10 @@ export const saveInventory = async (data: InventoryState, dirtyAssets?: Asset[],
     // 1. Salva localmente primeiro (Offline-First)
     const config = { ...data } as Record<string, unknown>;
     const assets = data.assets;
+    // A configuração gravada tem de trazer a lista de empresas: uma config sem
+    // `companies` voltava do `loadInventory` como `undefined` e o primeiro
+    // `.map` do App rebentava.
+    if (!Array.isArray(config.companies)) config.companies = empresasDaBase(data, assets);
     
     // Remove campos de estado da UI e assets para o hash da config
     delete config.assets;
