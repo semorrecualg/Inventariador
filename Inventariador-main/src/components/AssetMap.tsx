@@ -590,26 +590,70 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     !semGpsNoInventario &&
     enderecos.every(endereco => endereco.comGps === 0);
 
-  // O perímetro é a mesma derivação, recortada ao endereço escolhido: nuvem
-  // convexa dos pontos lidos, com folga métrica; círculo quando há menos de 3
-  // leituras. É por endereço, não por piso — o perímetro é a pegada do local.
+  /**
+   * ÁREAS DA VISTA — o desenho real de cada localidade.
+   *
+   * Sai da MESMA derivação do resumo (`pontosNoRetalho`): o contorno, a colcha
+   * e os pontos contam a mesma população. `processarArea` aplica o côncavo com
+   * a aresta pedida (convexo como contingência), folga de 1,5 m e recorta a
+   * malha hexagonal DENTRO do contorno — nenhum hexágono fica fora dos pontos.
+   */
+  const areasDaVista = useMemo<AreaProcessada[]>(() => {
+    const lista: AreaProcessada[] = [];
+    resumoPorEndereco.forEach((dados, local) => {
+      if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
+      if (dados.pontosNoRetalho.length === 0) return;
+      const ativos: InventoriedAsset[] = dados.pontosNoRetalho.map((ponto, indice) => ({
+        id: `${local}#${indice}`,
+        areaId: local,
+        lat: ponto.lat,
+        lng: ponto.lng,
+        accuracy: Number(ponto.accuracy ?? NaN),
+        timestamp: indice
+      }));
+      const processada = processarArea({ id: local, name: local }, ativos, {
+        maxEdgeKm,
+        raioKm: RAIO_DA_COLCHA_KM
+      });
+      lista.push({ ...processada, cor: corDaArea(local, local) });
+    });
+    return lista.sort(
+      (a, b) => b.ativos.length - a.ativos.length || a.area.id.localeCompare(b.area.id)
+    );
+  }, [resumoPorEndereco, selectedLocation, maxEdgeKm]);
+
+  /** Contorno fechado de cada área — o mesmo que a tela desenha em `area-perimetro`. */
+  const perimetroPorLocal = useMemo(() => {
+    const mapa = new Map<string, { poligono: NonNullable<AreaProcessada['poligono']>; areaM2: number }>();
+    areasDaVista.forEach((area) => {
+      if (area.poligono) mapa.set(area.area.id, { poligono: area.poligono, areaM2: area.areaM2 });
+    });
+    return mapa;
+  }, [areasDaVista]);
+
+  // O perímetro do laudo é o MESMO contorno da tela: côncavo com a aresta
+  // pedida, convexo como contingência e folga de 1,5 m. Antes usava
+  // `perimetroDoEndereco` (convexo + 10 m, ou círculo), por isso a imagem saía
+  // mais larga do que o desenho e a área em m² não batia com o cartão.
+  //
+  // Só com menos de 3 leituras não há contorno (`poligono` nulo): aí mantém-se
+  // o círculo de contingência do endereço, para o retalho continuar a ter área.
   //
   // Lê `pontosNoRetalho`: a leitura que a colcha recusa por precisão não pode
-  // aparecer no perímetro, na lista «Retalhos visíveis» nem no laudo. Antes esta
-  // derivação usava todos os pontos com GPS e o PDF/ecrã contavam ativos que o
-  // mapa não desenhava.
+  // aparecer no perímetro, na lista «Retalhos visíveis» nem no laudo.
   const geojsonPerimetro = useMemo(() => {
     const features: maplibregl.GeoJSONFeature[] = [];
     resumoPorEndereco.forEach((dados, local) => {
       if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
-      const poligono = perimetroDoEndereco(dados.pontosNoRetalho);
+      const fechado = perimetroPorLocal.get(local);
+      const poligono = fechado?.poligono ?? perimetroDoEndereco(dados.pontosNoRetalho);
       if (!poligono) return;
       features.push({
         type: 'Feature',
         geometry: poligono.geometry,
         properties: {
           location: local,
-          area: areaDoPerimetroM2(poligono),
+          area: fechado?.areaM2 ?? areaDoPerimetroM2(poligono),
           count: dados.pontosNoRetalho.length,
           value: dados.valorNoRetalho
         }
@@ -617,7 +661,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     });
 
     return { type: 'FeatureCollection', features };
-  }, [resumoPorEndereco, selectedLocation]);
+  }, [resumoPorEndereco, selectedLocation, perimetroPorLocal]);
 
   const resumoDoPerimetro = useMemo(() => {
     let area = 0;
@@ -731,38 +775,6 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     inventarioH3.retalhos.length === 0
       ? avisoDeLeiturasForaDoLimite(qualidadeDoGpsDaVista)
       : null;
-
-  /**
-   * ÁREAS DA VISTA — o desenho real de cada localidade.
-   *
-   * Sai da MESMA derivação do resumo (`pontosNoRetalho`): o contorno, a colcha
-   * e os pontos contam a mesma população. `processarArea` aplica o côncavo com
-   * a aresta pedida (convexo como contingência), folga de 1,5 m e recorta a
-   * malha hexagonal DENTRO do contorno — nenhum hexágono fica fora dos pontos.
-   */
-  const areasDaVista = useMemo<AreaProcessada[]>(() => {
-    const lista: AreaProcessada[] = [];
-    resumoPorEndereco.forEach((dados, local) => {
-      if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
-      if (dados.pontosNoRetalho.length === 0) return;
-      const ativos: InventoriedAsset[] = dados.pontosNoRetalho.map((ponto, indice) => ({
-        id: `${local}#${indice}`,
-        areaId: local,
-        lat: ponto.lat,
-        lng: ponto.lng,
-        accuracy: Number(ponto.accuracy ?? NaN),
-        timestamp: indice
-      }));
-      const processada = processarArea({ id: local, name: local }, ativos, {
-        maxEdgeKm,
-        raioKm: RAIO_DA_COLCHA_KM
-      });
-      lista.push({ ...processada, cor: corDaArea(local, local) });
-    });
-    return lista.sort(
-      (a, b) => b.ativos.length - a.ativos.length || a.area.id.localeCompare(b.area.id)
-    );
-  }, [resumoPorEndereco, selectedLocation, maxEdgeKm]);
 
   /** As células herdam a cor fixa da área (GALPÃO, SALA, PÁTIO ou cor do id). */
   const colecaoDaColcha = useMemo(
@@ -1647,7 +1659,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             <div className="mt-1.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-wider text-ink-muted">
                 <span>{areaFoco?.ativos.length ?? 0} ativos</span>
-                <span>{formatarAreaInventariada(areaFoco?.areaM2 ?? 0)}</span>
+                {/* Área ainda aberta não tem 0 m²: não tem contorno fechado. */}
+                <span>{areaFoco && !areaFoco.poligono
+                  ? 'sem contorno'
+                  : formatarAreaInventariada(areaFoco?.areaM2 ?? 0)}</span>
               </div>
               <div className="flex items-center gap-1">
                 <span className="mr-1 text-[8px] font-black uppercase tracking-widest text-ink-muted">
