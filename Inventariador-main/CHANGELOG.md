@@ -17,8 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A malha hexagonal de 3 m nasce recortada dentro do contorno (`intersect` célula
   a célula), com `fill-opacity` 0,25 e costura branca a 60%.
 - Os pontos pretos (3,5 px, borda branca de 1 px) ficam na camada de cima.
-- Novo cartão resumo branco acima do chip «por enviar»: nome e cor da área,
-  ativos lidos, área em m² e botões `-`/`+` para a aresta do contorno.
+- Novo cartão resumo acima do chip «por enviar»: nome e cor da área, ativos
+  lidos, área em m² e botões `-`/`+` para a aresta do contorno. A posição parte
+  do mesmo `5.5rem` do chip e soma `7.5rem`, por isso fica 21 px acima do chip
+  (medido a 360×640 e a 320×568, com o chip aberto).
 - Os testes `colchaDoAssetMap` e `colchaNoMapa` passaram a travar as três
   camadas novas (`area-colcha`, `area-perimetro`, `area-pontos`) e o cartão.
 

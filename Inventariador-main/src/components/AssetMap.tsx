@@ -1614,14 +1614,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           </div>
         ) : null}
 
-        {/* CARD RESUMO DA ÁREA — compacto, acima do chip «N por enviar».
-            Mostra a cor e o nome da área, os ativos lidos, a área real em m² e
-            o controlo da aresta do contorno (côncavo). */}
+        {/* CARD RESUMO DA ÁREA — acima do chip «N por enviar».
+            O chip fica em `5.5rem` da base e cresce até ~100 px (com o botão).
+            O card parte do mesmo `5.5rem` e soma 7.5rem, por isso nunca entra
+            na faixa do chip, com ou sem safe-area. */}
         {heatmapMode === 'ADDRESS' && (
           <div
             data-testid="card-resumo-area"
             className="absolute z-[1001] rounded-2xl border border-border bg-surface px-3 py-2.5 text-ink shadow-xl"
-            style={{ bottom: 95, left: 16, right: 16 }}
+            style={{
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem + 7.5rem)',
+              left: 16,
+              right: 16
+            }}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -1853,7 +1858,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       {/* Endereços do inventário em andamento: a vista de calor é recortada
           pelo perímetro do endereço escolhido. */}
       {heatmapMode === 'ADDRESS' && avisoDePrecisaoDaColcha && (
-        <div className="absolute bottom-52 left-0 right-0 z-[1001] px-5 pointer-events-none">
+        <div className="absolute bottom-80 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
               Leituras fora do limite de precisão
@@ -1866,7 +1871,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       )}
 
       {heatmapMode === 'ADDRESS' && semGpsNoInventario && (
-        <div className="absolute bottom-52 left-0 right-0 z-[1001] px-5 pointer-events-none">
+        <div className="absolute bottom-80 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
               Sem leituras GPS neste inventário
@@ -1880,7 +1885,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       )}
 
       {heatmapMode === 'ADDRESS' && totalConferidos === 0 && (
-        <div className="absolute bottom-52 left-0 right-0 z-[1001] px-5 pointer-events-none">
+        <div className="absolute bottom-80 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
               Nenhum ativo do inventário com GPS neste filtro
@@ -1895,7 +1900,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       )}
 
       {heatmapMode === 'ADDRESS' && semGpsComOrigemAtiva && (
-        <div className="absolute bottom-52 left-0 right-0 z-[1001] px-5 pointer-events-none">
+        <div className="absolute bottom-80 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
               Origem sem leitura GPS neste inventário
@@ -1910,7 +1915,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       )}
 
       {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsNoInventario && (
-        <div className="absolute bottom-72 left-0 right-0 z-[1001] px-5 pointer-events-none">
+        <div className="absolute bottom-96 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
               Endereço sem leitura GPS com os filtros activos
