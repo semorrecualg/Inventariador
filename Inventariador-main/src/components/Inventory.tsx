@@ -22,7 +22,6 @@ import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
 import { useDeviceMetrics } from '../hooks/useDeviceMetrics';
-import Marquee from './Marquee';
 import { localDb } from '../services/localDbService';
 import { queueAssetBackupMirror } from '../services/persistenceService';
 import { sqliteService } from '../services/sqliteService';
@@ -269,7 +268,6 @@ const Inventory: React.FC<InventoryProps> = ({
       MemoryGuardService.releaseMassiveArray(globalSearchResults);
     };
   }, [globalSearchResults]);
-  const [currentSelectedAddress] = useState<string | null>(() => sessionStorage.getItem('current_selected_address'));
 
   const cleanAndCapitalizeAsset = useCallback((rawAsset: Asset): Asset => {
     const cleanTenantid = String(rawAsset.tenantid || user?.tenantid || '').trim().toUpperCase();
@@ -2329,23 +2327,12 @@ const Inventory: React.FC<InventoryProps> = ({
       )}
 
       <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
-      {/* Endereço e progresso sobem para cima da barra de comandos: bypass →
-          endereço → progresso → busca, que fecha a seção do topo. */}
+      {/* Progresso e busca sobem para cima da barra de comandos: bypass →
+          progresso → busca, que fecha a seção do topo. A área em uso já
+          aparece no seletor «ÁREA» logo abaixo — antes havia uma segunda
+          linha só para repetir o mesmo nome (e ficava parada quando a área
+          mudava). */}
       <div className="bg-surface px-6 pt-3 pb-2 shrink-0 space-y-2.5">
-        {/* Endereço — uma única linha: o texto completo rola em marquee
-            em vez de ser truncado (antes repetia-se em duas linhas). */}
-        <div className="flex items-center bg-bg-main/50 p-2 rounded-2xl border border-border">
-          <div className="flex-1 min-w-0 px-2 flex items-center space-x-2">
-            <MapPin size={12} className={currentSelectedAddress ? "text-accent shrink-0" : "text-slate-400 shrink-0"} />
-            <span className="text-[7.5px] font-black text-accent uppercase tracking-widest leading-none shrink-0 select-none">Endereço:</span>
-            <Marquee className="flex-1 min-w-0" speed={38}>
-              <span className="text-[9px] font-extrabold text-ink uppercase tracking-tight whitespace-nowrap">
-                {currentSelectedAddress || selectedLocation || 'TODAS AS LOCALIDADES'}
-              </span>
-            </Marquee>
-          </div>
-        </div>
-
         {/* Progresso da localidade */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">

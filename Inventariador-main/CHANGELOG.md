@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o ecrã de inventário mostra a área numa linha só
+
+- O cabeçalho tinha duas linhas com o mesmo texto: «ENDEREÇO:» (só leitura) e o
+  seletor «ÁREA». A linha «ENDEREÇO:» lia o valor da sessão ao abrir o ecrã e
+  ficava parada quando a área mudava no seletor. Removida.
+- Fica o seletor «ÁREA», que é o controlo e mostra o nome completo da área. O
+  ecrã ganha uma linha e a linha «CONFERIDOS» sobe.
+- `currentSelectedAddress` e o `Marquee` deixaram de ser usados em
+  `Inventory.tsx` (o endereço continua gravado na sessão para os outros ecrãs).
+
 ### Corrigido — o registo local do dono deixa de gravar a sentinela TODAS
 
 - A sanitização do dono em `app_users` gravava `filial = 'TODAS'` para apagar
