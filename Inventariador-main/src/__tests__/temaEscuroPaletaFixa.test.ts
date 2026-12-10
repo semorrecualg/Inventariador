@@ -84,7 +84,7 @@ const FUNDOS_SUAVES: { nome: string; padrao: RegExp }[] = [
  * clara. Só os tokens de tinta (`text-ink`/`text-ink-muted`) dispensam a
  * variante, porque já mudam com o tema.
  */
-const SOFTBG_FORMATO = /^bg-(?:red|rose|amber|emerald|sky|blue|green|indigo|violet|orange|fuchsia|slate|gray)-(?:400|500|600|700)\/\d{1,3}$/;
+const SOFTBG_FORMATO = /^bg-(?:red|rose|amber|emerald|sky|blue|green|indigo|violet|orange|fuchsia|cyan|teal|slate|gray)-(?:400|500|600|700)\/\d{1,3}$/;
 
 /** Corpo de um bloco de declarações CSS, contando as chavetas (sem regex frágil). */
 const corpoDoBloco = (fonte: string, seletor: string): string | null => {
