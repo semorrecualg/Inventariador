@@ -74,7 +74,8 @@ import {
   Mic,
   ShieldAlert,
   ArrowLeft,
-  Settings2
+  Settings2,
+  ChevronDown
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -2333,6 +2334,74 @@ const Inventory: React.FC<InventoryProps> = ({
           linha só para repetir o mesmo nome (e ficava parada quando a área
           mudava). */}
       <div className="bg-surface px-6 pt-3 pb-2 shrink-0 space-y-2.5">
+        {/* ENDEREÇO — a área do inventário numa linha só: o nome completo
+            quebra linha dentro do cartão (antes era um <select> que cortava o
+            texto). O <select> nativo fica invisível por cima do nome, para o
+            toque abrir a lista de áreas da base. */}
+        <div className="space-y-1">
+          <label
+            className={`relative flex items-start gap-2 rounded-2xl border px-2.5 py-2 bg-bg-main/50 ${semAreaEscolhida(areaEfetiva) ? 'border-amber-300' : 'border-border'}`}
+          >
+            <MapPin size={12} className={`mt-[3px] shrink-0 ${semAreaEscolhida(areaEfetiva) ? 'text-amber-500' : 'text-accent'}`} />
+            <span className="text-[7.5px] font-black text-accent uppercase tracking-widest leading-none shrink-0 select-none mt-[5px]">Endereço:</span>
+            <div className="relative flex-1 min-w-0 pr-4">
+              {areasDaBase.length === 0 || areaLivre ? (
+                <input
+                  value={areaEfetiva}
+                  onChange={(e) => setAreaEscolhida(e.target.value)}
+                  aria-label="Área do inventário"
+                  placeholder="Digite a área (a base não tem endereço)"
+                  className="w-full bg-transparent text-[9px] font-extrabold uppercase tracking-tight text-ink outline-none placeholder:font-bold"
+                />
+              ) : (
+                <>
+                  <span aria-hidden="true" className="block text-[9px] font-extrabold uppercase tracking-tight leading-tight break-words text-ink">
+                    {areaEfetiva || <span className="text-ink-muted">Escolher área…</span>}
+                  </span>
+                  <select
+                    value={areaNaLista}
+                    onChange={(e) => {
+                      if (e.target.value === VALOR_AREA_LIVRE) {
+                        setAreaLivre(true);
+                        setAreaEscolhida('');
+                        return;
+                      }
+                      setAreaEscolhida(e.target.value);
+                    }}
+                    aria-label="Área do inventário"
+                    className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                  >
+                    <option value="">Escolher área…</option>
+                    {areasDoInventario.map((nome) => (
+                      <option key={nome} value={nome}>{nome}</option>
+                    ))}
+                    <option value={VALOR_AREA_LIVRE}>Outra área (digitar)…</option>
+                  </select>
+                  <ChevronDown size={12} className="absolute right-0 top-0.5 text-ink-muted pointer-events-none" />
+                </>
+              )}
+            </div>
+            {areaLivre && areasDaBase.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAreaLivre(false);
+                  setAreaEscolhida('');
+                }}
+                aria-label="Voltar à lista de áreas"
+                className="shrink-0 self-center rounded-lg border border-border px-2 py-1 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95 transition-all"
+              >
+                Lista
+              </button>
+            )}
+          </label>
+          {semAreaEscolhida(areaEfetiva) && (
+            <p className="text-[9px] font-bold uppercase tracking-wider text-amber-600 px-1">
+              {INVENTARIO_AREAS_TRAVA}
+            </p>
+          )}
+        </div>
+
         {/* Progresso da localidade */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -2431,61 +2500,6 @@ const Inventory: React.FC<InventoryProps> = ({
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
         <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">
           <div className="space-y-3">
-            {/* INVENTÁRIO POR ÁREA — a área escolhida é a trava da leitura. */}
-            <label
-              className={`flex items-center gap-2 rounded-xl border px-3 py-2 bg-surface ${semAreaEscolhida(areaEfetiva) ? 'border-amber-300' : 'border-border'}`}
-            >
-              <MapPin size={14} className={semAreaEscolhida(areaEfetiva) ? 'text-amber-500' : 'text-accent'} />
-              <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted shrink-0">Área</span>
-              {areasDaBase.length === 0 || areaLivre ? (
-                <input
-                  value={areaEfetiva}
-                  onChange={(e) => setAreaEscolhida(e.target.value)}
-                  aria-label="Área do inventário"
-                  placeholder="Digite a área (a base não tem endereço)"
-                  className="flex-1 min-w-0 bg-transparent text-[11px] font-bold uppercase tracking-wider text-ink outline-none"
-                />
-              ) : (
-                <select
-                  value={areaNaLista}
-                  onChange={(e) => {
-                    if (e.target.value === VALOR_AREA_LIVRE) {
-                      setAreaLivre(true);
-                      setAreaEscolhida('');
-                      return;
-                    }
-                    setAreaEscolhida(e.target.value);
-                  }}
-                  aria-label="Área do inventário"
-                  className="flex-1 min-w-0 bg-transparent text-[11px] font-bold uppercase tracking-wider text-ink outline-none"
-                >
-                  <option value="">Escolher área…</option>
-                  {areasDoInventario.map((nome) => (
-                    <option key={nome} value={nome}>{nome}</option>
-                  ))}
-                  <option value={VALOR_AREA_LIVRE}>Outra área (digitar)…</option>
-                </select>
-              )}
-              {areaLivre && areasDaBase.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAreaLivre(false);
-                    setAreaEscolhida('');
-                  }}
-                  aria-label="Voltar à lista de áreas"
-                  className="shrink-0 rounded-lg border border-border px-2 py-1 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95 transition-all"
-                >
-                  Lista
-                </button>
-              )}
-            </label>
-            {semAreaEscolhida(areaEfetiva) && (
-              <p className="text-[9px] font-bold uppercase tracking-wider text-amber-600">
-                {INVENTARIO_AREAS_TRAVA}
-              </p>
-            )}
-
             {/* Segmented Control */}
             <div className="flex bg-accent-soft/50 p-1 rounded-xl border border-border">
               <button 
