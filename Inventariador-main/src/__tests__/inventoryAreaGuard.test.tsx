@@ -132,6 +132,13 @@ describe('Inventory — trava de área do inventário', () => {
   });
 
   it('sem área não há leitura, e a unidade sem endereço deixa digitar a área', async () => {
+    // Filial vazia de verdade: o cenário da trava é a unidade SEM endereço, e
+    // o `beforeEach` grava uma localidade «SALA 1» que aqui não existe. Sem
+    // esta limpeza a lista de áreas vem da base e o campo digitado não aparece.
+    await db.ativos.clear();
+    await db.local_assets.clear();
+    await db.addresses.clear();
+
     // Unidade sem NENHUM `endereco` e sem endereço aberto: não há área em vigor.
     renderInventory(undefined, {
       assets: [semEndereco],
@@ -158,6 +165,50 @@ describe('Inventory — trava de área do inventário', () => {
     expect(botaoAberto.disabled).toBe(false);
     fireEvent.click(botaoAberto);
     await waitFor(() => expect(onScanCapturado).not.toBeNull());
+  });
+
+  it('a lista de áreas vem do ENDEREÇO FÍSICO: o índice da filial e «SEM LOCAL»', async () => {
+    // A tela lia só `ativo.endereco` dos ativos em memória: os locais que só
+    // existem no índice da filial e os ativos sem endereço ficavam de fora.
+    const daBase = [
+      { displayName: 'ARQUIVO', total: 2, checked: 0, locKey: 'ARQUIVO' },
+      { displayName: 'SEM LOCAL', total: 1, checked: 0, locKey: 'SEMLOCAL' }
+    ];
+    const espia = vi.spyOn(localDb.assets, 'getLocationsWithStats').mockResolvedValue(daBase);
+
+    renderInventory(undefined, { assets: [], allAssets: [], selectedLocation: null });
+
+    const seletor = await screen.findByRole('combobox', { name: 'Área do inventário' });
+    await waitFor(() => {
+      const opcoes = Array.from(seletor.querySelectorAll('option')).map((o) => o.textContent);
+      expect(opcoes).toEqual(expect.arrayContaining(['ARQUIVO', 'SEM LOCAL']));
+    });
+    expect(espia).toHaveBeenCalledWith('F1');
+
+    espia.mockRestore();
+  });
+
+  it('mesmo com a lista da base, «Outra área (digitar)» deixa digitar uma área nova', async () => {
+    const { onUpdateAsset } = renderInventory(undefined, { selectedLocation: null });
+
+    // A lista tem o endereço da base…
+    const seletor = screen.getByRole('combobox', { name: 'Área do inventário' });
+    // …e a opção de saída troca o seletor pelo campo digitado.
+    fireEvent.change(seletor, { target: { value: '__area_livre__' } });
+
+    const campo = screen.getByPlaceholderText('Digite a área (a base não tem endereço)');
+    fireEvent.change(campo, { target: { value: 'ARQUIVO' } });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!('ETQ-AREA-1');
+    });
+
+    // A área digitada é a que fica gravada no ativo.
+    expect(onUpdateAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'AT-AREA-1', areaId: 'ARQUIVO', areaName: 'ARQUIVO' })
+    );
   });
 
   it('o ativo salvo leva areaId e areaName da área escolhida', async () => {

@@ -17,7 +17,7 @@ import Scanner from './Scanner';
 import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
-import { effectiveAssetAddress, localDoLote } from '../utils/assetAddress';
+import { effectiveAssetAddress, localDoLote, pickAssetAddress } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
@@ -106,6 +106,13 @@ const normalizeKeyFast = (s: string | null | undefined) => {
  * auditado (`_localMaster`) vence o endereço da base.
  */
 const assetAddressKey = (a: Asset): string => normalizeKeyFast(effectiveAssetAddress(a));
+
+/**
+ * Sentinela do seletor de área: escolher esta opção troca a lista pelo campo
+ * digitado, para uma área NOVA entrar sem existir na base (o operador pode
+ * estar a abrir uma sala que só existe no papel).
+ */
+const VALOR_AREA_LIVRE = '__area_livre__';
 
 /**
  * Pertence à unidade em auditoria? Tolera divergência de grafia entre `filial`
@@ -218,6 +225,9 @@ const Inventory: React.FC<InventoryProps> = ({
   // endereço já aberto no inventário (`selectedLocation`). Unidade sem nenhum
   // `endereco` não fica trancada: a tela passa a pedir a área digitada.
   const [areaEscolhida, setAreaEscolhida] = useState('');
+  // Área digitada à mão: mantém a saída para uma área que ainda não existe na
+  // base, mesmo quando a lista do ENDEREÇO FÍSICO tem endereços.
+  const [areaLivre, setAreaLivre] = useState(false);
   const areaEfetiva = String(areaEscolhida || selectedLocation || '').trim();
   const areaEfetivaRef = useRef(areaEfetiva);
   useEffect(() => {
@@ -594,20 +604,57 @@ const Inventory: React.FC<InventoryProps> = ({
     }
   }, [inventorySearchValue, clearInventorySearchValue, onUpdateSearchMode]);
 
-  // ÁREAS DA BASE = endereços distintos dos ativos carregados, mais o endereço
-  // aberto no inventário. Lista vazia = unidade sem `endereco`: aí a área é
-  // digitada, para o leitor não ficar trancado sem saída.
+  // ÁREAS DA BASE = a MESMA lista do ecrã ENDEREÇO FÍSICO. O seletor parte dos
+  // ativos carregados (existe no primeiro render) e completa-se com
+  // `getLocationsWithStats` — o índice `addresses` da filial, mais «SEM LOCAL»
+  // para os ativos sem endereço. Ler só `ativo.endereco` deixava a lista sem os
+  // locais que só existem no índice e sem os ativos sem endereço, embora o
+  // `addressAssets` já os encontre pela chave partilhada.
+  // Lista vazia = filial sem endereço nem ativo: aí a área é digitada, para o
+  // leitor não ficar trancado sem saída.
+  const [areasDoEnderecoFisico, setAreasDoEnderecoFisico] = useState<string[]>([]);
+
+  useEffect(() => {
+    const unidade = String(selectedUnit ?? '').trim();
+    if (!unidade) {
+      setAreasDoEnderecoFisico([]);
+      return;
+    }
+    let activo = true;
+    localDb.assets
+      .getLocationsWithStats(unidade)
+      .then((locais) => {
+        if (!activo) return;
+        setAreasDoEnderecoFisico(
+          (locais || [])
+            .map((local) => String(local.displayName ?? '').trim())
+            .filter(Boolean)
+        );
+      })
+      .catch((erro) => {
+        logger.warn('>>> [INVENTARIO] Não foi possível ler as localidades da filial:', erro);
+        if (activo) setAreasDoEnderecoFisico([]);
+      });
+    return () => {
+      activo = false;
+    };
+  }, [selectedUnit]);
+
   const areasDaBase = useMemo(() => {
     const nomes = new Set<string>();
     for (const ativo of allAssets) {
       if (!ativo || ativo._is_deleted) continue;
-      const nome = String(ativo.endereco ?? '').trim();
+      // Endereço efetivo do ativo (o local auditado vence o da base). «SEM
+      // LOCAL» só entra vindo de `getLocationsWithStats`: é essa função que
+      // decide que os ativos sem endereço formam uma localidade.
+      const nome = pickAssetAddress(ativo);
       if (nome) nomes.add(nome);
     }
+    for (const nome of areasDoEnderecoFisico) nomes.add(nome);
     const aberto = String(selectedLocation ?? '').trim();
     if (aberto) nomes.add(aberto);
     return Array.from(nomes).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [allAssets, selectedLocation]);
+  }, [allAssets, selectedLocation, areasDoEnderecoFisico]);
 
   const areasDoInventario = useMemo(() => {
     const escolhida = String(areaEscolhida || '').trim();
@@ -2402,7 +2449,7 @@ const Inventory: React.FC<InventoryProps> = ({
             >
               <MapPin size={14} className={semAreaEscolhida(areaEfetiva) ? 'text-amber-500' : 'text-accent'} />
               <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted shrink-0">Área</span>
-              {areasDaBase.length === 0 ? (
+              {areasDaBase.length === 0 || areaLivre ? (
                 <input
                   value={areaEfetiva}
                   onChange={(e) => setAreaEscolhida(e.target.value)}
@@ -2413,7 +2460,14 @@ const Inventory: React.FC<InventoryProps> = ({
               ) : (
                 <select
                   value={areaNaLista}
-                  onChange={(e) => setAreaEscolhida(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === VALOR_AREA_LIVRE) {
+                      setAreaLivre(true);
+                      setAreaEscolhida('');
+                      return;
+                    }
+                    setAreaEscolhida(e.target.value);
+                  }}
                   aria-label="Área do inventário"
                   className="flex-1 min-w-0 bg-transparent text-[11px] font-bold uppercase tracking-wider text-ink outline-none"
                 >
@@ -2421,7 +2475,21 @@ const Inventory: React.FC<InventoryProps> = ({
                   {areasDoInventario.map((nome) => (
                     <option key={nome} value={nome}>{nome}</option>
                   ))}
+                  <option value={VALOR_AREA_LIVRE}>Outra área (digitar)…</option>
                 </select>
+              )}
+              {areaLivre && areasDaBase.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAreaLivre(false);
+                    setAreaEscolhida('');
+                  }}
+                  aria-label="Voltar à lista de áreas"
+                  className="shrink-0 rounded-lg border border-border px-2 py-1 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95 transition-all"
+                >
+                  Lista
+                </button>
               )}
             </label>
             {semAreaEscolhida(areaEfetiva) && (
