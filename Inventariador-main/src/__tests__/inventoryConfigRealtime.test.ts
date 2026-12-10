@@ -89,6 +89,28 @@ describe('realtime de inventory_config — contrato primeiro, global_config como
     expect('tenantid' in payload).toBe(false);
   });
 
+  it('config em tempo real nunca entrega `companies` indefinida', () => {
+    const onUpdate = vi.fn();
+    subscribeToInventoryChanges(onUpdate, 'CICOPAL');
+
+    // `companies: null` na linha: a lista não entra no payload (antes entrava
+    // como nula e o primeiro `.map` do estado rebentava).
+    channels[0].callback?.({
+      new: { id: 'config_CICOPAL', last_updated: '2026-11-12T03:10:00.000Z', companies: null },
+      old: {},
+      eventType: 'UPDATE'
+    });
+    expect('companies' in onUpdate.mock.calls[0][0]).toBe(false);
+
+    // Um array real de filiais continua a descer.
+    channels[0].callback?.({
+      new: { id: 'config_CICOPAL', last_updated: '2026-11-12T03:11:00.000Z', companies: ['010101 CICOPAL GO'] },
+      old: {},
+      eventType: 'UPDATE'
+    });
+    expect(onUpdate.mock.calls[1][0].companies).toEqual(['010101 CICOPAL GO']);
+  });
+
   it('sem contrato válido, subscreve só global_config', () => {
     const subscription = subscribeToInventoryChanges(vi.fn(), 'default');
 

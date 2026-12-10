@@ -83,4 +83,19 @@ describe('entradas do estado — cada uma passa pelas listas seguras', () => {
 
     expect(codigo).toContain('...listasDoEstado({ assets }),');
   });
+
+  it('`updateConfig` não deixa um `updates` parcial apagar as listas', () => {
+    const codigo = fonte('App.tsx');
+    const bloco = codigo.slice(codigo.indexOf('const updateConfig = useCallback'));
+
+    expect(bloco).toContain('...listasDoEstado(merged, prev)');
+    expect(bloco.indexOf('...listasDoEstado(merged, prev)'))
+      .toBeLessThan(bloco.indexOf('}, []);'));
+  });
+
+  it('a subscrição de configuração em tempo real normaliza as listas', () => {
+    const codigo = fonte('App.tsx');
+
+    expect(codigo).toContain('const newConfig = { ...payload, ...listasDoEstado(payload, inventoryRef.current) };');
+  });
 });

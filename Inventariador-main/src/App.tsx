@@ -3547,10 +3547,14 @@ useEffect(() => {
     const interval = setInterval(updatePendingCount, 10000);
 
     // A config do contrato vive em config_<TENANT>; global_config fica como reserva.
-    const subscription = subscribeToInventoryChanges((newConfig) => {
+    const subscription = subscribeToInventoryChanges((payload) => {
       // BLINDAGEM: com o «Pronto para Campo» ligado (mesmo depois de o app já
       // estar aberto), nenhum aviso de carga alheia entra na base de campo.
       if (isSystemLocked()) return;
+      // O evento traz só a política do contrato; as listas de dados nunca vêm
+      // por aqui. Passa na mesma pela regra única: quem receber este objeto não
+      // pode ficar com `companies`/`assets` indefinidos — o que falta cai na base.
+      const newConfig = { ...payload, ...listasDoEstado(payload, inventoryRef.current) };
       if (newConfig && newConfig.lastUpdated) {
         const cloudTime = new Date(newConfig.lastUpdated).getTime();
         // Referência sempre atual (o efeito já não depende de inventory.lastUpdated,
@@ -4738,11 +4742,13 @@ useEffect(() => {
   }, [inventory, history, user, users, selectedUnit, inventoryLocation, isDataLoaded, consultationFilters, committedConsultationFilters, databaseMode, isSyncing, lastSyncTime]);
 
   const updateConfig = useCallback((updates: Partial<InventoryState>) => {
-    setInventory(prev => ({
-      ...prev,
-      ...updates,
-      lastUpdated: new Date().toISOString()
-    }));
+    setInventory(prev => {
+      // A regra única das listas vale também aqui: um `updates` parcial vindo da
+      // configuração (ou um `assets: undefined` explícito) não pode apagar
+      // `assets`/`companies` — o painel e a auditoria percorrem-nas com `.map`.
+      const merged = { ...prev, ...updates, lastUpdated: new Date().toISOString() };
+      return { ...merged, ...listasDoEstado(merged, prev) };
+    });
   }, []);
 
 
