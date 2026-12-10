@@ -11,6 +11,10 @@ import AppRouter from './router/AppRouter';
 import ErrorBoundary from './components/ErrorBoundary';
 import { registerSW } from 'virtual:pwa-register';
 import { logger } from './utils/logger';
+import { APP_VERSION_LABEL } from './utils/appVersion';
+
+// O título do separador segue a mesma rotina: sai do `package.json`.
+document.title = `Inventariador GBR ${APP_VERSION_LABEL}`;
 
 // Register PWA Service Worker
 const updateSW = registerSW({

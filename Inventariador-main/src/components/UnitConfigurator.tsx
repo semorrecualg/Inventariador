@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { APP_VERSION_LABEL } from '../utils/appVersion';
 import {
   Save,
   AlertCircle,
@@ -1129,9 +1130,9 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
             )}
           </div>
 
-          {/* Direita: Selo discreto GBR v2.6 */}
+          {/* Direita: selo discreto com a versão lida de `package.json`. */}
           <div className="px-2.5 py-1 bg-blue-500/10 border border-blue-500/20 rounded-lg text-blue-400 shrink-0">
-            <span className="text-[8px] font-black uppercase tracking-widest">GBR v2.6</span>
+            <span className="text-[8px] font-black uppercase tracking-widest">GBR {APP_VERSION_LABEL}</span>
           </div>
         </div>
       </div>

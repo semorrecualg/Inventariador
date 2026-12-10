@@ -2,6 +2,7 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Asset, TagInventario, ScannerMode, ScanFeedbackMode } from '../types';
 import Scanner from './Scanner';
+import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { extractEtiquetaFromQrData } from '../utils/qrUtils';
 import { formatEtiqueta, formatMonthYearBR } from '../utils/formatUtils';
 import { Virtuoso } from 'react-virtuoso';
@@ -282,7 +283,7 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
       </div>
 
       <footer className="bg-slate-900 px-6 py-4 text-center border-t border-white/5 shrink-0">
-        <p className="text-[10px] font-black text-white/40 uppercase tracking-[0.3em]">Inventariador GBR v2.6 • MOBILE SOBERANO</p>
+        <p className="text-[10px] font-black text-white/40 uppercase tracking-[0.3em]">{`Inventariador GBR ${APP_VERSION_LABEL} • MOBILE SOBERANO`}</p>
       </footer>
 
       {/* REMOVIDO BARRA INFERIOR PARA EVITAR SCROLL */}

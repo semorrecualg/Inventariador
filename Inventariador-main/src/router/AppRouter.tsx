@@ -4,7 +4,6 @@ import { screenToPath } from './routes';
 import { useUiStore } from '../stores/uiStore';
 import { AppScreen, NavigationParams } from '../types';
 import { Loader2 } from 'lucide-react';
-import AppVersionStamp from '../components/AppVersionStamp';
 import { logger } from '../utils/logger';
 import { carregarComRetry, recarregarBootstrapUmaVez } from '../utils/bootArranque';
 
@@ -114,8 +113,8 @@ const AppRouter: React.FC = () => {
       <Suspense fallback={<RouteLoadingFallback />}>
         <AppLazy />
       </Suspense>
-      {/* Versionador: um selo só, igual em todas as telas, lido do package.json. */}
-      <AppVersionStamp />
+      {/* Sem selo de versão flutuante: cada cabeçalho mostra a versão lida de
+          `package.json` (`APP_VERSION_LABEL`), sem uma segunda cópia no canto. */}
     </>
   );
 };
