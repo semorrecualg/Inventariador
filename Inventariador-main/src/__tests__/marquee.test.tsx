@@ -19,11 +19,41 @@ afterEach(() => {
 });
 
 describe('Marquee', () => {
-  it('duplica o conteúdo e esconde a cópia extra dos leitores de ecrã', () => {
+  // jsdom não mede layout: as larguras entram por aqui para exercitar as duas
+  // decisões do componente (texto que cabe × texto que não cabe).
+  const larguras = (texto: number, contentor: number) => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get: () => texto,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => contentor,
+    });
+  };
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+  });
+
+  it('texto que cabe na linha aparece UMA vez e não rola', () => {
+    // «TODAS AS LOCALIDADES» repetia-se três vezes no cabeçalho do inventário.
+    larguras(120, 480);
+    const { container } = render(<Marquee>TODAS AS LOCALIDADES</Marquee>);
+
+    const copies = container.querySelectorAll('span');
+    expect(copies).toHaveLength(1);
+    expect(screen.getAllByText('TODAS AS LOCALIDADES')).toHaveLength(1);
+    expect(container.querySelector('.marquee-track')).toBeNull();
+  });
+
+  it('texto maior que a linha rola e esconde as cópias extra dos leitores de ecrã', () => {
+    larguras(300, 120);
     const { container } = render(<Marquee>TELEMETRIA 38°C</Marquee>);
 
     const copies = container.querySelectorAll('.marquee-track > span');
-    expect(copies).toHaveLength(2);
+    expect(copies.length).toBeGreaterThan(1);
     expect(copies[0].getAttribute('aria-hidden')).toBeNull();
     expect(copies[1].getAttribute('aria-hidden')).toBe('true');
   });

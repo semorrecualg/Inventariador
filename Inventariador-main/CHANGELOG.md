@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — cabeçalho do inventário sem texto repetido nem sobreposto
+
+- **«TODAS AS LOCALIDADES» aparecia três vezes na barra de endereço.** O
+  `Marquee` repetia sempre o conteúdo para encher a linha, mesmo quando o texto
+  cabia. Agora mede primeiro: texto que cabe fica parado numa única cópia;
+  só o texto maior que a linha rola, com as cópias extra escondidas dos
+  leitores de ecrã.
+- **O texto da barra caía por cima da linha seguinte.** As cópias animadas
+  (`will-change: transform`) desenhavam fora da barra em ecrãs estreitos. Sem
+  cópias nem camada animada quando o texto cabe, a barra mostra o endereço uma
+  vez, dentro do próprio retângulo.
+- Provas: `marquee` 4/4 (texto que cabe = uma cópia e sem `marquee-track`;
+  texto maior = várias cópias com `aria-hidden`).
+
 ### Corrigido — a legenda ADOTADO EXTERNO voltou aos registos certos
 
 - **O cartão marcava dezenas de ativos com «ADOTADO EXTERNO — registro de outra
