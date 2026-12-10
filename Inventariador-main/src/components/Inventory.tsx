@@ -152,7 +152,6 @@ import { logger } from '../utils/logger';
 interface InventoryProps {
   assets: Asset[];
   allAssets: Asset[];
-  onBack: () => void;
   onUpdateAsset: (asset: Asset) => void | Promise<void>;
   onBulkUpdateAssets: (ids: string[], updates?: Partial<Asset>) => void | Promise<void>;
   onSelectAsset: (asset: Asset) => void;
@@ -184,7 +183,6 @@ interface InventoryProps {
 const Inventory: React.FC<InventoryProps> = ({ 
   assets, 
   allAssets, 
-  onBack, 
   onUpdateAsset, 
   onBulkUpdateAssets, 
   onSelectAsset, 
@@ -2424,16 +2422,9 @@ const Inventory: React.FC<InventoryProps> = ({
       {/* Header Fixo Blindado */}
       <div className="bg-surface border-b border-border px-3 py-3 sticky top-0 z-50 shrink-0">
         <div className="flex items-center gap-2">
-          {/* Só a seta: o padrão (Apple HIG e Material 3) é o ícone no sentido
-              da navegação, sem texto a explicar a função do botão. */}
-          <button
-            onClick={onBack}
-            className="p-2.5 shrink-0 bg-bg-main text-ink rounded-xl active:scale-90 transition-all border border-border shadow-sm"
-            title="Voltar"
-            aria-label="Voltar"
-          >
-            <ArrowLeft size={18} strokeWidth={3} />
-          </button>
+          {/* Sem seta «Voltar» própria: a barra do topo já tem «VOLTAR» e faz
+              a mesma ação (`popScreen`). Dois botões iguais no mesmo ecrã
+              confundiam e o primeiro Tab parava num deles ao acaso. */}
 
           {/* CONSULTA POR ETIQUETA — na mesma linha dos ícones */}
           <div className="relative flex-1 min-w-0">

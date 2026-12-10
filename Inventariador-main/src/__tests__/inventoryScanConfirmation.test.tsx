@@ -125,7 +125,6 @@ const renderInventory = (
   const props: React.ComponentProps<typeof Inventory> = {
     assets: [baseAsset],
     allAssets: [baseAsset],
-    onBack: vi.fn(),
     onUpdateAsset,
     onBulkUpdateAssets: vi.fn(async () => {}),
     onSelectAsset: vi.fn(),
