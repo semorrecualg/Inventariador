@@ -1996,20 +1996,20 @@ useEffect(() => {
   // REENTRADA NA NUVEM a partir do aviso da barra de sincronização: fecha a
   // sessão (se existir), limpa o contexto local e devolve o operador ao
   // formulário de entrada — o login volta a abrir a sessão do Supabase.
+  /**
+   * «ENTRAR» DO AVISO DA NUVEM — sessão em falta resolvida no próprio ecrã.
+   *
+   * Antes este botão saía da conta da nuvem e mandava o operador ao LOGIN. O
+   * login seguinte valida a credencial LOCAL e tenta abrir a sessão do Supabase
+   * com a mesma senha; quando a senha local não é a da nuvem, o ciclo repetia
+   * sem fim (Entrar → LOGIN → contrato → «sem sessão» → Entrar) e nada subia.
+   *
+   * Agora abre o formulário da nuvem no sítio (`EntrarNaNuvemModal`), com
+   * e-mail e senha do Supabase: é a única credencial que abre o token de envio.
+   */
   const reautenticarNaNuvem = useCallback(async () => {
-    try {
-      if (supabase) await supabase.auth.signOut();
-    } catch (err) {
-      logger.warn('[App] Reautenticação: falha ao fechar a sessão da nuvem:', err);
-    }
-    sessionStorage.removeItem('app_current_user');
-    clearPersistedSession();
-    clearTenantContext();
-    setSyncError(null);
-    setSessaoNuvemAusente(false);
-    setUser(null);
-    setHistory([AppScreen.LOGIN]);
-  }, [setHistory, setSessaoNuvemAusente]);
+    setEntradaNaNuvemAberta(true);
+  }, []);
 
   useEffect(() => {
     // Check inicial
@@ -3379,35 +3379,26 @@ useEffect(() => {
       logger.error(`>>> [Sync] Erro ao sincronizar da nuvem: ${motivo}`, error);
       const isSuspendedNetwork = pareceFalhaDeCanal(error);
 
-      if (isSuspendedNetwork && databaseMode !== DatabaseMode.INTERNAL) {
-        logger.warn('>>> [Sync - Contingência] Conexão com Supabase restrita ou suspensa (ERR_NETWORK_IO_SUSPENDED). Ativando SOBERANIA NATIVA (SQLite) offline de forma automática e segura.');
-        
-        // Chaveia estados para operação offline integrada
-        setDatabaseMode(DatabaseMode.INTERNAL);
-        localStorage.setItem('app_database_mode', DatabaseMode.INTERNAL);
-        setIsFieldMode(true);
-        localStorage.setItem('kardek_field_mode', 'true');
-
-        try {
-          await sqliteService.forceSync();
-          const loaded = (await sqliteService.loadStateCompleto()) as unknown as InventoryState;
-          if (loaded && loaded.assets && loaded.assets.length > 0) {
-            setInventory(loaded);
-            setRecoverySource('PHYSICAL');
-            setShowRecoveryToast(true);
-            setTimeout(() => setShowRecoveryToast(false), 5000);
-          }
-        } catch (sqliteLoadErr) {
-          logger.error(">>> [Sync - Contingência] Não foi possível carregar dados estruturados via SQLite local pós-falha:", sqliteLoadErr);
-        }
-
+      // FALHA DE CANAL NÃO TROCA DE MODO.
+      //
+      // Antes, qualquer falha de rede com o modo na Base Oficial gravava
+      // `INTERNAL` e mudava a app para Base Local. O operador via «MODO NUVEM
+      // SUPABASE», o ecrã «SINCRONIZANDO BASE» e, no arranque seguinte, o cartão
+      // outra vez em «N ativos guardados aqui» — a app saía sozinha da Base
+      // Oficial e, em Base Local, o «Sincronizar agora» recusa sempre: nada era
+      // enviado. A base do aparelho não perde nada por continuar na Base
+      // Oficial, por isso o modo fica e o envio diz o que aconteceu.
+      if (isSuspendedNetwork) {
+        logger.warn('>>> [Sync] Falha de canal: o modo de base mantém-se e a base do aparelho fica intacta.');
+        setSyncError(
+          `A nuvem não respondeu (${motivo}). O modo atual mantém-se — toque em Enviar para repetir.`
+        );
         setModalConfig({
           isOpen: true,
-          title: 'Conexão Suspensa - Modo Local Ativo',
-          message: 'Foi identificada uma suspensão no canal de tráfego de rede da WebView. O aplicativo fez a transição dinâmica para o modo de Soberania Nativa (offline com base física SQLite) para proteger todas as suas operações locais.',
+          title: 'Nuvem sem resposta',
+          message: `A ligação à Base Oficial falhou. Nada foi apagado e o modo de base NÃO mudou: o aparelho continua na Base Oficial e pode repetir o envio quando o sinal voltar.\n\nMotivo: ${motivo}`,
           type: 'warning'
         });
-        setSyncError(`Erro de tráfego em rede WebView. Chaveado para contingência local. ${motivo}`);
       } else {
         // A recusa da nuvem (42501, tabela ausente, política de RLS) não é
         // falha de rede: mostrar o código e o motivo reais.
