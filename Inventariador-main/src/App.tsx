@@ -8960,14 +8960,19 @@ useEffect(() => {
               availableUnits={fullCompaniesWithStatus.map(c => c.name)}
               campaigns={campaigns}
               onRefresh={refreshCampaigns}
-              initialUnit={screenParams?.unitName || selectedUnit}
+              // Manutenção do contrato: o dono vê as campanhas de TODAS as
+              // filiais (a tela agrupa por filial). Sem a sentinela `TODAS` na
+              // sessão, a unidade ativa não pode limitar esta tela.
+              initialUnit={screenParams?.unitName || (isAdminUser(user) ? null : selectedUnit)}
               initialAction={screenParams?.campaignAction}
               tenantid={currentTenantid}
               unitId={currentUnitId}
               databaseMode={databaseMode}
             />
           ) : <div className="flex items-center justify-center h-full"><p className="text-ink-muted uppercase font-bold tracking-widest">Acesso Restrito</p></div>)}
-          {screen === AppScreen.GLOBAL_PERFORMANCE && (userHasPermission(user, 'view_global_performance') ? <GlobalPerformance assets={filteredAssetsByUnit} onBack={() => setHistory([AppScreen.MAIN_MENU])} /> : <div className="flex items-center justify-center h-full"><p className="text-ink-muted uppercase font-bold tracking-widest">Acesso Restrito</p></div>)}
+          {/* Relatório do contrato inteiro: o dono lê todas as filiais carregadas;
+              os outros perfis continuam limitados à sua unidade. */}
+          {screen === AppScreen.GLOBAL_PERFORMANCE && (userHasPermission(user, 'view_global_performance') ? <GlobalPerformance assets={isAdminUser(user) ? inventory.assets : filteredAssetsByUnit} onBack={() => setHistory([AppScreen.MAIN_MENU])} /> : <div className="flex items-center justify-center h-full"><p className="text-ink-muted uppercase font-bold tracking-widest">Acesso Restrito</p></div>)}
           {screen === AppScreen.ACCOUNT_RECONCILIATION && (userHasPermission(user, 'view_reconciliation') ? <AccountReconciliation assets={filteredAssetsByUnit} onBack={popScreen} onUpdateAsset={updateAsset} onBulkUpdateAssets={bulkUpdateAssets} /> : <div className="flex items-center justify-center h-full"><p className="text-ink-muted uppercase font-bold tracking-widest">Acesso Restrito</p></div>)}
           {screen === AppScreen.SYNC_MANAGER && (
             <SyncManager 
