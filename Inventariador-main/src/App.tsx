@@ -1,6 +1,6 @@
 
-// Inventariador GBR v2.6 - Force Update to MPULMON Project
-logger.info(">>> [System] Iniciando Inventariador GBR v2.6 - Modo de Isolamento Ativo...");
+// Inventariador GBR — Force Update to MPULMON Project
+logger.info(">>> [System] Iniciando Inventariador GBR — Modo de Isolamento Ativo...");
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { Routes, Route } from 'react-router-dom';

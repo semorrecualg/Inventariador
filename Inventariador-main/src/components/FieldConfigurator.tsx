@@ -63,7 +63,7 @@ const FieldConfigurator: React.FC<FieldConfiguratorProps> = ({ assets, currentEd
         <div className="flex items-center justify-between mb-6">
           <BackButton onClick={onBack} />
           <div className="bg-accent-soft px-4 py-2 rounded-full border border-accent/10 text-accent shadow-sm">
-            <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Protocolo {APP_VERSION_LABEL}</span>
+            <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Protocolo GBR</span>
           </div>
         </div>
         <div className="flex items-center space-x-5">
@@ -101,7 +101,7 @@ const FieldConfigurator: React.FC<FieldConfiguratorProps> = ({ assets, currentEd
          <div className="text-[9px] font-bold text-ink-muted uppercase tracking-[0.5em]">Field Guard {APP_VERSION_LABEL}</div>
          <button onClick={() => { onSave(selectedFields); onBack(); }} className="bg-accent text-white px-10 py-5 rounded-2xl text-[11px] font-bold uppercase tracking-widest shadow-xl active:scale-95 transition-all flex items-center space-x-3 shadow-accent/20">
             <Save size={20} />
-            <span>Aplicar {APP_VERSION_LABEL}</span>
+            <span>Aplicar</span>
          </button>
       </div>
     </div>

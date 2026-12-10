@@ -14,11 +14,11 @@ export async function processarRoteamentoPosLoginSaas(
   user: SupabaseUserProfile, 
   navigate: (path: string) => void | Promise<void>
 ): Promise<void> {
-  logger.info(`[GBR v2.6] Analisando regras de acesso seguras para: ${user.email}`);
+  logger.info(`[GBR] Analisando regras de acesso seguras para: ${user.email}`);
 
   // 1. Sandbox de Demonstração (DEMO) com bypass antecipado
   if (user.role === 'DEMO' || String(user.role).toUpperCase() === 'DEMO') {
-    logger.info("[GBR v2.6] Inicializando Sandbox de Demonstração Livre.");
+    logger.info("[GBR] Inicializando Sandbox de Demonstração Livre.");
     sessionStorage.setItem('gbr_session_mode', 'DEMO');
     navigate('/dashboard-demo');
     return;
@@ -26,7 +26,7 @@ export async function processarRoteamentoPosLoginSaas(
 
   // 2. Validação de Segurança de Perfil Corporativo
   if (String(user.role).toUpperCase() === 'MASTER' && !user.tenantid) {
-    logger.error("[GBR v2.6] Bloqueio de Segurança: MASTER sem tenantid.");
+    logger.error("[GBR] Bloqueio de Segurança: MASTER sem tenantid.");
     throw new Error("Erro de consistência: Perfil MASTER sem empresa vinculada.");
   }
 

@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O nome deixou de ser cortado: um `<select>` nativo corta o texto, por isso o
   nome é escrito num `span` que quebra linha dentro do cartão (`break-words`). O
   `<select>` fica invisível por cima, para o toque abrir a lista de áreas.
+- A versão aparece agora uma só vez por ecrã — na barra do topo. Saíram as
+  segundas cópias: rodapés «MOBILE SOBERANO» (inventário, etiquetas, consulta,
+  conciliação), `AssetDetail` (título e bloco AUDIT AUTHORITY), linha SRE do
+  GESTOR DE BASE, `FieldConfigurator` («Protocolo» e «Aplicar»), `AssetMap`,
+  `Signature` e os relatórios PDF passaram a usar a etiqueta do versionador.
+- Novo teste `versaoNuncaEscritaAMao.test.ts`: falha se algum ficheiro voltar a
+  escrever a marca com um número de versão, ou a copiar a versão atual do
+  `package.json` como texto.
 - O selo de versão flutuante (`AppVersionStamp`, canto inferior direito) saiu:
   cada cabeçalho mostra a versão e o selo era a segunda cópia no mesmo ecrã.
 - A versão passou a vir só de `src/utils/appVersion.ts` (lida do `package.json`)

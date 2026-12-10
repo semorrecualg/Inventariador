@@ -1654,7 +1654,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                     <span className="text-[8px] font-bold text-white/70 uppercase tracking-widest">Só leitura</span>
                   </div>
                 )}
-                <span className="text-[8px] font-medium text-white/40 uppercase tracking-widest">{APP_VERSION_LABEL}</span>
+                
                 {filial && (
                   <div className="flex items-center space-x-1 bg-cyan-500/20 px-2 py-0.5 rounded-full border border-cyan-400/30" title="Filial activa do contrato de trabalho">
                     <MapIcon size={10} className="text-cyan-300" />
