@@ -50,6 +50,11 @@ import { AssetListItem } from './AssetListItem';
 import PreferencesPanel from './PreferencesPanel';
 import { resolvePersistedTag } from '../services/tagService';
 import { assetRepository } from '../services/assetRepository';
+import {
+  INVENTARIO_AREAS_TRAVA,
+  semAreaEscolhida,
+  vincularAreaAoAtivo,
+} from './InventoryAreaGuard';
 
 import { reverseGeocode } from '../services/geocodingService';
 import { 
@@ -208,6 +213,26 @@ const Inventory: React.FC<InventoryProps> = ({
   const [sreNotification, setSreNotification] = useState<{ type: 'success' | 'warning' | 'error' | 'info'; message: string; subText?: string } | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  // INVENTÁRIO POR ÁREA — a área é o `endereco` do ativo (o mesmo nome que o
+  // cartão de áreas usa). O operador escolhe na lista; sem escolha vale o
+  // endereço já aberto no inventário (`selectedLocation`). Unidade sem nenhum
+  // `endereco` não fica trancada: a tela passa a pedir a área digitada.
+  const [areaEscolhida, setAreaEscolhida] = useState('');
+  const areaEfetiva = String(areaEscolhida || selectedLocation || '').trim();
+  const areaEfetivaRef = useRef(areaEfetiva);
+  useEffect(() => {
+    areaEfetivaRef.current = areaEfetiva;
+  }, [areaEfetiva]);
+
+  // PONTO ÚNICO DO CARIMBO DA ÁREA. Os três destinos de escrita desta tela
+  // (o ativo da conferência, a linha do Dexie logo na leitura e o lote) usam
+  // este objeto. Fora daqui ninguém carimba área: `cleanAndCapitalizeAsset` só
+  // limpa identidade e não inventa campo de gravação.
+  const carimboDaArea = useCallback(
+    (): { areaId?: string; areaName?: string } => vincularAreaAoAtivo(areaEfetivaRef.current),
+    []
+  );
+
   // Auto-dismiss SRE notification after 4 seconds
   useEffect(() => {
     if (sreNotification) {
@@ -266,6 +291,12 @@ const Inventory: React.FC<InventoryProps> = ({
 
   // MECANISMO DE PERSISTÊNCIA ESPELHADA (DUPLO GRAVADOR)
   const handleUpdateAssetWithBackup = useCallback(async (cleanAsset: Asset) => {
+    // INVENTÁRIO POR ÁREA: todo o ativo de UMA conferência é escrito por aqui,
+    // por isso a área entra neste ponto e em mais nenhum.
+    cleanAsset = {
+      ...cleanAsset,
+      ...carimboDaArea()
+    };
     // O resguardo em localStorage é coalescido (uma escrita por janela em vez de
     // um parse/stringify de todo o array a cada conferência). A gravação local
     // (Dexie) e o estado visual correm imediatamente, sem esperar a rede.
@@ -278,7 +309,7 @@ const Inventory: React.FC<InventoryProps> = ({
     }
     
     await onUpdateAsset(cleanAsset);
-  }, [onUpdateAsset, user, selectedUnit]);
+  }, [onUpdateAsset, user, selectedUnit, carimboDaArea]);
 
   const hasRecoveredRef = useRef(false);
 
@@ -563,7 +594,40 @@ const Inventory: React.FC<InventoryProps> = ({
     }
   }, [inventorySearchValue, clearInventorySearchValue, onUpdateSearchMode]);
 
+  // ÁREAS DA BASE = endereços distintos dos ativos carregados, mais o endereço
+  // aberto no inventário. Lista vazia = unidade sem `endereco`: aí a área é
+  // digitada, para o leitor não ficar trancado sem saída.
+  const areasDaBase = useMemo(() => {
+    const nomes = new Set<string>();
+    for (const ativo of allAssets) {
+      if (!ativo || ativo._is_deleted) continue;
+      const nome = String(ativo.endereco ?? '').trim();
+      if (nome) nomes.add(nome);
+    }
+    const aberto = String(selectedLocation ?? '').trim();
+    if (aberto) nomes.add(aberto);
+    return Array.from(nomes).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [allAssets, selectedLocation]);
+
+  const areasDoInventario = useMemo(() => {
+    const escolhida = String(areaEscolhida || '').trim();
+    if (!escolhida || areasDaBase.includes(escolhida)) return areasDaBase;
+    return [escolhida, ...areasDaBase].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [areasDaBase, areaEscolhida]);
+
+  // Valor mostrado no seletor: a área em vigor, quando ela está na lista.
+  const areaNaLista = areasDoInventario.includes(areaEfetiva) ? areaEfetiva : '';
+
   const handleScannerOpen = useCallback(() => {
+    // TRAVA DE ÁREA: sem área escolhida o leitor não abre nem lê.
+    if (semAreaEscolhida(areaEfetivaRef.current)) {
+      setSreNotification({
+        type: 'warning',
+        message: 'Área Obrigatória',
+        subText: INVENTARIO_AREAS_TRAVA
+      });
+      return;
+    }
     onUpdateSearchMode(InventorySearchMode.SCANNER);
     setIsScannerOpen(true);
   }, [onUpdateSearchMode]);
@@ -585,6 +649,17 @@ const Inventory: React.FC<InventoryProps> = ({
     // desligada, à espera do toque) e o ativo divergente (só o log é gravado).
     // Nessas duas, quem mostra ao operador o que falta é a superfície que abre
     // por cima do leitor — que fica pausado e não tem onde dizer nada.
+    // TRAVA DE ÁREA: uma leitura que chegue sem área escolhida não grava nada.
+    // O leitor trata `false` como «não houve gravação».
+    if (semAreaEscolhida(areaEfetivaRef.current)) {
+      setSreNotification({
+        type: 'warning',
+        message: 'Área Obrigatória',
+        subText: INVENTARIO_AREAS_TRAVA
+      });
+      return false;
+    }
+
     if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
@@ -758,6 +833,8 @@ const Inventory: React.FC<InventoryProps> = ({
           ...(isBaixado ? {} : { status: 'CONFERIDO' }),
           TAG_INVENTARIO: auditTag,
           _localMaster: auditLocation,
+          // INVENTÁRIO POR ÁREA: a linha local guarda a área logo na leitura.
+          ...carimboDaArea(),
           ...marcarAlteracaoLocal()
         }, user?.email || 'operador');
         recordConfirmationPhase('write', Date.now() - writeStartedAt);
@@ -866,7 +943,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, resetActivity]);
+  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea, resetActivity]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
@@ -1437,7 +1514,11 @@ const Inventory: React.FC<InventoryProps> = ({
 
       if (related.length > 1) {
         const ids = related.map(a => String(a.id));
-        await onBulkUpdateAssets(ids);
+        // INVENTÁRIO POR ÁREA: o lote pela plaqueta leva a área escolhida.
+        await onBulkUpdateAssets(
+          ids,
+          carimboDaArea()
+        );
         setDisplayValue('');
         return;
       }
@@ -1458,7 +1539,7 @@ const Inventory: React.FC<InventoryProps> = ({
       _localMaster: auditLocation
     });
     setDisplayValue('');
-  }, [allAssets, handleUpdateAssetWithBackup, onBulkUpdateAssets, selectedUnit, selectedLocation]);
+  }, [allAssets, handleUpdateAssetWithBackup, onBulkUpdateAssets, selectedUnit, selectedLocation, carimboDaArea]);
 
   const handleAssetClick = useCallback(async (asset: Asset) => {
     const currentCompKey = normalizeKey(selectedUnit || '');
@@ -1516,10 +1597,14 @@ const Inventory: React.FC<InventoryProps> = ({
     // (`_localMaster`) e resolve a TAG: mesmo endereço → CONFERIDO; endereço
     // diferente → ADOTADO; outra unidade → ADOTADO EXTERNO. Aqui só se envia a
     // lista — nada de mexer no endereço de origem (senão o ADOTADO se perde).
+    // A área escolhida vai como `manualUpdates`, que o App funde em cada ativo.
     const ids = selecionados.map(a => String(a.id)).filter(Boolean);
     setIsBatchGroupSaving(true);
     try {
-      await onBulkUpdateAssets(ids);
+      await onBulkUpdateAssets(
+        ids,
+        carimboDaArea()
+      );
       setDisplayValue('');
       setCommittedSearch('');
     } catch (err) {
@@ -2285,8 +2370,9 @@ const Inventory: React.FC<InventoryProps> = ({
 
             <button
               onClick={handleScannerOpen}
-              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all ${searchMode === InventorySearchMode.SCANNER ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-bg-main'}`}
-              title="Leitor de código de barras / QR"
+              disabled={semAreaEscolhida(areaEfetiva)}
+              className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed ${searchMode === InventorySearchMode.SCANNER ? 'bg-accent text-white shadow-lg' : 'text-slate-400 hover:bg-bg-main'}`}
+              title={semAreaEscolhida(areaEfetiva) ? INVENTARIO_AREAS_TRAVA : 'Leitor de código de barras / QR'}
             >
               <Camera size={18} />
             </button>
@@ -2310,6 +2396,40 @@ const Inventory: React.FC<InventoryProps> = ({
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
         <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">
           <div className="space-y-3">
+            {/* INVENTÁRIO POR ÁREA — a área escolhida é a trava da leitura. */}
+            <label
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 bg-surface ${semAreaEscolhida(areaEfetiva) ? 'border-amber-300' : 'border-border'}`}
+            >
+              <MapPin size={14} className={semAreaEscolhida(areaEfetiva) ? 'text-amber-500' : 'text-accent'} />
+              <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted shrink-0">Área</span>
+              {areasDaBase.length === 0 ? (
+                <input
+                  value={areaEfetiva}
+                  onChange={(e) => setAreaEscolhida(e.target.value)}
+                  aria-label="Área do inventário"
+                  placeholder="Digite a área (a base não tem endereço)"
+                  className="flex-1 min-w-0 bg-transparent text-[11px] font-bold uppercase tracking-wider text-ink outline-none"
+                />
+              ) : (
+                <select
+                  value={areaNaLista}
+                  onChange={(e) => setAreaEscolhida(e.target.value)}
+                  aria-label="Área do inventário"
+                  className="flex-1 min-w-0 bg-transparent text-[11px] font-bold uppercase tracking-wider text-ink outline-none"
+                >
+                  <option value="">Escolher área…</option>
+                  {areasDoInventario.map((nome) => (
+                    <option key={nome} value={nome}>{nome}</option>
+                  ))}
+                </select>
+              )}
+            </label>
+            {semAreaEscolhida(areaEfetiva) && (
+              <p className="text-[9px] font-bold uppercase tracking-wider text-amber-600">
+                {INVENTARIO_AREAS_TRAVA}
+              </p>
+            )}
+
             {/* Segmented Control */}
             <div className="flex bg-accent-soft/50 p-1 rounded-xl border border-border">
               <button 

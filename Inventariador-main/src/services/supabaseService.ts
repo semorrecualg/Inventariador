@@ -19,7 +19,8 @@ import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
-import { assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
+import { areaDaNuvem, assetAreaColumns, assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
+import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
 import { buildUnitConfigRowPayload } from '../utils/unitConfigPayload';
 import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
@@ -1797,6 +1798,10 @@ export const syncAssetsToCloud = async (
         // devolvia o ativo com o campo vazio, enquanto a ficha repetia o
         // endereço da base como «novo local».
         ...assetLocalColumns(cleanAsset),
+        // ÁREA DO INVENTÁRIO: sai como `area_id` (ponte em
+        // `utils/assetAddress`). Sem a coluna no schema, o laço de PGRST204
+        // tira-a do lote — o ativo sobe na mesma.
+        ...assetAreaColumns(cleanAsset),
         // CONFERÊNCIA (quem e quando): viaja no schema quando as colunas existem
         // (scripts/assets-conferencia.sql). Se ainda não existirem, o sendBatch
         // remove a coluna e reenvia o lote — nunca derruba a sincronização.
@@ -1882,6 +1887,8 @@ export const syncAssetsToCloud = async (
       if ((code === 'PGRST204' || /schema cache/i.test(message)) && missingColumn && !omittedColumns.has(missingColumn)) {
         omittedColumns.add(missingColumn);
         logger.warn(`>>> [Supabase] Coluna '${missingColumn}' não existe em assets: ignorada no payload do espelhamento.`);
+        // Mesmo aviso do envio da fila: o ativo sobe sem a coluna retirada.
+        avisarColunaEmFalta(missingColumn);
         continue;
       }
 
@@ -2137,7 +2144,7 @@ export const downloadBaseToLocal = async (
     'serial', 'dataaqusic', 'cnpj', 'nomefornecedor', 'notafiscal', 'endereco',
     'registro', 'subreg', 'databaixa', 'contacontabil', 'primarykey',
     'centrodecusto', 'vlraquisic', 'sn1_recno', 'sn3_recno', 'gps_lat', 'gps_lng',
-    'conferido', 'auditor', 'data_leitura', 'origem_conferencia'
+    'conferido', 'auditor', 'data_leitura', 'origem_conferencia', 'area_id'
   ];
 
   const dropMissingColumn = (message: string): boolean => {
@@ -3101,6 +3108,9 @@ export const mapCloudAssetRow = (row: Record<string, unknown>): Asset => {
     // LOCAL ONDE FOI ENCONTRADO: `local_master` da nuvem → `_localMaster`.
     // Sem esta ponte o pull/restauro descia o ativo sem o local auditado.
     ...localMasterDaNuvem(row),
+    // ÁREA DO INVENTÁRIO: `area_id` da nuvem → `areaId`/`areaName`. Sem esta
+    // ponte o pull/restauro devolvia o ativo conferido sem a área escolhida.
+    ...areaDaNuvem(row),
     // ORIGEM DO INVENTÁRIO: `origem_conferencia` → `_origemConferencia`. Sem
     // esta ponte o pull devolvia o ativo conferido sem a tela que o conferiu e
     // o filtro do mapa contava todos como inventário.

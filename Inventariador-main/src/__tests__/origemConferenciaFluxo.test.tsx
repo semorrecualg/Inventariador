@@ -224,6 +224,11 @@ describe('origem da conferência — fluxo real do App', () => {
     );
 
     await entrarNaTela(AppScreen.INVENTORY);
+    // INVENTÁRIO POR ÁREA: o leitor só abre com uma área escolhida. O operador
+    // escolhe-a no seletor da tela; aqui faz-se o mesmo antes de ler o código.
+    // Espera-se a opção existir: um `<select>` sem a opção recusa o valor.
+    await screen.findByRole('option', { name: 'SALA 1' }, { timeout: 20_000 });
+    fireEvent.change(screen.getByLabelText('Área do inventário'), { target: { value: 'SALA 1' } });
     fireEvent.click(await screen.findByTitle('Leitor de código de barras / QR', {}, { timeout: 20_000 }));
     await waitFor(() => expect(onScanCapturado).not.toBeNull(), { timeout: 20_000 });
 

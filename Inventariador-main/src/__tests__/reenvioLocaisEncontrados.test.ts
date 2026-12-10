@@ -337,18 +337,22 @@ describe('uma só passagem — ler, contar e marcar sem efeitos escondidos', () 
   });
 
   it('o reenvio escreve de forma explícita, sem contar dentro de um predicado', () => {
+    // O corpo acaba na contagem do reenvio da área, que vem logo a seguir: o
+    // mesmo padrão com o seu próprio `db.local_assets` não entra nesta contagem.
     const reenvio = corpoDe(
       'export const reenviarLocaisEncontrados',
-      'export const addToSyncQueue'
+      'export const contarAreasGravadasNoAparelho'
     );
     expect(reenvio).toContain('await prepararMarcacaoDoReenvio(sessao)');
-    expect(reenvio).toContain('bulkPut(paraMarcar');
+    // A escrita passa pelo mesmo lote pequeno da área: nada de um `bulkPut` único.
+    expect(reenvio).toContain('marcarPendentesEmLotes(paraMarcar, aoProgresso)');
+    expect(reenvio).not.toContain('bulkPut(');
     expect(reenvio).toContain('semGps: diagnostico.semGps');
     expect(reenvio).toContain('semStatus: diagnostico.semStatus');
     // A contagem saiu do `filter`: o reenvio já não classifica linha a linha.
     expect(reenvio).not.toContain('classificarReenvioLocal(');
     expect(reenvio).not.toContain('diagnostico[motivo]');
-    // Duas referências: a escrita explícita e o desfazer indexado por `_is_synced`.
-    expect((reenvio.match(/db\.local_assets/g) || []).length).toBe(2);
+    // Uma referência: o desfazer indexado por `_is_synced`.
+    expect((reenvio.match(/db\.local_assets/g) || []).length).toBe(1);
   });
 });

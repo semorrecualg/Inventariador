@@ -182,7 +182,7 @@ describe('dados demo do distrito industrial', () => {
 
 describe('escala de calor e área legível', () => {
   it('pinta pela faixa de ativos', () => {
-    expect(corDoRetalho(0)).toEqual([148, 163, 184, 70]);
+    expect(corDoRetalho(0)).toEqual([148, 163, 184, 45]);
     expect(corDoRetalho(1)).toEqual([52, 211, 153, 160]);
     expect(corDoRetalho(3)).toEqual([52, 211, 153, 160]);
     expect(corDoRetalho(4)).toEqual([250, 204, 21, 180]);

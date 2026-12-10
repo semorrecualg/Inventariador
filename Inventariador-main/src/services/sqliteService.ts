@@ -71,6 +71,14 @@ export interface DexieAsset {
   // qualquer carga (`bulkInsertAssets`/pull/restauro) apagava-a do aparelho:
   // 2.648 ativos conferidos e nenhum local encontrado.
   _localMaster?: string | null;
+  /**
+   * ÁREA DO INVENTÁRIO: o `endereco` escolhido antes da leitura. Viaja na nuvem
+   * como `area_id` (ponte em `utils/assetAddress`). Sem estes dois campos no
+   * mapeamento do lote, o `bulkPut` da carga/pull substituía o registo inteiro
+   * e a área desaparecia do aparelho no primeiro pull.
+   */
+  areaId?: string | null;
+  areaName?: string | null;
   /** Localização legada (coluna `LOCALIZACAO`): endereço alternativo. */
   LOCALIZACAO?: string | null;
   /** Centro de custo legado (coluna `CENTRO_CUSTO`): último fallback. */
@@ -958,6 +966,13 @@ export class SqliteService {
     // os omite (ver o bloco que os aplica mais abaixo).
     const CAMPOS_DO_APARELHO: Array<keyof DexieAsset> = [
       '_localMaster',
+      // A ÁREA DO INVENTÁRIO: a coluna `area_id` nasceu depois dos ativos já
+      // estarem na nuvem, e o primeiro pull devolve essas linhas sem área. Sem
+      // esta lista o `bulkPut` substituía o registo inteiro e apagava no
+      // aparelho a única cópia da área (a nuvem ainda não tem nenhuma). O
+      // valor da nuvem só ganha quando chega preenchido.
+      'areaId',
+      'areaName',
       // A ORIGEM DO INVENTÁRIO só existe no aparelho enquanto a coluna
       // `origem_conferencia` não estiver aplicada na nuvem. Sem esta lista, o
       // pull seguinte apagava-a (o `bulkPut` substitui o registo inteiro) e o
@@ -1069,6 +1084,14 @@ export class SqliteService {
       // linha SEM o campo — o pior apagamento era o da própria carga da base.
       _localMaster: asset._localMaster !== undefined && asset._localMaster !== null
         ? String(asset._localMaster).trim() || null
+        : null,
+      // ÁREA DO INVENTÁRIO: o pull já a traz em `areaId` (`areaDaNuvem`). Sem
+      // esta linha o `bulkPut` da carga gravava a linha SEM a área.
+      areaId: asset.areaId !== undefined && asset.areaId !== null
+        ? String(asset.areaId).trim() || null
+        : null,
+      areaName: asset.areaName !== undefined && asset.areaName !== null
+        ? String(asset.areaName).trim() || null
         : null,
       _auditor: asset._auditor !== undefined && asset._auditor !== null ? String(asset._auditor) : null,
       _dataLeitura: asset._dataLeitura !== undefined && asset._dataLeitura !== null ? String(asset._dataLeitura) : null,

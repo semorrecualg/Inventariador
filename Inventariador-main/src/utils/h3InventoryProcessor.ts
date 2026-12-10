@@ -37,6 +37,11 @@ export interface AssetScanPoint {
   lng: number;
   /** Precisão horizontal em metros. Ausente = não declarada. */
   accuracy?: number;
+  /**
+   * Instante da leitura (ms). Só o pipeline por área o usa, para recusar
+   * saltos cinemáticos entre leituras consecutivas; ausente = salto não medido.
+   */
+  timestamp?: number;
 }
 
 /** Resoluções oferecidas na UI (área média por hexágono). */
