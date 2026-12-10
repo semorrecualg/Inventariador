@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - O nome deixou de ser cortado: um `<select>` nativo corta o texto, por isso o
   nome é escrito num `span` que quebra linha dentro do cartão (`break-words`). O
   `<select>` fica invisível por cima, para o toque abrir a lista de áreas.
+- O selo de versão flutuante (`AppVersionStamp`, canto inferior direito) saiu:
+  cada cabeçalho mostra a versão e o selo era a segunda cópia no mesmo ecrã.
+- A versão passou a vir só de `src/utils/appVersion.ts` (lida do `package.json`)
+  nos textos que ainda escreviam `GBR v2.6` à mão (`Inventory`, `AssetDetail`,
+  `Labeling`, `AccountReconciliation`, `CampaignManager`, `UnitConfigurator`),
+  no título da aba (`src/index.tsx`) e em `index.html`.
 - O topo do inventário passou a ter os contadores numa linha baixa
   (`CONFERIDOS 8/45`, barra fina e `18%`), com a temperatura e a bateria do
   aparelho à direita. A barra verde em marquee (`GPSComplianceGuard`) saiu: ia

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Plus, 
@@ -516,7 +517,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[#0F172A] text-slate-200 font-sans overflow-hidden safe-area-p relative">
-      {/* Slim Header GBR v2.6 */}
+      {/* Slim header com a versão lida de `package.json`. */}
       <header className="px-4 py-3 flex items-center justify-between border-b border-slate-800/60 bg-[#0F172A]/90 backdrop-blur-md sticky top-0 z-20">
         <button 
           onClick={selectedCampaign ? () => setSelectedCampaign(null) : onBack}
@@ -546,7 +547,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
         </button>
 
         <div className="px-2.5 py-1 bg-blue-500/10 border border-blue-500/20 rounded-lg text-blue-400 shrink-0">
-          <span className="text-[8px] font-black uppercase tracking-widest">GBR v2.6</span>
+          <span className="text-[8px] font-black uppercase tracking-widest">GBR {APP_VERSION_LABEL}</span>
         </div>
       </header>
 
