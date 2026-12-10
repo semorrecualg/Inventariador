@@ -75,7 +75,9 @@ import {
   ShieldAlert,
   ArrowLeft,
   Settings2,
-  ChevronDown
+  ChevronDown,
+  Thermometer,
+  BatteryFull
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -2326,12 +2328,49 @@ const Inventory: React.FC<InventoryProps> = ({
       )}
 
       <div className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
-      {/* Progresso e busca sobem para cima da barra de comandos: bypass →
-          progresso → busca, que fecha a seção do topo. A área em uso já
-          aparece no seletor «ÁREA» logo abaixo — antes havia uma segunda
-          linha só para repetir o mesmo nome (e ficava parada quando a área
-          mudava). */}
+      {/* Topo: contadores + telemetria, depois o seletor «ENDEREÇO» e por fim a
+          busca. A telemetria e a bateria saíram da faixa verde em marquee, que
+          passava sem parar e gastava uma linha inteira. */}
       <div className="bg-surface px-6 pt-3 pb-2 shrink-0 space-y-2.5">
+        {/* CONFERIDOS + TELEMETRIA + BATERIA — uma linha só, baixa e parada.
+            O número e a percentagem repetem o valor que só a barra mostrava. */}
+        <div className="flex items-center gap-2">
+          <span className="text-[8px] font-black text-ink-muted uppercase tracking-widest shrink-0">Conferidos</span>
+          <span className="text-[10px] font-black text-ink leading-none tabular-nums shrink-0">
+            {locationStats.checked}/{locationStats.total}
+          </span>
+          <div
+            className="h-1 flex-1 min-w-6 bg-accent-soft rounded-full overflow-hidden"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={locationProgress}
+            aria-label="Progresso dos conferidos nesta área"
+          >
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${locationProgress === 100 ? 'bg-emerald-500' : 'bg-accent'}`}
+              style={{ width: `${locationProgress}%` }}
+            />
+          </div>
+          <span className={`text-[10px] font-black leading-none tabular-nums shrink-0 ${locationProgress === 100 ? 'text-emerald-600' : 'text-accent'}`}>
+            {locationProgress}%
+          </span>
+          <span className="w-px h-3.5 bg-border shrink-0" aria-hidden="true" />
+          <span
+            className="flex items-center gap-1 shrink-0"
+            aria-label={`Telemetria: ${Math.round(deviceMetrics.temp)} graus${deviceMetrics.source === 'device' ? '' : ' (simulada)'}. Bateria: ${deviceMetrics.battery} por cento.`}
+          >
+            <Thermometer size={11} className={deviceMetrics.temp >= 48 ? 'text-red-500' : 'text-ink-muted'} aria-hidden="true" />
+            <span className={`text-[9px] font-black leading-none tabular-nums ${deviceMetrics.temp >= 48 ? 'text-red-500' : 'text-ink'}`}>
+              {Math.round(deviceMetrics.temp)}°C
+            </span>
+            <BatteryFull size={12} className={deviceMetrics.battery <= 15 ? 'text-red-500' : 'text-ink-muted'} aria-hidden="true" />
+            <span className={`text-[9px] font-black leading-none tabular-nums ${deviceMetrics.battery <= 15 ? 'text-red-500' : 'text-ink'}`}>
+              {deviceMetrics.battery}%
+            </span>
+          </span>
+        </div>
+
         {/* ENDEREÇO — a área do inventário numa linha só: o nome completo
             quebra linha dentro do cartão (antes era um <select> que cortava o
             texto). O <select> nativo fica invisível por cima do nome, para o
@@ -2400,22 +2439,6 @@ const Inventory: React.FC<InventoryProps> = ({
               {INVENTARIO_AREAS_TRAVA}
             </p>
           )}
-        </div>
-
-        {/* Progresso da localidade */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted">Conferidos</span>
-            <span className="text-[9px] font-black uppercase tracking-widest text-ink">
-              {locationStats.checked} / {locationStats.total} · {locationProgress}%
-            </span>
-          </div>
-          <div className="h-1.5 w-full bg-accent-soft rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${locationProgress === 100 ? 'bg-emerald-500' : 'bg-accent'}`}
-              style={{ width: `${locationProgress}%` }}
-            />
-          </div>
         </div>
       </div>
 
