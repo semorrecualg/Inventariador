@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (medido a 360×640 e a 320×568, com o chip aberto).
 - Os testes `colchaDoAssetMap` e `colchaNoMapa` passaram a travar as três
   camadas novas (`area-colcha`, `area-perimetro`, `area-pontos`) e o cartão.
+- Área que ainda não fecha mostra «sem contorno» no cartão, em vez de «0 m²».
+- O laudo PNG passou a usar o mesmo contorno da tela: o polígono de
+  `processarArea` (côncavo com a aresta pedida, convexo de contingência, folga
+  de 1,5 m). Antes vinha de `perimetroDoEndereco` (convexo + 10 m), e a área em
+  m² do «ÁREA DA COLCHA» não batia com o cartão.
 
 ### Alterado — o ecrã de inventário mostra a área numa linha só
 

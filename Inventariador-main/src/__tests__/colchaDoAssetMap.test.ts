@@ -55,6 +55,13 @@ describe('colchaDoAssetMap', () => {
     expect(fonteAssetMap.match(/const pontosDosAtivos/g)).toHaveLength(1)
   })
 
+  it('o laudo usa o mesmo perímetro real da tela, não o convexo de 10 m', () => {
+    // O contorno fechado chega ao laudo pelo mapa `perimetroPorLocal`.
+    expect(fonteAssetMap).toContain('const perimetroPorLocal = useMemo')
+    expect(fonteAssetMap).toContain('const poligono = fechado?.poligono ?? perimetroDoEndereco(')
+    expect(fonteAssetMap).toContain('area: fechado?.areaM2 ?? areaDoPerimetroM2(poligono)')
+  })
+
   it('o painel mostra a qualidade do GPS que desenhou a colcha', () => {
     expect(fonteAssetMap).toContain('qualidadeDoGpsDaVista')
     expect(fonteAssetMap).toContain('precisaoMedianaM')

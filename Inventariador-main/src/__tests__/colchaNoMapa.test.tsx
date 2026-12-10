@@ -72,6 +72,12 @@ const ATIVOS = [
   ativo({ id: 'B3', _localMaster: 'OFICINA', latitude: -16.6824, longitude: -49.2518 })
 ];
 
+// Duas leituras na mesma localidade: sem a terceira não há contorno fechado.
+const DUAS_LEITURAS = [
+  ativo({ id: 'A1', _localMaster: 'CICOPAL GO', latitude: -16.68, longitude: -49.25 }),
+  ativo({ id: 'A2', _localMaster: 'CICOPAL GO', latitude: -16.6802, longitude: -49.2502 })
+];
+
 const renderMapa = () =>
   render(
     <AssetMap
@@ -101,6 +107,23 @@ describe('vista de Endereço — colcha de retalhos', () => {
     expect(cartao.textContent).toContain('ativos');
     expect(screen.getByLabelText('Diminuir aresta do contorno')).toBeTruthy();
     expect(screen.getByLabelText('Aumentar aresta do contorno')).toBeTruthy();
+  });
+
+  it('área ainda aberta diz «sem contorno» no cartão, não «0 m²»', () => {
+    render(
+      <AssetMap
+        assets={DUAS_LEITURAS}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        tenantid="TENANT1"
+        filial="010101 CICOPAL GO"
+      />
+    );
+
+    const cartao = screen.getByTestId('card-resumo-area');
+    expect(cartao.textContent).toContain('sem contorno');
+    expect(cartao.textContent).not.toContain('0 m²');
   });
 
   it('o «Laudo PNG» vive no painel de informações, ao lado dos retalhos', () => {
