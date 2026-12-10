@@ -1079,12 +1079,16 @@ useEffect(() => {
       }
 
       // Sanitização do dono (ADMIN_EMAIL): filiais obsoletas que sobraram no
-      // app_users local (ex.: 'MATRIZ' de sessão antiga/demo) são normalizadas
-      // para o padrão canônico do dono ('TODAS' + sem units). Sem isso, o
-      // registro sequestrava o seletor de filiais pós-login e o syncUsersToCloud
-      // (upsert por e-mail) re-enviava o valor obsoleto para a nuvem.
+      // app_users local (ex.: 'MATRIZ' de sessão antiga/demo) são apagadas —
+      // sem units e sem filial. Sem isso, o registro sequestrava o seletor de
+      // filiais pós-login e o syncUsersToCloud (upsert por e-mail) re-enviava o
+      // valor obsoleto para a nuvem.
+      //
+      // A filial fica VAZIA, nunca `TODAS`: a sentinela do dono é um marcador
+      // interno de «todas as filiais do contrato» e não pode viajar como filial
+      // (o login e a sessão usam a filial do CONTRATO DE TRABALHO).
       if (ADMIN_EMAIL && adminIndex !== -1) {
-        userList[adminIndex].filial = 'TODAS';
+        userList[adminIndex].filial = '';
         userList[adminIndex].units = [];
       }
       

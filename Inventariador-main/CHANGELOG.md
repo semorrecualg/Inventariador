@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o registo local do dono deixa de gravar a sentinela TODAS
+
+- A sanitização do dono em `app_users` gravava `filial = 'TODAS'` para apagar
+  filiais obsoletas (ex.: `MATRIZ` de sessão antiga). O valor seguia para o
+  `syncUsersToCloud` (upsert por e-mail) e voltava em qualquer leitura do
+  registo. Agora a filial fica vazia e `units` continua vazio.
+- O login do dono (`Login.tsx`) também gravava `unitId = 'TODAS'`; passa a
+  entrar sem filial. A filial vem do CONTRATO DE TRABALHO, como na sessão.
+- Quem dependia do valor: ninguém compara com a sentinela como filial.
+  `isInvalidFilial` / `resolveUnitFilter` já a tratam como ausente e
+  `buildWorkContexts` a descarta (os contextos vêm das filiais da base).
+  Nada mudou para auditor ou para a escolha de contrato.
+- Gate novo: `sentinelaTodasNuncaEscrita` (3 testes) lê as fontes e falha se
+  `filial`/`unitId` voltar a receber `'TODAS'`.
+
 ### Corrigido — telas do dono que precisam do contrato inteiro
 
 - Com a sessão do dono numa filial (sem `TODAS`), duas telas de governança
