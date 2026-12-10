@@ -108,6 +108,13 @@ const normalizeKeyFast = (s: string | null | undefined) => {
 const assetAddressKey = (a: Asset): string => normalizeKeyFast(effectiveAssetAddress(a));
 
 /**
+ * Sentinela do seletor de área: escolher esta opção troca a lista pelo campo
+ * digitado, para uma área NOVA entrar sem existir na base (o operador pode
+ * estar a abrir uma sala que só existe no papel).
+ */
+const VALOR_AREA_LIVRE = '__area_livre__';
+
+/**
  * Pertence à unidade em auditoria? Tolera divergência de grafia entre `filial`
  * (texto) e `_unitid`/código numérico — mesma tolerância da carga indexada de
  * `fetchUnitAssets` no App.tsx, para a lista não desaparecer por um detalhe de nome.
@@ -218,6 +225,9 @@ const Inventory: React.FC<InventoryProps> = ({
   // endereço já aberto no inventário (`selectedLocation`). Unidade sem nenhum
   // `endereco` não fica trancada: a tela passa a pedir a área digitada.
   const [areaEscolhida, setAreaEscolhida] = useState('');
+  // Área digitada à mão: mantém a saída para uma área que ainda não existe na
+  // base, mesmo quando a lista do ENDEREÇO FÍSICO tem endereços.
+  const [areaLivre, setAreaLivre] = useState(false);
   const areaEfetiva = String(areaEscolhida || selectedLocation || '').trim();
   const areaEfetivaRef = useRef(areaEfetiva);
   useEffect(() => {
@@ -2439,7 +2449,7 @@ const Inventory: React.FC<InventoryProps> = ({
             >
               <MapPin size={14} className={semAreaEscolhida(areaEfetiva) ? 'text-amber-500' : 'text-accent'} />
               <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted shrink-0">Área</span>
-              {areasDaBase.length === 0 ? (
+              {areasDaBase.length === 0 || areaLivre ? (
                 <input
                   value={areaEfetiva}
                   onChange={(e) => setAreaEscolhida(e.target.value)}
@@ -2450,7 +2460,14 @@ const Inventory: React.FC<InventoryProps> = ({
               ) : (
                 <select
                   value={areaNaLista}
-                  onChange={(e) => setAreaEscolhida(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === VALOR_AREA_LIVRE) {
+                      setAreaLivre(true);
+                      setAreaEscolhida('');
+                      return;
+                    }
+                    setAreaEscolhida(e.target.value);
+                  }}
                   aria-label="Área do inventário"
                   className="flex-1 min-w-0 bg-transparent text-[11px] font-bold uppercase tracking-wider text-ink outline-none"
                 >
@@ -2458,7 +2475,21 @@ const Inventory: React.FC<InventoryProps> = ({
                   {areasDoInventario.map((nome) => (
                     <option key={nome} value={nome}>{nome}</option>
                   ))}
+                  <option value={VALOR_AREA_LIVRE}>Outra área (digitar)…</option>
                 </select>
+              )}
+              {areaLivre && areasDaBase.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAreaLivre(false);
+                    setAreaEscolhida('');
+                  }}
+                  aria-label="Voltar à lista de áreas"
+                  className="shrink-0 rounded-lg border border-border px-2 py-1 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95 transition-all"
+                >
+                  Lista
+                </button>
               )}
             </label>
             {semAreaEscolhida(areaEfetiva) && (

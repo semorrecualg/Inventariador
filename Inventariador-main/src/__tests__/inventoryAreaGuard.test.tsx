@@ -188,6 +188,29 @@ describe('Inventory — trava de área do inventário', () => {
     espia.mockRestore();
   });
 
+  it('mesmo com a lista da base, «Outra área (digitar)» deixa digitar uma área nova', async () => {
+    const { onUpdateAsset } = renderInventory(undefined, { selectedLocation: null });
+
+    // A lista tem o endereço da base…
+    const seletor = screen.getByRole('combobox', { name: 'Área do inventário' });
+    // …e a opção de saída troca o seletor pelo campo digitado.
+    fireEvent.change(seletor, { target: { value: '__area_livre__' } });
+
+    const campo = screen.getByPlaceholderText('Digite a área (a base não tem endereço)');
+    fireEvent.change(campo, { target: { value: 'ARQUIVO' } });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!('ETQ-AREA-1');
+    });
+
+    // A área digitada é a que fica gravada no ativo.
+    expect(onUpdateAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'AT-AREA-1', areaId: 'ARQUIVO', areaName: 'ARQUIVO' })
+    );
+  });
+
   it('o ativo salvo leva areaId e areaName da área escolhida', async () => {
     const { onUpdateAsset } = renderInventory(undefined, { selectedLocation: null });
 
