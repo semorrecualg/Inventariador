@@ -1725,7 +1725,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       <div className="absolute top-32 left-6 z-[1001]">
         <button
           onClick={() => setIsFilterModalOpen(true)}
-          className="bg-surface/95 text-ink shadow-md border border-border px-4 py-2.5 rounded-2xl flex items-center space-x-3 active:scale-95 transition-all group"
+          className="bg-surface/95 text-ink shadow-md border border-ink-muted px-4 py-2.5 rounded-2xl flex items-center space-x-3 active:scale-95 transition-all group"
         >
           <div className="relative">
             <SlidersHorizontal size={16} className="text-[#3B82F6] group-hover:rotate-12 transition-transform" />
