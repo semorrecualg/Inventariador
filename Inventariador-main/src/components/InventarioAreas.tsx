@@ -283,7 +283,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
         )}
 
         {/* Cartão flutuante, acima dos badges de status. */}
-        <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-surface shadow-lg border border-border p-4">
+        <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-surface shadow-lg border border-ink-muted p-4">
           {!areaAtiva ? (
             <>
               <label
@@ -297,7 +297,7 @@ export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo
                   id="area-do-inventario"
                   value={areaEscolhida}
                   onChange={(evento) => setAreaEscolhida(evento.target.value)}
-                  className="flex-1 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink"
+                  className="flex-1 rounded-xl border border-ink-muted bg-surface px-3 py-2 text-sm font-semibold text-ink"
                 >
                   <option value="">— escolher área —</option>
                   {grupos.map((grupo) => (
