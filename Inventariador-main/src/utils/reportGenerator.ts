@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { Asset } from '../types';
+import { APP_VERSION_LABEL } from './appVersion';
 import { getLocalPhoto } from '../services/photoService';
 import { auditoriaDoAtivo, isConferido } from './conferencia';
 import { tagParaSaida } from '../services/tagService';
@@ -36,7 +37,7 @@ export const generateInventoryBook = async (assets: Asset[], unitName: string): 
   doc.text(`Total de Ativos: ${assets.length}`, 105, 100, { align: 'center' });
 
   doc.setFontSize(12);
-  doc.text('Relatório Gerado via GBR v25.00 Expert', 105, 280, { align: 'center' });
+  doc.text(`Relatório Gerado via GBR ${APP_VERSION_LABEL} Expert`, 105, 280, { align: 'center' });
 
   // Página de Tabela
   doc.addPage();
@@ -151,7 +152,7 @@ export const generateKardexFichas = async (assets: Asset[], unitName: string): P
     // Rodapé
     doc.setFontSize(8);
     doc.setTextColor(150, 150, 150);
-    doc.text(`Página ${i + 1} de ${assets.length} | Gerado por GBR v25.00 Expert`, 105, 285, { align: 'center' });
+    doc.text(`Página ${i + 1} de ${assets.length} | Gerado por GBR ${APP_VERSION_LABEL} Expert`, 105, 285, { align: 'center' });
   }
 
   doc.save(`FICHAS_KARDEX_${unitName.replace(/\s+/g, '_')}.pdf`);

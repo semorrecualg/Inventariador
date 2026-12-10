@@ -834,7 +834,7 @@ const CampaignManager: React.FC<CampaignManagerProps> = ({
         )}
       </div>
 
-      {/* Footer Action - Sticky absolute base GBR v2.6 */}
+      {/* Rodapé de ação fixo na base. */}
       {!selectedCampaign && !isCreating && (
         <div className="absolute bottom-4 left-4 right-4 z-10">
           <button 

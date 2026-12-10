@@ -193,7 +193,7 @@ const Signature: React.FC<SignatureProps> = ({ assets, onBack, onConfirm, unitNa
         <div className="bg-accent-soft border border-accent/10 rounded-2xl p-4">
           <div className="flex items-center space-x-2 mb-2">
             <ShieldCheck size={14} className="text-accent" />
-            <span className="text-[9px] font-black text-accent uppercase tracking-widest">Segurança GBR v24</span>
+            <span className="text-[9px] font-black text-accent uppercase tracking-widest">Segurança GBR</span>
           </div>
           <p className="text-[10px] text-accent/70 leading-tight">
             Esta assinatura será vinculada permanentemente aos registros deste inventário, incluindo timestamp e coordenadas GPS do auditor.

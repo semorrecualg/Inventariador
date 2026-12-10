@@ -9,7 +9,7 @@ import { APP_VERSION } from './appVersion';
 export { APP_VERSION };
 
 /** Primeira linha fixa do SRE. */
-export const SRE_PROTOCOL_LINE = `INVENTARIADOR v${APP_VERSION} · SRE · GESTOR DE BASE DE DADOS`;
+export const SRE_PROTOCOL_LINE = 'INVENTARIADOR · SRE · GESTOR DE BASE DE DADOS';
 
 export type CloudBaseState = 'loading' | 'online' | 'offline' | 'internal' | 'local' | 'sem-sessao' | 'error';
 

@@ -201,7 +201,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
         }
 
         if (geoResult.isBypassed || geoResult.source === 'admin_bypass') {
-          logger.warn("[GBR v2.6] Utilizando bypass administrativo em tela.");
+          logger.warn("[GBR] Utilizando bypass administrativo em tela.");
           setStatus('bypassed');
           setUserLocation({ lat: geoResult.latitude, lng: geoResult.longitude });
           setCurrentDistance(0);
@@ -294,12 +294,12 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
 
     const handleUseReferenceCoordinates = () => {
       if (!isAdminUser) {
-        logger.warn('[GBR v2.6] Tentativa não autorizada de bypass de coordenadas.');
+        logger.warn('[GBR] Tentativa não autorizada de bypass de coordenadas.');
         alert('Acesso negado: Essa funcionalidade de contingência é limitada a Administradores e Gestores.');
         return;
       }
       if (unitConfig && unitConfig.lat && unitConfig.lng) {
-        logger.info('[GBR v2.6] Ativando coordenadas estimadas/failsafe para fins de conformidade operacional.');
+        logger.info('[GBR] Ativando coordenadas estimadas/failsafe para fins de conformidade operacional.');
         setStatus('bypassed');
         setUserLocation({ lat: Number(unitConfig.lat), lng: Number(unitConfig.lng) });
         setCurrentDistance(0);

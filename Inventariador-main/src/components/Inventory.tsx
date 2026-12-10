@@ -81,7 +81,6 @@ import {
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
-import { APP_VERSION_LABEL } from '../utils/appVersion';
 
 
 interface AssetCardProps {
@@ -2636,7 +2635,7 @@ const Inventory: React.FC<InventoryProps> = ({
         </div>
 
       <footer className="bg-slate-900 px-6 py-2 text-center border-t border-white/5 shrink-0">
-        <p className="text-[9px] font-black text-white/40 uppercase tracking-[0.3em]">{`Inventariador GBR ${APP_VERSION_LABEL} • MOBILE SOBERANO`}</p>
+        <p className="text-[9px] font-black text-white/40 uppercase tracking-[0.3em]">GBR KARDEK • MOBILE SOBERANO</p>
       </footer>
 
       </div>
