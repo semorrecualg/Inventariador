@@ -2614,16 +2614,9 @@ const Inventory: React.FC<InventoryProps> = ({
         </div>
       </div>
 
-      {/* Barra de ação: progresso + encerramento */}
-      <div className="bg-surface border-t border-border px-4 py-3 flex items-center gap-3 shrink-0">
-          <div className="flex-1 min-w-0">
-            <p className="text-[8px] font-black uppercase tracking-widest text-ink-muted">Conferidos no local</p>
-            <p className="text-sm font-black text-ink leading-tight">
-              {locationStats.checked}
-              <span className="text-slate-400"> / {locationStats.total}</span>
-              <span className="ml-2 text-[10px] font-black text-accent">{locationProgress}%</span>
-            </p>
-          </div>
+      {/* Barra de ação: só o encerramento. O progresso já está na linha dos
+          contadores do topo; repeti-lo aqui era uma segunda cópia. */}
+      <div className="bg-surface border-t border-border px-4 py-3 flex items-center justify-end gap-3 shrink-0">
           <button
             type="button"
             onClick={onOpenSignature}
