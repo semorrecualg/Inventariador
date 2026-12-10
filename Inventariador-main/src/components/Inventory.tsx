@@ -17,7 +17,7 @@ import Scanner from './Scanner';
 import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
-import { effectiveAssetAddress, localDoLote } from '../utils/assetAddress';
+import { effectiveAssetAddress, localDoLote, pickAssetAddress } from '../utils/assetAddress';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
@@ -594,20 +594,57 @@ const Inventory: React.FC<InventoryProps> = ({
     }
   }, [inventorySearchValue, clearInventorySearchValue, onUpdateSearchMode]);
 
-  // ÁREAS DA BASE = endereços distintos dos ativos carregados, mais o endereço
-  // aberto no inventário. Lista vazia = unidade sem `endereco`: aí a área é
-  // digitada, para o leitor não ficar trancado sem saída.
+  // ÁREAS DA BASE = a MESMA lista do ecrã ENDEREÇO FÍSICO. O seletor parte dos
+  // ativos carregados (existe no primeiro render) e completa-se com
+  // `getLocationsWithStats` — o índice `addresses` da filial, mais «SEM LOCAL»
+  // para os ativos sem endereço. Ler só `ativo.endereco` deixava a lista sem os
+  // locais que só existem no índice e sem os ativos sem endereço, embora o
+  // `addressAssets` já os encontre pela chave partilhada.
+  // Lista vazia = filial sem endereço nem ativo: aí a área é digitada, para o
+  // leitor não ficar trancado sem saída.
+  const [areasDoEnderecoFisico, setAreasDoEnderecoFisico] = useState<string[]>([]);
+
+  useEffect(() => {
+    const unidade = String(selectedUnit ?? '').trim();
+    if (!unidade) {
+      setAreasDoEnderecoFisico([]);
+      return;
+    }
+    let activo = true;
+    localDb.assets
+      .getLocationsWithStats(unidade)
+      .then((locais) => {
+        if (!activo) return;
+        setAreasDoEnderecoFisico(
+          (locais || [])
+            .map((local) => String(local.displayName ?? '').trim())
+            .filter(Boolean)
+        );
+      })
+      .catch((erro) => {
+        logger.warn('>>> [INVENTARIO] Não foi possível ler as localidades da filial:', erro);
+        if (activo) setAreasDoEnderecoFisico([]);
+      });
+    return () => {
+      activo = false;
+    };
+  }, [selectedUnit]);
+
   const areasDaBase = useMemo(() => {
     const nomes = new Set<string>();
     for (const ativo of allAssets) {
       if (!ativo || ativo._is_deleted) continue;
-      const nome = String(ativo.endereco ?? '').trim();
+      // Endereço efetivo do ativo (o local auditado vence o da base). «SEM
+      // LOCAL» só entra vindo de `getLocationsWithStats`: é essa função que
+      // decide que os ativos sem endereço formam uma localidade.
+      const nome = pickAssetAddress(ativo);
       if (nome) nomes.add(nome);
     }
+    for (const nome of areasDoEnderecoFisico) nomes.add(nome);
     const aberto = String(selectedLocation ?? '').trim();
     if (aberto) nomes.add(aberto);
     return Array.from(nomes).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [allAssets, selectedLocation]);
+  }, [allAssets, selectedLocation, areasDoEnderecoFisico]);
 
   const areasDoInventario = useMemo(() => {
     const escolhida = String(areaEscolhida || '').trim();
