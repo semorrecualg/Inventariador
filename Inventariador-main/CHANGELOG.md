@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — telas do dono que precisam do contrato inteiro
+
+- Com a sessão do dono numa filial (sem `TODAS`), duas telas de governança
+  passaram a receber só a unidade ativa:
+  - **CAMPANHAS** filtrava por filial, apesar de ser a visão de manutenção
+    agrupada por filial. Para o dono/admin a tela volta a listar as campanhas de
+    todas as filiais do contrato; o atalho do chip CAMPANHA (`unitName`) mantém
+    a filial escolhida.
+  - **DESEMPENHO GLOBAL** (relatório do contrato inteiro) mostrava só a
+    unidade. Para o dono/admin lê todos os ativos carregados do contrato; os
+    outros perfis continuam limitados à sua unidade.
+- Sem mudança: PAINEL DE CONTROLE (utilizadores, liberações, cópia de
+  segurança) já lê o contrato inteiro; o livro/ficha do inventário continua por
+  unidade, como um termo de encerramento.
+- Provas: lint 0, tsc 0; no browser, CAMPANHAS e DESEMPENHO GLOBAL abertos com a
+  sessão do dono.
+
 ### Alterado — o login do dono abre na filial do CONTRATO DE TRABALHO
 
 - A conta de dono (perfil global) gravava `TODAS` como unidade da sessão no
