@@ -764,8 +764,10 @@ const Login: React.FC<LoginProps> = ({
             // DONO GLOBAL: tenant EXCLUSIVAMENTE do perfil (user_permissions).
             // Nunca de storage/cache de sessão anterior — o dono é GLOBAL e o
             // contrato é escolhido no seletor pós-login (multi-contrato).
+            // A filial fica vazia: `TODAS` é sentinela interna e não pode ser
+            // gravada como unidade do perfil nem da sessão.
             tenantid = normalizeValue(cloudUser.tenantid || '');
-            unitId = 'TODAS';
+            unitId = '';
           }
 
           // Filiais AUTORIZADAS do perfil: o administrador libera o auditor em
