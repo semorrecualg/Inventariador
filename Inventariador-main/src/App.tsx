@@ -108,7 +108,7 @@ import { resolveTenantId, firstTenantid, readSessionTenantId, readLocalTenantId,
 import { isSovereigntyLocked, sealSovereignty, unsealSovereignty, notifySovereigntyChanged } from './utils/sovereignty';
 import { planBaseModeSwitch } from './utils/baseModeTransition';
 import { fecharComAuditoriaGravada } from './utils/baseModeRestart';
-import { buildWorkContexts, persistWorkContext, normalizeWorkTenant, normalizeWorkFilial, persistLastWorkContext, readLastWorkContext, resolveWorkContextPreselection } from './utils/workContextUtils';
+import { buildWorkContexts, persistWorkContext, normalizeWorkTenant, normalizeWorkFilial, persistLastWorkContext, readLastWorkContext, resolveWorkContextPreselection, nomeDaFilialDaBarra } from './utils/workContextUtils';
 import type { WorkContext } from './utils/workContextUtils';
 import { buildUnitReleaseMap, campaignUnitKeys, collectConfiguredUnitNames, describeUnitReleaseMissing, isActiveCampaign, isUnitInReleaseSet, readActiveCampaignCache, readUnitRelease, type UnitReleaseMap } from './utils/unitRelease';
 import { loadCampaignUnitsForRelease } from './utils/campaignRelease';
@@ -2396,6 +2396,14 @@ useEffect(() => {
 
     return t || '';
   }, [user, inventory.assets]);
+
+  // TÍTULO DA BARRA = filial em uso. O perfil global (dono/admin) entra com a
+  // sentinela `TODAS`; mostrar isso na barra dizia ao auditor que ele trabalhava
+  // em «todas as filiais», quando a sessão usa a filial do CONTRATO DE TRABALHO.
+  const filialDaBarra = useMemo(
+    () => nomeDaFilialDaBarra(selectedUnit, readLastWorkContext(), user?.filial),
+    [selectedUnit, user]
+  );
 
   const currentUnitId = useMemo(() => {
     const val = (selectedUnit || user?._unitid || user?.unitid || '').trim();
@@ -8203,8 +8211,10 @@ useEffect(() => {
               </button>
               
               <div className="flex-1 text-center font-sans px-4">
+                {/* A filial em uso — nunca a sentinela `TODAS` do perfil
+                    global (ver `nomeDaFilialDaBarra`). */}
                 <span className="text-xs font-black text-ink uppercase tracking-tight">
-                  {selectedUnit}
+                  {filialDaBarra}
                 </span>
               </div>
               

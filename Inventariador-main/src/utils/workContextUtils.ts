@@ -60,6 +60,37 @@ function isInvalidFilial(f: string): boolean {
   return !v || v === 'NULL' || v === 'UNDEFINED' || v === 'TODAS' || v === 'DEFAULT' || v === '0';
 }
 
+/** `true` quando o valor é a sentinela do perfil global, nunca uma filial. */
+export function isFilialSentinela(valor: string | null | undefined): boolean {
+  return isInvalidFilial(String(valor || ''));
+}
+
+/**
+ * Nome da FILIAL que a barra do app mostra.
+ *
+ * O dono/admin entra com `selectedUnit` = `TODAS` — sentinela de «todas as
+ * filiais do contrato», que não é filial. A barra não pode mostrar essa
+ * sentinela como se fosse o local de trabalho: mostra a filial escolhida no
+ * CONTRATO DE TRABALHO (última escolha guardada) e, sem ela, a filial do
+ * próprio perfil. Só quando não existe nenhuma é que a barra diz «CONTRATO».
+ */
+export function nomeDaFilialDaBarra(
+  selectedUnit: string | null | undefined,
+  ultimaEscolha: LastWorkContext | null | undefined,
+  filialDoPerfil?: string | null
+): string {
+  const ativa = normalizeWorkFilial(String(selectedUnit || ''));
+  if (!isInvalidFilial(ativa)) return ativa;
+
+  const escolhida = normalizeWorkFilial(String(ultimaEscolha?.filial || ''));
+  if (!isInvalidFilial(escolhida)) return escolhida;
+
+  const perfil = normalizeWorkFilial(String(filialDoPerfil || ''));
+  if (!isInvalidFilial(perfil)) return perfil;
+
+  return 'CONTRATO';
+}
+
 /** Extrai a lista de tenants de um tenantid possivelmente multi-valor. */
 export function splitTenantList(tenantid: string): string[] {
   return String(tenantid || '')
