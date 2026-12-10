@@ -3173,6 +3173,13 @@ export const mapCloudConfigRow = (
   Object.keys(row).forEach(key => {
     if (CONFIG_IDENTITY_KEYS.has(key)) return;
     const camelKey = CONFIG_REVERSE_MAPPING[key] || key;
+    // LISTAS DO ESTADO: a coluna `companies` de `inventory_config` pode estar
+    // nula (nunca houve carga de filiais) e era copiada tal e qual para o
+    // estado — `companies: null` rebentava o `.map` do painel. Só entra quem é
+    // mesmo array; a regra única (`listasDoEstado`) reconstrói o resto.
+    if (camelKey === 'companies' || camelKey === 'assets') {
+      if (!Array.isArray(row[key])) return;
+    }
     mapped[camelKey] = row[key];
   });
 
