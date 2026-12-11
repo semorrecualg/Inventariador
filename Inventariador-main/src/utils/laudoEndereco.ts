@@ -25,6 +25,14 @@ export interface PontoDoMapa {
    * não ocupa.
    */
   accuracy?: number;
+  /**
+   * Instante REAL da leitura (ms), quando a base o guarda.
+   *
+   * A colcha por área mede o salto entre leituras consecutivas (m/s) para
+   * recusar picos de GPS. Sem este valor o pipeline supunha um segundo entre
+   * bipes e descartava leituras verdadeiras; ausente = salto não medido.
+   */
+  timestamp?: number;
 }
 
 export interface AreaDoLaudo {

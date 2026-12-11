@@ -57,7 +57,9 @@ const paraAtivo = (ponto: AssetScanPoint): InventoriedAsset => ({
   lat: Number(ponto.lat),
   lng: Number(ponto.lng),
   accuracy: Number(ponto.accuracy ?? NaN),
-  timestamp: Number(ponto.timestamp ?? 0)
+  // Sem carimbo legível o salto entre leituras não é medido (NaN), em vez de
+  // um «instante 0» que finge saber quando a leitura aconteceu.
+  timestamp: Number(ponto.timestamp ?? NaN)
 });
 
 export const InventarioAreas: React.FC<InventarioAreasProps> = ({ pontos, titulo }) => {
