@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — corrigir o contorno de um endereço já mapeado
+
+- O cartão de um endereço com contorno ganhou a ação «marcar cantos outra vez»
+  (`AddressSelector`). Abre o mesmo formulário com os cantos atuais no mapa,
+  para o operador desfazer, recomeçar ou ajustar o desenho.
+- O formulário em modo de correção diz «Corrigir contorno» e grava com o botão
+  «Gravar contorno corrigido». A gravação substitui o registo do mesmo endereço
+  (mesma chave unidade + endereço), com o mesmo contrato `local_id`/`nome`/
+  `mapeado`/`perimetro`. A correção não entra no inventário: fica na lista.
+- O cartão passou a `div` com dois botões (abrir o endereço e corrigir o
+  contorno), porque um botão dentro de outro não é válido. O nome acessível do
+  cartão continua a ser o endereço completo.
+- Testes: `addressSelectorCorrigirContorno.test.tsx` (3) e mais um caso em
+  `contornoDoEndereco.test.ts` (gravar de novo substitui, sem registo paralelo).
+
 ### Adicionado — contorno do endereço marcado à mão (cantos)
 
 - Ao escolher um endereço para inventariar, o `AddressSelector` verifica se ele

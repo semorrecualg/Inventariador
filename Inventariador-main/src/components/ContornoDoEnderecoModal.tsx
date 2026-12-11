@@ -20,6 +20,8 @@ interface ContornoDoEnderecoModalProps {
   endereco: string;
   /** Contorno já gravado, quando o operador volta a mapear. */
   contornoExistente?: ContornoDoEndereco | null;
+  /** Correção de um contorno existente: grava e fica na lista de endereços. */
+  corrigir?: boolean;
   onFechar: () => void;
   /** Recebe o contorno fechado para gravar e seguir para o inventário. */
   onGravar: (contorno: ContornoDoEndereco) => void | Promise<void>;
@@ -50,6 +52,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   unidade,
   endereco,
   contornoExistente = null,
+  corrigir = false,
   onFechar,
   onGravar
 }) => {
@@ -291,7 +294,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         <div className="shrink-0 bg-surface border-b border-border px-4 py-4 flex items-start gap-3">
           <div className="flex-1 min-w-0">
             <p className="text-[9px] font-black text-accent uppercase tracking-widest leading-none">
-              Mapear contorno
+              {corrigir ? 'Corrigir contorno' : 'Mapear contorno'}
             </p>
             <h2 className="text-[12px] font-black text-ink uppercase tracking-wide leading-snug break-words mt-1">
               {endereco}
@@ -308,7 +311,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 relative bg-slate-200">
-          <div ref={caixaDoMapa} className="absolute inset-0" />
+          {/* Posição e tamanho INLINE: o MapLibre põe `position: relative` no
+              próprio contentor (`.maplibregl-map`) e, com a classe sozinha, a
+              caixa ficava com 0 de altura — o mapa aparecia mas não recebia o
+              toque. Inline vence a folha de estilos do MapLibre. */}
+          <div
+            ref={caixaDoMapa}
+            className="absolute inset-0 h-full w-full"
+            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+          />
 
           <div className="pointer-events-none absolute top-3 left-3 right-3">
             <div className="bg-surface/95 border border-border rounded-2xl px-4 py-3 shadow-lg">
@@ -322,6 +333,12 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                 <MousePointerClick size={12} className="shrink-0" />
                 Toque no mapa em cima do canto. Siga os ponteiros do relógio.
               </p>
+              {corrigir && (
+                <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug mt-1">
+                  Contorno atual no mapa. Use «Recomeçar» para marcar tudo de novo;
+                  o desenho gravado substitui o antigo.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -375,7 +392,11 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             className="w-full py-4 rounded-xl bg-[#2563EB] disabled:bg-slate-300 text-white font-black uppercase text-[11px] tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-accent/20 active:scale-95 transition-all"
           >
             <Check size={16} />
-            {contorno ? 'Gravar contorno e abrir inventário' : 'Marque 3 cantos para gravar'}
+            {!contorno
+              ? 'Marque 3 cantos para gravar'
+              : corrigir
+                ? 'Gravar contorno corrigido'
+                : 'Gravar contorno e abrir inventário'}
           </button>
 
           <button
