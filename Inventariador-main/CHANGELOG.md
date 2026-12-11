@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — desenho do sincronismo automático sem senha
+
+- `docs/SINCRONISMO_AUTOMATICO.md` estuda as opções (sessão de utilizador,
+  `service_role` no APK, reabrir `anon`, chave fixa, Edge Function) e fixa a
+  decisão: **sessão anónima do Supabase + inscrição do aparelho por código de uso
+  único + RLS por aparelho**. Sem senha em campo, sem chave de base no app, com
+  revogação por aparelho.
+- `scripts/sync-aparelho-inscricao.sql` traz a Fase 1 pronta a correr: tabelas
+  `sync_enrollment_codes` e `sync_devices`, a função `claim_sync_device` e o
+  `get_tenantid()` com a inscrição como segunda fonte. Nada reabre tabela a
+  `anon`.
+- Fases seguintes (cliente, painel de códigos e revogação, multi-inventariador)
+  ficam descritas com critérios de aceitação. Ainda não implementadas.
+
 ### Corrigido — o login do app abre a sessão da nuvem em qualquer modo
 
 - O token do Supabase só era pedido quando o modo de base já era Base Oficial.
