@@ -15,7 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A causa separa o que falta no ficheiro (`FICHEIRO_SEM_VALOR`) do que a
   leitura perdeu (`LEITURA_PERDEU_O_VALOR`). O cartão mostra as duas contagens
   e o terminal regista as primeiras 20 chaves.
-- Teste: `valorAquisicaoZero.test.ts`.
+- O relatório lê a tabela `ativos` pelo cursor da Dexie (`each`), um registo
+  de cada vez, em vez de `toArray()` da tabela inteira: numa base de 12 mil
+  ativos deixa de carregar tudo para a memória do telemóvel. Cada registo é
+  reduzido logo às colunas do CSV e descartado.
+- Testes: `valorAquisicaoZero.test.ts` e `valorAquisicaoZeroRelatorio.test.ts`
+  (1200 ativos, base vazia e leitura sem `toArray()`).
 
 ### Corrigido — o valor de aquisição deixa de aparecer vazio (R$ 0,00)
 

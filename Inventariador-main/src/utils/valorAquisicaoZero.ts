@@ -70,12 +70,17 @@ export const linhaDeValorZero = (asset: unknown): LinhaValorZero | null => {
   };
 };
 
+/** Ordena as linhas por filial e chave (no lugar, devolve a mesma lista). */
+export const ordenarLinhasValorZero = (linhas: LinhaValorZero[]): LinhaValorZero[] =>
+  linhas.sort((a, b) => a.filial.localeCompare(b.filial) || a.primarykey.localeCompare(b.primarykey));
+
 /** Todas as linhas de valor zero, ordenadas por filial e chave. */
 export const linhasDeValorZero = (assets: readonly unknown[]): LinhaValorZero[] =>
-  assets
-    .map(linhaDeValorZero)
-    .filter((linha): linha is LinhaValorZero => linha !== null)
-    .sort((a, b) => a.filial.localeCompare(b.filial) || a.primarykey.localeCompare(b.primarykey));
+  ordenarLinhasValorZero(
+    assets
+      .map(linhaDeValorZero)
+      .filter((linha): linha is LinhaValorZero => linha !== null)
+  );
 
 export const VALOR_ZERO_CSV_COLUMNS = [
   'primarykey',
