@@ -6383,7 +6383,11 @@ useEffect(() => {
         // há razão para a cortar aos 3 s. `getCurrentLocation` já tem os seus
         // próprios limites (10 s nativo, 5 s web) e devolve `null` sem fix;
         // cortar aqui só perdia a leitura que estava prestes a chegar.
-        loc = await getCurrentLocation().catch(e => {
+        //
+        // `forceRefresh` = true: cada ativo conferido leva uma leitura nova do
+        // sensor. Sem isto valia a memória de 30 s e vários ativos seguidos
+        // ficavam com a coordenada do primeiro toque.
+        loc = await getCurrentLocation(true).catch(e => {
           logger.warn('>>> [GPS] Falha na captura; registro segue sem coordenada:', e);
           return null;
         });
