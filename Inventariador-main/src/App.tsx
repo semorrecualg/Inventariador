@@ -8873,7 +8873,10 @@ useEffect(() => {
               onBack={popScreen} 
               databaseMode={databaseMode} 
               initialMode={screenParams?.mapMode}
-              initialLocation={inventoryLocation ?? undefined}
+              // O endereço escolhido no inventário não recorta o mapa do hub:
+              // em modo só leitura a vista abre na unidade toda. Só a abertura
+              // depois de escolher o endereço leva o local para o enquadramento.
+              initialLocation={screenParams?.mapReadOnly ? undefined : inventoryLocation ?? undefined}
               readOnly={screenParams?.mapReadOnly === true}
               tenantid={currentTenantid || user?.tenantid}
               filial={selectedUnit || undefined}
