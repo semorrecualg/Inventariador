@@ -11,6 +11,7 @@ import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
+import { areaDoContornoM2, contornoParaFeature, procurarContorno } from '../utils/contornoDoEndereco';
 import { normalizeKey } from '../utils/schema';
 import {
   LAUDO,
@@ -667,8 +668,16 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     areasDaVista.forEach((area) => {
       if (area.poligono) mapa.set(area.area.id, { poligono: area.poligono, areaM2: area.areaM2 });
     });
+    // CONTORNO MARCADO À MÃO (AddressSelector) vence a nuvem de GPS: dentro da
+    // sala os pontos ficam juntos e não dão paredes. O desenho do operador dá.
+    resumoPorEndereco.forEach((_dados, local) => {
+      const contorno = procurarContorno(local);
+      const poligono = contornoParaFeature(contorno);
+      if (!poligono) return;
+      mapa.set(local, { poligono, areaM2: areaDoContornoM2(contorno) });
+    });
     return mapa;
-  }, [areasDaVista]);
+  }, [areasDaVista, resumoPorEndereco]);
 
   // O perímetro do laudo é o MESMO contorno da tela: côncavo com a aresta
   // pedida, convexo como contingência e folga de 1,5 m. Antes usava
@@ -739,7 +748,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         itens,
         inventariados: dados?.inventariados ?? itens,
         valor: Number(atributos.value) || 0,
-        estimado: itens < 3
+        // Contorno marcado à mão é medido, não estimado, mesmo com poucas leituras.
+        estimado: itens < 3 && !procurarContorno(local)
       });
     });
     return lista.sort((a, b) => b.area - a.area || a.local.localeCompare(b.local));
