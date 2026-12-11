@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { 
+import {
   MapPin, 
   Search, 
   ChevronRight, 
@@ -9,12 +9,15 @@ import {
   Lock,
   Plus,
   Target,
-  WifiOff
+  WifiOff,
+  PenLine
 } from 'lucide-react';
 import BackButton from './BackButton';
 import { BufferIndicator } from './BufferIndicator';
+import ContornoDoEnderecoModal from './ContornoDoEnderecoModal';
 import { localDb } from '../services/localDbService';
 import { isAdminEmail } from '../utils/authUtils';
+import { carregarContorno, gravarContorno, type ContornoDoEndereco } from '../utils/contornoDoEndereco';
 import { DatabaseMode, UnitConfig, User } from '../types';
 
 interface AddressSelectorProps {
@@ -56,6 +59,9 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
   const [newLocationName, setNewLocationName] = useState('');
   const [isCreatingLocation, setIsCreatingLocation] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Endereço escolhido que ainda não tem contorno: o inventário só abre depois
+  // de o operador marcar os cantos (ou de dizer «Agora não»).
+  const [enderecoParaMapear, setEnderecoParaMapear] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -138,6 +144,28 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
   const isAnchorMissing = unitConfig === null;
   const isAnchorBypass = isAdminEmail(user?.email);
   const isBlockedByAnchor = isAnchorMissing && !isAnchorBypass;
+
+  /** Um endereço está mapeado quando já tem contorno gravado neste aparelho. */
+  const estaMapeado = (address: string): boolean => !!carregarContorno(selectedUnit, address);
+
+  const escolherEndereco = (address: string) => {
+    if (carregarContorno(selectedUnit, address)) {
+      handleSelect(address);
+      return;
+    }
+    // Sem contorno o GPS não dá a forma do perímetro: pede os cantos primeiro.
+    setEnderecoParaMapear(address);
+  };
+
+  const handleGravarContorno = (contorno: ContornoDoEndereco) => {
+    if (!enderecoParaMapear) return;
+    const gravou = gravarContorno(selectedUnit, enderecoParaMapear, contorno);
+    if (!gravou) throw new Error('Contorno não gravado.');
+    const endereco = enderecoParaMapear;
+    setEnderecoParaMapear(null);
+    setReloadToken((token) => token + 1);
+    handleSelect(endereco);
+  };
 
   return (
     <div id="address-selector-container" className="flex flex-col h-[100dvh] bg-bg-main animate-fadeIn overflow-hidden">
@@ -268,6 +296,9 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
               // original, tal como veio da base, sem `truncate` nem limite de
               // linhas — quebra automaticamente e aparece inteira no cartão.
               const nomeCompleto = item.displayName || 'GERAL - NÃO ESPECIFICADO';
+              // Contorno marcado à mão vence a nuvem de GPS na hora de desenhar
+              // a área; o selo diz ao operador se este endereço já o tem.
+              const mapeado = estaMapeado(nomeCompleto);
               // A pergunta do auditor é «quantos faltam», não «quantos já
               // foram conferidos»: o cartão responde pelo que falta.
               const pendentes = Math.max(0, item.total - item.checked);
@@ -275,7 +306,7 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                 <button
                   key={item.locKey || index}
                   id={`address-item-${index}`}
-                  onClick={() => handleSelect(item.displayName)}
+                  onClick={() => escolherEndereco(item.displayName)}
                   aria-label={nomeCompleto}
                   disabled={isBlockedByAnchor}
                   className={`w-full bg-surface rounded-[16px] p-4 border border-border shadow-sm active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
@@ -291,6 +322,12 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                       <h4 className="text-[12px] font-black uppercase tracking-wide leading-snug text-ink break-words whitespace-normal">
                         {nomeCompleto}
                       </h4>
+                      <span
+                        className={`mt-1 inline-flex items-center gap-1 text-[7px] font-black uppercase tracking-widest ${mapeado ? 'text-emerald-600' : 'text-amber-600'}`}
+                      >
+                        <PenLine size={9} />
+                        {mapeado ? 'Contorno mapeado' : 'Sem contorno — marcar cantos'}
+                      </span>
                       <div className="mt-1.5 flex items-center justify-between gap-3 text-[8px] font-mono font-bold text-ink-muted uppercase tracking-widest">
                         <span className="min-w-0 break-words">{pendentes === 0 ? `Tudo conferido (${item.total})` : `Faltam ${pendentes} de ${item.total}`}</span>
                         <span className={`shrink-0 ${checkedPercent === 100 ? 'text-success font-extrabold' : 'text-ink-muted'}`}>
@@ -393,6 +430,16 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {enderecoParaMapear && (
+        <ContornoDoEnderecoModal
+          aberto
+          unidade={selectedUnit}
+          endereco={enderecoParaMapear}
+          onFechar={() => setEnderecoParaMapear(null)}
+          onGravar={handleGravarContorno}
+        />
       )}
 
       {/* Margem inferior de estabilização do dispositivo */}

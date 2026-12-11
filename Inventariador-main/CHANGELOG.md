@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — contorno do endereço marcado à mão (cantos)
+
+- Ao escolher um endereço para inventariar, o `AddressSelector` verifica se ele
+  já tem contorno gravado. Sem contorno, abre o formulário
+  `ContornoDoEnderecoModal`: o operador marca os cantos do endereço, um a um,
+  com um toque no mapa (ou com «Marcar com GPS» no canto). O ecrã diz qual é o
+  canto seguinte — porta, parede da direita, fundo — e só deixa gravar a partir
+  de 3 cantos que fechem área.
+- O contorno gravado segue o contrato `{ local_id, nome, mapeado, perimetro }`,
+  com `Polygon` GeoJSON em `[longitude, latitude]` e o anel fechado. A regra
+  vive em `utils/contornoDoEndereco.ts`: canto inválido e repetido saem, e
+  desenho que se cruza (`turf.kinks`) ou sem área não é contorno.
+- O `AssetMap` usa o contorno marcado à mão no lugar da nuvem de GPS daquele
+  endereço. Dentro da sala as leituras ficam juntas e não dão a forma das
+  paredes; o desenho do operador passa a dar a área certa em m².
+- O cartão de cada endereço mostra «Contorno mapeado» ou «Sem contorno —
+  marcar cantos». O contorno fica no armazenamento local do aparelho.
+- Testes: `contornoDoEndereco.test.ts` (anel fechado, área do retângulo,
+  menos de 3 cantos, repetições, desenho cruzado, gravação e leitura).
+
 ### Adicionado — relatório dos ativos com valor de aquisição a zero
 
 - O Gestor de Base ganhou o cartão «VALOR DE AQUISIÇÃO». Lê a base local (só
