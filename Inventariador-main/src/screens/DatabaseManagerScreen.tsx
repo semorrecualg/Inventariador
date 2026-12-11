@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { db, sqliteService } from '../services/sqliteService';
+import { relatorioValorZero, resumoDoRelatorio } from '../services/valorAquisicaoZeroRelatorio';
+import { baixarCsvValorZero } from '../utils/valorAquisicaoZero';
 import { showRecoveryToast as originalShowRecoveryToast } from '../services/NavigationGuardService';
 import { AppScreen, Asset } from '../types';
 import { DatabaseLoaderService } from '../services/DatabaseLoaderService';
@@ -869,6 +871,13 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   // para cruzar com o Supabase e decidir o que destravar/reenviar.
   const [relatorioRunning, setRelatorioRunning] = useState<boolean>(false);
 
+  // ── Relatório do valor de aquisição a zero ──
+  // Separa o que falta na planilha do que a leitura perdeu: o CSV leva a coluna
+  // numérica, o texto literal da planilha (`_sourceRow`) e a causa de cada um.
+  const [valorZeroRunning, setValorZeroRunning] = useState<boolean>(false);
+  const [valorZeroResumo, setValorZeroResumo] = useState<{ total: number; ficheiro: number; leitura: number } | null>(null);
+  const [valorZeroLines, setValorZeroLines] = useState<string[]>([]);
+
   const recnoCounts = (() => {
     if (!recnoReport) return null;
     const linha = recnoReport.collisions.filter((c) => c.kind === 'LINHA_SEGUINTE');
@@ -947,6 +956,33 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       showRecoveryToast('Falha no relatório dos pendentes — nada foi alterado.', 'red');
     } finally {
       setRelatorioRunning(false);
+    }
+  };
+
+  const handleRelatorioValorZero = async () => {
+    if (valorZeroRunning) return;
+    setValorZeroRunning(true);
+    addLog('[SRE_VALOR] Lendo a base local para o relatório de valor a zero (somente leitura)...');
+    try {
+      const relatorio = await relatorioValorZero();
+      relatorio.linhasDeLog.forEach(addLog);
+      setValorZeroResumo(resumoDoRelatorio(relatorio));
+      setValorZeroLines(relatorio.linhasDeLog);
+      if (relatorio.linhas.length === 0) {
+        showRecoveryToast('Nenhum ativo com valor de aquisição a zero.', 'blue');
+        return;
+      }
+      const ficheiro = baixarCsvValorZero(relatorio.linhas);
+      addLog(`[SRE_VALOR] CSV gerado: ${ficheiro} (${relatorio.linhas.length} linha(s)).`);
+      showRecoveryToast(`Valor a zero: ${relatorio.linhas.length} ativo(s) — ${ficheiro}`, 'blue');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      addLog(`[SRE_VALOR ERROR] ${errMsg}`);
+      setValorZeroResumo(null);
+      setValorZeroLines([]);
+      showRecoveryToast('Falha no relatório de valor a zero — nada foi alterado.', 'red');
+    } finally {
+      setValorZeroRunning(false);
     }
   };
 
@@ -1680,6 +1716,50 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             <div className="space-y-1 max-h-48 overflow-y-auto no-scrollbar">
               {filaLines.map((line, index) => (
                 <p key={`fila-${index}`} className="text-[9px] font-mono text-slate-300 break-words">{line}</p>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Valor de aquisição a zero: o que falta no ficheiro vs. o que a leitura perdeu. */}
+        <div className="p-5 bg-slate-900/40 border border-slate-800/60 rounded-2xl flex flex-col space-y-3">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-amber-950/40 text-amber-400 rounded-full border border-amber-900/30">
+              <FileSpreadsheet className="w-6 h-6" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-xs font-black uppercase text-slate-200 tracking-wider">Valor de Aquisição</h3>
+              <p className="text-[9px] text-ink-muted font-bold uppercase tracking-wide mt-1">
+                Lista os ativos com valor a zero e o texto original da planilha. Diz se o valor falta no ficheiro ou se a leitura o perdeu. Só lê.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={valorZeroRunning}
+            onClick={() => { void handleRelatorioValorZero(); }}
+            title="Lista em CSV: chave, filial, etiqueta, coluna numérica, texto da planilha e causa"
+            className="flex items-center justify-center space-x-2 px-4 py-3 bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-ink-muted text-white font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-amber-600/20"
+          >
+            <Download size={14} />
+            <span>{valorZeroRunning ? '...' : 'RELATÓRIO DE VALOR A ZERO (CSV)'}</span>
+          </button>
+          {valorZeroResumo && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="px-2 py-2 bg-slate-950/40 border border-slate-800/60 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-slate-400">Falta no ficheiro</p>
+                <p className="text-[11px] font-mono text-slate-100 mt-0.5">{valorZeroResumo.ficheiro}</p>
+              </div>
+              <div className="px-2 py-2 bg-rose-950/30 border border-rose-900/30 rounded-lg">
+                <p className="text-[8px] font-black uppercase tracking-wider text-rose-400">Leitura perdeu</p>
+                <p className="text-[11px] font-mono text-rose-100 mt-0.5">{valorZeroResumo.leitura}</p>
+              </div>
+            </div>
+          )}
+          {valorZeroLines.length > 0 && (
+            <div className="space-y-1 max-h-48 overflow-y-auto no-scrollbar">
+              {valorZeroLines.map((line, index) => (
+                <p key={`valor-zero-${index}`} className="text-[9px] font-mono text-slate-300 break-words">{line}</p>
               ))}
             </div>
           )}
