@@ -25,6 +25,7 @@ import { mesclarConflitoPorCampo } from './utils/mergePorCampo';
 import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
 import { isSystemLocked } from './utils/systemLock';
 import { useBackgroundSyncTimer } from './hooks/useBackgroundSyncTimer';
+import { ehSessaoDeAparelho } from './utils/sessaoNuvem';
 import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/conferencia';
 import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
@@ -168,7 +169,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -1416,6 +1417,20 @@ useEffect(() => {
   // O segundo argumento faz o ciclo correr na hora da troca para a Base
   // Oficial (e não só no minuto seguinte).
   useBackgroundSyncTimer(user, isOnlineDatabaseMode(databaseMode));
+
+  // SESSÃO DO APARELHO: em Base Oficial o telemóvel abre sozinho a sua sessão
+  // anónima. É ela que alimenta o envio automático — o operador não escreve
+  // senha da nuvem. Em Base Local nada é aberto (a base é hermética).
+  useEffect(() => {
+    if (!isOnlineDatabaseMode(databaseMode)) return;
+    void (async () => {
+      try {
+        await garantirSessaoDoAparelho();
+      } catch (err) {
+        logger.warn('[SRE_APARELHO] Sessão do aparelho indisponível:', err);
+      }
+    })();
+  }, [databaseMode]);
 
   // Rastreamento Autônomo v24.50
   //
@@ -5252,7 +5267,9 @@ useEffect(() => {
       escreverHash('/login');
     } else {
       supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
-        const isValid = !!session && !!session.user && typeof session.user.id === "string";
+        // A sessão anónima do aparelho não é um login de operador: sem e-mail,
+        // não pode abrir a app nem trocar o utilizador guardado.
+        const isValid = !!session && !!session.user && typeof session.user.id === "string" && !ehSessaoDeAparelho(session);
         setIsSessionValid(isValid);
         if (isValid) {
           processSession(session);
@@ -5320,6 +5337,13 @@ useEffect(() => {
       // reprocessados por esses eventos (o Gestor encerra a sessão no fim).
       if (isSessaoDeEnvioEmMassa()) {
         logger.info('[Supabase Auth Listener] Evento da sessão de envio em massa ignorado:', event);
+        return;
+      }
+
+      // Sessão anónima do aparelho: serve só para o sync. Um evento dela não
+      // entra, não sai e não muda o modo de base do operador.
+      if (ehSessaoDeAparelho(session)) {
+        logger.info('[Supabase Auth Listener] Sessão do aparelho ignorada no login da app:', event);
         return;
       }
 

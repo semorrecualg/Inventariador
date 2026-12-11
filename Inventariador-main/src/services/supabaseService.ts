@@ -29,6 +29,7 @@ import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
 import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
 import { classificarSessao, flagsDeAuthDoCliente, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
+import { classificarAparelho, type AparelhoInscrito, type EstadoAparelho } from '../utils/aparelhoSincronismo';
 import { matchUnitKeys, normalizeKey } from '../utils/schema';
 import { advanceSyncCheckpoint, computeMaxUpdatedAt } from '../utils/syncCheckpoint';
 import { assetUuid } from './uuidV5';
@@ -680,6 +681,119 @@ export const garantirSessaoNuvemParaEnvio = async (): Promise<void> => {
   if (await estadoDaSessaoNuvem() !== 'ausente') return;
   announceSessaoAusenteOnce();
   throw new SessaoNuvemAusenteError();
+};
+
+/**
+ * SESSÃO DO APARELHO — O SYNC NÃO PEDE SENHA
+ * ============================================================================
+ * O aparelho abre uma sessão anónima do Supabase (`signInAnonymously`) e fica
+ * inscrito num contrato por um código de uso único. A partir daí o envio
+ * automático usa esta sessão: o operador nunca escreve credenciais de nuvem.
+ *
+ * O RLS não é reaberto: a sessão é `authenticated` e só alcança o contrato da
+ * inscrição (`get_tenantid()` → `sync_devices`, ver
+ * `scripts/sync-aparelho-inscricao.sql`).
+ *
+ * Só corre em Base Oficial e com rede. Em Base Local a nuvem continua
+ * hermética: não se cria identidade nenhuma.
+ */
+const DEVICE_SESSION_TIMEOUT_MS = 20_000;
+
+export const garantirSessaoDoAparelho = async (): Promise<boolean> => {
+  if (isInternalMode || !supabase) return false;
+  if (!isOnlineDatabaseMode(getDatabaseMode())) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  if ((await estadoDaSessaoNuvem()) !== 'ausente') return true;
+
+  const cliente = supabase as unknown as {
+    auth?: {
+      signInAnonymously?: () => Promise<{
+        data?: { session?: { access_token?: string | null } | null };
+        error?: { message?: string } | null;
+      }>;
+    };
+  };
+  const entrar = cliente?.auth?.signInAnonymously;
+  if (typeof entrar !== 'function') return false;
+
+  try {
+    const resultado = await comTecto(
+      entrar.call(cliente.auth as object),
+      DEVICE_SESSION_TIMEOUT_MS,
+      'sessão do aparelho'
+    );
+    if (resultado?.error) {
+      logger.warn(
+        `>>> [Supabase] Sessão do aparelho indisponível: ${resultado.error.message || 'sessões anónimas desligadas no projeto'}`
+      );
+      return false;
+    }
+    const aberta = Boolean(resultado?.data?.session?.access_token);
+    if (aberta) {
+      logger.info('>>> [Supabase] Sessão do aparelho aberta: o envio automático não pede senha.');
+    }
+    return aberta;
+  } catch (err) {
+    logger.warn('>>> [Supabase] Não foi possível abrir a sessão do aparelho:', err);
+    return false;
+  }
+};
+
+/** Linha do aparelho inscrito neste contrato (só leitura). */
+export const lerAparelhoInscrito = async (): Promise<AparelhoInscrito | null> => {
+  if (isInternalMode || !supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  const user_id = data?.session?.user?.id;
+  if (!user_id) return null;
+  const { data: linha, error: erroLinha } = await supabase
+    .from('sync_devices')
+    .select('user_id, tenantid, filial, label, revoked, enrolled_at, last_seen_at')
+    .eq('user_id', user_id)
+    .maybeSingle();
+  if (erroLinha) throw new Error(erroLinha.message);
+  return (linha as AparelhoInscrito | null) ?? null;
+};
+
+/** Inscreve este aparelho no contrato do código. Uma vez por aparelho. */
+export const inscreverAparelho = async (
+  codigo: string,
+  etiqueta?: string
+): Promise<AparelhoInscrito> => {
+  if (isInternalMode || !supabase) {
+    throw new Error('Nuvem não configurada neste ambiente.');
+  }
+  const { data, error } = await supabase.rpc('claim_sync_device', {
+    p_code: codigo,
+    p_label: etiqueta ?? null
+  });
+  if (error) throw new Error(error.message);
+  const linha = Array.isArray(data) ? data[0] : data;
+  if (!linha) throw new Error('A inscrição não devolveu o aparelho.');
+  return linha as AparelhoInscrito;
+};
+
+/** Estado do cartão de inscrição do Gestor de Base. */
+export const estadoDoAparelho = async (): Promise<{
+  estado: EstadoAparelho;
+  aparelho: AparelhoInscrito | null;
+  mensagem?: string;
+}> => {
+  if (isInternalMode || !supabase) {
+    return { estado: 'indisponivel', aparelho: null };
+  }
+  if ((await estadoDaSessaoNuvem()) === 'ausente') {
+    return { estado: 'sem-sessao', aparelho: null };
+  }
+  try {
+    const aparelho = await lerAparelhoInscrito();
+    return { estado: classificarAparelho(aparelho), aparelho };
+  } catch (err) {
+    const mensagem = err instanceof Error ? err.message : String(err);
+    if (/42P01|PGRST20[25]|does not exist|schema cache/i.test(mensagem)) {
+      return { estado: 'sem-tabela', aparelho: null, mensagem };
+    }
+    return { estado: 'indisponivel', aparelho: null, mensagem };
+  }
 };
 
 /**
@@ -1635,8 +1749,10 @@ export const syncAssetsToCloud = async (
   }
 
   // SESSÃO DA NUVEM: sem token o pedido chega como `anon` e o RLS responde
-  // 42501 (ver utils/sessaoNuvem). Recusar aqui, com a ação certa, em vez de
-  // deixar o upsert falhar ativo a ativo com um erro que parecia GRANT.
+  // 42501 (ver utils/sessaoNuvem). O aparelho inscrito tenta primeiro a sua
+  // própria sessão (nada de senha); sem ela, recusa aqui com a ação certa, em
+  // vez de deixar o upsert falhar ativo a ativo com um erro que parecia GRANT.
+  if ((await estadoDaSessaoNuvem()) === 'ausente') await garantirSessaoDoAparelho();
   await garantirSessaoNuvemParaEnvio();
 
   // SELO DE GERAÇÃO: sem isto, um aparelho com a base antiga repovoava a nuvem

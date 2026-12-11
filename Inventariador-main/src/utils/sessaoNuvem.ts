@@ -124,6 +124,17 @@ export const deveAbrirSessaoNuvemNoLogin = (opcoes: {
 }): boolean => opcoes.temCredenciaisDoBuild && opcoes.online;
 
 /**
+ * `true` quando a sessão é a do APARELHO (anónima, sem e-mail).
+ *
+ * O sync abre esta sessão sozinho (`garantirSessaoDoAparelho`) e ela vive no
+ * cliente partilhado. O login da app não pode ser trocado por ela: um evento
+ * `SIGNED_IN` de uma sessão sem e-mail não é um operador a entrar.
+ */
+export const ehSessaoDeAparelho = (
+  session: { user?: { email?: string | null } | null } | null | undefined
+): boolean => Boolean(session?.user) && !String(session?.user?.email ?? '').trim();
+
+/**
  * Classificação pura da sessão: o que interessa ao diagnóstico é existir um
  * access token. Um objecto de sessão sem token não autentica nada.
  */

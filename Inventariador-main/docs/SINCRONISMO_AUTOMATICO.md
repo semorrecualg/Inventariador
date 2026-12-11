@@ -128,13 +128,18 @@ ninguém.
 
 ## 6. Contrato do app
 
-- Serviço novo `sessaoAparelho` (ainda por criar):
-  - `garantirSessaoAparelho()`: devolve a sessão atual; se não houver, abre uma
-    sessão anónima uma vez e guarda-a;
+- `services/supabaseService`:
+  - `garantirSessaoDoAparelho()`: devolve a sessão atual; se não houver, abre
+    uma sessão anónima uma vez e guarda-a. Só corre em Base Oficial e com rede;
   - `inscreverAparelho(codigo, etiqueta)`: chama `claim_sync_device`;
-  - `estadoDoAparelho()`: inscrito, revogado, sem inscrição.
-- `garantirSessaoNuvemParaEnvio` passa a aceitar a sessão do aparelho. Só falha
-  quando não há sessão nenhuma e não há rede.
+  - `lerAparelhoInscrito()` e `estadoDoAparelho()`: inscrito, revogado, sem
+    inscrição, sem tabela.
+- `utils/aparelhoSincronismo`: normalização do código, classificação do estado e
+  os textos do cartão (parte pura, testada).
+- `utils/sessaoNuvem.ehSessaoDeAparelho`: o App reconhece a sessão anónima e não
+  a trata como login de operador (nem no arranque nem no `onAuthStateChange`).
+- O envio em massa (`syncAssetsToCloud`) abre a sessão do aparelho quando não há
+  token, antes de recusar. Só falha quando não há sessão nenhuma e não há rede.
 - O Gestor de Base mostra o estado: «Aparelho inscrito · CICOPAL · 010101» ou
   «Aparelho não inscrito — peça um código ao administrador».
 - O aviso «entre com e-mail e senha» fica apenas para o caso sem inscrição.
@@ -147,8 +152,10 @@ ninguém.
 `tenant_visible`, políticas de storage. Teste de aceitação: sessão anónima sem
 inscrição lê 0 linhas; com código válido lê e escreve as linhas do contrato.
 
-**Fase 2 — Cliente**
+**Fase 2 — Cliente (FEITA)**
 Sessão de aparelho no sync, cartão de inscrição no Gestor, mensagens de estado.
+Código: `garantirSessaoDoAparelho`, `inscreverAparelho`, `estadoDoAparelho`,
+`utils/aparelhoSincronismo`, cartão «Sessão do Aparelho» no Gestor de Base.
 Teste de aceitação: instalar, inscrever com código, conferir 1 ativo, ver a
 linha na nuvem em menos de 60 s, sem escrever senha.
 

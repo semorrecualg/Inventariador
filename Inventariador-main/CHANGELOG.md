@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — fase 2 do sincronismo automático (sessão do aparelho)
+
+- O envio automático deixa de depender da senha da nuvem. O telemóvel abre uma
+  sessão anónima do Supabase (`garantirSessaoDoAparelho`) e usa-a no envio.
+- Cartão «SESSÃO DO APARELHO — ENVIO AUTOMÁTICO» no Gestor de Base: mostra o
+  contrato e a filial inscritos, pede o código de uso único e inscreve o
+  aparelho (`claim_sync_device`).
+- `utils/aparelhoSincronismo` normaliza o código, classifica o estado (inscrito,
+  não inscrito, revogado, sem tabela) e escreve as mensagens do cartão.
+- O App não confunde a sessão anónima com um login: `ehSessaoDeAparelho` guarda
+  o arranque e o `onAuthStateChange`.
+- Base Local continua hermética: a sessão do aparelho só abre em Base Oficial e
+  com rede. Nada foi reaberto a `anon`.
+
 ### Adicionado — desenho do sincronismo automático sem senha
 
 - `docs/SINCRONISMO_AUTOMATICO.md` estuda as opções (sessão de utilizador,
