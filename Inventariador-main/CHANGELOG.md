@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a colcha e a área em m² seguem o contorno marcado à mão
+
+- O mapa ainda desenhava a colcha hexagonal dentro da nuvem de GPS: o contorno
+  marcado à mão mudava a linha da área, mas os hexágonos e a área em m² (cartão
+  da área, «Retalhos visíveis», laudo) vinham dos pontos.
+- O `AssetMap` calcula agora um contorno por endereço (`contornoPorLocal`) e a
+  área da vista nasce dele: `processarAreaComContorno`
+  (`utils/areasInventario.ts`) recorta a malha DENTRO do desenho, mede a área
+  do desenho e marca `metodo: 'manual'`. Sem contorno, mantém-se o côncavo dos
+  pontos, como antes.
+- Endereço com contorno e sem nenhuma leitura também aparece, com a área
+  desenhada: o contorno é a fonte da forma.
+- Testes: `colchaContornoManual.test.ts` (área do desenho, hexágonos dentro,
+  área sem leituras e o mapa a usar o contorno).
+
 ### Adicionado — corrigir o contorno de um endereço já mapeado
 
 - O cartão de um endereço com contorno ganhou a ação «marcar cantos outra vez»

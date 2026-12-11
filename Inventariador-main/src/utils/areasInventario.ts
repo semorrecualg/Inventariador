@@ -181,7 +181,7 @@ export const filtrarLeiturasDaArea = (ativos: InventoriedAsset[]): LeiturasFiltr
 // 2. Perímetro real
 // ----------------------------------------------------------------------------
 
-export type MetodoDoPerimetro = 'concave' | 'convex' | 'insuficiente';
+export type MetodoDoPerimetro = 'concave' | 'convex' | 'insuficiente' | 'manual';
 
 export interface PerimetroDaArea {
   /** `null` com menos de 3 ativos: só há micropontos para desenhar. */
@@ -239,6 +239,55 @@ export const perimetroDaArea = (
   }
 
   return { poligono, metodo, rotulo: turf.pointOnFeature(poligono) };
+};
+
+// ----------------------------------------------------------------------------
+// 2b. Área a partir do contorno marcado à mão
+// ----------------------------------------------------------------------------
+
+/**
+ * Área desenhada pelos CANTOS marcados à mão (AddressSelector).
+ *
+ * O poligono entra pronto: não se calcula côncavo, não se aplica folga e não se
+ * inventa forma a partir dos pontos. A colcha hexagonal é recortada DENTRO do
+ * mesmo poligono, e a área em m² é a do desenho — assim a colcha, o contorno,
+ * o cartão e o laudo mostram a mesma área do endereço.
+ */
+export const processarAreaComContorno = (
+  area: PredefinedArea,
+  poligono: Feature<Polygon>,
+  ativos: InventoriedAsset[],
+  opcoes: { raioKm?: number } = {}
+): AreaProcessada => {
+  const filtro = filtrarLeiturasDaArea(ativos);
+  const colcha = colchaHexagonalDaArea(poligono, area, opcoes.raioKm);
+
+  let areaM2 = 0;
+  try {
+    const medida = turf.area(poligono);
+    areaM2 = Number.isFinite(medida) ? Math.round(medida) : 0;
+  } catch {
+    areaM2 = 0;
+  }
+
+  let rotulo: Feature<Point> | null = null;
+  try {
+    rotulo = turf.pointOnFeature(poligono);
+  } catch {
+    rotulo = null;
+  }
+
+  return {
+    area,
+    cor: getUniqueAreaColor(area.id),
+    ativos: filtro.validos,
+    filtro,
+    poligono,
+    rotulo,
+    metodo: 'manual',
+    celulas: colcha.celulas,
+    areaM2
+  };
 };
 
 // ----------------------------------------------------------------------------
