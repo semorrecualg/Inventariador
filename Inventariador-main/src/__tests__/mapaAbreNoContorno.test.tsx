@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+// ============================================================================
+// mapaAbreNoContorno.test.tsx — a vista abre NO contorno marcado à mão
+//
+// O mapa abria em «Todos os endereços»: mesmo com o endereço escolhido no
+// inventário, a vista ficava na cidade e o desenho do operador não aparecia.
+// Este teste monta o mapa com um endereço que só tem contorno (nenhuma leitura
+// de GPS) e prova o que o utilizador pediu: o enquadramento é o do desenho e a
+// colcha hexagonal é desenhada dentro dele.
+// ============================================================================
+import 'fake-indexeddb/auto';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React from 'react';
+import { render, screen, cleanup } from '@testing-library/react';
+import * as turf from '@turf/turf';
+import { DatabaseMode } from '../types';
+
+const fitBounds = vi.fn();
+const fontes = new Map<string, unknown>();
+
+vi.mock('maplibre-gl', () => {
+  class MapaFalso {
+    on = vi.fn((evento: string, cb: () => void) => {
+      if (evento === 'load') cb();
+    });
+    remove = vi.fn();
+    getSource = vi.fn((id: string) => fontes.get(id));
+    addSource = vi.fn((id: string, spec: { data: unknown }) => {
+      fontes.set(id, { setData: vi.fn() });
+      fontes.set(`${id}::dados`, spec.data);
+    });
+    getLayer = vi.fn(() => undefined);
+    addLayer = vi.fn();
+    setLayoutProperty = vi.fn();
+    setPaintProperty = vi.fn();
+    fitBounds = fitBounds;
+    setFilter = vi.fn();
+    moveLayer = vi.fn();
+    jumpTo = vi.fn();
+    getZoom = vi.fn(() => 15);
+  }
+  return { default: { Map: MapaFalso } };
+});
+
+vi.mock('../services/sqliteService', () => ({
+  db: {
+    unit_configs: { toArray: vi.fn().mockResolvedValue([]) },
+    local_assets: { each: vi.fn() },
+    ativos: { where: vi.fn(() => ({ equals: vi.fn(() => ({ toArray: vi.fn().mockResolvedValue([]) })) })) }
+  },
+  sqliteService: { getFileStatus: vi.fn().mockResolvedValue({ status: 'OK', path: 'x' }) }
+}));
+
+vi.mock('../utils/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
+}));
+
+import AssetMap from '../components/AssetMap';
+import { CHAVE_DOS_CONTORNOS, contornoDeCantos } from '../utils/contornoDoEndereco';
+
+const UNIDADE = '010101 CICOPAL GO';
+const LOCAL = '550670 ADMINISTRATIVO - 1 ANDAR - SL ARQUIVO - CDC 20412';
+
+/** Retângulo de ~21 m por ~33 m desenhado no mapa (cantos à mão). */
+const CANTOS = [
+  { lat: -16.7051, lng: -49.0912, origem: 'mapa' as const, lidoEm: '2026-12-11T10:00:00.000Z' },
+  { lat: -16.7051, lng: -49.091, origem: 'mapa' as const, lidoEm: '2026-12-11T10:01:00.000Z' },
+  { lat: -16.7054, lng: -49.091, origem: 'mapa' as const, lidoEm: '2026-12-11T10:02:00.000Z' },
+  { lat: -16.7054, lng: -49.0912, origem: 'mapa' as const, lidoEm: '2026-12-11T10:03:00.000Z' }
+];
+
+const CONTORNO = turf.polygon([
+  [
+    [-49.0912, -16.7051],
+    [-49.091, -16.7051],
+    [-49.091, -16.7054],
+    [-49.0912, -16.7054],
+    [-49.0912, -16.7051]
+  ]
+]);
+
+beforeEach(() => {
+  cleanup();
+  fitBounds.mockClear();
+  fontes.clear();
+  window.localStorage.clear();
+  const contorno = contornoDeCantos(LOCAL, UNIDADE, CANTOS);
+  expect(contorno).not.toBeNull();
+  window.localStorage.setItem(CHAVE_DOS_CONTORNOS, JSON.stringify({ [`${UNIDADE}::${LOCAL}`]: contorno }));
+});
+
+afterEach(() => cleanup());
+
+describe('mapa — a vista abre no contorno marcado à mão', () => {
+  it('enquadra o desenho do endereço escolhido, mesmo sem leituras de GPS', () => {
+    render(
+      <AssetMap
+        assets={[]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    expect(fitBounds).toHaveBeenCalled();
+    const [limites] = fitBounds.mock.calls[fitBounds.mock.calls.length - 1] as [
+      [[number, number], [number, number]]
+    ];
+    const [[minLng, minLat], [maxLng, maxLat]] = limites;
+    // O enquadramento é o do desenho, não o do país nem o da cidade.
+    expect(minLng).toBeCloseTo(-49.0912, 4);
+    expect(maxLng).toBeCloseTo(-49.091, 4);
+    expect(minLat).toBeCloseTo(-16.7054, 4);
+    expect(maxLat).toBeCloseTo(-16.7051, 4);
+    expect(turf.area(CONTORNO)).toBeGreaterThan(600);
+  });
+
+  it('desenha a colcha hexagonal dentro do contorno e mostra a área em m²', () => {
+    render(
+      <AssetMap
+        assets={[]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    const colcha = fontes.get('areas-colcha-source::dados') as
+      | { features: Array<{ geometry: unknown }> }
+      | undefined;
+    expect(colcha).toBeTruthy();
+    expect(colcha?.features.length).toBeGreaterThan(0);
+    for (const celula of colcha?.features ?? []) {
+      expect(turf.booleanPointInPolygon(turf.centroid(celula as never), CONTORNO)).toBe(true);
+    }
+
+    const cartao = screen.getByTestId('card-resumo-area');
+    expect(cartao.textContent).toContain(LOCAL);
+    expect(cartao.textContent).toContain(`${Math.round(turf.area(CONTORNO)).toLocaleString('pt-BR')} m²`);
+  });
+});

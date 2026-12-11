@@ -8873,6 +8873,7 @@ useEffect(() => {
               onBack={popScreen} 
               databaseMode={databaseMode} 
               initialMode={screenParams?.mapMode}
+              initialLocation={inventoryLocation ?? undefined}
               readOnly={screenParams?.mapReadOnly === true}
               tenantid={currentTenantid || user?.tenantid}
               filial={selectedUnit || undefined}
