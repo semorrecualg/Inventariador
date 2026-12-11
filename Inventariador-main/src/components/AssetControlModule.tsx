@@ -28,6 +28,7 @@ import { assetControlService } from '../services/assetControlService';
 import { AssetGroup, ChartOfAccount, AccountType, AccountNature, AccountClassification, DepreciationMethod, NCMClassifier, DatabaseMode, User, UserRole } from '../types';
 import { localDb } from '../services/localDbService';
 import { calculateDepreciation } from '../services/depreciationService';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import BackButton from './BackButton';
 import AssetGroupsTable from './AssetGroupsTable';
 import ChartOfAccountsTable from './ChartOfAccountsTable';
@@ -79,7 +80,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
     let writeOffCount = 0;
 
     assets.forEach(asset => {
-      const v0 = Number(asset._valor_aquisicao || asset.vlraquisic) || 0;
+      const v0 = valorDeAquisicao(asset);
       totalValue += v0;
       
       const depr = calculateDepreciation(asset);
@@ -892,7 +893,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {impairmentAssets.length > 0 ? impairmentAssets.map(asset => {
-                    const v0 = Number(asset._valor_aquisicao || asset.vlraquisic || 0);
+                    const v0 = valorDeAquisicao(asset);
                     const depr = Number(asset._depreciacao_acumulada || 0);
                     const vcl = v0 - depr;
                     return (
@@ -939,7 +940,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                       <tr key={asset.id} className="hover:bg-bg-main/50 transition-colors">
                         <td className="px-6 py-4 text-xs font-black text-ink">{asset.etiqueta}</td>
                         <td className="px-6 py-4 text-xs font-bold text-ink-muted uppercase truncate max-w-xs">{asset.descricaodoativo}</td>
-                        <td className="px-6 py-4 text-xs font-bold text-ink text-right">{formatCurrency(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}</td>
+                        <td className="px-6 py-4 text-xs font-bold text-ink text-right">{formatCurrency(valorDeAquisicao(asset))}</td>
                         <td className="px-6 py-4 text-xs font-black text-emerald-600 text-center">{childrenCount}</td>
                         <td className="px-6 py-4 text-center">
                           <span className="px-2 py-1 bg-accent-soft text-ink-muted text-[9px] font-black rounded-lg uppercase">Unitarizado</span>
@@ -1037,7 +1038,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                           <div className="text-sm text-ink">{asset._data_aquisicao || asset.dataaqusic || '-'}</div>
                         </td>
                         <td className="px-6 py-4 text-sm font-medium text-ink" onClick={() => setSelectedAsset(asset)}>
-                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}
+                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorDeAquisicao(asset))}
                         </td>
                         <td className="px-6 py-4 text-sm text-rose-600" onClick={() => setSelectedAsset(asset)}>
                           {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(depr.accumulatedDepreciation)}
@@ -1436,7 +1437,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
                                 <td className="px-6 py-4 text-xs font-bold text-ink">{asset.etiqueta}</td>
                                 <td className="px-6 py-4 text-xs text-ink-muted uppercase">{asset.descricaodoativo}</td>
                                 <td className="px-6 py-4 text-xs font-bold text-ink">
-                                  {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(asset._valor_aquisicao || asset.vlraquisic) || 0)}
+                                  {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorDeAquisicao(asset))}
                                 </td>
                                 <td className="px-6 py-4">
                                   <span className={`px-2 py-1 rounded-full text-[9px] font-bold uppercase tracking-widest ${

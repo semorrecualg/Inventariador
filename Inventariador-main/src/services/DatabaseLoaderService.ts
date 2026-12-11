@@ -12,6 +12,7 @@ import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { createAssetIdentityAllocator, newImportBatchId, sourcePrimarykeyOf, type AssetIdentityCandidate } from '../utils/assetIdentity';
 import { reconcileImport, ImportReconciliationError, type LoadedAssetRef } from '../utils/importReconciliation';
 import { reportRecnoCollisions } from './recnoGuardService';
+import { parseValorAquisicao } from '../utils/valorAquisicao';
 
 export interface AtivoPlanilha {
   tag?: string | number;
@@ -181,18 +182,9 @@ const sourceRowLiteral = (row: Record<string, unknown>): Record<string, string> 
  */
 const parseAssetValue = (raw: unknown): { value: number; invalid: boolean } => {
   if (raw === null || raw === undefined || raw === '') return { value: 0, invalid: false };
-  if (typeof raw === 'number') return Number.isNaN(raw) ? { value: 0, invalid: true } : { value: raw, invalid: false };
-
-  const cleanStr = String(raw).replace(/[R$\s]/gi, '');
-  let value: number;
-  if (cleanStr.includes(',') && cleanStr.includes('.')) {
-    value = parseFloat(cleanStr.replace(/\./g, '').replace(/,/g, '.'));
-  } else if (cleanStr.includes(',')) {
-    value = parseFloat(cleanStr.replace(/,/g, '.'));
-  } else {
-    value = parseFloat(cleanStr);
-  }
-  return Number.isNaN(value) ? { value: 0, invalid: true } : { value, invalid: false };
+  // Regra única de leitura (utils/valorAquisicao): a mesma que a ficha usa.
+  const value = parseValorAquisicao(raw);
+  return value === null ? { value: 0, invalid: true } : { value, invalid: false };
 };
 
 function normalizeHeaderKey(value: unknown): string {
@@ -474,7 +466,9 @@ export class DatabaseLoaderService {
           databaixa: normalizeDateISO(getRowValue(row, 'databaixa')),
           contacontabil: literalText(row.contacontabil),
           centrodecusto: literalText(row.centrodecusto),
-          vlraquisic: parseAssetValue(row.vlraquisic).value,
+          // `getRowValue` casa o cabeçalho sem caixa (VLRAQUISIC/vlraquisic);
+          // ler `row.vlraquisic` direto deixava a coluna vazia a zero.
+          vlraquisic: parseAssetValue(getRowValue(row, 'vlraquisic', 'vlraquisicao', 'valor')).value,
           sn1_recno: normalizeNumeric(row.sn1_recno),
           sn3_recno: normalizeNumeric(row.sn3_recno),
           // Cópia literal da linha inteira (inclui datas e valores como escritos).

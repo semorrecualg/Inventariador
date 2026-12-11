@@ -37,6 +37,7 @@ import {
   limparAvisoAreaNaNuvem
 } from './utils/avisoAreaNaNuvem';
 import { comTecto, TempoEsgotadoError } from './utils/comTecto';
+import { valorDeAquisicao } from './utils/valorAquisicao';
 import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
@@ -6589,10 +6590,8 @@ useEffect(() => {
         }
       });
 
-      // Rateia VLRAQUISIC (se for numérico ou string conversível)
-      const vlrAquisicTotal = typeof parentAsset.vlraquisic === 'number' 
-        ? parentAsset.vlraquisic 
-        : parseFloat(String(parentAsset.vlraquisic || '0').replace(',', '.'));
+      // Rateia o valor de aquisição (regra única de leitura)
+      const vlrAquisicTotal = valorDeAquisicao(parentAsset);
       
       if (!isNaN(vlrAquisicTotal) && vlrAquisicTotal > 0) {
         const splitVlr = calculateSplit(vlrAquisicTotal, numberOfUnits, i, percentages);

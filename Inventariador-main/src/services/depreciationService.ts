@@ -1,5 +1,6 @@
 
 import { Asset } from '../types';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 
 /**
  * GBR Depreciation Engine - Conformidade CPC 27 / IAS 16
@@ -18,7 +19,7 @@ export interface DepreciationResult {
  * Calcula a depreciação de um ativo com base no método linear (pro-rata temporis).
  */
 export const calculateDepreciation = (asset: Asset, referenceDate: Date = new Date()): DepreciationResult => {
-  const v0 = Number(asset._valor_aquisicao || asset.vlraquisic || 0);
+  const v0 = valorDeAquisicao(asset);
   const vr = Number(asset._valor_residual || 0);
   const n = Number(asset._vida_util_meses || 60); // Default 5 anos
   const startDateStr = asset._data_inicio_depreciacao || asset._data_aquisicao || String(asset.dataaqusic ?? '');
@@ -71,7 +72,7 @@ export const calculateDepreciation = (asset: Asset, referenceDate: Date = new Da
  */
 export const generateDepreciationSchedule = (asset: Asset) => {
   const schedule = [];
-  const v0 = Number(asset._valor_aquisicao || asset.vlraquisic || 0);
+  const v0 = valorDeAquisicao(asset);
   const n = Number(asset._vida_util_meses || 60);
   const startDateStr = asset._data_inicio_depreciacao || asset._data_aquisicao || String(asset.dataaqusic ?? '');
 

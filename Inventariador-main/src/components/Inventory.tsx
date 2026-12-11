@@ -35,6 +35,7 @@ import {
 } from '../utils/copiaDeOutraFilial';
 import { canonicalKey } from '../utils/normalize';
 import { formatDateBR, formatCurrency, formatEtiqueta } from '../utils/formatUtils';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { findSerialDuplicates } from '../utils/assetDuplicates';
 import { duplicadoDaInclusaoManual, rascunhoDaInclusaoManual } from '../utils/rascunhoInclusaoManual';
 import { findBatchGroup, findBatchGroupBySearch, splitByAddress, batchLabel, addressKey, plaquetaKey, unitKey } from '../utils/etiquetaGroup';
@@ -396,9 +397,12 @@ const Inventory: React.FC<InventoryProps> = ({
     for (const field of qrFieldKeys) {
       const key = canonicalKey(field);
       const raw = record[key] ?? record[field] ?? record[field.toUpperCase()];
-      let value = String(raw ?? '').trim();
-      if (!value) continue;
       const upper = field.toUpperCase();
+      // O valor de aquisição sai da regra única (texto literal incluído).
+      let value = upper === 'VLRAQUISIC'
+        ? String(valorDeAquisicao(qrModalAsset))
+        : String(raw ?? '').trim();
+      if (!value) continue;
       if (upper === 'DATAAQUISIC' || upper === 'DATABAIXA') value = formatDateBR(value);
       if (upper === 'VLRAQUISIC') value = formatCurrency(value);
       out.push({ field, value });
@@ -1309,7 +1313,7 @@ const Inventory: React.FC<InventoryProps> = ({
       ['Fornecedor', String(a.nomefornecedor || '—')],
       ['Nota fiscal', String(a.notafiscal || '—')],
       ['Data de aquisição', String(a.dataaqusic || '—')],
-      ['Valor de aquisição', a.vlraquisic != null ? String(a.vlraquisic) : '—'],
+      ['Valor de aquisição', valorDeAquisicao(a) > 0 ? formatCurrency(valorDeAquisicao(a)) : '—'],
     ];
 
     return createPortal(

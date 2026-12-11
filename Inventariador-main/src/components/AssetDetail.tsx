@@ -4,6 +4,7 @@ import { Asset, TagInventario, TransactionOrigin, AuditLogEntry, DatabaseMode } 
 import { TYPE_LABELS } from '../utils/schema';
 import BackButton from './BackButton';
 import { formatDateBR, formatCurrency } from '../utils/formatUtils';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { QR_FIELD_ORDER } from '../utils/qrUtils';
 import { updateAssetInProtheus } from '../services/protheusService';
 import { localDb } from '../services/localDbService';
@@ -273,12 +274,16 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
     
     // Filtra os campos selecionados que existem no ativo e os ordena conforme a regra
         const activeFields = QR_FIELD_ORDER.filter(field => {
-      const v = workingAsset[canonicalKey(field)];
+      const v = field === 'VLRAQUISIC'
+        ? valorDeAquisicao(workingAsset) || undefined
+        : workingAsset[canonicalKey(field)];
       return qrCodeFields.includes(field) && v !== undefined && v !== null && v !== '';
     });
 
     activeFields.forEach(field => {
-      let value = String(workingAsset[canonicalKey(field)] ?? '');
+      let value = field === 'VLRAQUISIC'
+        ? String(valorDeAquisicao(workingAsset))
+        : String(workingAsset[canonicalKey(field)] ?? '');
       
       // Formatações básicas
       if (field === 'DATAAQUISIC' || field === 'DATABAIXA') value = formatDateBR(value);
@@ -603,8 +608,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
 
   const calculateImpairment = () => {
     // Fidedignidade: Garantir que o valor contábil seja calculado corretamente (CPC 27 / CPC 01)
-    const vlrAquisicao = Number(workingAsset._valor_aquisicao || 0) || 
-                         parseFloat(String(workingAsset.vlraquisic || '0').replace(',', '.'));
+    const vlrAquisicao = valorDeAquisicao(workingAsset);
     const vlrDepreciacao = Number(workingAsset._depreciacao_acumulada || 0);
     const valorContabil = vlrAquisicao - vlrDepreciacao;
     
@@ -973,9 +977,12 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                   const isDateField = key === 'DATAAQUISIC' || key === 'DATABAIXA';
                   const isDateTime = key === '_dataLeitura';
                   const isCurrency = key === 'VLRAQUISIC' || key.startsWith('_valor') || key.includes('perda');
+                  const valorAquisicaoResolvido = key === 'VLRAQUISIC' ? valorDeAquisicao(workingAsset) : 0;
                   const rawVal = key === 'tenantid'
                     ? (resolveTenantId(workingAsset) || workingAsset.GRUPO_EMPRESARIAL || tenantid || '')
-                    : workingAsset[canonicalKey(key)];
+                    : valorAquisicaoResolvido > 0
+                      ? valorAquisicaoResolvido
+                      : workingAsset[canonicalKey(key)];
                   const origVal = workingAsset._valoresOriginais?.[canonicalKey(key)] ?? workingAsset._valoresOriginais?.[key];
                   let displayVal = String(rawVal || '---');
                   if (isDateField) displayVal = formatDateBR(rawVal as string | number | undefined);
@@ -1299,7 +1306,7 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
               <div className="flex justify-between text-[10px] font-bold text-ink-muted uppercase">
                 <span>Valor Contábil Líquido:</span>
                 <span>{formatCurrency(
-                  (Number(workingAsset._valor_aquisicao || 0) || parseFloat(String(workingAsset.vlraquisic || '0').replace(',', '.'))) - 
+                  (valorDeAquisicao(workingAsset)) - 
                   Number(workingAsset._depreciacao_acumulada || 0)
                 )}</span>
               </div>
@@ -1310,12 +1317,12 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
               <div className="pt-2 border-t border-dashed border-border flex justify-between items-center">
                 <span className="text-[10px] font-bold text-ink uppercase">Perda Estimada:</span>
                 <span className={`text-sm font-black ${
-                  ((Number(workingAsset._valor_aquisicao || 0) || parseFloat(String(workingAsset.vlraquisic || '0').replace(',', '.'))) - Number(workingAsset._depreciacao_acumulada || 0)) > 
+                  ((valorDeAquisicao(workingAsset)) - Number(workingAsset._depreciacao_acumulada || 0)) > 
                   Math.max(Number(impairmentData.valorJusto), Number(impairmentData.valorEmUso))
                   ? 'text-red-600' : 'text-emerald-600'
                 }`}>
                   {formatCurrency(Math.max(0, 
-                    ((Number(workingAsset._valor_aquisicao || 0) || parseFloat(String(workingAsset.vlraquisic || '0').replace(',', '.'))) - Number(workingAsset._depreciacao_acumulada || 0)) - 
+                    ((valorDeAquisicao(workingAsset)) - Number(workingAsset._depreciacao_acumulada || 0)) - 
                     Math.max(Number(impairmentData.valorJusto), Number(impairmentData.valorEmUso))
                   ))}
                 </span>

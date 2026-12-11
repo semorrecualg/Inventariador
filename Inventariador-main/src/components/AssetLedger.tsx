@@ -2,6 +2,7 @@
 import React, { useMemo } from 'react';
 import { Asset } from '../types';
 import { calculateDepreciation, generateDepreciationSchedule } from '../services/depreciationService';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { 
   FileText, 
   Calendar, 
@@ -54,7 +55,7 @@ const AssetLedger: React.FC<AssetLedgerProps> = ({ asset, onBack }) => {
               </div>
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Valor de Aquisição</span>
             </div>
-            <div className="text-2xl font-black text-ink">{formatCurrency(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}</div>
+            <div className="text-2xl font-black text-ink">{formatCurrency(valorDeAquisicao(asset))}</div>
             <div className="mt-2 text-[10px] text-ink-muted font-bold uppercase">Data: {asset._data_aquisicao || asset.dataaqusic || '-'}</div>
           </div>
 

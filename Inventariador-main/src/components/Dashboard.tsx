@@ -13,6 +13,7 @@ import BackButton from './BackButton';
 import InventoryHeatmapCard from './InventoryHeatmapCard';
 import InventarioAreas from './InventarioAreas';
 import { leiturasDoDia } from '../utils/leiturasDoDia';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import type { AssetScanPoint } from '../utils/h3InventoryProcessor';
 import { 
   PieChart, Pie, Cell, ResponsiveContainer, 
@@ -285,7 +286,7 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
       const unit = a.filial || a._unitid || 'SEM UNIDADE';
 
       // Financials
-      const valorAquisicao = typeof a._valor_aquisicao === 'number' ? a._valor_aquisicao : parseFloat(String(a.vlraquisic || '0').replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+      const valorAquisicao = valorDeAquisicao(a);
       const depreciacao = typeof a._depreciacao_acumulada === 'number' ? a._depreciacao_acumulada : 0;
       const residual = typeof a._valor_residual === 'number' ? a._valor_residual : (valorAquisicao - depreciacao);
 

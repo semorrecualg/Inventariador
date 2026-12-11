@@ -3,6 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { Trash2, RotateCcw, Search, ArrowLeft, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Asset } from '../types';
 import { formatCurrency } from '../utils/formatUtils';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 
 interface SoftDeleteReportProps {
   assets: Asset[];
@@ -44,7 +45,7 @@ const SoftDeleteReport: React.FC<SoftDeleteReportProps> = ({
   }, [deletedAssets]);
 
   const totalValue = useMemo(() => {
-    return filteredAssets.reduce((sum, a) => sum + Number(a._valor_aquisicao || 0), 0);
+    return filteredAssets.reduce((sum, a) => sum + valorDeAquisicao(a), 0);
   }, [filteredAssets]);
 
   return (
@@ -154,7 +155,7 @@ const SoftDeleteReport: React.FC<SoftDeleteReportProps> = ({
                   </div>
                   <div>
                     <span className="text-[8px] font-bold text-ink-muted uppercase tracking-widest block mb-1">Valor de Custo</span>
-                    <span className="text-[10px] font-bold text-ink uppercase">{formatCurrency(asset._valor_aquisicao || 0)}</span>
+                    <span className="text-[10px] font-bold text-ink uppercase">{formatCurrency(valorDeAquisicao(asset))}</span>
                   </div>
                 </div>
 

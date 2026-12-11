@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Asset } from '../types';
 import { motion } from 'motion/react';
 import { Layers, Info } from 'lucide-react';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 
 interface AssetUnitizeModalProps {
   isOpen: boolean;
@@ -52,7 +53,7 @@ const AssetUnitizeModal: React.FC<AssetUnitizeModalProps> = ({ isOpen, onClose, 
           <div className="mt-4 p-4 bg-white/10 rounded-2xl border border-white/10">
             <p className="text-[10px] font-bold text-emerald-100 uppercase tracking-widest mb-1">Ativo Pai</p>
             <p className="text-sm font-black text-white">{asset.etiqueta} - {asset.descricaodoativo}</p>
-            <p className="text-[10px] font-bold text-emerald-200 mt-1">Valor Total: {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(asset._valor_aquisicao || asset.vlraquisic || 0))}</p>
+            <p className="text-[10px] font-bold text-emerald-200 mt-1">Valor Total: {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorDeAquisicao(asset))}</p>
           </div>
         </div>
 
