@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — relatório dos ativos com valor de aquisição a zero
+
+- O Gestor de Base ganhou o cartão «VALOR DE AQUISIÇÃO». Lê a base local (só
+  leitura) e descarrega um CSV com os ativos a zero: chave, filial, etiqueta,
+  coluna numérica, texto original da planilha (`_sourceRow`) e causa.
+- A causa separa o que falta no ficheiro (`FICHEIRO_SEM_VALOR`) do que a
+  leitura perdeu (`LEITURA_PERDEU_O_VALOR`). O cartão mostra as duas contagens
+  e o terminal regista as primeiras 20 chaves.
+- Teste: `valorAquisicaoZero.test.ts`.
+
 ### Corrigido — o valor de aquisição deixa de aparecer vazio (R$ 0,00)
 
 - A carga do Gestor de Base lia `row.vlraquisic` direto. Com o cabeçalho em
