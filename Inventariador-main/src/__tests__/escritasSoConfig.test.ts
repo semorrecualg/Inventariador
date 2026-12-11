@@ -60,7 +60,7 @@ describe('estado final do levantamento em App.tsx', () => {
 
     expect(fora.sort()).toEqual([
       'saveInventory(inventory, dirtyAssets, true)',
-      'saveInventory(parsed)'
+      'saveInventory(legado)'
     ]);
   });
 });
