@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { syncService, photoSyncManager } from '../services/syncService';
+import { syncService, photoSyncManager, reconciliarPendentesNaNuvem } from '../services/syncService';
 import { isSyncLockStuck } from '../services/syncQueueGuards';
 import { shouldRunBackgroundSync } from '../utils/backgroundSync';
 import { logger } from '../utils/logger';
@@ -22,7 +22,15 @@ export interface BackgroundSyncUser {
  * A filial não entra na barreira: `processDataSyncQueue` resolve a unidade com
  * `readActiveFilial()` (sessão ou `localStorage`) e audita os descartes.
  */
-export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefined): void => {
+/**
+ * `baseOficialAtiva` entra nas dependências do efeito: quando o modo passa a
+ * Base Oficial, o ciclo corre na hora — o pendente que já está igual na nuvem
+ * não espera os 60 s seguintes para receber o selo.
+ */
+export const useBackgroundSyncTimer = (
+  user: BackgroundSyncUser | null | undefined,
+  baseOficialAtiva = true
+): void => {
   const isSyncRunningRef = useRef(false);
   const syncCycleStartedAtRef = useRef(0);
 
@@ -58,8 +66,15 @@ export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefin
         // 2. Na sequência, processa sequencialmente as imagens pendentes da fila
         const photoResult = await photoSyncManager.processPhotoSyncQueue();
 
-        if (dataResult.processedCount > 0 || photoResult.uploadCount > 0) {
-          logger.info(`>>> [Background Sync Completed] Dados: ${dataResult.processedCount}, Fotos: ${photoResult.uploadCount}`);
+        // 3. Fecha o que já está igual na nuvem: o ativo que já tem linha na
+        // tabela `assets` não espera que o operador carregue em «ENVIAR» — o
+        // selo local é escrito aqui, campo a campo, sem reenviar nada.
+        const reconciliacao = await reconciliarPendentesNaNuvem();
+
+        if (dataResult.processedCount > 0 || photoResult.uploadCount > 0 || reconciliacao.marcados > 0) {
+          logger.info(
+            `>>> [Background Sync Completed] Dados: ${dataResult.processedCount}, Fotos: ${photoResult.uploadCount}, Já na nuvem (selo local): ${reconciliacao.marcados}`
+          );
         }
       } catch (syncError) {
         logger.error('>>> [Background Sync Fail] Erro no agendador oculto:', syncError);
@@ -79,6 +94,11 @@ export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefin
     };
 
     window.addEventListener('online', handleNetworkReconnection);
+
+    // ARRANQUE E ENTRADA NA BASE OFICIAL: o primeiro ciclo não espera pelo
+    // minuto. Sem isto, abrir a app (ou ativar a Base Oficial) deixava o cartão
+    // a dizer «N pendentes» até 60 s, mesmo com os registos já iguais na nuvem.
+    void triggerBackgroundSync();
 
     // Gatilho de retomada: o Android suspende os timers da WebView em segundo
     // plano, então o ciclo de 60 s não corre com o app minimizado — e ao voltar
@@ -112,5 +132,5 @@ export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefin
       window.removeEventListener('online', handleNetworkReconnection);
       if (appStateHandle) void appStateHandle.remove();
     };
-  }, [user]);
+  }, [user, baseOficialAtiva]);
 };

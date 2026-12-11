@@ -15,14 +15,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 
-const { processDataSyncQueue, processPhotoSyncQueue } = vi.hoisted(() => ({
+const { processDataSyncQueue, processPhotoSyncQueue, reconciliarPendentesNaNuvem } = vi.hoisted(() => ({
   processDataSyncQueue: vi.fn(),
   processPhotoSyncQueue: vi.fn(),
+  reconciliarPendentesNaNuvem: vi.fn(),
 }));
 
 vi.mock('../services/syncService', () => ({
   syncService: { processDataSyncQueue },
   photoSyncManager: { processPhotoSyncQueue },
+  reconciliarPendentesNaNuvem,
 }));
 
 vi.mock('@capacitor/app', () => ({
@@ -40,6 +42,7 @@ describe('useBackgroundSyncTimer', () => {
     vi.useFakeTimers();
     processDataSyncQueue.mockReset().mockResolvedValue({ success: true, processedCount: 0 });
     processPhotoSyncQueue.mockReset().mockResolvedValue({ success: true, uploadCount: 0 });
+    reconciliarPendentesNaNuvem.mockReset().mockResolvedValue({ comparados: 0, marcados: 0, restantes: 0 });
     // O reinício da WebView no Android esvazia a filial da sessão.
     sessionStorage.clear();
     expect(sessionStorage.getItem('filial')).toBeNull();
@@ -54,16 +57,19 @@ describe('useBackgroundSyncTimer', () => {
 
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
 
-    expect(processDataSyncQueue).toHaveBeenCalledTimes(1);
-    expect(processPhotoSyncQueue).toHaveBeenCalledTimes(1);
+    // Um ciclo no arranque e outro ao fim do minuto.
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(2);
+    expect(processPhotoSyncQueue).toHaveBeenCalledTimes(2);
+    // O que já está igual na nuvem é selado sem o operador tocar em «Enviar».
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(2);
 
     // E continua no ciclo seguinte.
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
-    expect(processDataSyncQueue).toHaveBeenCalledTimes(2);
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(3);
 
     unmount();
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
-    expect(processDataSyncQueue).toHaveBeenCalledTimes(2); // desmontado, sem timer
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(3); // desmontado, sem timer
   });
 
   it('não chama nada sem sessão ou sem contrato', async () => {
@@ -92,11 +98,44 @@ describe('useBackgroundSyncTimer', () => {
 
   it('dispara também quando a rede volta, sem esperar o minuto', async () => {
     const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }));
+    await vi.advanceTimersByTimeAsync(0);
+    const noArranque = processDataSyncQueue.mock.calls.length;
 
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(0);
 
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(noArranque + 1);
+    unmount();
+  });
+
+  it('marca os pendentes já na nuvem logo no arranque, sem esperar os 60 s', async () => {
+    const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }, true));
+
+    // Sem avançar o relógio do minuto: só o instante do arranque.
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(1);
     expect(processDataSyncQueue).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('corre a reconciliação ao entrar na Base Oficial, antes do ciclo seguinte', async () => {
+    // Utilizador estável: só a mudança de modo pode repetir o efeito.
+    const user = { tenantid: 'CICOPAL' };
+    const { rerender, unmount } = renderHook(
+      ({ baseOficialAtiva }: { baseOficialAtiva: boolean }) => useBackgroundSyncTimer(user, baseOficialAtiva),
+      { initialProps: { baseOficialAtiva: false } }
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    const noArranque = reconciliarPendentesNaNuvem.mock.calls.length;
+    expect(noArranque).toBe(1);
+
+    // A troca para a Base Oficial não espera os 60 s do temporizador.
+    rerender({ baseOficialAtiva: true });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(noArranque + 1);
     unmount();
   });
 });

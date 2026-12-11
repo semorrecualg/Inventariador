@@ -8,6 +8,8 @@ import { sqliteService, db, DexieAsset, invalidateTenantCaseMarker } from './sql
 import { generateChecksum } from './utils';
 import { recordPerf, scheduleIdle, startPerf } from '../utils/perfMetrics';
 import { normalizeAssetContract } from '../utils/schema';
+import { empresasDaBase } from '../utils/empresasDaBase';
+import { listasDoEstado } from '../utils/estadoInventario';
 import { FileSystemStorageService } from './FileSystemStorageService';
 import { logger } from '../utils/logger';
 import { sanitizeAssetKey } from '../utils/assetKey';
@@ -210,7 +212,7 @@ export const restoreInventory = async (file: File, mode: DatabaseMode): Promise<
 
         const newState: InventoryState = {
           ...(data.config || {}),
-          assets: data.assets,
+          ...listasDoEstado({ ...(data.config || {}), assets: data.assets }),
           lastUpdated: new Date().toISOString(),
           status: DatabaseStatus.LOADED,
           databaseMode: mode
@@ -591,6 +593,10 @@ export const saveInventory = async (data: InventoryState, dirtyAssets?: Asset[],
     // 1. Salva localmente primeiro (Offline-First)
     const config = { ...data } as Record<string, unknown>;
     const assets = data.assets;
+    // A configuração gravada tem de trazer a lista de empresas: uma config sem
+    // `companies` voltava do `loadInventory` como `undefined` e o primeiro
+    // `.map` do App rebentava.
+    if (!Array.isArray(config.companies)) config.companies = empresasDaBase(data, assets);
     
     // Remove campos de estado da UI e assets para o hash da config
     delete config.assets;
@@ -839,19 +845,18 @@ export const loadInventory = async (mode: DatabaseMode): Promise<InventoryState 
     // base inteira a cada carga só produzia um `logger.warn`; o veredicto é
     // agora pedido ao diagnóstico (`checkInventoryIntegrity`).
 
-    // SEGURANÇA: Garante que a lista de empresas está populada se houver ativos mas a lista no cache estiver vazia
-    if (normalizedAssets.length > 0) {
-      const currentConfig = config as Record<string, unknown>;
-      const currentCompanies = currentConfig.companies as string[] || [];
-      if (currentCompanies.length === 0) {
-        logger.info('>>> [Persistence] Auto-populando lista de empresas a partir dos ativos normalizados...');
-        const extracted = [...new Set(normalizedAssets.map(a => a.filial))].filter(Boolean);
-        currentConfig.companies = extracted;
-      }
+    // SEGURANÇA: o estado devolvido tem de cumprir `InventoryState` — `companies`
+    // é sempre um array. Uma configuração gravada sem a lista (pull do arranque,
+    // base limpa) devolvia `undefined` e o primeiro `.map` do App rebentava com
+    // «Cannot read properties of undefined (reading 'map')» no painel/Auditoria.
+    const empresas = empresasDaBase(config, normalizedAssets);
+    if (empresas.length > 0 && !Array.isArray((config as Record<string, unknown>).companies)) {
+      logger.info('>>> [Persistence] Lista de empresas reconstruída a partir dos ativos carregados.');
     }
 
     return {
       ...(config as Record<string, unknown> || {}),
+      companies: empresas,
       assets: normalizedAssets,
       databaseMode: mode
     } as InventoryState;

@@ -72,6 +72,18 @@ describe('mapCloudConfigRow — a identidade da linha não entra no estado', () 
     expect(built?.payload.tenantid).toBe('CICOPAL');
   });
 
+  it('`companies` nula ou não-array não entra no estado (o `.map` rebentava)', () => {
+    // A coluna `companies` de `inventory_config` pode estar nula. Antes entrava
+    // como `companies: null` e o primeiro `.map` do painel rebentava.
+    const semLista = mapCloudConfigRow({ status: 'IN_USE', companies: null });
+    expect('companies' in semLista).toBe(false);
+    expect(semLista.status).toBe('IN_USE');
+    expect('companies' in mapCloudConfigRow({ companies: 'CICOPAL' })).toBe(false);
+    // Um array real continua a passar.
+    expect(mapCloudConfigRow({ companies: ['010101 CICOPAL GO'] }).companies)
+      .toEqual(['010101 CICOPAL GO']);
+  });
+
   it('linha nula ou vazia devolve objeto vazio', () => {
     expect(mapCloudConfigRow(null)).toEqual({});
     expect(mapCloudConfigRow(undefined)).toEqual({});

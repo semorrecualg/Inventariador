@@ -152,10 +152,13 @@ Pontos verificados no código — base para investigar a tela em branco após o
    (`setIsSyncing(false)`), o overlay some e a tela roteada aparece.
 
 3. **Tela em branco — hipóteses a validar no console**:
-   - Se `fetchFullInventory` falhar (rede/RLS), o `catch` do `syncFromCloud` ativa o
-     modo INTERNAL/offline e mostra o modal "Conexão Suspensa"; se uma exceção escapar
-     do `catch`, o app pode quebrar e o `ErrorBoundary` (que renderiza cartão visível)
-     ou a página fica branca.
+   - Se `fetchFullInventory` falhar (rede/RLS), o `catch` do `syncFromCloud` NÃO troca
+     o modo de base: mostra "Nuvem sem resposta" (falha de canal) ou "A nuvem recusou
+     a base" (recusa da nuvem) e a base do aparelho fica intacta. A troca para Base
+     Local só acontece por ação do operador; uma falha de rede já não gravava
+     `INTERNAL` (era isso que fazia a app sair sozinha da Base Oficial). Se uma
+     exceção escapar do `catch`, o app pode quebrar e o `ErrorBoundary` (que
+     renderiza cartão visível) ou a página fica branca.
    - Se o destino roteado for uma tela que depende de dados/estado que ainda não
      chegaram (ex.: `ModuleSelector` sem `currentModule`), ela pode renderizar vazio.
    - Vale checar também o `isDataLoaded`/splash: se o loader estático foi removido

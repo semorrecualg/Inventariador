@@ -22,6 +22,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   impairment e de baixa, o teste de impairment, a unitarização, a depreciação
   e a exportação CSV passam a ler o valor por essa regra.
 - Teste: `valorAquisicao.test.ts`.
+### Corrigido — o pendente que já está na nuvem fica sincronizado sem clique
+
+- O cartão «N ativos para a Base Oficial» só zerava quando o operador carregava
+  em «ENVIAR» ou espelhava a base inteira. O ciclo de fundo passou a fazer uma
+  reconciliação automática: com a Base Oficial ativa, rede e sessão da nuvem,
+  lê os pendentes do contrato/filial, compara cada um campo a campo com a linha
+  da tabela `assets` (`utils/ativoJaNaNuvem`) e grava `_is_synced = 1` nos que
+  já estão iguais, em lotes de 200 e até 1.000 por ciclo.
+- A comparação usa a mesma projeção do envio (colunas, GPS, local encontrado,
+  área, conferência, exclusão). Um registo com trabalho local mais recente
+  continua pendente para o envio normal — nada se perde e nada é reenviado.
+- A entrada da outbox dos registos reconciliados é limpa no mesmo passo.
+- A reconciliação corre logo no arranque e no instante da troca para a Base
+  Oficial, sem esperar o primeiro ciclo de 60 s. O modo entra nas dependências
+  de `useBackgroundSyncTimer`, por isso ativar a Base Oficial dispara o ciclo
+  na hora.
+- Testes: `reconciliacaoAutomaticaPendentes.test.ts` (regra de comparação e
+  encaixe no ciclo) e `backgroundSyncTimer.test.tsx` passou a exigir a chamada
+  da reconciliação em cada ciclo de 60 s, no arranque e na entrada na Base
+  Oficial.
+
+### Corrigido — o espelhamento do Gestor passa a zerar os pendentes do aparelho
+
+- O «ENVIAR BASE PARA NUVEM» do Gestor de Base (SRE) usava
+  `syncAssetsToCloud`, que sobe as linhas mas não escreve `_is_synced = 1`
+  localmente. O log dizia «12088 ativos sincronizados na Nuvem» e o cartão
+  continuava a contar milhares de pendentes, porque `getUnsyncedAssetsCount` lê
+  exactamente esse selo em `local_assets`. O ecrã passou a usar
+  `syncAssetsToCloudAndMark` (→ `markAssetsSynced`, que escreve nos dois
+  espelhos) e diz no log quantos ativos ficaram marcados neste aparelho.
+- Novo teste `espelhamentoMarcaLocal.test.ts`: falha se o Gestor voltar a usar a
+  variante crua, se o log perder a contagem de marcados, ou se
+  `syncAssetsToCloudAndMark`/`markAssetsSynced` deixarem de escrever o selo.
+
+### Alterado — a vista de Auditoria desenha o perímetro real de cada área
+
+- A colcha H3 antiga saiu da vista de Endereço (`#/map`): deixaram de aparecer
+  hexágonos vazios fora dos pontos lidos.
+- Cada área tem agora o contorno real das leituras (`concave`, com `convex` como
+  contingência e folga de 1,5 m), sólido a 2,5 px e com cor própria — GALPÃO
+  `#2563EB`, SALA `#059669`, PÁTIO `#D97706`.
+- A malha hexagonal de 3 m nasce recortada dentro do contorno (`intersect` célula
+  a célula), com `fill-opacity` 0,25 e costura branca a 60%.
+- Os pontos pretos (3,5 px, borda branca de 1 px) ficam na camada de cima.
+- Novo cartão resumo acima do chip «por enviar»: nome e cor da área, ativos
+  lidos, área em m² e botões `-`/`+` para a aresta do contorno. A posição parte
+  do mesmo `5.5rem` do chip e soma `7.5rem`, por isso fica 21 px acima do chip
+  (medido a 360×640 e a 320×568, com o chip aberto).
+- Os testes `colchaDoAssetMap` e `colchaNoMapa` passaram a travar as três
+  camadas novas (`area-colcha`, `area-perimetro`, `area-pontos`) e o cartão.
+- Área que ainda não fecha mostra «sem contorno» no cartão, em vez de «0 m²».
+- O laudo PNG passou a usar o mesmo contorno da tela: o polígono de
+  `processarArea` (côncavo com a aresta pedida, convexo de contingência, folga
+  de 1,5 m). Antes vinha de `perimetroDoEndereco` (convexo + 10 m), e a área em
+  m² do «ÁREA DA COLCHA» não batia com o cartão.
 
 ### Alterado — o ecrã de inventário mostra a área numa linha só
 

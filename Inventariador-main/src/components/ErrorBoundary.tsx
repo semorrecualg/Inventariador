@@ -20,6 +20,8 @@ interface State {
   hasError: boolean;
   error: Error | null;
   erroDeModulo: boolean;
+  /** Componente que rebentou (`componentStack`), reduzido às duas primeiras linhas. */
+  componente: string;
 }
 
 class ErrorBoundary extends Component<Props, State> {
@@ -27,14 +29,24 @@ class ErrorBoundary extends Component<Props, State> {
     hasError: false,
     error: null,
     erroDeModulo: false,
+    componente: '',
   };
 
   public static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error, erroDeModulo: ehErroDeModulo(error) };
+    return { hasError: true, error, erroDeModulo: ehErroDeModulo(error), componente: '' };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Uncaught error:', error, errorInfo);
+
+    // «Cannot read properties of undefined (reading 'map')» não diz QUAL ecrã
+    // rebentou: o `componentStack` diz. Sem isso, o relato de campo chega só
+    // com a mensagem e a correção é um palpite.
+    const linha = String(errorInfo?.componentStack || '')
+      .split('\n')
+      .map((t) => t.trim())
+      .filter(Boolean)[0] || '';
+    this.setState({ componente: linha.slice(0, 120) });
 
     // O loader do index.html é `position: fixed; z-index: 9999`: se o `App` não
     // monta, fica por cima deste cartão e o botão de recarregar nunca é
@@ -89,6 +101,11 @@ class ErrorBoundary extends Component<Props, State> {
               <code className="text-[10px] font-mono text-red-600 break-all">
                 {this.state.error?.message || 'Erro desconhecido'}
               </code>
+              {this.state.componente && (
+                <code className="mt-2 block text-[9px] font-mono text-ink-muted break-all">
+                  {this.state.componente}
+                </code>
+              )}
             </div>
 
             <button

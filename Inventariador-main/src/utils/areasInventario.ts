@@ -25,6 +25,7 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, FeatureCollection, MultiPolygon, Point, Polygon } from 'geojson';
+import { PRECISAO_MAXIMA_M } from './h3InventoryProcessor';
 
 /** Área do pátio, já nominada na base local. */
 export interface PredefinedArea {
@@ -47,8 +48,13 @@ export interface InventoriedAsset {
 
 /** Limites do pipeline, expostos para o ecrã poder mostrá-los. */
 export const PADROES_DAS_AREAS = {
-  /** Precisão acima disto é ruído de GPS (m). */
-  precisaoMaximaM: 15,
+  /**
+   * Precisão acima disto é ruído de GPS (m). É o MESMO limite da colcha H3
+   * (`PRECISAO_MAXIMA_M`): com 15 m aqui e 20 m no aviso, o cartão dizia
+   * «0 ativos» enquanto a faixa dizia «2 leituras fora» — dois limites a
+   * descrever leituras diferentes do mesmo endereço.
+   */
+  precisaoMaximaM: PRECISAO_MAXIMA_M,
   /** Salto mais rápido do que isto entre leituras é erro de posição (m/s). */
   velocidadeMaximaMs: 15,
   /** Menos do que isto não fecha contorno (marcadores só). */

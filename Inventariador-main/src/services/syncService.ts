@@ -68,6 +68,7 @@ import {
   classificarPendentes,
   type PendentesClassificados
 } from '../utils/pendentesRelatorio';
+import { ativoJaNaNuvem } from '../utils/ativoJaNaNuvem';
 
 /**
  * Marca UM registo como sincronizado nos três stores locais, logo depois de o
@@ -1376,6 +1377,161 @@ const contarChavesNaNuvem = async (
   if (chaves.length === 0) return 0;
   const presentes = await chavesPresentesNaNuvem(tenantid, chaves);
   return presentes ? presentes.size : null;
+};
+
+/** Chaves comparadas por pedido ao PostgREST na reconciliação automática. */
+export const CHAVES_POR_LOTE_RECONCILIACAO = 200;
+/**
+ * Teto de registos por ciclo. O ciclo de fundo repete a cada 60 s e não pode
+ * ficar minutos a ler a nuvem: o que sobra entra no ciclo seguinte.
+ */
+export const LIMITE_RECONCILIACAO_POR_CICLO = 1000;
+
+export type ResultadoReconciliacao = {
+  /** Pendentes lidos neste ciclo (limitados pelo teto). */
+  comparados: number;
+  /** Quantos já estavam iguais na nuvem e ficaram `_is_synced = 1`. */
+  marcados: number;
+  /** Pendentes da sessão que ficaram para os próximos ciclos. */
+  restantes: number;
+  erro?: string;
+};
+
+/**
+ * O PENDENTE QUE JÁ ESTÁ NA NUVEM FICA SINCRONIZADO SEM CLIQUE
+ * ============================================================================
+ * O cartão «N ativos para a Base Oficial» lê `_is_synced = 0`. Quando o ativo já
+ * tem linha igual na tabela `assets` (subiu por outro caminho, por outro
+ * aparelho, ou a nuvem aceitou e o aparelho não carimbou), não há nada a enviar
+ * — falta só o selo. Antes isso só se resolvia com o operador a carregar em
+ * «ENVIAR» ou a espelhar a base inteira.
+ *
+ * Corre no ciclo de fundo (60 s, ao voltar a rede e ao voltar ao primeiro
+ * plano), só com a Base Oficial ativa, rede e sessão da nuvem. Antes de marcar,
+ * compara campo a campo com a linha da nuvem (`utils/ativoJaNaNuvem`): um
+ * registo com trabalho local mais recente continua pendente para o envio
+ * normal, para nenhuma conferência se perder.
+ *
+ * É só leitura na nuvem e escrita do selo local. Não envia, não apaga e não
+ * altera nenhum campo do ativo.
+ */
+export const reconciliarPendentesNaNuvem = async (): Promise<ResultadoReconciliacao> => {
+  const vazio: ResultadoReconciliacao = { comparados: 0, marcados: 0, restantes: 0 };
+  if (!supabase) return vazio;
+  if (!canPushToCloud()) return vazio;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return vazio;
+
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  if (!user || isStringInvalid(rawTenant) || isStringInvalid(rawFilial)) return vazio;
+  if (sqliteService.isImportingBatch) return vazio;
+
+  const tenantidClean = String(rawTenant).trim().toUpperCase();
+  const filialClean = String(rawFilial).trim();
+
+  // Sem token o pedido chega como `anon` e a leitura é recusada: não se gasta
+  // uma ida à nuvem para receber 42501 a cada ciclo.
+  if ((await estadoDaSessaoNuvem()) === 'ausente') {
+    return { ...vazio, erro: MENSAGEM_SESSAO_AUSENTE };
+  }
+
+  let pendentes: Array<Record<string, unknown>>;
+  try {
+    pendentes = (await db.local_assets.where('_is_synced').equals(0).toArray()) as unknown as Array<
+      Record<string, unknown>
+    >;
+  } catch (err) {
+    logger.warn('>>> [SRE_CLOUD] Reconciliação sem leitura da fila local:', err);
+    return { ...vazio, erro: 'Fila local indisponível para a reconciliação.' };
+  }
+
+  // A MESMA comparação do contador e do envio: o selo que o cartão mostra é o
+  // que esta passagem pode apagar.
+  const daSessao = pendentes.filter((registo) => {
+    const isTenantMatch = readLegacyRecordTenant(registo).trim().toUpperCase() === tenantidClean;
+    const isFilialMatch = filialMatchesSession(registo.filial || registo._unitid, filialClean);
+    return isTenantMatch && isFilialMatch;
+  });
+
+  if (daSessao.length === 0) return vazio;
+
+  const aComparar = daSessao.slice(0, LIMITE_RECONCILIACAO_POR_CICLO);
+  const marcadas = new Set<string>();
+  let erro: string | undefined;
+
+  for (let inicio = 0; inicio < aComparar.length; inicio += CHAVES_POR_LOTE_RECONCILIACAO) {
+    const lote = aComparar.slice(inicio, inicio + CHAVES_POR_LOTE_RECONCILIACAO);
+    const chaves = Array.from(
+      new Set(
+        lote
+          .map((registo) => sanitizeAssetKey(String(registo.primarykey || registo.id || '')))
+          .filter(Boolean)
+      )
+    );
+    if (chaves.length === 0) continue;
+
+    let linhas: Array<Record<string, unknown>>;
+    try {
+      const { data, error } = await supabase
+        .from('assets')
+        .select('*')
+        .eq('tenantid', tenantidClean)
+        .in('primarykey', chaves);
+      if (error || !Array.isArray(data)) {
+        erro = `Reconciliação interrompida: ${descreverErroDeLeitura(error)}`;
+        break;
+      }
+      linhas = data as Array<Record<string, unknown>>;
+    } catch (err) {
+      logger.warn('>>> [SRE_CLOUD] Reconciliação sem resposta da nuvem:', err);
+      erro = 'Reconciliação interrompida: a nuvem não respondeu à leitura.';
+      break;
+    }
+
+    const porChave = new Map<string, Record<string, unknown>>();
+    for (const linha of linhas) {
+      porChave.set(sanitizeAssetKey(String(linha.primarykey || linha.id || '')), linha);
+    }
+
+    for (const registo of lote) {
+      const chave = sanitizeAssetKey(String(registo.primarykey || registo.id || ''));
+      if (!chave) continue;
+      if (ativoJaNaNuvem(registo, porChave.get(chave))) marcadas.add(chave);
+    }
+  }
+
+  if (marcadas.size > 0) {
+    const chaves = Array.from(marcadas);
+    try {
+      await sqliteService.markAssetsSynced(chaves);
+      // O registo está igual à nuvem: o envelope da outbox também já cumpriu.
+      // Best-effort — a marcação local não pode falhar por causa dele.
+      await marcarEnviadosOutbox(chaves).catch((outboxErr) =>
+        logger.warn('>>> [SRE_CLOUD] Marcação feita mas a outbox não foi limpa:', outboxErr)
+      );
+      logger.info(
+        `>>> [SRE_CLOUD] Reconciliação automática: ${chaves.length} pendente(s) já estavam iguais na tabela assets e ficaram sincronizados neste aparelho (sem clique).`
+      );
+    } catch (err) {
+      logger.warn('>>> [SRE_CLOUD] Falha ao marcar os pendentes já presentes na nuvem:', err);
+      erro = 'A nuvem leu os pendentes, mas a marcação local falhou.';
+    }
+  }
+
+  return {
+    comparados: aComparar.length,
+    marcados: marcadas.size,
+    restantes: Math.max(0, daSessao.length - marcadas.size),
+    erro
+  };
+};
+
+/** Texto curto do erro de leitura da nuvem (o cartão mostra, o log guarda). */
+const descreverErroDeLeitura = (error: unknown): string => {
+  if (!error) return 'a nuvem recusou a leitura sem mensagem.';
+  const detalhe = error as { message?: string; code?: string };
+  return String(detalhe.message || detalhe.code || 'falha de leitura');
 };
 
 export const diagnosticarFilaEnvio = async (): Promise<DiagnosticoFilaFormatado> => {

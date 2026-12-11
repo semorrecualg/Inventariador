@@ -28,6 +28,7 @@ import { useBackgroundSyncTimer } from './hooks/useBackgroundSyncTimer';
 import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/conferencia';
 import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
+import { listasDoEstado } from './utils/estadoInventario';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
 import { preservarGpsMaisRecente } from './utils/assetGps';
 import {
@@ -102,6 +103,7 @@ import AssetMap from './components/AssetMap';
 import ActiveSearch from './components/ActiveSearch';
 import ModuleSelector from './components/ModuleSelector';
 import AssetControlModule from './components/AssetControlModule';
+import EntrarNaNuvemModal from './components/EntrarNaNuvemModal';
 import TenantWorkSelector from './components/TenantWorkSelector';
 import WorkContextSelector from './components/WorkContextSelector';
 import { processarRoteamentoPosLoginSaas, resolveModuleEntryScreen, shouldReturnHubToWorkContext, historicoAposVoltar, SupabaseUserProfile } from './utils/routingUtils';
@@ -166,7 +168,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, isSessaoDeEnvioEmMassa } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -961,6 +963,8 @@ useEffect(() => {
   const [recordedCampaignUnits, setRecordedCampaignUnits] = useState<Set<string>>(() => new Set());
 
   const [unitConfigs, setUnitConfigs] = useState<UnitConfig[]>([]);
+  /** Formulário da nuvem aberto na troca para Base Oficial sem sessão. */
+  const [entradaNaNuvemAberta, setEntradaNaNuvemAberta] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const isSyncingRef = useRef(false);
   // ETAPA VISÍVEL DA SINCRONIZAÇÃO: o ecrã de «SINCRONIZANDO BASE» dizia
@@ -1409,7 +1413,9 @@ useEffect(() => {
   }, [isSyncLocked, databaseMode, dbInitialized, sqliteStatus.loading]);
 
   // Ciclo oculto de sincronização (hook próprio, testável com temporizadores falsos).
-  useBackgroundSyncTimer(user);
+  // O segundo argumento faz o ciclo correr na hora da troca para a Base
+  // Oficial (e não só no minuto seguinte).
+  useBackgroundSyncTimer(user, isOnlineDatabaseMode(databaseMode));
 
   // Rastreamento Autônomo v24.50
   //
@@ -1993,20 +1999,20 @@ useEffect(() => {
   // REENTRADA NA NUVEM a partir do aviso da barra de sincronização: fecha a
   // sessão (se existir), limpa o contexto local e devolve o operador ao
   // formulário de entrada — o login volta a abrir a sessão do Supabase.
+  /**
+   * «ENTRAR» DO AVISO DA NUVEM — sessão em falta resolvida no próprio ecrã.
+   *
+   * Antes este botão saía da conta da nuvem e mandava o operador ao LOGIN. O
+   * login seguinte valida a credencial LOCAL e tenta abrir a sessão do Supabase
+   * com a mesma senha; quando a senha local não é a da nuvem, o ciclo repetia
+   * sem fim (Entrar → LOGIN → contrato → «sem sessão» → Entrar) e nada subia.
+   *
+   * Agora abre o formulário da nuvem no sítio (`EntrarNaNuvemModal`), com
+   * e-mail e senha do Supabase: é a única credencial que abre o token de envio.
+   */
   const reautenticarNaNuvem = useCallback(async () => {
-    try {
-      if (supabase) await supabase.auth.signOut();
-    } catch (err) {
-      logger.warn('[App] Reautenticação: falha ao fechar a sessão da nuvem:', err);
-    }
-    sessionStorage.removeItem('app_current_user');
-    clearPersistedSession();
-    clearTenantContext();
-    setSyncError(null);
-    setSessaoNuvemAusente(false);
-    setUser(null);
-    setHistory([AppScreen.LOGIN]);
-  }, [setHistory, setSessaoNuvemAusente]);
+    setEntradaNaNuvemAberta(true);
+  }, []);
 
   useEffect(() => {
     // Check inicial
@@ -3376,35 +3382,26 @@ useEffect(() => {
       logger.error(`>>> [Sync] Erro ao sincronizar da nuvem: ${motivo}`, error);
       const isSuspendedNetwork = pareceFalhaDeCanal(error);
 
-      if (isSuspendedNetwork && databaseMode !== DatabaseMode.INTERNAL) {
-        logger.warn('>>> [Sync - Contingência] Conexão com Supabase restrita ou suspensa (ERR_NETWORK_IO_SUSPENDED). Ativando SOBERANIA NATIVA (SQLite) offline de forma automática e segura.');
-        
-        // Chaveia estados para operação offline integrada
-        setDatabaseMode(DatabaseMode.INTERNAL);
-        localStorage.setItem('app_database_mode', DatabaseMode.INTERNAL);
-        setIsFieldMode(true);
-        localStorage.setItem('kardek_field_mode', 'true');
-
-        try {
-          await sqliteService.forceSync();
-          const loaded = (await sqliteService.loadStateCompleto()) as unknown as InventoryState;
-          if (loaded && loaded.assets && loaded.assets.length > 0) {
-            setInventory(loaded);
-            setRecoverySource('PHYSICAL');
-            setShowRecoveryToast(true);
-            setTimeout(() => setShowRecoveryToast(false), 5000);
-          }
-        } catch (sqliteLoadErr) {
-          logger.error(">>> [Sync - Contingência] Não foi possível carregar dados estruturados via SQLite local pós-falha:", sqliteLoadErr);
-        }
-
+      // FALHA DE CANAL NÃO TROCA DE MODO.
+      //
+      // Antes, qualquer falha de rede com o modo na Base Oficial gravava
+      // `INTERNAL` e mudava a app para Base Local. O operador via «MODO NUVEM
+      // SUPABASE», o ecrã «SINCRONIZANDO BASE» e, no arranque seguinte, o cartão
+      // outra vez em «N ativos guardados aqui» — a app saía sozinha da Base
+      // Oficial e, em Base Local, o «Sincronizar agora» recusa sempre: nada era
+      // enviado. A base do aparelho não perde nada por continuar na Base
+      // Oficial, por isso o modo fica e o envio diz o que aconteceu.
+      if (isSuspendedNetwork) {
+        logger.warn('>>> [Sync] Falha de canal: o modo de base mantém-se e a base do aparelho fica intacta.');
+        setSyncError(
+          `A nuvem não respondeu (${motivo}). O modo atual mantém-se — toque em Enviar para repetir.`
+        );
         setModalConfig({
           isOpen: true,
-          title: 'Conexão Suspensa - Modo Local Ativo',
-          message: 'Foi identificada uma suspensão no canal de tráfego de rede da WebView. O aplicativo fez a transição dinâmica para o modo de Soberania Nativa (offline com base física SQLite) para proteger todas as suas operações locais.',
+          title: 'Nuvem sem resposta',
+          message: `A ligação à Base Oficial falhou. Nada foi apagado e o modo de base NÃO mudou: o aparelho continua na Base Oficial e pode repetir o envio quando o sinal voltar.\n\nMotivo: ${motivo}`,
           type: 'warning'
         });
-        setSyncError(`Erro de tráfego em rede WebView. Chaveado para contingência local. ${motivo}`);
       } else {
         // A recusa da nuvem (42501, tabela ausente, política de RLS) não é
         // falha de rede: mostrar o código e o motivo reais.
@@ -3544,10 +3541,14 @@ useEffect(() => {
     const interval = setInterval(updatePendingCount, 10000);
 
     // A config do contrato vive em config_<TENANT>; global_config fica como reserva.
-    const subscription = subscribeToInventoryChanges((newConfig) => {
+    const subscription = subscribeToInventoryChanges((payload) => {
       // BLINDAGEM: com o «Pronto para Campo» ligado (mesmo depois de o app já
       // estar aberto), nenhum aviso de carga alheia entra na base de campo.
       if (isSystemLocked()) return;
+      // O evento traz só a política do contrato; as listas de dados nunca vêm
+      // por aqui. Passa na mesma pela regra única: quem receber este objeto não
+      // pode ficar com `companies`/`assets` indefinidos — o que falta cai na base.
+      const newConfig = { ...payload, ...listasDoEstado(payload, inventoryRef.current) };
       if (newConfig && newConfig.lastUpdated) {
         const cloudTime = new Date(newConfig.lastUpdated).getTime();
         // Referência sempre atual (o efeito já não depende de inventory.lastUpdated,
@@ -3918,8 +3919,11 @@ useEffect(() => {
               // legado é a base inteira e é gravado como veio.
               parsed.assets = normalizarLeiturasDeConferencia(parsed.assets).assets;
 
-              setInventory(prev => ({ ...prev, ...parsed }));
-              await saveInventory(parsed);
+              // O JSON legado pode não trazer `companies`: a lista sai daqui
+              // como array, senão o memo das unidades rebentava no `.map`.
+              const legado = { ...parsed, ...listasDoEstado(parsed) };
+              setInventory(prev => ({ ...prev, ...legado }));
+              await saveInventory(legado);
               if (Capacitor.isNativePlatform()) {
                 setShowRecoveryToast(true);
                 setTimeout(() => setShowRecoveryToast(false), 5000);
@@ -4017,12 +4021,18 @@ useEffect(() => {
             // em memória, e o blob só entra quando o cache está vazio.
             const baixados = (cloudData.assets as Asset[]).map(a => ({ ...a, _is_synced: 1 }));
             await sqliteService.persistAssetsBatch(baixados as unknown as Record<string, unknown>[]);
-            const newState: InventoryState = {
+            const novoEstado: InventoryState = {
               ...inventoryRef.current,
               ...cloudData.config,
               assets: baixados,
               status: DatabaseStatus.LOADED,
               lastUpdated: new Date().toISOString()
+            };
+            // A config da nuvem pode vir sem `companies` (ou com `null`): as
+            // listas entram seguras no estado, com a base atual como reserva.
+            const newState: InventoryState = {
+              ...novoEstado,
+              ...listasDoEstado(novoEstado, inventoryRef.current)
             };
             setInventory(newState);
             // SÓ CONFIGURAÇÃO: as linhas foram gravadas acima, com o selo.
@@ -4101,12 +4111,17 @@ useEffect(() => {
                 if (isLocalEmptySec && cloudData.assets && cloudData.assets.length > 0 && !justClearedSec) {
                   logger.info('Base local vazia detectada em verificação secundária. Sincronizando com a nuvem...');
                   const baixados = (cloudData.assets as Asset[]).map(a => ({ ...a, _is_synced: 1 }));
-                  const newState: InventoryState = {
+                  const novoEstado: InventoryState = {
                     ...inventoryRef.current,
                     ...cloudData.config,
                     assets: baixados,
                     status: DatabaseStatus.LOADED,
                     lastUpdated: new Date().toISOString()
+                  };
+                  // Mesma regra do arranque principal: nenhuma lista indefinida.
+                  const newState: InventoryState = {
+                    ...novoEstado,
+                    ...listasDoEstado(novoEstado, inventoryRef.current)
                   };
                   // Mesmo caso do arranque principal: o pull só lê, por isso as
                   // linhas são gravadas antes do save, com o selo do download.
@@ -4721,11 +4736,13 @@ useEffect(() => {
   }, [inventory, history, user, users, selectedUnit, inventoryLocation, isDataLoaded, consultationFilters, committedConsultationFilters, databaseMode, isSyncing, lastSyncTime]);
 
   const updateConfig = useCallback((updates: Partial<InventoryState>) => {
-    setInventory(prev => ({
-      ...prev,
-      ...updates,
-      lastUpdated: new Date().toISOString()
-    }));
+    setInventory(prev => {
+      // A regra única das listas vale também aqui: um `updates` parcial vindo da
+      // configuração (ou um `assets: undefined` explícito) não pode apagar
+      // `assets`/`companies` — o painel e a auditoria percorrem-nas com `.map`.
+      const merged = { ...prev, ...updates, lastUpdated: new Date().toISOString() };
+      return { ...merged, ...listasDoEstado(merged, prev) };
+    });
   }, []);
 
 
@@ -5618,6 +5635,15 @@ useEffect(() => {
       if (mode.startsWith('SUPABASE') && user) {
         logger.info(`>>> [ModeSwitch] Modo Nuvem detectado. A enviar os pendentes da Base Local...`);
         await syncFromCloud(undefined, mode);
+      }
+
+      // BASE OFICIAL SEM SESSÃO: abre já o formulário da nuvem. Antes só havia
+      // o texto «verá a base vazia até fazer login», sem porta de entrada — o
+      // operador ficava na base vazia até sair da conta.
+      if (mode !== DatabaseMode.INTERNAL && (await estadoDaSessaoNuvem()) === 'ausente') {
+        logger.info('>>> [ModeSwitch] Base Oficial sem sessão: a pedir e-mail e senha da nuvem.');
+        setEntradaNaNuvemAberta(true);
+        return;
       }
       
       // Fluxo guiado (blindagem removida + troca): o único modal já foi o de
@@ -9143,6 +9169,26 @@ useEffect(() => {
         confirmText={modalConfig.confirmText}
         cancelText={modalConfig.cancelText}
       />
+
+      {entradaNaNuvemAberta && (
+        <EntrarNaNuvemModal
+          emailInicial={user?.email || ''}
+          onSucesso={() => {
+            setEntradaNaNuvemAberta(false);
+            logger.info('>>> [ModeSwitch] Sessão da nuvem aberta na troca; a reiniciar a app.');
+            reiniciarAposTroca();
+          }}
+          onCancelar={() => {
+            setEntradaNaNuvemAberta(false);
+            setModalConfig({
+              isOpen: true,
+              title: 'Base Oficial sem sessão',
+              message: 'O modo já está na Base Oficial, mas sem a sua sessão a base aparece vazia. Entre quando tiver internet e a senha da nuvem para ver os dados.',
+              type: 'warning'
+            });
+          }}
+        />
+      )}
 
       <Modal
         isOpen={isDuplicateModalOpen}
