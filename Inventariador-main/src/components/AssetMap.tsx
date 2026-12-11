@@ -72,8 +72,10 @@ interface AssetMapProps {
   databaseMode: DatabaseMode;
   onSelectLocation?: (location: string) => void;
   /**
-   * Endereço já escolhido no inventário. A vista abre recortada nele — e, com
-   * contorno marcado à mão, enquadrada no desenho, em vez de no país inteiro.
+   * Endereço escolhido antes de abrir o mapa. A vista abre recortada nele — e,
+   * com contorno marcado à mão, enquadrada no desenho, em vez de no país
+   * inteiro. O hub (só leitura) não passa este valor: ali a vista abre em todas
+   * as localidades da unidade.
    */
   initialLocation?: string;
   /** Modo de abertura. Sem pedido explícito (Dashboard), mantém o `AREA`. */

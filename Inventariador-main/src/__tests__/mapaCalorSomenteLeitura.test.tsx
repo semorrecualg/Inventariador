@@ -180,6 +180,15 @@ describe('MAPA DE CALOR — modo só leitura', () => {
     expect(screen.queryByText('Só leitura')).toBeNull();
   });
 
+  it('o hub abre em todas as localidades: só a abertura após o endereço leva o local', () => {
+    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    // O modo só leitura (hub) nunca recebe o endereço escolhido: sem ele a
+    // vista abre na unidade toda. Fora do hub, o endereço enquadra a vista.
+    expect(app).toContain(
+      'initialLocation={screenParams?.mapReadOnly ? undefined : inventoryLocation ?? undefined}'
+    );
+  });
+
   it('a fonte do mapa não tem escrita na base nem saída para edição', () => {
     const fonte = readFileSync(join(process.cwd(), 'src', 'components', 'AssetMap.tsx'), 'utf8');
     // Nenhuma escrita Dexie nem navegação para telas de edição…
