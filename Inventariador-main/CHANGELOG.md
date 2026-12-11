@@ -22,6 +22,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Testes: `valorAquisicaoZero.test.ts` e `valorAquisicaoZeroRelatorio.test.ts`
   (1200 ativos, base vazia e leitura sem `toArray()`).
 
+### Corrigido — o perímetro do mapa usa o relógio real da leitura
+
+- O `AssetMap` mandava o ÍNDICE do ativo como instante da leitura. Dois bipes
+  seguidos ficavam a «1 segundo» um do outro e o filtro de salto cinemático
+  (15 m/s) descartava toda a leitura a mais de 15 m da anterior: num arquivo
+  com 48 ativos lidos nas bordas, só 2 entravam e o cartão dizia «sem
+  contorno» e «faltam 1 leitura com GPS».
+- O ponto do mapa passa a levar o instante real (`_gps_at`, `_dataLeitura`,
+  `_lastUpdated` ou `updated_at`). Sem carimbo legível o salto não é medido e
+  a leitura fica, como manda `filtrarLeiturasDaArea`.
+- `InventarioAreas` trata a falta de carimbo do mesmo modo (`NaN`, e não
+  «instante 0»).
+- Teste: `perimetroRelogioReal.test.ts` (8 leituras de borda com minutos de
+  intervalo fecham contorno; o relógio falso de 1 s reproduz o descarte).
+
 ### Corrigido — o valor de aquisição deixa de aparecer vazio (R$ 0,00)
 
 - A carga do Gestor de Base lia `row.vlraquisic` direto. Com o cabeçalho em

@@ -115,6 +115,26 @@ const precisaoDoAtivo = (asset: Asset): number | undefined => {
   return Number.isFinite(precisao) && precisao > 0 ? precisao : undefined;
 };
 
+/**
+ * INSTANTE REAL DA LEITURA (ms), quando o registo o guarda.
+ *
+ * A colcha por área mede o salto entre leituras consecutivas para recusar um
+ * pico de GPS. O mapa mandava o ÍNDICE do ativo como se fosse um relógio: dois
+ * bipes seguidos ficavam a «1 segundo» um do outro e qualquer leitura a mais de
+ * 15 m da anterior era descartada como salto impossível — num arquivo, 46 de 48
+ * leituras caíam e a área ficava com 2 pontos e sem contorno. Sem carimbo
+ * legível o salto não é medido (contrato de `filtrarLeiturasDaArea`).
+ */
+const instanteDaLeitura = (asset: Asset): number | undefined => {
+  const row = asset as unknown as Record<string, unknown>;
+  for (const valor of [row._gps_at, row._dataLeitura, row._lastUpdated, row.updated_at]) {
+    if (valor === null || valor === undefined || valor === '') continue;
+    const instante = new Date(String(valor)).getTime();
+    if (Number.isFinite(instante)) return instante;
+  }
+  return undefined;
+};
+
 /** Valor do ativo na mesma leitura do resto do mapa (texto da planilha incluído). */
 const valorDoAtivo = (asset: Asset): number => {
   const raw = (asset as unknown as Record<string, unknown>).vlraquisic;
@@ -316,7 +336,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         if (gps) {
           const precisao = precisaoDoAtivo(a);
           const valor = valorDoAtivo(a);
-          const ponto = { lat: gps.lat, lng: gps.lng, accuracy: precisao };
+          const ponto = {
+            lat: gps.lat,
+            lng: gps.lng,
+            accuracy: precisao,
+            timestamp: instanteDaLeitura(a)
+          };
           atual.pontos.push(ponto);
           atual.valorNoPerimetro += valor;
           // A leitura que a colcha recusa também não entra no perímetro, na
@@ -622,7 +647,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         lat: ponto.lat,
         lng: ponto.lng,
         accuracy: Number(ponto.accuracy ?? NaN),
-        timestamp: indice
+        // Relógio REAL da leitura: sem ele o salto não é medido (NaN).
+        timestamp: Number(ponto.timestamp ?? NaN)
       }));
       const processada = processarArea({ id: local, name: local }, ativos, {
         maxEdgeKm,
