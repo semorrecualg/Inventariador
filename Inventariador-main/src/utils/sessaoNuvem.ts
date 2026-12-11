@@ -107,20 +107,21 @@ export const MENSAGEM_SESSAO_AUSENTE =
   'Sem sessão da nuvem neste aparelho — saia e entre com e-mail e senha para enviar.';
 
 /**
- * O login por credencial local tem de abrir também a sessão do Supabase?
+ * O login do app tem de abrir também a sessão do Supabase?
  *
- * Só em Base Oficial (build com credenciais e modo não `INTERNAL`) e com rede:
- * em Base Local a nuvem está desligada por desenho e sem rede não há a quem
- * pedir o token. Fora destes casos o login fica exatamente como era.
+ * Sim sempre que o build tem credenciais da nuvem e há rede — em QUALQUER modo
+ * de base. O operador escreve e-mail e senha no login; essa é a única entrada
+ * que o app tem, e é dela que sai o token do envio automático.
+ *
+ * Em Base Local a sessão fica marcada como gerida pelo app (`markAppManagedSession`)
+ * para o evento `SIGNED_IN` não trocar o modo nem disparar um pull: a base
+ * continua hermética e nada sobe (`canPushToCloud` fecha o portão). O token
+ * fica guardado para quando o modo passar a Base Oficial.
  */
 export const deveAbrirSessaoNuvemNoLogin = (opcoes: {
   temCredenciaisDoBuild: boolean;
-  modoBase?: string | null;
   online: boolean;
-}): boolean =>
-  opcoes.temCredenciaisDoBuild &&
-  opcoes.online &&
-  !String(opcoes.modoBase ?? '').startsWith('INTERNAL');
+}): boolean => opcoes.temCredenciaisDoBuild && opcoes.online;
 
 /**
  * Classificação pura da sessão: o que interessa ao diagnóstico é existir um

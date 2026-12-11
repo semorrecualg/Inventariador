@@ -100,11 +100,14 @@ A partir desta versão o próprio cartão diz qual dos casos é:
 
 ## 6. O que está implementado (e o que fica por decidir)
 
-- **O login local abre a sessão da nuvem.** Em Base Oficial com rede,
+- **O login local abre a sessão da nuvem.** Com rede e credenciais no build,
   `estabelecerSessaoNuvem` reaproveita a sessão já aberta do mesmo utilizador ou
   entra no GoTrue com a credencial que o login local validou (Dexie e «Barreira
-  Local»). A regra de quando o fazer vive em `deveAbrirSessaoNuvemNoLogin`:
-  Base Local, sem rede ou sem credenciais no build não tentam nada.
+  Local»). A regra vive em `deveAbrirSessaoNuvemNoLogin`: só a falta de rede ou
+  de credenciais no build impede a tentativa. O modo de base deixou de decidir
+  — em Base Local a sessão é marcada como gerida pelo app antes de abrir, para
+  o `SIGNED_IN` não trocar o modo nem disparar pull. O token fica guardado e é
+  usado quando a base passa a Base Oficial.
 - **O envio recusa sem sessão.** `garantirSessaoNuvemParaEnvio` fecha o portão
   do envio em massa (`syncAssetsToCloud`) e da fila (`processDataSyncQueue`) com
   `SessaoNuvemAusenteError`, e o aviso «Sem sessão da nuvem neste aparelho —
