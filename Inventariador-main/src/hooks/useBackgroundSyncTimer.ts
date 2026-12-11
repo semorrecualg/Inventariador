@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { syncService, photoSyncManager } from '../services/syncService';
+import { syncService, photoSyncManager, reconciliarPendentesNaNuvem } from '../services/syncService';
 import { isSyncLockStuck } from '../services/syncQueueGuards';
 import { shouldRunBackgroundSync } from '../utils/backgroundSync';
 import { logger } from '../utils/logger';
@@ -58,8 +58,15 @@ export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefin
         // 2. Na sequência, processa sequencialmente as imagens pendentes da fila
         const photoResult = await photoSyncManager.processPhotoSyncQueue();
 
-        if (dataResult.processedCount > 0 || photoResult.uploadCount > 0) {
-          logger.info(`>>> [Background Sync Completed] Dados: ${dataResult.processedCount}, Fotos: ${photoResult.uploadCount}`);
+        // 3. Fecha o que já está igual na nuvem: o ativo que já tem linha na
+        // tabela `assets` não espera que o operador carregue em «ENVIAR» — o
+        // selo local é escrito aqui, campo a campo, sem reenviar nada.
+        const reconciliacao = await reconciliarPendentesNaNuvem();
+
+        if (dataResult.processedCount > 0 || photoResult.uploadCount > 0 || reconciliacao.marcados > 0) {
+          logger.info(
+            `>>> [Background Sync Completed] Dados: ${dataResult.processedCount}, Fotos: ${photoResult.uploadCount}, Já na nuvem (selo local): ${reconciliacao.marcados}`
+          );
         }
       } catch (syncError) {
         logger.error('>>> [Background Sync Fail] Erro no agendador oculto:', syncError);

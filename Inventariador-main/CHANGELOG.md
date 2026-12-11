@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o pendente que já está na nuvem fica sincronizado sem clique
+
+- O cartão «N ativos para a Base Oficial» só zerava quando o operador carregava
+  em «ENVIAR» ou espelhava a base inteira. O ciclo de fundo passou a fazer uma
+  reconciliação automática: com a Base Oficial ativa, rede e sessão da nuvem,
+  lê os pendentes do contrato/filial, compara cada um campo a campo com a linha
+  da tabela `assets` (`utils/ativoJaNaNuvem`) e grava `_is_synced = 1` nos que
+  já estão iguais, em lotes de 200 e até 1.000 por ciclo.
+- A comparação usa a mesma projeção do envio (colunas, GPS, local encontrado,
+  área, conferência, exclusão). Um registo com trabalho local mais recente
+  continua pendente para o envio normal — nada se perde e nada é reenviado.
+- A entrada da outbox dos registos reconciliados é limpa no mesmo passo.
+- Testes: `reconciliacaoAutomaticaPendentes.test.ts` (regra de comparação e
+  encaixe no ciclo) e `backgroundSyncTimer.test.tsx` passou a exigir a chamada
+  da reconciliação em cada ciclo de 60 s.
+
 ### Corrigido — o espelhamento do Gestor passa a zerar os pendentes do aparelho
 
 - O «ENVIAR BASE PARA NUVEM» do Gestor de Base (SRE) usava
