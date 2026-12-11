@@ -222,6 +222,21 @@ export const procurarContorno = (endereco: string): ContornoDoEndereco | null =>
   return null;
 };
 
+/**
+ * Contornos gravados de uma unidade.
+ *
+ * O mapa precisa de conhecer o desenho mesmo quando o endereço não tem uma
+ * única leitura de GPS (foi por isso que o operador o marcou à mão). A chave
+ * guarda a unidade, por isso a lista não arrasta o desenho de outra filial.
+ */
+export const contornosDaUnidade = (unidade: string): ContornoDoEndereco[] => {
+  const prefixo = `${normalizarTexto(unidade)}::`;
+  if (!normalizarTexto(unidade)) return [];
+  return Object.entries(lerContornos())
+    .filter(([chave]) => chave.startsWith(prefixo))
+    .map(([, contorno]) => contorno);
+};
+
 /** Grava (ou substitui) o contorno do endereço. */
 export const gravarContorno = (
   unidade: string,

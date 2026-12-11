@@ -11,7 +11,12 @@ import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
-import { areaDoContornoM2, contornoParaFeature, procurarContorno } from '../utils/contornoDoEndereco';
+import {
+  areaDoContornoM2,
+  contornoParaFeature,
+  contornosDaUnidade,
+  procurarContorno
+} from '../utils/contornoDoEndereco';
 import { normalizeKey } from '../utils/schema';
 import {
   LAUDO,
@@ -66,6 +71,11 @@ interface AssetMapProps {
   onBack: () => void;
   databaseMode: DatabaseMode;
   onSelectLocation?: (location: string) => void;
+  /**
+   * Endereço já escolhido no inventário. A vista abre recortada nele — e, com
+   * contorno marcado à mão, enquadrada no desenho, em vez de no país inteiro.
+   */
+  initialLocation?: string;
   /** Modo de abertura. Sem pedido explícito (Dashboard), mantém o `AREA`. */
   initialMode?: MapHeatmapMode;
   /**
@@ -238,7 +248,7 @@ const corDaArea = (id: string, nome: string): string => {
   return tipo?.cor ?? getUniqueAreaColor(id);
 };
 
-const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, readOnly = false, filiaisConhecidas }) => {
+const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenantid, filial, initialMode, initialLocation, readOnly = false, filiaisConhecidas }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
@@ -645,14 +655,21 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         areaM2: number;
       }
     >();
-    resumoPorEndereco.forEach((_dados, local) => {
+    const guardar = (local: string) => {
+      if (!local || mapa.has(local)) return;
       const contorno = procurarContorno(local);
       const poligono = contornoParaFeature(contorno);
       if (!poligono) return;
       mapa.set(local, { poligono, areaM2: areaDoContornoM2(contorno) });
-    });
+    };
+    resumoPorEndereco.forEach((_dados, local) => guardar(local));
+    // Endereço que só tem o desenho à mão (sem uma única leitura) também entra:
+    // é o desenho que manda na vista, no enquadramento e na colcha. Antes a
+    // lista saía só de `resumoPorEndereco`, por isso o contorno de um endereço
+    // sem leituras nunca chegava ao mapa.
+    contornosDaUnidade(filial ?? '').forEach((contorno) => guardar(contorno.nome));
     return mapa;
-  }, [resumoPorEndereco]);
+  }, [resumoPorEndereco, filial]);
 
   /**
    * ÁREAS DA VISTA — o desenho real de cada localidade.
@@ -664,13 +681,18 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
    */
   const areasDaVista = useMemo<AreaProcessada[]>(() => {
     const lista: AreaProcessada[] = [];
-    resumoPorEndereco.forEach((dados, local) => {
+    // A união cobre os dois casos: endereço com leituras e endereço que só tem
+    // o contorno marcado à mão.
+    const locais = new Set<string>([...resumoPorEndereco.keys(), ...contornoPorLocal.keys()]);
+    locais.forEach((local) => {
       if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
+      const dados = resumoPorEndereco.get(local);
       const manual = contornoPorLocal.get(local);
+      const pontosNoRetalho = dados?.pontosNoRetalho ?? [];
       // Endereço marcado à mão aparece mesmo sem nenhuma leitura: o desenho
       // existe e é dele que sai a área em m².
-      if (!manual && dados.pontosNoRetalho.length === 0) return;
-      const ativos: InventoriedAsset[] = dados.pontosNoRetalho.map((ponto, indice) => ({
+      if (!manual && pontosNoRetalho.length === 0) return;
+      const ativos: InventoriedAsset[] = pontosNoRetalho.map((ponto, indice) => ({
         id: `${local}#${indice}`,
         areaId: local,
         lat: ponto.lat,
@@ -693,6 +715,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       (a, b) => b.ativos.length - a.ativos.length || a.area.id.localeCompare(b.area.id)
     );
   }, [resumoPorEndereco, selectedLocation, maxEdgeKm, contornoPorLocal]);
+
+  // Endereço escolhido no inventário: a vista abre recortada nele, uma só vez.
+  // Sem isto o mapa abria em «Todos os endereços» e o contorno marcado à mão
+  // ficava fora do enquadramento — a vista mostrava a cidade, não a sala.
+  const localInicialAplicado = useRef(false);
+  useEffect(() => {
+    if (localInicialAplicado.current) return;
+    const alvo = String(initialLocation ?? '').trim();
+    if (!alvo) return;
+    if (!resumoPorEndereco.has(alvo) && !contornoPorLocal.has(alvo)) return;
+    localInicialAplicado.current = true;
+    setSelectedLocation(alvo);
+  }, [initialLocation, resumoPorEndereco, contornoPorLocal]);
 
   /** Contorno fechado de cada área — o mesmo que a tela desenha em `area-perimetro`. */
   const perimetroPorLocal = useMemo(() => {
@@ -1257,11 +1292,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     });
 
     const grupos = new Map<string, { local: string; inventariados: number; comGps: number }[]>();
-    resumoPorEndereco.forEach((dados, local) => {
-      const grupo = filialDoLocal.get(local) || 'SEM FILIAL';
+    const adicionar = (local: string, inventariados: number, comGps: number) => {
+      const grupo = filialDoLocal.get(local) || String(filial ?? '').trim() || 'SEM FILIAL';
       const lista = grupos.get(grupo) ?? [];
-      lista.push({ local, inventariados: dados.inventariados, comGps: dados.pontos.length });
+      lista.push({ local, inventariados, comGps });
       grupos.set(grupo, lista);
+    };
+    resumoPorEndereco.forEach((dados, local) =>
+      adicionar(local, dados.inventariados, dados.pontos.length)
+    );
+    // Endereço só com contorno à mão continua escolhível: é o desenho que o
+    // operador quer ver enquadrado, mesmo sem ativos lidos no local.
+    contornoPorLocal.forEach((_contorno, local) => {
+      if (!resumoPorEndereco.has(local)) adicionar(local, 0, 0);
     });
 
     return Array.from(grupos.entries())
@@ -1270,7 +1313,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         filial: grupo,
         locais: locais.sort((x, y) => y.comGps - x.comGps || x.local.localeCompare(y.local))
       }));
-  }, [sourceAssets, resumoPorEndereco, filial]);
+  }, [sourceAssets, resumoPorEndereco, contornoPorLocal, filial]);
 
   // Contagem REAL por origem entre os conferidos. Os números nas etiquetas
   // (200/400/600) eram códigos de movimento do ERP e liam-se como quantidade de
@@ -2085,7 +2128,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         </div>
       )}
 
-      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsNoInventario && (
+      {/* Contorno marcado à mão não é «sem leitura»: o desenho existe e é desenhado. */}
+      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsNoInventario && !procurarContorno(selectedLocation) && (
         <div className="absolute bottom-96 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
