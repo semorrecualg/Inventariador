@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — envio delta no Gestor e sessão da nuvem que não fecha
+
+- O «espelhamento em massa» subia a base inteira do contrato: com 12.088
+  ativos e menos de 100 alterações, o operador enviava 12.088 linhas. Em Base
+  Oficial o envio passa a levar só os registos pendentes (`_is_synced != 1`).
+  A base inteira só sobe na primeira semente, quando a nuvem está vazia para o
+  contrato. Sem pendentes, o terminal diz que nada há a enviar.
+- No fim do envio em massa a sessão da nuvem era encerrada. O ciclo automático
+  de 60 s voltava então a dizer «sem sessão» e o operador tinha de escrever
+  e-mail e senha em cada envio. Em Base Oficial a sessão fica aberta; em Base
+  Local continua a ser temporária, porque a base é hermética.
+- O envio de entrada (nuvem → aparelho) já era delta por checkpoint
+  (`[tenant|filial]`) e não mudou.
+- Testes: `envioDeltaESessaoMantida.test.ts` (delta, primeira semente, sem
+  pendentes e a sessão que fica aberta em Base Oficial).
+
 ### Corrigido — a colcha e a área em m² seguem o contorno marcado à mão
 
 - O mapa ainda desenhava a colcha hexagonal dentro da nuvem de GPS: o contorno

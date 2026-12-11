@@ -483,13 +483,42 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       // logado. O cache local pode conter dados de OUTROS contratos (ex.:
       // CICOPAL de sessão anterior) — um MASTER jamais pode enviá-los.
       // Sem tenant ativo (dono/global), espelha a base completa.
-      const baseParaEspelhar = activeTenantid
+      const baseDoContrato = activeTenantid
         ? ativos.filter((a) => String(a.tenantid || '').trim().toUpperCase() === activeTenantid)
         : ativos;
 
-      if (baseParaEspelhar.length === 0) {
+      if (baseDoContrato.length === 0) {
         addLog(`[SRE_CLOUD] Nenhum ativo do contrato ${activeTenantid || 'global'} para espelhar. Nada enviado.`);
         return;
+      }
+
+      // ENVIO DELTA (Base Oficial): sobe só o que mudou neste aparelho
+      // (`_is_synced = 0`), não a base inteira. Um operador com 12.088 ativos e
+      // 30 alterações enviava 12.088 linhas a cada toque. A excepção é a
+      // primeira semente: com a nuvem vazia para o contrato, a base tem de
+      // subir toda — senão a nuvem fica sem base nenhuma.
+      let baseParaEspelhar = baseDoContrato;
+      const modoOficial = isOnlineDatabaseMode(getDatabaseMode());
+      if (modoOficial) {
+        const estaPendente = (a: { _is_synced?: unknown }) => Number(a._is_synced) !== 1;
+        const pendentes = baseDoContrato.filter(estaPendente);
+        if (pendentes.length === 0) {
+          addLog(`[SRE_CLOUD] Nada a enviar: os ${baseDoContrato.length} ativos do contrato ${activeTenantid || 'global'} já estão sincronizados neste aparelho.`);
+          return;
+        }
+        let nuvemVazia = false;
+        try {
+          nuvemVazia = (await countCloudAssets(activeTenantid || null)) === 0;
+        } catch (err) {
+          // Sem leitura da nuvem decide-se pelo lado seguro: só o delta.
+          logger.warn('[SRE_CLOUD] Contagem da nuvem indisponível; o envio fica no delta:', err);
+        }
+        baseParaEspelhar = nuvemVazia ? baseDoContrato : pendentes;
+        addLog(
+          nuvemVazia
+            ? `[SRE_CLOUD] Nuvem vazia para o contrato: envio inicial da base inteira (${baseParaEspelhar.length}).`
+            : `[SRE_CLOUD] Envio delta: ${baseParaEspelhar.length} alterado(s) de ${baseDoContrato.length} ativos do contrato.`
+        );
       }
 
       // REGRA DE CONTRATO (tenant 100% da base): os tenantids vêm EXCLUSIVAMENTE
@@ -602,8 +631,15 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       const errMsg = err instanceof Error ? err.message : String(err);
       setCloudLogin({ ...cloudLogin, error: errMsg });
     } finally {
-      if (sessaoJaAberta) {
+      // BASE OFICIAL: a sessão aberta aqui FICA ABERTA. Encerrá-la no fim do
+      // envio era o que voltava a deixar o aparelho sem token: o ciclo oculto
+      // de 60 s não conseguia enviar nada e o operador tinha de escrever
+      // e-mail e senha outra vez em cada envio. Em BASE LOCAL a sessão
+      // continua a ser temporária (a base é hermética por desenho).
+      const manterSessao = sessaoJaAberta || isOnlineDatabaseMode(getDatabaseMode());
+      if (manterSessao) {
         marcarSessaoDeEnvioEmMassa(false);
+        addLog('[SRE_CLOUD] Sessão mantida: o ciclo automático segue a enviar sem novo login.');
       } else {
         await encerrarSessaoDeEnvioEmMassa();
       }
