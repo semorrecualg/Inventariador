@@ -138,6 +138,29 @@ describe('gravação local do contorno', () => {
     expect(procurarContorno(ENDERECO)).toBeNull();
   });
 
+  it('gravar outra vez substitui o mesmo contorno (correção)', () => {
+    const primeiro = contornoDeCantos(ENDERECO, UNIDADE, RETANGULO);
+    if (!primeiro) throw new Error('contorno de teste não fechou');
+    gravarContorno(UNIDADE, ENDERECO, primeiro);
+
+    // Desenho maior: um canto move-se 20 m para fora.
+    const maior = contornoDeCantos(ENDERECO, UNIDADE, [
+      ...RETANGULO.slice(0, 2),
+      canto(-16.7056, -49.0908),
+      canto(-16.7056, -49.0914)
+    ]);
+    if (!maior) throw new Error('contorno corrigido não fechou');
+    expect(maior.areaM2).toBeGreaterThan(primeiro.areaM2);
+
+    expect(gravarContorno(UNIDADE, ENDERECO, maior)).toBe(true);
+
+    const lido = carregarContorno(UNIDADE, ENDERECO);
+    expect(lido?.areaM2).toBe(maior.areaM2);
+    expect(lido?.cantos).toHaveLength(4);
+    // Um só registo por endereço: corrigir não cria um contorno paralelo.
+    expect(window.localStorage.getItem(CHAVE_DOS_CONTORNOS)?.match(/local_id/g)).toHaveLength(1);
+  });
+
   it('não grava um contorno sem área válida', () => {
     const vazio = {
       local_id: localIdDoEndereco(ENDERECO),

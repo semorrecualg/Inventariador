@@ -59,9 +59,13 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
   const [newLocationName, setNewLocationName] = useState('');
   const [isCreatingLocation, setIsCreatingLocation] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  // Endereço escolhido que ainda não tem contorno: o inventário só abre depois
-  // de o operador marcar os cantos (ou de dizer «Agora não»).
-  const [enderecoParaMapear, setEnderecoParaMapear] = useState<string | null>(null);
+  // Mapeamento aberto: primeiro contorno (abre o inventário ao gravar) ou
+  // correção de um contorno já gravado (fica na lista ao gravar).
+  const [mapeamento, setMapeamento] = useState<{
+    endereco: string;
+    contorno: ContornoDoEndereco | null;
+    corrigir: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -154,17 +158,34 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
       return;
     }
     // Sem contorno o GPS não dá a forma do perímetro: pede os cantos primeiro.
-    setEnderecoParaMapear(address);
+    setMapeamento({ endereco: address, contorno: null, corrigir: false });
+  };
+
+  /**
+   * Marcar os cantos OUTRA VEZ, sem entrar no inventário.
+   *
+   * O contorno já gravado abre no mapa com os cantos atuais: o operador pode
+   * desfazer o último, recomeçar do zero ou gravar o desenho novo. A gravação
+   * substitui o mesmo registo (mesma chave unidade + endereço).
+   */
+  const corrigirContorno = (address: string) => {
+    setMapeamento({
+      endereco: address,
+      contorno: carregarContorno(selectedUnit, address),
+      corrigir: true
+    });
   };
 
   const handleGravarContorno = (contorno: ContornoDoEndereco) => {
-    if (!enderecoParaMapear) return;
-    const gravou = gravarContorno(selectedUnit, enderecoParaMapear, contorno);
+    if (!mapeamento) return;
+    const gravou = gravarContorno(selectedUnit, mapeamento.endereco, contorno);
     if (!gravou) throw new Error('Contorno não gravado.');
-    const endereco = enderecoParaMapear;
-    setEnderecoParaMapear(null);
+    const { endereco, corrigir } = mapeamento;
+    setMapeamento(null);
     setReloadToken((token) => token + 1);
-    handleSelect(endereco);
+    // Correção fica na lista: o endereço continua escolhido, não entra na
+    // esteira por um desenho que o operador ainda pode querer ajustar.
+    if (!corrigir) handleSelect(endereco);
   };
 
   return (
@@ -303,13 +324,16 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
               // foram conferidos»: o cartão responde pelo que falta.
               const pendentes = Math.max(0, item.total - item.checked);
               return (
-                <button
+                <div
                   key={item.locKey || index}
+                  className="w-full bg-surface rounded-[16px] border border-border shadow-sm flex items-stretch overflow-hidden"
+                >
+                <button
                   id={`address-item-${index}`}
                   onClick={() => escolherEndereco(item.displayName)}
                   aria-label={nomeCompleto}
                   disabled={isBlockedByAnchor}
-                  className={`w-full bg-surface rounded-[16px] p-4 border border-border shadow-sm active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  className={`flex-1 min-w-0 p-4 active:scale-[0.98] transition-all flex items-center justify-between text-left group ${isBlockedByAnchor ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
                   <div className="flex items-center space-x-3.5 min-w-0 flex-1">
                     <div className="p-3 bg-bg-main text-ink-muted rounded-xl group-hover:bg-accent/10 group-hover:text-accent transition-colors">
@@ -349,6 +373,21 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
                     <ChevronRight size={16} className="text-slate-300 group-hover:text-accent group-hover:translate-x-1 transition-all" />
                   </div>
                 </button>
+                {/* Contorno já gravado: corrigir os cantos sem entrar na esteira.
+                    O desenho novo substitui o antigo no mesmo registo. */}
+                {mapeado && (
+                  <button
+                    type="button"
+                    id={`address-remap-${index}`}
+                    onClick={() => corrigirContorno(nomeCompleto)}
+                    aria-label={`Marcar cantos outra vez: ${nomeCompleto}`}
+                    title="Marcar cantos outra vez"
+                    className="shrink-0 w-12 border-l border-border bg-bg-main text-ink-muted flex items-center justify-center active:scale-95 transition-all hover:text-accent"
+                  >
+                    <PenLine size={15} />
+                  </button>
+                )}
+                </div>
               );
             })}
           </div>
@@ -432,12 +471,14 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
         </div>
       )}
 
-      {enderecoParaMapear && (
+      {mapeamento && (
         <ContornoDoEnderecoModal
           aberto
           unidade={selectedUnit}
-          endereco={enderecoParaMapear}
-          onFechar={() => setEnderecoParaMapear(null)}
+          endereco={mapeamento.endereco}
+          contornoExistente={mapeamento.contorno}
+          corrigir={mapeamento.corrigir}
+          onFechar={() => setMapeamento(null)}
           onGravar={handleGravarContorno}
         />
       )}
