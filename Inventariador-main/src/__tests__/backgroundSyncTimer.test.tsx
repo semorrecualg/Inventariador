@@ -57,18 +57,19 @@ describe('useBackgroundSyncTimer', () => {
 
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
 
-    expect(processDataSyncQueue).toHaveBeenCalledTimes(1);
-    expect(processPhotoSyncQueue).toHaveBeenCalledTimes(1);
+    // Um ciclo no arranque e outro ao fim do minuto.
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(2);
+    expect(processPhotoSyncQueue).toHaveBeenCalledTimes(2);
     // O que já está igual na nuvem é selado sem o operador tocar em «Enviar».
-    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(1);
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(2);
 
     // E continua no ciclo seguinte.
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
-    expect(processDataSyncQueue).toHaveBeenCalledTimes(2);
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(3);
 
     unmount();
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
-    expect(processDataSyncQueue).toHaveBeenCalledTimes(2); // desmontado, sem timer
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(3); // desmontado, sem timer
   });
 
   it('não chama nada sem sessão ou sem contrato', async () => {
@@ -97,11 +98,44 @@ describe('useBackgroundSyncTimer', () => {
 
   it('dispara também quando a rede volta, sem esperar o minuto', async () => {
     const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }));
+    await vi.advanceTimersByTimeAsync(0);
+    const noArranque = processDataSyncQueue.mock.calls.length;
 
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(0);
 
+    expect(processDataSyncQueue).toHaveBeenCalledTimes(noArranque + 1);
+    unmount();
+  });
+
+  it('marca os pendentes já na nuvem logo no arranque, sem esperar os 60 s', async () => {
+    const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }, true));
+
+    // Sem avançar o relógio do minuto: só o instante do arranque.
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(1);
     expect(processDataSyncQueue).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('corre a reconciliação ao entrar na Base Oficial, antes do ciclo seguinte', async () => {
+    // Utilizador estável: só a mudança de modo pode repetir o efeito.
+    const user = { tenantid: 'CICOPAL' };
+    const { rerender, unmount } = renderHook(
+      ({ baseOficialAtiva }: { baseOficialAtiva: boolean }) => useBackgroundSyncTimer(user, baseOficialAtiva),
+      { initialProps: { baseOficialAtiva: false } }
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    const noArranque = reconciliarPendentesNaNuvem.mock.calls.length;
+    expect(noArranque).toBe(1);
+
+    // A troca para a Base Oficial não espera os 60 s do temporizador.
+    rerender({ baseOficialAtiva: true });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(noArranque + 1);
     unmount();
   });
 });
