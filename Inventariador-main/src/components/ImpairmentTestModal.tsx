@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Asset } from '../types';
 import { AlertCircle, Calculator, CheckCircle2, DollarSign, TrendingDown } from 'lucide-react';
 import { motion } from 'motion/react';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 
 interface ImpairmentTestModalProps {
   isOpen: boolean;
@@ -24,7 +25,7 @@ const ImpairmentTestModal: React.FC<ImpairmentTestModalProps> = ({ isOpen, onClo
 
   useEffect(() => {
     // Simulação de VCL atual (Valor de Aquisição - Depreciação Acumulada)
-    const v0 = Number(asset._valor_aquisicao || asset.vlraquisic || 0);
+    const v0 = valorDeAquisicao(asset);
     const depr = Number(asset._depreciacao_acumulada || 0);
     setNetBookValue(v0 - depr);
   }, [asset]);

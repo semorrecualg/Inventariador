@@ -4,6 +4,7 @@ import { getCurrentTenantid } from '../services/localDbService';
 import { Asset } from '../types';
 import { saveCollectedAssetAtomic } from '../services/persistenceService';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { showRecoveryToast } from '../services/NavigationGuardService';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { adicionarAoHistorico, serializarHistorico } from '../utils/historicoDoAtivo';
@@ -265,7 +266,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     const total = list.length;
     const conferidos = list.filter(a => isConferido(a)).length;
     const pendentes = total - conferidos;
-    const somaFinanceira = list.reduce((acc, curr) => acc + (curr.vlraquisic || 0), 0);
+    const somaFinanceira = list.reduce((acc, curr) => acc + valorDeAquisicao(curr), 0);
 
     return {
       total,
@@ -890,7 +891,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                       <div className="text-right">
                         <span className="text-[9px] font-black uppercase tracking-widest text-ink-muted block">VALOR CONTÁBIL</span>
                         <span className="text-xs font-bold text-slate-200 font-mono">
-                          R$ {(ativo.vlraquisic || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          R$ {valorDeAquisicao(ativo).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
 
@@ -978,7 +979,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   <div className="space-y-1.5">
                     <div className="text-ink-muted text-[10px]">VALOR DE AQUISIÇÃO:</div>
                     <div className="text-slate-200 font-bold text-sm text-blue-400">
-                      R$ {(ativoDetalhado.vlraquisic || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      R$ {valorDeAquisicao(ativoDetalhado).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
                   </div>
 

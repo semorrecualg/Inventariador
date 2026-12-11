@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o valor de aquisição deixa de aparecer vazio (R$ 0,00)
+
+- A carga do Gestor de Base lia `row.vlraquisic` direto. Com o cabeçalho em
+  maiúsculas (`VLRAQUISIC`) a célula não era encontrada e o ativo entrava com
+  `vlraquisic: 0`, embora a data de aquisição e os restantes campos
+  preenchessem. Passa a ler por `getRowValue`, que casa o cabeçalho sem caixa.
+- Nova regra única `utils/valorAquisicao` (`parseValorAquisicao` e
+  `valorDeAquisicao`): a coluna numérica manda; quando está ausente ou a zero,
+  o texto literal da planilha (`_sourceRow`) responde. Aceita número,
+  `1.234,56`, `R$ 1.234,56` e `1234.56`.
+- A ficha (`AssetDetail`), o QR, a lista e a colagem (`InventoryCard`), o
+  controlo contábil, a ficha contábil, o dashboard, os relatórios de
+  impairment e de baixa, o teste de impairment, a unitarização, a depreciação
+  e a exportação CSV passam a ler o valor por essa regra.
+- Teste: `valorAquisicao.test.ts`.
 ### Corrigido — o pendente que já está na nuvem fica sincronizado sem clique
 
 - O cartão «N ativos para a Base Oficial» só zerava quando o operador carregava

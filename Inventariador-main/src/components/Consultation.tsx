@@ -7,6 +7,7 @@ import { AssetListItem } from './AssetListItem';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { canonicalKey } from '../utils/normalize';
 import { formatDateBR, formatCurrency, parseAssetDate } from '../utils/formatUtils';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { 
   Search, 
   AlertCircle,
@@ -158,12 +159,16 @@ const Consultation: React.FC<ConsultationProps> = ({
     
     // Filtra os campos selecionados que existem no ativo e os ordena conforme a regra oficial
     const activeFields = QR_FIELD_ORDER.filter(field => {
-      const v = (selectedAssetForQr as unknown as Record<string, unknown>)[canonicalKey(field)];
+      const v = field === 'VLRAQUISIC'
+        ? valorDeAquisicao(selectedAssetForQr) || undefined
+        : (selectedAssetForQr as unknown as Record<string, unknown>)[canonicalKey(field)];
       return qrCodeFields.includes(field) && v !== undefined && v !== null && v !== '';
     });
 
     activeFields.forEach(field => {
-      let value = String((selectedAssetForQr as unknown as Record<string, unknown>)[canonicalKey(field)] ?? '');
+      let value = field === 'VLRAQUISIC'
+        ? String(valorDeAquisicao(selectedAssetForQr))
+        : String((selectedAssetForQr as unknown as Record<string, unknown>)[canonicalKey(field)] ?? '');
       
       if (field === 'DATAAQUISIC' || field === 'DATABAIXA') value = formatDateBR(value);
       if (field === 'VLRAQUISIC') value = formatCurrency(value);

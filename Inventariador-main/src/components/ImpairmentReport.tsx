@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { Asset } from '../types';
 import { formatCurrency } from '../utils/formatUtils';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { 
   ArrowLeft, 
   Search, 
@@ -53,9 +54,9 @@ const ImpairmentReport: React.FC<ImpairmentReportProps> = ({ assets, onBack, onS
       'Etiqueta': a.etiqueta,
       'Descrição': a.descricaodoativo,
       'Conta Contábil': a.conta_contabil,
-      'Vlr Aquisição': a._valor_aquisicao || a.vlraquisic,
+      'Vlr Aquisição': valorDeAquisicao(a),
       'Depr. Acumulada': a._depreciacao_acumulada || 0,
-      'Vlr Contábil': (Number(a._valor_aquisicao || 0) || Number(a.vlraquisic || 0)) - Number(a._depreciacao_acumulada || 0),
+      'Vlr Contábil': valorDeAquisicao(a) - Number(a._depreciacao_acumulada || 0),
       'Vlr Recuperável': a._valor_recuperavel || 0,
       'Perda Impairment': a._perda_impairment || 0,
       'Data Teste': a._data_impairment ? new Date(a._data_impairment).toLocaleDateString('pt-BR') : '---'
@@ -152,7 +153,7 @@ const ImpairmentReport: React.FC<ImpairmentReportProps> = ({ assets, onBack, onS
                 <div>
                   <p className="text-[7px] font-bold text-ink-muted uppercase tracking-widest mb-1">Vlr Contábil</p>
                   <p className="text-[10px] font-bold text-ink">
-                    {formatCurrency((Number(asset._valor_aquisicao || 0) || Number(asset.vlraquisic || 0)) - Number(asset._depreciacao_acumulada || 0))}
+                    {formatCurrency(valorDeAquisicao(asset) - Number(asset._depreciacao_acumulada || 0))}
                   </p>
                 </div>
                 <div>
