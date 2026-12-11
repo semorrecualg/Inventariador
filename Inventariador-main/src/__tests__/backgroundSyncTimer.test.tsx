@@ -15,14 +15,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 
-const { processDataSyncQueue, processPhotoSyncQueue } = vi.hoisted(() => ({
+const { processDataSyncQueue, processPhotoSyncQueue, reconciliarPendentesNaNuvem } = vi.hoisted(() => ({
   processDataSyncQueue: vi.fn(),
   processPhotoSyncQueue: vi.fn(),
+  reconciliarPendentesNaNuvem: vi.fn(),
 }));
 
 vi.mock('../services/syncService', () => ({
   syncService: { processDataSyncQueue },
   photoSyncManager: { processPhotoSyncQueue },
+  reconciliarPendentesNaNuvem,
 }));
 
 vi.mock('@capacitor/app', () => ({
@@ -40,6 +42,7 @@ describe('useBackgroundSyncTimer', () => {
     vi.useFakeTimers();
     processDataSyncQueue.mockReset().mockResolvedValue({ success: true, processedCount: 0 });
     processPhotoSyncQueue.mockReset().mockResolvedValue({ success: true, uploadCount: 0 });
+    reconciliarPendentesNaNuvem.mockReset().mockResolvedValue({ comparados: 0, marcados: 0, restantes: 0 });
     // O reinício da WebView no Android esvazia a filial da sessão.
     sessionStorage.clear();
     expect(sessionStorage.getItem('filial')).toBeNull();
@@ -56,6 +59,8 @@ describe('useBackgroundSyncTimer', () => {
 
     expect(processDataSyncQueue).toHaveBeenCalledTimes(1);
     expect(processPhotoSyncQueue).toHaveBeenCalledTimes(1);
+    // O que já está igual na nuvem é selado sem o operador tocar em «Enviar».
+    expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(1);
 
     // E continua no ciclo seguinte.
     await vi.advanceTimersByTimeAsync(BACKGROUND_SYNC_INTERVAL_MS);
