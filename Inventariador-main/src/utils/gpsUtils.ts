@@ -278,7 +278,11 @@ let isReconnectingGps = false;
  * sem latitude nem longitude. Acima de 150 m continua a ser ruído e é recusado,
  * como no resto do contrato de GPS.
  */
-const jitterFilter = new GpsJitterFilter({ maxAccuracyM: GPS_ACCURACY.DISCARD });
+const jitterFilter = new GpsJitterFilter({
+  maxAccuracyM: GPS_ACCURACY.DISCARD,
+  minIntervalMs: 0,
+  minMoveMeters: 0
+});
 
 /**
  * Inicia o rastreamento autônomo em segundo plano
@@ -296,11 +300,12 @@ export const startAutonomousTracking = async () => {
   try {
     watchId = await Geolocation.watchPosition(
       {
-        // Bateria: precisão baixa (rede/Wi-Fi), leitura no máximo a cada 60 s
-        // (maximumAge) e timeout de 15 s. Com o filtro, ruído parado não grava nada.
+        // Cada evento do sensor é uma leitura NOVA: `maximumAge: 0` proíbe o
+        // sistema de devolver a posição em cache. O rastreio é a última posição
+        // conhecida, e uma posição velha arrastaria o ponto do ativo.
         enableHighAccuracy: false,
         timeout: 15000,
-        maximumAge: 60000
+        maximumAge: 0
       },
       (position, err) => {
         if (err) {
@@ -370,6 +375,10 @@ export const startAutonomousTracking = async () => {
         }
         if (position) {
           const fix = toGpsFix(position.coords);
+          // Sem intervalo mínimo: o auditor pode conferir dezenas de itens no
+          // mesmo minuto e cada leitura do sensor tem de atualizar a posição.
+          // O filtro continua a recusar precisão acima de 150 m e saltos
+          // fisicamente impossíveis.
           if (fix && jitterFilter.accept(fix)) {
             lastLocation = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, altitude: fix.altitude };
             lastTimestamp = Date.now();
@@ -402,6 +411,10 @@ export const stopAutonomousTracking = async () => {
  * Posição atual para gravar em ativo/lote. Retorna `null` quando não há leitura
  * válida e utilizável (ou seja, não há coordenada a gravar). Nunca inventa ponto.
  *
+ * `forceRefresh = true` ignora a memória de 30 s e o cache do sistema
+ * (`maximumAge: 0`): é o modo da conferência, em que cada ativo tem de levar a
+ * leitura do momento e não a do ativo anterior.
+ *
  * O limite aceito é `GPS_ACCURACY.DISCARD` (150 m), não `COLLECT` (50 m):
  * uma leitura de 60–150 m ainda situa o ativo no mapa de calor, e descartá-la
  * deixava a conferência sem GPS num aparelho cujo sensor nunca chega aos 50 m.
@@ -419,7 +432,8 @@ export const getCurrentLocation = async (forceRefresh = false): Promise<GpsLocat
     // Tenta Capacitor (Nativo) primeiro
     const coordinates = await Geolocation.getCurrentPosition({
       enableHighAccuracy: true,
-      timeout: 10000
+      timeout: 10000,
+      maximumAge: forceRefresh ? 0 : 60000
     });
 
     const fix = toGpsFix(coordinates?.coords);
@@ -460,7 +474,7 @@ export const getCurrentLocation = async (forceRefresh = false): Promise<GpsLocat
           logger.warn('>>> [GPS] Fallback Web Geolocation erro (silenciado):', err.message);
           resolve(lastLocation);
         },
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+        { enableHighAccuracy: false, timeout: 5000, maximumAge: forceRefresh ? 0 : 60000 }
       );
     } catch (e) {
       logger.warn('>>> [GPS] Geolocation Web API lançou exceção (silenciada):', e);
