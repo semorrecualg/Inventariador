@@ -14,7 +14,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot, substituirBaseLocalPorArray } from '../services/localDbService';
-import { syncAssetsToCloud, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
+import { syncAssetsToCloudAndMark, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
 import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
 import { descreverErroNuvem } from '../utils/erroNuvem';
@@ -502,7 +502,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       addLog(`[SRE_CLOUD] Contratos detectados na base: ${tenantsDaBase.length ? tenantsDaBase.join(' | ') : '(nenhum — Global)'}`);
       addLog(`[SRE_CLOUD] Enviando ${baseParaEspelhar.length} ativos do contrato ${activeTenantid || 'global'} em lotes de 500 (4 lotes em paralelo)...`);
 
-      const syncedIds = await syncAssetsToCloud(
+      // Variante que MARCA o local: `syncAssetsToCloud` sobe as linhas mas não
+      // escrevia `_is_synced = 1` neste aparelho. O espelhamento dizia «12088
+      // ativos sincronizados» e o cartão continuava a contar milhares de
+      // pendentes (o contador lê exatamente esse selo).
+      const syncedIds = await syncAssetsToCloudAndMark(
         baseParaEspelhar as unknown as Asset[],
         tenantsDaBase.length > 0 ? tenantsDaBase : undefined,
         (processed, total) => {
@@ -513,6 +517,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
 
       setMirrorProgress(100);
       addLog(`[SRE_CLOUD] Espelhamento concluído: ${syncedIds.length} ativos sincronizados na Nuvem (Supabase).`);
+      addLog(`[SRE_CLOUD] ${syncedIds.length} ativos marcados como sincronizados neste aparelho (o cartão de pendentes passa a zero).`);
       // O placar LOCAL × SUPABASE tem de refletir o que acabou de subir.
       void loadCloudCount();
     } catch (err: unknown) {

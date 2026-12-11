@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o espelhamento do Gestor passa a zerar os pendentes do aparelho
+
+- O «ENVIAR BASE PARA NUVEM» do Gestor de Base (SRE) usava
+  `syncAssetsToCloud`, que sobe as linhas mas não escreve `_is_synced = 1`
+  localmente. O log dizia «12088 ativos sincronizados na Nuvem» e o cartão
+  continuava a contar milhares de pendentes, porque `getUnsyncedAssetsCount` lê
+  exactamente esse selo em `local_assets`. O ecrã passou a usar
+  `syncAssetsToCloudAndMark` (→ `markAssetsSynced`, que escreve nos dois
+  espelhos) e diz no log quantos ativos ficaram marcados neste aparelho.
+- Novo teste `espelhamentoMarcaLocal.test.ts`: falha se o Gestor voltar a usar a
+  variante crua, se o log perder a contagem de marcados, ou se
+  `syncAssetsToCloudAndMark`/`markAssetsSynced` deixarem de escrever o selo.
+
 ### Alterado — a vista de Auditoria desenha o perímetro real de cada área
 
 - A colcha H3 antiga saiu da vista de Endereço (`#/map`): deixaram de aparecer
