@@ -16,7 +16,17 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { saveSnapshotToWorkspace, saveVirtualSnapshot, readVirtualSnapshot, clearVirtualSnapshot, substituirBaseLocalPorArray } from '../services/localDbService';
-import { syncAssetsToCloudAndMark, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa } from '../services/supabaseService';
+import { syncAssetsToCloudAndMark, isInternalMode, logAuditEvent, countCloudAssets, getDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, estabelecerSessaoNuvem, SessaoNuvemAusenteError, marcarSessaoDeEnvioEmMassa, encerrarSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, inscreverAparelho, estadoDoAparelho } from '../services/supabaseService';
+import {
+  CODIGO_INSCRICAO_TAMANHO,
+  codigoDeInscricaoValido,
+  descreverAparelho,
+  mensagemDeErroInscricao,
+  normalizarCodigoInscricao,
+  precisaDeCodigo,
+  type AparelhoInscrito,
+  type EstadoAparelho
+} from '../utils/aparelhoSincronismo';
 import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
 import { descreverErroNuvem } from '../utils/erroNuvem';
@@ -36,7 +46,7 @@ import { APP_VERSION } from '../utils/appVersion';
 import { collectPerfSummary, formatPerfBaseline, PERF_METRICS, readPerfBaseline, savePerfBaseline, type PerfBaseline, type PerfMetricName, type PerfSummary } from '../utils/perfMetrics';
 import { redactDiagnosticText } from '../utils/diagnosticRedaction';
 import { SRE_PROTOCOL_LINE, CLOUD_STATE_LABEL, formatBasesLine, type CloudBaseCount } from '../utils/sreProtocol';
-import { Database, Trash2, ArrowLeft, Terminal, AlertTriangle, FileSpreadsheet, UploadCloud, FolderOpen, Download, Copy, Check, Maximize2, Minimize2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Database, Trash2, ArrowLeft, Terminal, AlertTriangle, FileSpreadsheet, UploadCloud, FolderOpen, Download, Copy, Check, Maximize2, Minimize2, RefreshCw, ShieldCheck, Smartphone, KeyRound } from 'lucide-react';
 import { VOLTAR_SEM_HISTORICO } from '../utils/routingUtils';
 import { diagnosticarFilaEnvio, relatorioPendentes } from '../services/syncService';
 import type { DiagnosticoFilaFormatado } from '../utils/filaEnvioDiagnostico';
@@ -395,6 +405,12 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   // dá a credencial do Supabase só neste momento (acção explícita), sem trocar
   // de modo e sem contacto com a nuvem fora deste instante.
   const [cloudLogin, setCloudLogin] = useState<{ email: string; password: string; error: string | null } | null>(null);
+  /** Sessão própria do aparelho (envio automático sem senha). */
+  const [aparelho, setAparelho] = useState<{ estado: EstadoAparelho; aparelho: AparelhoInscrito | null } | null>(null);
+  const [codigoInscricao, setCodigoInscricao] = useState<string>('');
+  const [etiquetaAparelho, setEtiquetaAparelho] = useState<string>('');
+  const [isInscrevendo, setIsInscrevendo] = useState<boolean>(false);
+  const [erroInscricao, setErroInscricao] = useState<string | null>(null);
   const [isOpeningCloudSession, setIsOpeningCloudSession] = useState<boolean>(false);
 
   useEffect(() => {
@@ -644,6 +660,59 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
         await encerrarSessaoDeEnvioEmMassa();
       }
       setIsOpeningCloudSession(false);
+    }
+  };
+
+  /**
+   * CARTÃO DO APARELHO — a sessão que alimenta o envio automático.
+   *
+   * Abre a sessão anónima do aparelho (se ainda não existir), lê a inscrição
+   * em `sync_devices` e mostra o contrato. Em Base Local nada é aberto: a base
+   * continua hermética.
+   */
+  const carregarAparelho = useCallback(async () => {
+    if (isInternalMode || !isOnlineDatabaseMode(getDatabaseMode())) {
+      setAparelho({ estado: 'indisponivel', aparelho: null });
+      return;
+    }
+    try {
+      await garantirSessaoDoAparelho();
+      const dados = await estadoDoAparelho();
+      setAparelho({ estado: dados.estado, aparelho: dados.aparelho });
+    } catch (err) {
+      logger.warn('[SRE_APARELHO] Estado do aparelho indisponível:', err);
+      setAparelho({ estado: 'indisponivel', aparelho: null });
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregarAparelho();
+  }, [carregarAparelho]);
+
+  /** Inscreve o telemóvel no contrato do código. Uma vez por aparelho. */
+  const inscreverAparelhoNoContrato = async () => {
+    const codigo = normalizarCodigoInscricao(codigoInscricao);
+    if (!codigoDeInscricaoValido(codigo)) {
+      setErroInscricao(`Escreva o código de ${CODIGO_INSCRICAO_TAMANHO} caracteres.`);
+      return;
+    }
+    setIsInscrevendo(true);
+    setErroInscricao(null);
+    try {
+      await garantirSessaoDoAparelho();
+      const linha = await inscreverAparelho(codigo, etiquetaAparelho.trim() || undefined);
+      setAparelho({ estado: 'inscrito', aparelho: linha });
+      setCodigoInscricao('');
+      addLog(
+        `[SRE_APARELHO] Aparelho inscrito em ${linha.tenantid} · ${linha.filial}. O envio automático usa esta sessão, sem senha.`
+      );
+      void loadCloudCount();
+    } catch (err) {
+      const mensagem = mensagemDeErroInscricao(err);
+      setErroInscricao(mensagem);
+      addLog(`[SRE_APARELHO] ${mensagem}`);
+    } finally {
+      setIsInscrevendo(false);
     }
   };
 
@@ -2102,6 +2171,75 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
                 </p>
               ))}
             </div>
+          )}
+        </div>
+
+        {/* Sessão do aparelho — inscrição por código (sync sem senha) */}
+        <div className="md:col-span-2 p-5 bg-emerald-950/20 border border-emerald-800/40 rounded-2xl">
+          <div className="flex items-start gap-3">
+            <div className="p-3 bg-emerald-950/40 text-emerald-400 rounded-full border border-emerald-900/30 shrink-0">
+              <Smartphone className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-xs font-black uppercase text-emerald-200 tracking-wider">Sessão do Aparelho — Envio Automático</h3>
+              <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wide mt-1">
+                Este telemóvel trabalha com a sua própria sessão. Em campo não precisa de escrever a senha da nuvem.
+              </p>
+              <p className={`mt-2 text-[10px] font-mono uppercase tracking-wider ${aparelho?.estado === 'inscrito' ? 'text-emerald-300' : 'text-amber-300'}`}>
+                {aparelho ? descreverAparelho(aparelho.estado, aparelho.aparelho) : 'A verificar o aparelho...'}
+              </p>
+              {aparelho?.estado === 'inscrito' && aparelho.aparelho?.label && (
+                <p className="text-[8px] font-mono text-ink-muted uppercase tracking-wider mt-1">
+                  Etiqueta: {aparelho.aparelho.label}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {aparelho && precisaDeCodigo(aparelho.estado) && (
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2">
+              <input
+                type="text"
+                inputMode="text"
+                autoComplete="off"
+                placeholder={`Código (${CODIGO_INSCRICAO_TAMANHO} caracteres)`}
+                value={codigoInscricao}
+                onChange={(e) => { setCodigoInscricao(normalizarCodigoInscricao(e.target.value)); setErroInscricao(null); }}
+                className="w-full px-3 py-2 bg-slate-950 border border-emerald-800/60 rounded-xl text-xs font-mono uppercase text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                autoComplete="off"
+                placeholder="Etiqueta (ex.: MOTO G54 · Joao)"
+                value={etiquetaAparelho}
+                onChange={(e) => setEtiquetaAparelho(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-950 border border-emerald-800/60 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => { void inscreverAparelhoNoContrato(); }}
+                disabled={isInscrevendo || !codigoDeInscricaoValido(codigoInscricao)}
+                className="flex items-center justify-center space-x-2 px-4 py-2 rounded-xl border bg-emerald-950/40 hover:bg-emerald-900/60 disabled:bg-slate-950 disabled:text-ink-muted disabled:cursor-not-allowed text-emerald-300 border-emerald-800/60 text-[9px] font-black uppercase tracking-widest transition-all active:scale-95"
+              >
+                <KeyRound size={14} />
+                <span>{isInscrevendo ? 'INSCREVENDO...' : 'INSCREVER APARELHO'}</span>
+              </button>
+            </div>
+          )}
+
+          {erroInscricao && (
+            <p className="mt-2 text-[9px] text-rose-300 font-bold uppercase">{erroInscricao}</p>
+          )}
+
+          {aparelho && !precisaDeCodigo(aparelho.estado) && aparelho.estado !== 'inscrito' && (
+            <button
+              type="button"
+              onClick={() => { void carregarAparelho(); }}
+              className="mt-3 flex items-center space-x-2 px-4 py-2 rounded-xl border bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700 text-[9px] font-black uppercase tracking-widest transition-all active:scale-95"
+            >
+              <RefreshCw size={12} />
+              <span>Tentar outra vez</span>
+            </button>
           )}
         </div>
       </div>
