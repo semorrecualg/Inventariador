@@ -52,6 +52,7 @@ import {
   colecaoDePerimetros,
   getUniqueAreaColor,
   processarArea,
+  processarAreaComContorno,
   type AreaProcessada,
   type InventoriedAsset
 } from '../utils/areasInventario';
@@ -630,18 +631,45 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     enderecos.every(endereco => endereco.comGps === 0);
 
   /**
+   * CONTORNO MARCADO À MÃO por endereço (AddressSelector).
+   *
+   * Dentro da sala as leituras de GPS ficam juntas e a nuvem não dá paredes. O
+   * desenho do operador é a ÚNICA fonte da forma: colcha, contorno, área em m²,
+   * cartões e laudo leem este mapa.
+   */
+  const contornoPorLocal = useMemo(() => {
+    const mapa = new Map<
+      string,
+      {
+        poligono: NonNullable<AreaProcessada['poligono']>;
+        areaM2: number;
+      }
+    >();
+    resumoPorEndereco.forEach((_dados, local) => {
+      const contorno = procurarContorno(local);
+      const poligono = contornoParaFeature(contorno);
+      if (!poligono) return;
+      mapa.set(local, { poligono, areaM2: areaDoContornoM2(contorno) });
+    });
+    return mapa;
+  }, [resumoPorEndereco]);
+
+  /**
    * ÁREAS DA VISTA — o desenho real de cada localidade.
    *
-   * Sai da MESMA derivação do resumo (`pontosNoRetalho`): o contorno, a colcha
-   * e os pontos contam a mesma população. `processarArea` aplica o côncavo com
-   * a aresta pedida (convexo como contingência), folga de 1,5 m e recorta a
-   * malha hexagonal DENTRO do contorno — nenhum hexágono fica fora dos pontos.
+   * Com contorno marcado à mão, a área É esse contorno: a colcha hexagonal é
+   * recortada dentro dele e a área em m² é a do desenho. Sem contorno, mantém-se
+   * `processarArea` (côncavo com a aresta pedida, convexo como contingência,
+   * folga de 1,5 m e malha recortada dentro do contorno dos pontos).
    */
   const areasDaVista = useMemo<AreaProcessada[]>(() => {
     const lista: AreaProcessada[] = [];
     resumoPorEndereco.forEach((dados, local) => {
       if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
-      if (dados.pontosNoRetalho.length === 0) return;
+      const manual = contornoPorLocal.get(local);
+      // Endereço marcado à mão aparece mesmo sem nenhuma leitura: o desenho
+      // existe e é dele que sai a área em m².
+      if (!manual && dados.pontosNoRetalho.length === 0) return;
       const ativos: InventoriedAsset[] = dados.pontosNoRetalho.map((ponto, indice) => ({
         id: `${local}#${indice}`,
         areaId: local,
@@ -651,16 +679,20 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         // Relógio REAL da leitura: sem ele o salto não é medido (NaN).
         timestamp: Number(ponto.timestamp ?? NaN)
       }));
-      const processada = processarArea({ id: local, name: local }, ativos, {
-        maxEdgeKm,
-        raioKm: RAIO_DA_COLCHA_KM
-      });
+      const processada = manual
+        ? processarAreaComContorno({ id: local, name: local }, manual.poligono, ativos, {
+            raioKm: RAIO_DA_COLCHA_KM
+          })
+        : processarArea({ id: local, name: local }, ativos, {
+            maxEdgeKm,
+            raioKm: RAIO_DA_COLCHA_KM
+          });
       lista.push({ ...processada, cor: corDaArea(local, local) });
     });
     return lista.sort(
       (a, b) => b.ativos.length - a.ativos.length || a.area.id.localeCompare(b.area.id)
     );
-  }, [resumoPorEndereco, selectedLocation, maxEdgeKm]);
+  }, [resumoPorEndereco, selectedLocation, maxEdgeKm, contornoPorLocal]);
 
   /** Contorno fechado de cada área — o mesmo que a tela desenha em `area-perimetro`. */
   const perimetroPorLocal = useMemo(() => {
@@ -668,16 +700,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     areasDaVista.forEach((area) => {
       if (area.poligono) mapa.set(area.area.id, { poligono: area.poligono, areaM2: area.areaM2 });
     });
-    // CONTORNO MARCADO À MÃO (AddressSelector) vence a nuvem de GPS: dentro da
-    // sala os pontos ficam juntos e não dão paredes. O desenho do operador dá.
-    resumoPorEndereco.forEach((_dados, local) => {
-      const contorno = procurarContorno(local);
-      const poligono = contornoParaFeature(contorno);
-      if (!poligono) return;
-      mapa.set(local, { poligono, areaM2: areaDoContornoM2(contorno) });
-    });
     return mapa;
-  }, [areasDaVista, resumoPorEndereco]);
+  }, [areasDaVista]);
 
   // O perímetro do laudo é o MESMO contorno da tela: côncavo com a aresta
   // pedida, convexo como contingência e folga de 1,5 m. Antes usava
@@ -691,10 +715,19 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   // aparecer no perímetro, na lista «Retalhos visíveis» nem no laudo.
   const geojsonPerimetro = useMemo(() => {
     const features: maplibregl.GeoJSONFeature[] = [];
-    resumoPorEndereco.forEach((dados, local) => {
+    // A união cobre os dois casos: endereço com leituras e endereço que só tem
+    // o contorno marcado à mão. Sem esta união o desenho à mão aparecia na
+    // camada do mapa mas faltava ao cartão, à colcha e ao laudo.
+    const locais = new Set<string>([
+      ...resumoPorEndereco.keys(),
+      ...perimetroPorLocal.keys()
+    ]);
+    locais.forEach((local) => {
       if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
+      const dados = resumoPorEndereco.get(local);
+      const pontos = dados?.pontosNoRetalho ?? [];
       const fechado = perimetroPorLocal.get(local);
-      const poligono = fechado?.poligono ?? perimetroDoEndereco(dados.pontosNoRetalho);
+      const poligono = fechado?.poligono ?? perimetroDoEndereco(pontos);
       if (!poligono) return;
       features.push({
         type: 'Feature',
@@ -702,8 +735,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         properties: {
           location: local,
           area: fechado?.areaM2 ?? areaDoPerimetroM2(poligono),
-          count: dados.pontosNoRetalho.length,
-          value: dados.valorNoRetalho
+          count: pontos.length,
+          value: dados?.valorNoRetalho ?? 0
         }
       } as unknown as maplibregl.GeoJSONFeature);
     });
@@ -861,10 +894,15 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return { noRetalho, foraDoLimite };
   }, [resumoPorEndereco, selectedLocation]);
 
-  const leiturasParaFechar = Math.max(
-    0,
-    PADROES_DAS_AREAS.minimoDeAtivos - (areaFoco?.ativos.length ?? leiturasDaVista.noRetalho)
-  );
+  // Contorno marcado à mão já fecha a área: não se pedem leituras para a
+  // fechar, mesmo que o endereço ainda tenha poucas.
+  const leiturasParaFechar =
+    areaFoco?.metodo === 'manual'
+      ? 0
+      : Math.max(
+          0,
+          PADROES_DAS_AREAS.minimoDeAtivos - (areaFoco?.ativos.length ?? leiturasDaVista.noRetalho)
+        );
 
   const areaAtivaId = areaFoco?.area.id ?? '';
 
