@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o login do app abre a sessão da nuvem em qualquer modo
+
+- O token do Supabase só era pedido quando o modo de base já era Base Oficial.
+  Quem entrava com e-mail e senha em Base Local (o modo por omissão depois de
+  uma instalação) ficava sem token: o Gestor dizia «sem sessão», o `assets`
+  respondia 42501 e o envio automático não corria.
+- `deveAbrirSessaoNuvemNoLogin` deixou de olhar para o modo: com rede e
+  credenciais no build, o login tenta sempre abrir a sessão. Em Base Local a
+  sessão é marcada como gerida pelo app antes de abrir, para o `SIGNED_IN` não
+  trocar o modo nem disparar pull. Nada sobe nesse modo (`canPushToCloud`).
+- O token fica guardado e serve o envio automático quando a base passa a Base
+  Oficial. Só um login por aparelho, como até aqui.
+- Testes: `sessaoNuvem.test.ts` (regra sem modo) e
+  `envioDeltaESessaoMantida.test.ts` (marca APP antes do `SIGNED_IN`).
+
 ### Corrigido — envio delta no Gestor e sessão da nuvem que não fecha
 
 - O «espelhamento em massa» subia a base inteira do contrato: com 12.088

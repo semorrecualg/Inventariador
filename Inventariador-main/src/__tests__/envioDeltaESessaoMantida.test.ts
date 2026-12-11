@@ -36,6 +36,23 @@ describe('envio em massa do Gestor — delta em Base Oficial', () => {
   });
 });
 
+describe('o login do app abre a sessão da nuvem', () => {
+  const login = ler('src/components/Login.tsx');
+  const regra = ler('src/utils/sessaoNuvem.ts');
+
+  it('o modo de base já não decide se o login pede o token', () => {
+    expect(regra).toContain('export const deveAbrirSessaoNuvemNoLogin = (opcoes: {');
+    const inicio = regra.indexOf('export const deveAbrirSessaoNuvemNoLogin');
+    const corpo = regra.slice(inicio, inicio + 220);
+    expect(corpo).not.toContain('modoBase');
+  });
+
+  it('em Base Local a marca APP entra antes do `SIGNED_IN` (sem trocar de modo)', () => {
+    expect(login).toContain("if (String(databaseMode ?? '').startsWith('INTERNAL')) markAppManagedSession();");
+    expect(login).toContain('return estabelecerSessaoNuvem(email, senha);');
+  });
+});
+
 describe('sessão da nuvem depois do envio em massa', () => {
   it('em Base Oficial a sessão fica aberta para o ciclo automático', () => {
     expect(gestor).toContain('const manterSessao = sessaoJaAberta || isOnlineDatabaseMode(getDatabaseMode());');

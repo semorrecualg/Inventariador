@@ -390,22 +390,29 @@ const Login: React.FC<LoginProps> = ({
   // Boas práticas React: derive during render, no redundant bool for simple checks
   // (rerender-simple-expression-in-memo)
   /**
-   * BASE OFICIAL COM REDE — o login por credencial local tem de trazer o token
-   * do Supabase. Sem ele, todos os pedidos à nuvem chegam como `anon`: o pull
-   * não desce a base e o envio da conferência recebe 42501 em `assets` (ver
+   * O LOGIN É A PORTA DA SESSÃO DA NUVEM — em qualquer modo de base.
+   *
+   * O operador escreve e-mail e senha uma vez, no login do app. Se a credencial
+   * também vale no Supabase, o token é aberto aqui e fica guardado: o envio
+   * automático não volta a pedir credencial. Sem este passo, todos os pedidos à
+   * nuvem chegavam como `anon` e `assets` respondia 42501 (ver
    * utils/sessaoNuvem e docs/SESSAO-ANON-42501.md).
    *
-   * Devolve `false` em Base Local, sem rede, ou quando a nuvem recusa a
-   * credencial: o login local continua a entrar (offline-first) e é o envio que
-   * para e pede nova entrada, em vez de mandar como `anon`.
+   * Em BASE LOCAL a sessão é marcada como gerida pelo app ANTES de ser aberta:
+   * o listener do App ignora o `SIGNED_IN`, o modo não muda e nenhum pull corre.
+   * O token fica à espera de a base passar a Base Oficial.
+   *
+   * Devolve `false` sem rede, sem credenciais no build, ou quando a nuvem
+   * recusa a credencial: o login local continua a entrar (offline-first) e é o
+   * envio que para e pede nova entrada, em vez de mandar como `anon`.
    */
   const abrirSessaoNuvemNoLogin = async (email: string, senha: string): Promise<boolean> => {
     const deveAbrir = deveAbrirSessaoNuvemNoLogin({
       temCredenciaisDoBuild: !isInternalMode,
-      modoBase: databaseMode,
       online: typeof navigator === 'undefined' ? true : navigator.onLine
     });
     if (!deveAbrir) return false;
+    if (String(databaseMode ?? '').startsWith('INTERNAL')) markAppManagedSession();
     return estabelecerSessaoNuvem(email, senha);
   };
 
