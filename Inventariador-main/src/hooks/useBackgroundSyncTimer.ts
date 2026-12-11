@@ -22,7 +22,15 @@ export interface BackgroundSyncUser {
  * A filial não entra na barreira: `processDataSyncQueue` resolve a unidade com
  * `readActiveFilial()` (sessão ou `localStorage`) e audita os descartes.
  */
-export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefined): void => {
+/**
+ * `baseOficialAtiva` entra nas dependências do efeito: quando o modo passa a
+ * Base Oficial, o ciclo corre na hora — o pendente que já está igual na nuvem
+ * não espera os 60 s seguintes para receber o selo.
+ */
+export const useBackgroundSyncTimer = (
+  user: BackgroundSyncUser | null | undefined,
+  baseOficialAtiva = true
+): void => {
   const isSyncRunningRef = useRef(false);
   const syncCycleStartedAtRef = useRef(0);
 
@@ -87,6 +95,11 @@ export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefin
 
     window.addEventListener('online', handleNetworkReconnection);
 
+    // ARRANQUE E ENTRADA NA BASE OFICIAL: o primeiro ciclo não espera pelo
+    // minuto. Sem isto, abrir a app (ou ativar a Base Oficial) deixava o cartão
+    // a dizer «N pendentes» até 60 s, mesmo com os registos já iguais na nuvem.
+    void triggerBackgroundSync();
+
     // Gatilho de retomada: o Android suspende os timers da WebView em segundo
     // plano, então o ciclo de 60 s não corre com o app minimizado — e ao voltar
     // o operador esperava até um minuto sem nada subir. Com o listener, o ciclo
@@ -119,5 +132,5 @@ export const useBackgroundSyncTimer = (user: BackgroundSyncUser | null | undefin
       window.removeEventListener('online', handleNetworkReconnection);
       if (appStateHandle) void appStateHandle.remove();
     };
-  }, [user]);
+  }, [user, baseOficialAtiva]);
 };

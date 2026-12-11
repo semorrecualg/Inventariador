@@ -19,9 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   área, conferência, exclusão). Um registo com trabalho local mais recente
   continua pendente para o envio normal — nada se perde e nada é reenviado.
 - A entrada da outbox dos registos reconciliados é limpa no mesmo passo.
+- A reconciliação corre logo no arranque e no instante da troca para a Base
+  Oficial, sem esperar o primeiro ciclo de 60 s. O modo entra nas dependências
+  de `useBackgroundSyncTimer`, por isso ativar a Base Oficial dispara o ciclo
+  na hora.
 - Testes: `reconciliacaoAutomaticaPendentes.test.ts` (regra de comparação e
   encaixe no ciclo) e `backgroundSyncTimer.test.tsx` passou a exigir a chamada
-  da reconciliação em cada ciclo de 60 s.
+  da reconciliação em cada ciclo de 60 s, no arranque e na entrada na Base
+  Oficial.
 
 ### Corrigido — o espelhamento do Gestor passa a zerar os pendentes do aparelho
 

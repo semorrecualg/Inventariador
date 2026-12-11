@@ -1412,7 +1412,9 @@ useEffect(() => {
   }, [isSyncLocked, databaseMode, dbInitialized, sqliteStatus.loading]);
 
   // Ciclo oculto de sincronização (hook próprio, testável com temporizadores falsos).
-  useBackgroundSyncTimer(user);
+  // O segundo argumento faz o ciclo correr na hora da troca para a Base
+  // Oficial (e não só no minuto seguinte).
+  useBackgroundSyncTimer(user, isOnlineDatabaseMode(databaseMode));
 
   // Rastreamento Autônomo v24.50
   //
