@@ -10,10 +10,11 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { modo, upsertMock, fromMock } = vi.hoisted(() => {
+const { modo, upsertMock, insertMock, fromMock } = vi.hoisted(() => {
   const upsertMock = vi.fn();
-  const fromMock = vi.fn(() => ({ upsert: upsertMock }));
-  return { modo: { value: 'INTERNAL' }, upsertMock, fromMock };
+  const insertMock = vi.fn();
+  const fromMock = vi.fn(() => ({ upsert: upsertMock, insert: insertMock }));
+  return { modo: { value: 'INTERNAL' }, upsertMock, insertMock, fromMock };
 });
 
 vi.mock('@capacitor/core', () => ({
@@ -35,6 +36,7 @@ import { db } from '../services/sqliteService';
 import {
   enviarFilaAuditoria,
   contarAuditoriaPendente,
+  motivoDoBloqueioDaFila,
   mapearLogParaNuvem
 } from '../services/auditoriaNuvem';
 
@@ -58,6 +60,8 @@ beforeEach(async () => {
   fromMock.mockClear();
   upsertMock.mockReset();
   upsertMock.mockResolvedValue({ error: null });
+  insertMock.mockReset();
+  insertMock.mockResolvedValue({ error: null });
   modo.value = 'INTERNAL';
   localStorage.clear();
   sessionStorage.clear();
@@ -161,6 +165,52 @@ describe('fila da trilha — Base Oficial', () => {
     expect(linha?._syncAttempts).toBe(1);
     expect(linha?._syncError).toContain('client_event_id');
     expect(await contarAuditoriaPendente()).toBe(1);
+  });
+
+  it('coluna que a nuvem não tem sai do lote e o evento sobe com o resto', async () => {
+    upsertMock.mockResolvedValueOnce({
+      error: {
+        code: 'PGRST204',
+        message: "Could not find the 'origin' column of 'audit_logs' in the schema cache"
+      }
+    });
+    await semear('LOG_COLUNA');
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: true, enviados: 1 });
+
+    expect(upsertMock).toHaveBeenCalledTimes(2);
+    const segundoLote = upsertMock.mock.calls[1][0] as Record<string, unknown>[];
+    expect(segundoLote[0]).not.toHaveProperty('origin');
+    expect(segundoLote[0]).toMatchObject({ client_event_id: 'LOG_COLUNA', action: 'CONFERENCIA' });
+    expect((await db.audit_logs.get('LOG_COLUNA'))?._synced).toBe(1);
+  });
+
+  it('sem o índice único de client_event_id o lote segue por insert', async () => {
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    await semear('LOG_SEM_INDICE');
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: true, enviados: 1, falhados: 0 });
+
+    expect(insertMock).toHaveBeenCalledTimes(1);
+    const [loteInserido] = insertMock.mock.calls[0] as [Record<string, unknown>[]];
+    expect(loteInserido[0]).toMatchObject({ client_event_id: 'LOG_SEM_INDICE' });
+    expect((await db.audit_logs.get('LOG_SEM_INDICE'))?._synced).toBe(1);
+  });
+
+  it('carimba o motivo na linha e o ecrã pode lê-lo', async () => {
+    upsertMock.mockResolvedValue({
+      error: { code: '42501', message: 'permission denied for table audit_logs' }
+    });
+    await semear('LOG_MOTIVO');
+
+    await enviarFilaAuditoria();
+
+    await expect(motivoDoBloqueioDaFila()).resolves.toContain('[42501]');
   });
 
   it('o carimbo da fila guarda o código real do PostgREST, não só a mensagem', async () => {

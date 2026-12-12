@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — eventos da trilha de auditoria presos na fila e contagem em «tempo esgotado»
+
+- **O que era:** a fila da trilha (`enviarFilaAuditoria`) fazia **uma** tentativa
+  por ciclo. Se o `audit_logs` da nuvem não tivesse uma coluna do payload
+  (`PGRST204`) ou o índice único de `client_event_id` (`42P10`), o mesmo erro
+  repetia-se a cada 60 s e os eventos nunca subiam — o cartão ficava em «N por
+  subir» para sempre. O envio dos ativos já se corrigia sozinho; a trilha não.
+- **Agora:** o lote adapta-se ao esquema real: a coluna em falta sai do lote e o
+  evento sobe com o resto; sem o índice único, o lote segue por `insert` (a
+  tabela é append-only). Outros erros (rede, `42501`) continuam carimbados.
+- **Tempo limite:** o envio da trilha passa de 8 s para 20 s, o mesmo porte do
+  envio dos ativos (`UPSERT_TIMEOUT_MS`, 15 s). A 8 s, num link de campo lento,
+  o lote era cortado a meio e dado como falhado.
+- **Contagem na nuvem:** o limite próprio passa a 20 s
+  (`TEMPO_LIMITE_CONTAGEM_MS`). Os 8 s do envio davam sempre «tempo esgotado ao
+  contar a trilha» e o cartão dizia «nuvem indisponível» sem haver erro.
+- **Motivo à vista:** o cartão «Registros de Auditoria (local)» mostra o motivo
+  carimbado na fila (`motivoDoBloqueioDaFila`), em vez de só o número por subir.
+- Testes: `auditoriaNuvem` (coluna em falta, índice único ausente, motivo
+  carimbado) — nada foi reaberto a `anon`.
+
 ### Corrigido — «Reenviar Locais Encontrados» repetia os mesmos ativos
 
 - A nuvem confirmava e o ativo voltava a `_is_synced = 1`, mas nada dizia que
