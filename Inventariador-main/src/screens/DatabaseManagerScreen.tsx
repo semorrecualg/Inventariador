@@ -1049,17 +1049,19 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       // as que ficam de fora (outro contrato/filial, sem chave), com a coluna
       // `na_sessao`. Sem isso, «76 pendentes» no selo dava um relatório vazio
       // («0 nesta sessão») e não havia como ver quais eram.
-      const todas = [...relatorio.linhas, ...relatorio.outras];
+      // O selo soma ativos E fotos: o CSV leva as duas filas, senão «76 pendentes»
+      // com 0 ativos respondia «nada para exportar».
+      const todas = [...relatorio.linhas, ...relatorio.outras, ...relatorio.fotos];
       if (todas.length === 0) {
-        showRecoveryToast('Nenhum ativo pendente no aparelho — nada para exportar.', 'blue');
+        showRecoveryToast('Nenhum ativo ou foto pendente no aparelho — nada para exportar.', 'blue');
         return;
       }
       const ficheiro = baixarCsvPendentes(todas);
       addLog(
-        `[SRE_REL] CSV gerado: ${ficheiro} (${todas.length} linha(s): ${relatorio.naSessao} na sessão, ${relatorio.outras.length} fora).`
+        `[SRE_REL] CSV gerado: ${ficheiro} (${todas.length} linha(s): ${relatorio.naSessao} na sessão, ${relatorio.outras.length} fora, ${relatorio.fotos.length} foto(s)).`
       );
       showRecoveryToast(
-        `Relatório: ${todas.length} pendente(s) no aparelho (${relatorio.naSessao} na sessão) — ${ficheiro}`,
+        `Relatório: ${todas.length} pendente(s) no aparelho (${relatorio.naSessao} ativo(s) + ${relatorio.fotos.length} foto(s)) — ${ficheiro}`,
         'blue'
       );
     } catch (err: unknown) {

@@ -65,7 +65,9 @@ import {
   type LinhaDeAuditoria
 } from '../utils/recuperarLocalEncontrado';
 import {
+  classificarFotos,
   classificarPendentes,
+  type LinhaPendenteRelatorio,
   type PendentesClassificados
 } from '../utils/pendentesRelatorio';
 import { ativoJaNaNuvem } from '../utils/ativoJaNaNuvem';
@@ -1586,6 +1588,18 @@ export const diagnosticarFilaEnvio = async (): Promise<DiagnosticoFilaFormatado>
  * para o serviço continuar testável sem `document`.
  */
 export interface RelatorioPendentesResultado extends PendentesClassificados {
+  // (fotos abaixo)
+  /**
+   * Uma linha por foto na fila do Storage (`gbr_photo_sync_queue`).
+   *
+   * O selo do cabeçalho soma ativos **e** fotos. O relatório só lia ativos: com
+   * 0 ativos e 76 fotos presas dizia «nada para exportar» e o operador ficava
+   * sem saber quais eram. Estas linhas entram no mesmo CSV com `tipo = FOTO`.
+   */
+  fotos: LinhaPendenteRelatorio[];
+  fotosNaSessao: number;
+  fotosForaDaSessao: number;
+  fotosComErro: number;
   /** Quantas linhas da sessão já têm linha na nuvem; `null` = não comparado. */
   naNuvem: number | null;
   /** Linhas da sessão ausentes da nuvem; `null` = não comparado. */
@@ -1610,6 +1624,10 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
   const outbox = (await db.sync_outbox.toArray()) as unknown as EntradaDaOutbox[];
 
   const classificado = classificarPendentes({ pendentes, outbox, sessao });
+  // O selo conta `local_assets` + fotos. Sem as fotos, «76 pendentes» podia
+  // significar 0 ativos e 76 fotos presas — e o relatório respondia «nada».
+  const fotosDaFila = await listarFotosDaFila();
+  const fotos = classificarFotos({ fotos: fotosDaFila, sessao });
 
   let naNuvem: number | null = null;
   if (sessao.tenantid && classificado.linhas.length > 0) {
@@ -1646,6 +1664,26 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
   if (classificado.semChave > 0) {
     linhasDeLog.push(`[SRE_REL] ${classificado.semChave} sem chave (primarykey) — não podem ser enviados.`);
   }
+  linhasDeLog.push(
+    `[SRE_REL] Fila de fotos do Storage: ${fotos.total.toLocaleString('pt-BR')} foto(s) · `
+    + `${fotos.naSessao.toLocaleString('pt-BR')} nesta sessão · `
+    + `${fotos.foraDaSessao.toLocaleString('pt-BR')} de outro contrato · `
+    + `${fotos.comErro.toLocaleString('pt-BR')} com erro guardado`
+  );
+  if (fotos.comErro > 0) {
+    // O último erro do item é o que diz por que a foto não sobe (RLS do bucket,
+    // quota, caminho). Mostra os 3 erros mais repetidos, com contagem.
+    const contagem = new Map<string, number>();
+    for (const linha of fotos.linhas) {
+      if (!linha.motivo.includes('sem erro guardado')) {
+        contagem.set(linha.motivo, (contagem.get(linha.motivo) ?? 0) + 1);
+      }
+    }
+    [...contagem.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .forEach(([motivo, total]) => linhasDeLog.push(`[SRE_REL] Foto presa ×${total}: ${motivo}`));
+  }
   if (classificado.outras.length > 0) {
     // O selo do cabeçalho conta todo o aparelho: o CSV tem de o descrever, senão
     // «76 pendentes» ficava sem lista («0 nesta sessão, nada para exportar»).
@@ -1670,6 +1708,10 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
 
   return {
     ...classificado,
+    fotos: fotos.linhas,
+    fotosNaSessao: fotos.naSessao,
+    fotosForaDaSessao: fotos.foraDaSessao,
+    fotosComErro: fotos.comErro,
     naNuvem,
     ausentesNaNuvem,
     linhasDeLog
@@ -2330,6 +2372,39 @@ export const getPendingSyncItems = async (): Promise<SyncQueueItem[]> => {
     items.push(value);
   });
   return items.sort((a, b) => a.timestamp - b.timestamp);
+};
+
+/**
+ * Lista a fila de fotos SEM o blob: o relatório precisa do motivo da recusa
+ * (erro, tentativas, última tentativa), não da imagem.
+ *
+ * Ler com `getPendingSyncItems` traria dezenas de blobs para a memória do
+ * telemóvel. Aqui cada item é lido e o blob é descartado logo a seguir.
+ */
+export interface FotoDaFila {
+  id: string;
+  assetId: string;
+  tenantid: string;
+  timestamp: number;
+  attempts: number;
+  lastAttempt?: number;
+  error?: string;
+}
+
+export const listarFotosDaFila = async (): Promise<FotoDaFila[]> => {
+  const fotos: FotoDaFila[] = [];
+  await photoQueueStore.iterate((valor: SyncQueueItem) => {
+    fotos.push({
+      id: valor.id,
+      assetId: valor.assetId,
+      tenantid: valor.tenantid,
+      timestamp: valor.timestamp,
+      attempts: valor.attempts,
+      lastAttempt: valor.lastAttempt,
+      error: valor.error
+    });
+  });
+  return fotos.sort((a, b) => a.timestamp - b.timestamp);
 };
 
 /**

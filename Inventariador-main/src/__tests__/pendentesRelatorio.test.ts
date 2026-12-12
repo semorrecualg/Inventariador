@@ -13,10 +13,12 @@ import { join } from 'node:path';
 
 import {
   PENDENTES_CSV_COLUMNS,
+  classificarFotos,
   classificarPendentes,
   pendentesCsvFileName,
   pendentesParaCsv,
   type EnvelopeParaRelatorio,
+  type FotoDaFilaParaRelatorio,
   type PendenteParaRelatorio
 } from '../utils/pendentesRelatorio';
 
@@ -150,7 +152,8 @@ describe('CSV do relatório — abre no Excel e diz o que a nuvem já tem', () =
       'recuo_ate',
       'ultima_falha',
       'na_nuvem',
-      'na_sessao'
+      'na_sessao',
+      'tipo'
     ]);
   });
 
@@ -159,7 +162,7 @@ describe('CSV do relatório — abre no Excel e diz o que a nuvem já tem', () =
     const csv = pendentesParaCsv(todas);
 
     expect(csv).toContain('B-3;010101;');
-    expect(csv).toContain(';NAO\r\n');
+    expect(csv).toContain(';NAO;ATIVO\r\n');
     expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1 + todas.length);
     expect(todas.length).toBe(base.total);
   });
@@ -169,13 +172,73 @@ describe('CSV do relatório — abre no Excel e diz o que a nuvem já tem', () =
 
     expect(csv).toContain('"CADEIRA; AZUL"');
     expect(csv).toContain('A-1;010101;ETQ 1;"CADEIRA; AZUL";');
-    expect(csv).toContain(';SIM\r\n');
-    expect(csv).toContain(';?;SIM\r\n');
+    expect(csv).toContain(';SIM;ATIVO\r\n');
+    expect(csv).toContain(';?;SIM;ATIVO\r\n');
   });
 
   it('o nome do ficheiro é um por dia', () => {
     expect(pendentesCsvFileName(new Date('2026-11-29T15:10:00.000Z')))
       .toBe('PENDENTES_NUVEM_20261129.csv');
+  });
+});
+
+describe('classificarFotos — o selo soma ativos e fotos', () => {
+  const fotos: FotoDaFilaParaRelatorio[] = [
+    {
+      id: 'foto-1',
+      assetId: 'A-1',
+      tenantid: 'CICOPAL',
+      timestamp: AGORA - 5_000,
+      attempts: 2,
+      lastAttempt: AGORA - 60_000,
+      error: 'new row violates row-level security policy'
+    },
+    { id: 'foto-2', assetId: 'Z-9', tenantid: 'OUTRO', timestamp: AGORA, attempts: 0 },
+    { id: 'foto-3', assetId: '', tenantid: 'CICOPAL', timestamp: AGORA, attempts: 1 }
+  ];
+
+  it('lista a foto presa com o erro, as tentativas e a data da última tentativa', () => {
+    const resultado = classificarFotos({ fotos, sessao: { tenantid: 'cicopal', filial: '010101' } });
+
+    expect(resultado.total).toBe(3);
+    expect(resultado.linhas).toHaveLength(3);
+    expect(resultado.linhas.every((linha) => linha.tipo === 'FOTO')).toBe(true);
+
+    const presa = resultado.linhas.find((linha) => linha.primarykey === 'A-1');
+    expect(presa?.motivo).toContain('row-level security');
+    expect(presa?.motivo).toContain('2 tentativa(s)');
+    expect(presa?.tentativas).toBe(2);
+    expect(presa?.ultimaFalha).toBe(new Date(AGORA - 60_000).toISOString());
+    expect(presa?.naSessao).toBe(true);
+  });
+
+  it('separa outra conta e a foto sem chave do ativo', () => {
+    const resultado = classificarFotos({ fotos, sessao: { tenantid: 'CICOPAL', filial: '010101' } });
+
+    expect(resultado.naSessao).toBe(2);
+    expect(resultado.foraDaSessao).toBe(1);
+    expect(resultado.semChave).toBe(1);
+    expect(resultado.comErro).toBe(1);
+
+    const outro = resultado.linhas.find((linha) => linha.primarykey === 'Z-9');
+    expect(outro?.naSessao).toBe(false);
+    expect(outro?.motivo).toContain('outro contrato');
+  });
+
+  it('sem sessão resolvida a fila inteira entra como da sessão', () => {
+    const resultado = classificarFotos({ fotos, sessao: { tenantid: '', filial: '' } });
+
+    expect(resultado.naSessao).toBe(3);
+    expect(resultado.foraDaSessao).toBe(0);
+    expect(resultado.linhas.every((linha) => linha.naSessao)).toBe(true);
+  });
+
+  it('o CSV marca a linha da foto com tipo = FOTO', () => {
+    const resultado = classificarFotos({ fotos, sessao: { tenantid: 'CICOPAL', filial: '010101' } });
+    const csv = pendentesParaCsv(resultado.linhas);
+
+    expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1 + resultado.linhas.length);
+    expect(csv).toContain(';FOTO\r\n');
   });
 });
 
@@ -204,6 +267,14 @@ describe('contrato — relatório só lê e o botão Enviar drena a fila', () =>
     expect(gestor).toContain('relatorioPendentes');
     expect(gestor).toContain('baixarCsvPendentes');
     expect(gestor).toContain('RELATÓRIO DOS PENDENTES (CSV)');
+  });
+
+  it('o relatório inclui a fila de fotos e o CSV leva as duas listas', () => {
+    // «76 pendentes» com 0 ativos vinha da fila de fotos: sem estas linhas o
+    // botão respondia «nada para exportar» e não havia lista nenhuma.
+    expect(servico).toContain('listarFotosDaFila');
+    expect(servico).toContain('classificarFotos');
+    expect(gestor).toContain('...relatorio.fotos');
   });
 
   it('o syncFromCloud drena a fila real entre o push e as fotos', () => {
