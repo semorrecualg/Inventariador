@@ -35,6 +35,7 @@ const STATUS_INVENTARIADO = [
 
 export type LinhaDeReenvio = {
   _localMaster?: unknown;
+  _localReenviadoEm?: unknown;
   _is_synced?: unknown;
   _is_deleted?: unknown;
   tenantId?: unknown;
@@ -66,7 +67,33 @@ export type ResultadoReenvioLocais = {
   semGps?: number;
   /** Com local encontrado e GPS, mas sem status inventariado reconhecido. */
   semStatus?: number;
+  /** Quantos já subiram numa passagem anterior e ficaram de fora desta. */
+  jaEnviados?: number;
   erro?: string;
+};
+
+/** Carimbo local que diz «este local já subiu para a nuvem neste aparelho». */
+export const MARCA_LOCAL_REENVIADO = '_localReenviadoEm';
+
+/**
+ * O LOCAL DESTE ATIVO JÁ SUBIU NESTE REENVIO?
+ * ============================================================================
+ * O envio só olha para `_is_synced = 0`: depois de o reenvio marcar, enviar e
+ * ver a nuvem confirmar, a linha volta a `_is_synced = 1` — e o botão não
+ * sabia distinguir «local já reenviado» de «local que nunca subiu». Cada toque
+ * voltava a marcar e a reenviar os mesmos 73 ativos, e o operador via
+ * «73 de 73» outra vez.
+ *
+ * O carimbo `_localReenviadoEm` (data do envio confirmado) responde a essa
+ * pergunta. A linha só é dada como reenviada com os dois sinais: o carimbo e o
+ * `_is_synced = 1`. Um ativo editado volta a `_is_synced = 0` e entra outra
+ * vez — a fila normal leva a edição.
+ */
+export const localJaReenviado = (linha: LinhaDeReenvio | null | undefined): boolean => {
+  if (!linha || typeof linha !== 'object') return false;
+  const registo = linha as Record<string, unknown>;
+  if (Number(registo._is_synced) !== 1) return false;
+  return String(registo[MARCA_LOCAL_REENVIADO] ?? '').trim() !== '';
 };
 
 /** Contrato da linha, aceitando as grafias legadas que o pull antigo deixou. */
@@ -274,6 +301,7 @@ export const feedbackDoReenvioDeLocais = (
 ): FeedbackEnvioManual => {
   const { alvos, restantes, devolvidos, erro } = resultado;
   const subidos = Math.max(0, alvos - restantes - devolvidos);
+  const jaEnviados = Math.max(0, Math.trunc(Number(resultado.jaEnviados ?? 0) || 0));
 
   // Os bloqueados são a razão que o operador consegue corrigir hoje: sem GPS o
   // ativo tem de voltar ao campo; sem status, a conferência não ficou feita.
@@ -285,6 +313,16 @@ export const feedbackDoReenvioDeLocais = (
     bloqueados > 0
       ? ` Ficam no aparelho ${bloqueados} ativo(s) com local encontrado: ${semGps} sem GPS gravado e ${semStatus} sem status inventariado.`
       : '';
+
+  if (alvos === 0 && jaEnviados > 0) {
+    return {
+      type: 'success',
+      title: 'Reenvio já feito',
+      message:
+        `Os ${jaEnviados} ativo(s) com local encontrado já subiram para a Base Oficial numa passagem anterior. Nada foi reenviado agora.` +
+        detalhe
+    };
+  }
 
   if (alvos === 0) {
     return {

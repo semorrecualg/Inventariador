@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Reenviar Locais Encontrados» repetia os mesmos ativos
+
+- A nuvem confirmava e o ativo voltava a `_is_synced = 1`, mas nada dizia que
+  o local encontrado JÁ tinha subido: cada toque marcava e reenviava os mesmos
+  73 ativos, e o operador via «73 de 73» outra vez.
+- O reenvio confirmado carimba `_localReenviadoEm` na linha. O carimbo sobrevive
+  ao pull (campo do aparelho) e só conta com `_is_synced = 1`: um ativo editado
+  volta a entrar na fila normal.
+- Segundo toque sem nada novo responde «Reenvio já feito» com o número de
+  ativos que já subiram, em vez de prometer outro envio.
+
 ### Adicionado — fase 2 do sincronismo automático (sessão do aparelho)
 
 - O envio automático deixa de depender da senha da nuvem. O telemóvel abre uma

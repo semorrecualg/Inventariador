@@ -75,6 +75,8 @@ export interface Asset {
   gps_lng?: number | null;
 
   _localMaster?: string;
+  /** Data do reenvio confirmado do local encontrado (só neste aparelho). */
+  _localReenviadoEm?: string;
   _origemTransacao?: string;
   /**
    * Tela que CONFERIU o item (200 = inventário, 400 = etiquetar, 600 =

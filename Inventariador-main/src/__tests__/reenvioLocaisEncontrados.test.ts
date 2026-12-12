@@ -21,6 +21,8 @@ import {
   contarMotivosDoReenvio,
   deveReenviarLocal,
   feedbackDoReenvioDeLocais,
+  localJaReenviado,
+  MARCA_LOCAL_REENVIADO,
   tenantDaLinha,
   type LinhaDeReenvio,
   type ResultadoReenvioLocais
@@ -107,6 +109,25 @@ describe('deveReenviarLocal — quem entra no reenvio', () => {
   });
 });
 
+describe('localJaReenviado — o que já subiu não volta a subir', () => {
+  it('carimbo + `_is_synced = 1` significa reenviado', () => {
+    expect(localJaReenviado(ativo({ [MARCA_LOCAL_REENVIADO]: '2026-12-12T22:00:00.000Z' }))).toBe(true);
+  });
+
+  it('sem carimbo não está reenviado (o local nunca subiu)', () => {
+    expect(localJaReenviado(ativo())).toBe(false);
+    expect(localJaReenviado(ativo({ [MARCA_LOCAL_REENVIADO]: '   ' }))).toBe(false);
+  });
+
+  it('ativo editado (`_is_synced = 0`) entra outra vez, mesmo com carimbo', () => {
+    expect(localJaReenviado(ativo({ _is_synced: 0, [MARCA_LOCAL_REENVIADO]: '2026-12-12T22:00:00.000Z' }))).toBe(false);
+  });
+
+  it('linha vazia não é dada como reenviada', () => {
+    expect(localJaReenviado(null)).toBe(false);
+  });
+});
+
 describe('chaveDaLinha / tenantDaLinha — as chaves da linha', () => {
   it('a chave é o `primarykey`, com `id` como recuo', () => {
     expect(chaveDaLinha({ primarykey: ' AT-9 ' })).toBe('AT-9');
@@ -170,6 +191,14 @@ describe('feedbackDoReenvioDeLocais — o que o operador lê', () => {
     expect(feedback.message).toContain('Nenhum ativo');
   });
 
+  it('segundo toque sem nada novo: diz que já subiu, em vez de repetir o envio', () => {
+    const feedback = feedbackDoReenvioDeLocais(resultado({ alvos: 0, jaEnviados: 73 }));
+    expect(feedback.type).toBe('success');
+    expect(feedback.title).toBe('Reenvio já feito');
+    expect(feedback.message).toContain('73 ativo(s)');
+    expect(feedback.message).toContain('já subiram');
+  });
+
   it('nada subiu e nada foi desfeito: os pendentes continuam e o motivo aparece', () => {
     const feedback = feedbackDoReenvioDeLocais(resultado({ restantes: 10, erro: 'Dispositivo em modo Offline' }));
     expect(feedback.type).toBe('warning');
@@ -185,6 +214,15 @@ describe('ligação real — serviço e botão usam a mesma regra', () => {
     expect(codigo).toContain('deveReenviarLocal(');
     expect(codigo).toContain('processDataSyncQueue()');
     expect(codigo).toContain('contarPendentesDoReenvio(');
+  });
+
+  it('a leitura do reenvio separa quem já subiu e o serviço carimba o envio confirmado', () => {
+    const codigo = semComentarios(fonte('services/syncService.ts'));
+    const de = codigo.indexOf('export const prepararMarcacaoDoReenvio');
+    expect(de).toBeGreaterThan(-1);
+    const ate = codigo.indexOf('export const reenviarLocaisEncontrados', de);
+    expect(codigo.slice(de, ate)).toContain('localJaReenviado(');
+    expect(codigo).toContain('marcarReenvioConcluido(alvos)');
   });
 
   it('`SyncManager` liga o botão ao reenvio e ao feedback', () => {

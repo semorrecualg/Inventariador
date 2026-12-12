@@ -23,6 +23,8 @@ import {
   classificarReenvioLocal,
   deveReenviarLocal,
   listarForaDoReenvio,
+  localJaReenviado,
+  MARCA_LOCAL_REENVIADO,
   LIMITE_ATIVOS_FORA,
   type AtivoForaDoReenvio,
   type LinhaDeReenvio,
@@ -1864,6 +1866,32 @@ const contarPendentesDoReenvio = async (chaves: ReadonlySet<string>): Promise<nu
   return pendentes;
 };
 
+/**
+ * CARIMBA «LOCAL JÁ REENVIADO» EM QUEM FICOU SINCRONIZADO
+ * ============================================================================
+ * Sem este carimbo o botão não distingue «local que já subiu» de «local que
+ * nunca subiu»: os dois estão `_is_synced = 1`. Cada toque voltava a marcar e
+ * a reenviar os mesmos ativos.
+ *
+ * Só as linhas do reenvio que a fila confirmou (`_is_synced = 1`) e ainda sem
+ * carimbo são escritas — as que ficaram pendentes não recebem nada e voltam a
+ * ser tentadas no toque seguinte.
+ */
+const marcarReenvioConcluido = async (chaves: ReadonlySet<string>): Promise<number> => {
+  if (chaves.size === 0) return 0;
+  const agora = new Date().toISOString();
+  return db.local_assets
+    .where('_is_synced')
+    .equals(1)
+    .filter((linha) => {
+      const registo = linha as unknown as LinhaDeReenvio;
+      return chaves.has(chaveDaLinha(registo)) && !localJaReenviado(registo);
+    })
+    .modify((linha) => {
+      (linha as unknown as Record<string, unknown>)[MARCA_LOCAL_REENVIADO] = agora;
+    });
+};
+
 /** O que uma passagem de leitura deixa pronto para o reenvio escrever. */
 export type PreparacaoDoReenvio = {
   /** Contagem por motivo, para o feedback do operador. */
@@ -1872,6 +1900,8 @@ export type PreparacaoDoReenvio = {
   alvos: Set<string>;
   /** Quem já ia subir de qualquer forma: o desfazer não lhe toca. */
   jaPendentes: Set<string>;
+  /** Quem já subiu numa passagem anterior: não volta a subir. */
+  jaEnviados: Set<string>;
   /** Linhas a marcar como pendentes (`_is_synced = 0`), já copiadas. */
   paraMarcar: Array<Record<string, unknown>>;
 };
@@ -1978,6 +2008,7 @@ export const prepararMarcacaoDoReenvio = async (
     resumo: { entra: 0, semLocal: 0, semGps: 0, semStatus: 0, outro: 0 },
     alvos: new Set<string>(),
     jaPendentes: new Set<string>(),
+    jaEnviados: new Set<string>(),
     paraMarcar: []
   };
 
@@ -1988,6 +2019,13 @@ export const prepararMarcacaoDoReenvio = async (
     if (motivo !== 'entra') return;
 
     const chave = chaveDaLinha(registo as LinhaDeReenvio);
+    // Já subiu numa passagem anterior e nada mudou: marcar e enviar outra vez
+    // repetia os mesmos 73 ativos a cada toque. O carimbo só conta com
+    // `_is_synced = 1`; um ativo editado (`_is_synced = 0`) entra de novo.
+    if (localJaReenviado(registo as LinhaDeReenvio)) {
+      preparacao.jaEnviados.add(chave);
+      return;
+    }
     preparacao.alvos.add(chave);
     if (Number(registo._is_synced) === 0) {
       preparacao.jaPendentes.add(chave);
@@ -2037,7 +2075,7 @@ export const reenviarLocaisEncontrados = async (
 
   // UMA passagem de leitura que classifica, conta e separa; a escrita vem
   // depois, explícita. Nenhum predicado muda estado fora do Dexie.
-  const { resumo: diagnostico, alvos, jaPendentes, paraMarcar } =
+  const { resumo: diagnostico, alvos, jaPendentes, jaEnviados, paraMarcar } =
     await prepararMarcacaoDoReenvio(sessao);
 
   if (alvos.size === 0) {
@@ -2045,6 +2083,7 @@ export const reenviarLocaisEncontrados = async (
       alvos: 0,
       restantes: 0,
       devolvidos: 0,
+      jaEnviados: jaEnviados.size,
       semGps: diagnostico.semGps,
       semStatus: diagnostico.semStatus
     };
@@ -2096,6 +2135,11 @@ export const reenviarLocaisEncontrados = async (
   let devolvidos = 0;
   if (!cicloTentouEnviar(resultado)) {
     devolvidos = await desfazer(alvos);
+  } else {
+    // A nuvem respondeu: quem ficou `_is_synced = 1` já tem o local na Base
+    // Oficial. O carimbo faz o próximo toque dizer «já subiu» em vez de
+    // reenviar os mesmos ativos outra vez.
+    await marcarReenvioConcluido(alvos);
   }
 
   const restantes = await contarPendentesDoReenvio(alvos);
@@ -2104,6 +2148,7 @@ export const reenviarLocaisEncontrados = async (
     alvos: alvos.size,
     restantes,
     devolvidos,
+    jaEnviados: jaEnviados.size,
     semGps: diagnostico.semGps,
     semStatus: diagnostico.semStatus,
     erro: resultado.error
