@@ -24,7 +24,7 @@ import { marcarAlteracaoLocal, preservarPendenciaLocal, mesclarComExclusao, deve
 import { mesclarConflitoPorCampo } from './utils/mergePorCampo';
 import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
 import { isSystemLocked } from './utils/systemLock';
-import { useBackgroundSyncTimer } from './hooks/useBackgroundSyncTimer';
+import { useBackgroundSyncTimer, EVENTO_CICLO_SEM_PENDENTES } from './hooks/useBackgroundSyncTimer';
 import { ehSessaoDeAparelho } from './utils/sessaoNuvem';
 import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/conferencia';
 import { origemAoConferir } from './utils/origemConferencia';
@@ -1994,6 +1994,15 @@ useEffect(() => {
     const handleBaseGenerationAdopted = () => setSyncError(null);
     window.addEventListener('gbr_base_generation_adopted', handleBaseGenerationAdopted);
     return () => window.removeEventListener('gbr_base_generation_adopted', handleBaseGenerationAdopted);
+  }, []);
+
+  // CICLO DE FUNDO LIMPO: a fila ficou vazia, logo o erro da tentativa antiga
+  // já não descreve o estado. Só o ciclo o pode retirar — ele não mostra erros
+  // na tela —, senão «Erro» e «Envio parado» ficavam acesos com tudo enviado.
+  useEffect(() => {
+    const handleCicloLimpo = () => setSyncError(null);
+    window.addEventListener(EVENTO_CICLO_SEM_PENDENTES, handleCicloLimpo);
+    return () => window.removeEventListener(EVENTO_CICLO_SEM_PENDENTES, handleCicloLimpo);
   }, []);
 
   // ÁREA NÃO GRAVADA NA NUVEM: o envio retirou `area_id` do lote (a coluna ainda
