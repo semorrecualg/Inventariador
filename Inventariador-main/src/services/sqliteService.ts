@@ -73,6 +73,12 @@ export interface DexieAsset {
   // 2.648 ativos conferidos e nenhum local encontrado.
   _localMaster?: string | null;
   /**
+   * DATA DO REENVIO CONFIRMADO do local encontrado. Sem ela, `_is_synced = 1`
+   * não distingue «local já subiu» de «local que nunca subiu» e o botão
+   * «Reenviar Locais Encontrados» reenviava os mesmos ativos a cada toque.
+   */
+  _localReenviadoEm?: string | null;
+  /**
    * ÁREA DO INVENTÁRIO: o `endereco` escolhido antes da leitura. Viaja na nuvem
    * como `area_id` (ponte em `utils/assetAddress`). Sem estes dois campos no
    * mapeamento do lote, o `bulkPut` da carga/pull substituía o registo inteiro
@@ -967,6 +973,9 @@ export class SqliteService {
     // os omite (ver o bloco que os aplica mais abaixo).
     const CAMPOS_DO_APARELHO: Array<keyof DexieAsset> = [
       '_localMaster',
+      // O carimbo do reenvio é uma decisão deste aparelho: o pull seguinte vem
+      // sem ele e o `bulkPut` apagava-o, fazendo o botão reenviar tudo de novo.
+      '_localReenviadoEm',
       // A ÁREA DO INVENTÁRIO: a coluna `area_id` nasceu depois dos ativos já
       // estarem na nuvem, e o primeiro pull devolve essas linhas sem área. Sem
       // esta lista o `bulkPut` substituía o registo inteiro e apagava no
