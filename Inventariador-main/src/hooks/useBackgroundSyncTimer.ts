@@ -1,11 +1,24 @@
 import { useEffect, useRef } from 'react';
-import { syncService, photoSyncManager, reconciliarPendentesNaNuvem } from '../services/syncService';
+import {
+  syncService,
+  photoSyncManager,
+  reconciliarPendentesNaNuvem,
+  getUnsyncedAssetsCount,
+  getSyncQueueLength
+} from '../services/syncService';
 import { isSyncLockStuck } from '../services/syncQueueGuards';
 import { shouldRunBackgroundSync } from '../utils/backgroundSync';
 import { logger } from '../utils/logger';
 
 /** Cadência do ciclo oculto de sincronização. */
 export const BACKGROUND_SYNC_INTERVAL_MS = 60000;
+
+/**
+ * Ciclo terminou sem nada por enviar: o aviso de erro da barra já não é verdade.
+ * Sem este evento o `syncError` de uma tentativa antiga ficava para sempre — a
+ * barra dizia «Erro» e o selo «Envio parado» com a fila vazia.
+ */
+export const EVENTO_CICLO_SEM_PENDENTES = 'gbr_sync_ciclo_limpo';
 
 export interface BackgroundSyncUser {
   tenantid?: string | null;
@@ -75,6 +88,15 @@ export const useBackgroundSyncTimer = (
           logger.info(
             `>>> [Background Sync Completed] Dados: ${dataResult.processedCount}, Fotos: ${photoResult.uploadCount}, Já na nuvem (selo local): ${reconciliacao.marcados}`
           );
+        }
+
+        // Fila vazia no fim do ciclo: o erro guardado no `App` descreve uma
+        // tentativa que já não existe. O ciclo de fundo não mostra erros, por
+        // isso também tem de os retirar quando deixa de haver trabalho — senão
+        // «Erro» e «Envio parado» ficavam na tela com tudo sincronizado.
+        const porEnviar = (await getUnsyncedAssetsCount()) + (await getSyncQueueLength());
+        if (porEnviar === 0) {
+          window.dispatchEvent(new CustomEvent(EVENTO_CICLO_SEM_PENDENTES));
         }
       } catch (syncError) {
         logger.error('>>> [Background Sync Fail] Erro no agendador oculto:', syncError);

@@ -15,16 +15,26 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 
-const { processDataSyncQueue, processPhotoSyncQueue, reconciliarPendentesNaNuvem } = vi.hoisted(() => ({
+const {
+  processDataSyncQueue,
+  processPhotoSyncQueue,
+  reconciliarPendentesNaNuvem,
+  getUnsyncedAssetsCount,
+  getSyncQueueLength
+} = vi.hoisted(() => ({
   processDataSyncQueue: vi.fn(),
   processPhotoSyncQueue: vi.fn(),
   reconciliarPendentesNaNuvem: vi.fn(),
+  getUnsyncedAssetsCount: vi.fn(),
+  getSyncQueueLength: vi.fn(),
 }));
 
 vi.mock('../services/syncService', () => ({
   syncService: { processDataSyncQueue },
   photoSyncManager: { processPhotoSyncQueue },
   reconciliarPendentesNaNuvem,
+  getUnsyncedAssetsCount,
+  getSyncQueueLength,
 }));
 
 vi.mock('@capacitor/app', () => ({
@@ -35,7 +45,11 @@ vi.mock('../utils/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { useBackgroundSyncTimer, BACKGROUND_SYNC_INTERVAL_MS } from '../hooks/useBackgroundSyncTimer';
+import {
+  useBackgroundSyncTimer,
+  BACKGROUND_SYNC_INTERVAL_MS,
+  EVENTO_CICLO_SEM_PENDENTES
+} from '../hooks/useBackgroundSyncTimer';
 
 describe('useBackgroundSyncTimer', () => {
   beforeEach(() => {
@@ -43,6 +57,8 @@ describe('useBackgroundSyncTimer', () => {
     processDataSyncQueue.mockReset().mockResolvedValue({ success: true, processedCount: 0 });
     processPhotoSyncQueue.mockReset().mockResolvedValue({ success: true, uploadCount: 0 });
     reconciliarPendentesNaNuvem.mockReset().mockResolvedValue({ comparados: 0, marcados: 0, restantes: 0 });
+    getUnsyncedAssetsCount.mockReset().mockResolvedValue(0);
+    getSyncQueueLength.mockReset().mockResolvedValue(0);
     // O reinício da WebView no Android esvazia a filial da sessão.
     sessionStorage.clear();
     expect(sessionStorage.getItem('filial')).toBeNull();
@@ -117,6 +133,31 @@ describe('useBackgroundSyncTimer', () => {
     expect(reconciliarPendentesNaNuvem).toHaveBeenCalledTimes(1);
     expect(processDataSyncQueue).toHaveBeenCalledTimes(1);
     unmount();
+  });
+
+  it('avisa que a fila ficou vazia — o aviso de erro antigo tem de sair da barra', async () => {
+    const evento = vi.fn();
+    window.addEventListener(EVENTO_CICLO_SEM_PENDENTES, evento);
+    const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(evento).toHaveBeenCalledTimes(1);
+    unmount();
+    window.removeEventListener(EVENTO_CICLO_SEM_PENDENTES, evento);
+  });
+
+  it('não avisa quando ainda há registos por enviar', async () => {
+    getUnsyncedAssetsCount.mockResolvedValue(2);
+    const evento = vi.fn();
+    window.addEventListener(EVENTO_CICLO_SEM_PENDENTES, evento);
+    const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(evento).not.toHaveBeenCalled();
+    unmount();
+    window.removeEventListener(EVENTO_CICLO_SEM_PENDENTES, evento);
   });
 
   it('corre a reconciliação ao entrar na Base Oficial, antes do ciclo seguinte', async () => {
