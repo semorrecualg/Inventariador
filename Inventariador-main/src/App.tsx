@@ -26,6 +26,7 @@ import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram
 import { isSystemLocked } from './utils/systemLock';
 import { useBackgroundSyncTimer, EVENTO_CICLO_SEM_PENDENTES } from './hooks/useBackgroundSyncTimer';
 import { ehSessaoDeAparelho } from './utils/sessaoNuvem';
+import type { ResultadoDaVerificacaoDeIntegridade } from './utils/avisoIntegridade';
 import { isConferido, marcarConferido, statusAoDesmarcar } from './utils/conferencia';
 import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
@@ -5532,18 +5533,19 @@ useEffect(() => {
     }
   };
 
-  const handleCheckIntegrity = async (): Promise<{ success: boolean; message: string }> => {
+  const handleCheckIntegrity = async (): Promise<ResultadoDaVerificacaoDeIntegridade> => {
     try {
       logger.info('>>> [Integrity] Iniciando verificação manual...');
       const loaded = await loadInventory(databaseMode);
       
       if (!loaded) {
-        return { success: false, message: "Não foi possível carregar os dados para verificação." };
+        return { success: false, estado: 'falha', message: "Não foi possível carregar os dados para verificação." };
       }
 
       if (loaded._integrity_failed) {
         return { 
           success: false, 
+          estado: 'falha',
           message: "ALERTA: A integridade dos dados foi comprometida! O checksum SHA-256 atual não corresponde ao gravado. Isso pode indicar corrupção de dados ou alteração externa não autorizada." 
         };
       }
@@ -5553,34 +5555,39 @@ useEffect(() => {
       if (verificacao.status === 'confere') {
         return {
           success: true,
+          estado: 'confere',
           message: `Integridade verificada com sucesso! Todos os ${verificacao.total} ativos correspondem ao checksum SHA-256 gravado no último salvamento.`
         };
       }
 
       if (verificacao.status === 'divergente') {
-        // §A.4: o hash é o do último salvamento completo. Conferências e
-        // importações incrementais mudam o conjunto sem o reescrever, por isso
-        // a mensagem diz isso em vez de gritar corrupção.
+        // §A.4: o hash é o do último salvamento completo. Conferências,
+        // importações incrementais e envios mudam o conjunto sem o reescrever,
+        // por isso o aviso diz «Diferença Esperada» e não «Falha de
+        // Integridade». `success` continua falso: a verificação não confere.
         return {
           success: false,
-          message: `O checksum SHA-256 gravado no último salvamento não corresponde ao conjunto atual de ${verificacao.total} ativos (gravado ${verificacao.gravado.slice(0, 12)}… · atual ${verificacao.atual.slice(0, 12)}…). Se houve conferências, importações ou sincronizações depois desse salvamento, a diferença é esperada; sem alterações conhecidas, investigue. O pacote de segurança (F7) confirma tabela a tabela.`
+          estado: 'esperado',
+          message: `O checksum SHA-256 gravado no último salvamento não corresponde ao conjunto atual de ${verificacao.total} ativos (gravado ${verificacao.gravado.slice(0, 12)}… · atual ${verificacao.atual.slice(0, 12)}…). Se houve conferências, importações ou envios depois desse salvamento, a diferença é esperada; sem alterações conhecidas, investigue. O pacote de segurança (F7) confirma tabela a tabela.`
         };
       }
 
       if (verificacao.status === 'erro') {
         return {
           success: false,
+          estado: 'indisponivel',
           message: "Não foi possível calcular o checksum SHA-256 neste dispositivo (crypto.subtle indisponível)."
         };
       }
 
       return {
         success: false,
+        estado: 'sem-registo',
         message: `Ainda não há checksum gravado nesta base (${verificacao.total} ativos). O checksum é calculado em segundo plano logo após um salvamento — repita a verificação depois de guardar o inventário.`
       };
     } catch (error) {
       logger.error('Erro ao verificar integridade:', error);
-      return { success: false, message: "Erro técnico durante a verificação de integridade." };
+      return { success: false, estado: 'falha', message: "Erro técnico durante a verificação de integridade." };
     }
   };
 

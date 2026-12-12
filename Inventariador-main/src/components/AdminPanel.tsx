@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { AppScreen, NavigationParams } from '../types';
 import BackButton from './BackButton';
+import {
+  avisoDaVerificacaoDeIntegridade,
+  type ResultadoDaVerificacaoDeIntegridade
+} from '../utils/avisoIntegridade';
 import { 
   ShieldCheck,
   Settings,
@@ -23,7 +27,7 @@ export interface AdminPanelProps {
   onUpdateProtheusIntegration: (val: boolean) => void;
   protheusApiUrl: string;
   onUpdateProtheusApiUrl: (val: string) => void;
-  onCheckIntegrity?: () => Promise<{ success: boolean; message: string }>;
+  onCheckIntegrity?: () => Promise<ResultadoDaVerificacaoDeIntegridade>;
   showModal: (title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => void;
 }
 
@@ -48,11 +52,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     setIsCheckingIntegrity(true);
     try {
       const result = await onCheckIntegrity();
-      showModal(
-        result.success ? "Integridade Confirmada" : "Falha de Integridade",
-        result.message,
-        result.success ? "success" : "error"
-      );
+      const aviso = avisoDaVerificacaoDeIntegridade(result);
+      showModal(aviso.titulo, result.message, aviso.tipo);
     } catch {
       showModal("Erro", "Falha ao realizar verificação de integridade.", "error");
     } finally {
