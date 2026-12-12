@@ -63,10 +63,24 @@ export interface LinhaPendenteRelatorio {
   ultimaFalha: string | null;
   /** Preenchido pelo serviço depois de consultar a nuvem; `null` = não comparado. */
   naNuvem: boolean | null;
+  /**
+   * `false` para o registo que o envio desta sessão NÃO vai tentar: outro
+   * contrato/filial, ou sem chave. Continua na lista porque o selo do cabeçalho
+   * conta `_is_synced = 0` de todo o aparelho — sem esta coluna o operador via
+   * «76 pendentes» e o relatório dizia «0 nesta sessão, nada para exportar».
+   */
+  naSessao: boolean;
 }
 
 export interface PendentesClassificados {
+  /** Os pendentes que o envio desta sessão vai tentar (ordem do CSV). */
   linhas: LinhaPendenteRelatorio[];
+  /**
+   * Os restantes `_is_synced = 0` do aparelho: outro contrato/filial e sem
+   * chave. Não são enviados nesta sessão, mas aparecem no relatório com o
+   * motivo — é o que responde «quais são os 76?».
+   */
+  outras: LinhaPendenteRelatorio[];
   /** Total de `_is_synced = 0` lidos no aparelho (sem filtro). */
   total: number;
   naSessao: number;
@@ -128,15 +142,32 @@ export const classificarPendentes = (input: {
   }
 
   const linhas: LinhaPendenteRelatorio[] = [];
+  const outras: LinhaPendenteRelatorio[] = [];
   let foraDaSessao = 0;
   let semChave = 0;
   let recusados = 0;
   let emRecuo = 0;
 
+  const sessaoDescrita = `${tenantDaSessao || '(sem contrato)'} / ${filialDaSessao || '(sem filial)'}`;
+
   for (const registo of input.pendentes) {
     const chave = chaveDoPendente(registo);
     if (!chave) {
       semChave += 1;
+      // Sem chave não há upsert possível: entra na lista para o operador ver
+      // QUAL é o registo e corrigir a origem, em vez de sobrar no contador.
+      outras.push({
+        primarykey: '',
+        filial: filialDoPendente(registo),
+        etiqueta: texto(registo.etiqueta),
+        descricao: texto(registo.descricaodoativo),
+        motivo: 'sem chave (primarykey) — não pode ser enviado; corrigir a origem',
+        tentativas: 0,
+        recuoAte: null,
+        ultimaFalha: iso(registo._syncFailAt),
+        naNuvem: null,
+        naSessao: false
+      });
       continue;
     }
 
@@ -144,6 +175,19 @@ export const classificarPendentes = (input: {
     const filial = filialDoPendente(registo);
     if (!semSessao && (tenant !== tenantDaSessao || !matchUnitKeys(filial, filialDaSessao))) {
       foraDaSessao += 1;
+      const ultimaFalha = iso(registo._syncFailAt);
+      outras.push({
+        primarykey: chave,
+        filial,
+        etiqueta: texto(registo.etiqueta),
+        descricao: texto(registo.descricaodoativo),
+        motivo: `outro contrato/filial (${tenant || '(sem contrato)'} / ${filial || '(sem filial)'}): a sessão é ${sessaoDescrita}, por isso esta fila não o envia`,
+        tentativas: 0,
+        recuoAte: null,
+        ultimaFalha,
+        naNuvem: null,
+        naSessao: false
+      });
       continue;
     }
 
@@ -167,14 +211,19 @@ export const classificarPendentes = (input: {
       tentativas: Number.isFinite(tentativas) ? tentativas : 0,
       recuoAte,
       ultimaFalha: iso(registo._syncFailAt),
-      naNuvem: null
+      naNuvem: null,
+      naSessao: true
     });
   }
 
-  linhas.sort((a, b) => a.filial.localeCompare(b.filial) || a.primarykey.localeCompare(b.primarykey));
+  const porFilialEChave = (a: LinhaPendenteRelatorio, b: LinhaPendenteRelatorio): number =>
+    a.filial.localeCompare(b.filial) || a.primarykey.localeCompare(b.primarykey);
+  linhas.sort(porFilialEChave);
+  outras.sort(porFilialEChave);
 
   return {
     linhas,
+    outras,
     total: input.pendentes.length,
     naSessao: linhas.length,
     foraDaSessao,
@@ -195,8 +244,15 @@ export const PENDENTES_CSV_COLUMNS = [
   'tentativas',
   'recuo_ate',
   'ultima_falha',
-  'na_nuvem'
+  'na_nuvem',
+  'na_sessao'
 ] as const;
+
+/** Todas as linhas do CSV: primeiro as da sessão, depois as que ficam de fora. */
+export const linhasDoRelatorio = (classificado: PendentesClassificados): LinhaPendenteRelatorio[] => [
+  ...classificado.linhas,
+  ...classificado.outras
+];
 
 const csvCell = (valor: string): string => {
   const escapado = valor.replace(/"/g, '""');
@@ -220,7 +276,8 @@ export const pendentesParaCsv = (linhas: readonly LinhaPendenteRelatorio[]): str
       tentativas: String(linha.tentativas),
       recuo_ate: linha.recuoAte ?? '',
       ultima_falha: linha.ultimaFalha ?? '',
-      na_nuvem: celulaNaNuvem(linha.naNuvem)
+      na_nuvem: celulaNaNuvem(linha.naNuvem),
+      na_sessao: linha.naSessao ? 'SIM' : 'NAO'
     };
     out.push(PENDENTES_CSV_COLUMNS.map((coluna) => csvCell(valores[coluna])).join(';'));
   }

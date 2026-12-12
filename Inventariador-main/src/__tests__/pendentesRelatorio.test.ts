@@ -105,6 +105,24 @@ describe('classificarPendentes — quem está na sessão, por que e com que recu
     expect(resultado.foraDaSessao).toBe(0);
     expect(resultado.semChave).toBe(1);
   });
+
+  it('lista também quem fica fora da sessão, com o motivo, para o selo não ficar sem lista', () => {
+    const resultado = classificarPendentes({ pendentes, outbox, sessao, agora: AGORA });
+
+    // O selo do cabeçalho conta todo o aparelho: os 2 de outro contrato/filial e
+    // o sem chave têm de aparecer com a chave e o motivo de ficarem parados.
+    expect(resultado.outras.map((linha) => linha.primarykey)).toEqual(['', 'B-3', 'C-4']);
+    expect(resultado.outras).toHaveLength(resultado.foraDaSessao + resultado.semChave);
+    expect(resultado.outras.every((linha) => linha.naSessao === false)).toBe(true);
+    expect(resultado.linhas.every((linha) => linha.naSessao === true)).toBe(true);
+
+    const outroContrato = resultado.outras.find((linha) => linha.primarykey === 'B-3');
+    expect(outroContrato?.motivo).toContain('outro contrato/filial');
+    expect(outroContrato?.motivo).toContain('CICOPAL / 010101');
+
+    const semChave = resultado.outras.find((linha) => linha.primarykey === '');
+    expect(semChave?.motivo).toContain('sem chave');
+  });
 });
 
 describe('CSV do relatório — abre no Excel e diz o que a nuvem já tem', () => {
@@ -131,8 +149,19 @@ describe('CSV do relatório — abre no Excel e diz o que a nuvem já tem', () =
       'tentativas',
       'recuo_ate',
       'ultima_falha',
-      'na_nuvem'
+      'na_nuvem',
+      'na_sessao'
     ]);
+  });
+
+  it('leva as linhas de fora da sessão marcadas com na_sessao = NAO', () => {
+    const todas = [...base.linhas, ...base.outras];
+    const csv = pendentesParaCsv(todas);
+
+    expect(csv).toContain('B-3;010101;');
+    expect(csv).toContain(';NAO\r\n');
+    expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1 + todas.length);
+    expect(todas.length).toBe(base.total);
   });
 
   it('escapa o separador e as aspas e marca SIM/NAO/?', () => {
@@ -141,7 +170,7 @@ describe('CSV do relatório — abre no Excel e diz o que a nuvem já tem', () =
     expect(csv).toContain('"CADEIRA; AZUL"');
     expect(csv).toContain('A-1;010101;ETQ 1;"CADEIRA; AZUL";');
     expect(csv).toContain(';SIM\r\n');
-    expect(csv).toContain(';?\r\n');
+    expect(csv).toContain(';?;SIM\r\n');
   });
 
   it('o nome do ficheiro é um por dia', () => {
