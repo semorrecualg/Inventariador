@@ -2392,18 +2392,48 @@ export interface FotoDaFila {
 }
 
 export const listarFotosDaFila = async (): Promise<FotoDaFila[]> => {
+  // Lê pelas CHAVES, como o selo do cabeçalho (`keys()`). O `iterate` lia cada
+  // valor inteiro (com o blob da foto): no telemóvel essa leitura devolvia zero
+  // itens sem erro e o relatório dizia «nada para exportar» com «10 pendentes»
+  // no selo. Pelas chaves a contagem é sempre a mesma do selo; um item que não
+  // abre entra na lista na mesma, com o motivo.
+  const chaves = await photoQueueStore.keys();
   const fotos: FotoDaFila[] = [];
-  await photoQueueStore.iterate((valor: SyncQueueItem) => {
-    fotos.push({
-      id: valor.id,
-      assetId: valor.assetId,
-      tenantid: valor.tenantid,
-      timestamp: valor.timestamp,
-      attempts: valor.attempts,
-      lastAttempt: valor.lastAttempt,
-      error: valor.error
-    });
-  });
+  for (const chave of chaves) {
+    try {
+      const valor = await photoQueueStore.getItem<SyncQueueItem>(chave);
+      if (!valor) {
+        fotos.push({
+          id: chave,
+          assetId: '',
+          tenantid: '',
+          timestamp: 0,
+          attempts: 0,
+          error: 'item na fila sem conteúdo legível'
+        });
+        continue;
+      }
+      fotos.push({
+        id: valor.id || chave,
+        assetId: valor.assetId,
+        tenantid: valor.tenantid,
+        timestamp: valor.timestamp,
+        attempts: valor.attempts,
+        lastAttempt: valor.lastAttempt,
+        error: valor.error
+      });
+    } catch (err) {
+      // A foto continua na fila e no selo: o CSV tem de a mostrar.
+      fotos.push({
+        id: chave,
+        assetId: '',
+        tenantid: '',
+        timestamp: 0,
+        attempts: 0,
+        error: `item na fila ilegível: ${err instanceof Error ? err.message : String(err)}`
+      });
+    }
+  }
   return fotos.sort((a, b) => a.timestamp - b.timestamp);
 };
 

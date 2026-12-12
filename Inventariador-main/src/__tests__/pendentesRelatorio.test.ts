@@ -269,6 +269,20 @@ describe('contrato — relatório só lê e o botão Enviar drena a fila', () =>
     expect(gestor).toContain('RELATÓRIO DOS PENDENTES (CSV)');
   });
 
+  it('a fila de fotos é lida pelas chaves, como o selo do cabeçalho', () => {
+    // O selo conta `keys()`. A lista lia os valores com `iterate`: no telemóvel
+    // devolvia zero itens sem erro e o CSV dizia «nada para exportar» com
+    // «10 pendentes» no selo.
+    const inicio = servico.indexOf('export const listarFotosDaFila = async ()');
+    const fim = servico.indexOf('export const getSyncQueueLength', inicio);
+    expect(inicio).toBeGreaterThan(-1);
+    expect(fim).toBeGreaterThan(inicio);
+    const corpo = servico.slice(inicio, fim);
+
+    expect(corpo).toContain('photoQueueStore.keys()');
+    expect(corpo).not.toContain('photoQueueStore.iterate');
+  });
+
   it('o relatório inclui a fila de fotos e o CSV leva as duas listas', () => {
     // «76 pendentes» com 0 ativos vinha da fila de fotos: sem estas linhas o
     // botão respondia «nada para exportar» e não havia lista nenhuma.
