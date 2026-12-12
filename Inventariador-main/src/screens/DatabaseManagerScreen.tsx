@@ -1053,7 +1053,12 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       // com 0 ativos respondia «nada para exportar».
       const todas = [...relatorio.linhas, ...relatorio.outras, ...relatorio.fotos];
       if (todas.length === 0) {
-        showRecoveryToast('Nenhum ativo ou foto pendente no aparelho — nada para exportar.', 'blue');
+        // A mensagem diz o que foi lido: se o selo mostrar outro número, o
+        // operador vê logo qual das duas filas falhou.
+        showRecoveryToast(
+          `Nenhum ativo ou foto pendente no aparelho — nada para exportar (${relatorio.total} ativo(s) · ${relatorio.fotos.length} foto(s) na fila).`,
+          'blue'
+        );
         return;
       }
       const ficheiro = baixarCsvPendentes(todas);
