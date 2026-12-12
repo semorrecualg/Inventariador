@@ -48,8 +48,16 @@ export interface SessaoParaRelatorio {
   filial: string;
 }
 
-/** Uma linha do CSV: um ativo pendente, com o que o prende e onde ele está. */
+/** Uma linha do CSV: um ativo pendente ou uma foto, com o que a prende. */
 export interface LinhaPendenteRelatorio {
+  /**
+   * `ATIVO` = linha de `local_assets` com `_is_synced = 0`; `FOTO` = item da
+   * fila de fotos do Storage (`gbr_photo_sync_queue`).
+   *
+   * O selo do cabeçalho soma os dois. O relatório só lia ativos: com 0 ativos e
+   * 76 fotos presas dizia «nada para exportar» e o operador ficava sem lista.
+   */
+  tipo: 'ATIVO' | 'FOTO';
   primarykey: string;
   filial: string;
   etiqueta: string;
@@ -70,6 +78,28 @@ export interface LinhaPendenteRelatorio {
    * «76 pendentes» e o relatório dizia «0 nesta sessão, nada para exportar».
    */
   naSessao: boolean;
+}
+
+/** Item de `gbr_photo_sync_queue` que o relatório precisa de ler (sem o blob). */
+export interface FotoDaFilaParaRelatorio {
+  id?: unknown;
+  assetId?: unknown;
+  tenantid?: unknown;
+  timestamp?: unknown;
+  attempts?: unknown;
+  lastAttempt?: unknown;
+  error?: unknown;
+}
+
+export interface FotosClassificadas {
+  /** Uma linha por foto na fila, mesmo a que não casa com a sessão. */
+  linhas: LinhaPendenteRelatorio[];
+  total: number;
+  naSessao: number;
+  foraDaSessao: number;
+  semChave: number;
+  /** Fotos que já falharam alguma vez, com o último erro guardado. */
+  comErro: number;
 }
 
 export interface PendentesClassificados {
@@ -109,6 +139,11 @@ const normalizarMotivo = (valor: unknown): string =>
   texto(valor).replace(/\s+/g, ' ').slice(0, TEXTO_MAX_MOTIVO);
 
 const iso = (valor: unknown): string | null => {
+  // A fila de fotos guarda `lastAttempt` como epoch em ms; a outbox e o carimbo
+  // local guardam ISO. Aceitar os dois: sem isto a data saía vazia.
+  if (typeof valor === 'number' && Number.isFinite(valor) && valor > 0) {
+    return new Date(valor).toISOString();
+  }
   const bruto = texto(valor);
   if (!bruto) return null;
   const instante = Date.parse(bruto);
@@ -157,6 +192,7 @@ export const classificarPendentes = (input: {
       // Sem chave não há upsert possível: entra na lista para o operador ver
       // QUAL é o registo e corrigir a origem, em vez de sobrar no contador.
       outras.push({
+        tipo: 'ATIVO',
         primarykey: '',
         filial: filialDoPendente(registo),
         etiqueta: texto(registo.etiqueta),
@@ -177,6 +213,7 @@ export const classificarPendentes = (input: {
       foraDaSessao += 1;
       const ultimaFalha = iso(registo._syncFailAt);
       outras.push({
+        tipo: 'ATIVO',
         primarykey: chave,
         filial,
         etiqueta: texto(registo.etiqueta),
@@ -203,6 +240,7 @@ export const classificarPendentes = (input: {
     if (recuoAte) emRecuo += 1;
 
     linhas.push({
+      tipo: 'ATIVO',
       primarykey: chave,
       filial,
       etiqueta: texto(registo.etiqueta),
@@ -234,7 +272,77 @@ export const classificarPendentes = (input: {
   };
 };
 
-/** Colunas do CSV — uma linha por ativo pendente da sessão. */
+/**
+ * Classifica a fila de fotos do Storage (`gbr_photo_sync_queue`).
+ *
+ * Uma foto presa não aparece em `local_assets`: o ativo dela já pode estar
+ * sincronizado e o selo do cabeçalho continuar a somá-la. Sem esta lista, o
+ * operador via «76 pendentes» e o relatório respondia «nada para exportar».
+ * Leitura pura: nada é enviado nem apagado.
+ */
+export const classificarFotos = (input: {
+  fotos: readonly FotoDaFilaParaRelatorio[];
+  sessao: SessaoParaRelatorio;
+}): FotosClassificadas => {
+  const tenantDaSessao = texto(input.sessao.tenantid).toUpperCase();
+  const filialDaSessao = texto(input.sessao.filial);
+  const semSessao = !tenantDaSessao || !filialDaSessao;
+
+  const linhas: LinhaPendenteRelatorio[] = [];
+  let naSessao = 0;
+  let foraDaSessao = 0;
+  let semChave = 0;
+  let comErro = 0;
+
+  for (const foto of input.fotos) {
+    const chave = sanitizeAssetKey(String(foto.assetId ?? ''));
+    const tenant = texto(foto.tenantid).toUpperCase();
+    const erro = normalizarMotivo(foto.error);
+    const tentativas = Number(foto.attempts ?? 0);
+    const tentativasValidas = Number.isFinite(tentativas) ? tentativas : 0;
+    // A foto só traz o contrato: sem sessão resolvida entra como da sessão (a
+    // fila de fotos é do aparelho), e com sessão só conta se o contrato casar.
+    const naSessaoDesta = semSessao || tenant === tenantDaSessao;
+
+    if (!chave) semChave += 1;
+    if (naSessaoDesta) naSessao += 1;
+    else foraDaSessao += 1;
+    if (erro) comErro += 1;
+
+    const motivo = [
+      erro
+        ? `foto na fila do Storage: ${erro}`
+        : 'foto na fila do Storage, sem erro guardado (ainda não tentada ou a tentar)',
+      `${tentativasValidas} tentativa(s)`,
+      !chave
+        ? 'sem chave do ativo — a foto sobe mas não marca o ativo'
+        : null,
+      !semSessao && !naSessaoDesta
+        ? `outro contrato (${tenant || '(sem contrato)'}): a sessão é ${tenantDaSessao}`
+        : null
+    ].filter(Boolean).join(' · ');
+
+    linhas.push({
+      tipo: 'FOTO',
+      primarykey: chave,
+      filial: '',
+      etiqueta: texto(foto.id),
+      descricao: '',
+      motivo: normalizarMotivo(motivo),
+      tentativas: tentativasValidas,
+      recuoAte: null,
+      ultimaFalha: iso(foto.lastAttempt),
+      naNuvem: null,
+      naSessao: naSessaoDesta
+    });
+  }
+
+  linhas.sort((a, b) => a.primarykey.localeCompare(b.primarykey));
+
+  return { linhas, total: input.fotos.length, naSessao, foraDaSessao, semChave, comErro };
+};
+
+/** Colunas do CSV — uma linha por ativo pendente ou foto na fila. */
 export const PENDENTES_CSV_COLUMNS = [
   'primarykey',
   'filial',
@@ -245,7 +353,8 @@ export const PENDENTES_CSV_COLUMNS = [
   'recuo_ate',
   'ultima_falha',
   'na_nuvem',
-  'na_sessao'
+  'na_sessao',
+  'tipo'
 ] as const;
 
 /** Todas as linhas do CSV: primeiro as da sessão, depois as que ficam de fora. */
@@ -277,7 +386,8 @@ export const pendentesParaCsv = (linhas: readonly LinhaPendenteRelatorio[]): str
       recuo_ate: linha.recuoAte ?? '',
       ultima_falha: linha.ultimaFalha ?? '',
       na_nuvem: celulaNaNuvem(linha.naNuvem),
-      na_sessao: linha.naSessao ? 'SIM' : 'NAO'
+      na_sessao: linha.naSessao ? 'SIM' : 'NAO',
+      tipo: linha.tipo
     };
     out.push(PENDENTES_CSV_COLUMNS.map((coluna) => csvCell(valores[coluna])).join(';'));
   }
