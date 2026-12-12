@@ -27,7 +27,7 @@ import {
   type AparelhoInscrito,
   type EstadoAparelho
 } from '../utils/aparelhoSincronismo';
-import { contarAuditoriaPendente, contarAuditoriaNuvem, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
+import { contarAuditoriaPendente, contarAuditoriaNuvem, motivoDoBloqueioDaFila, type ContagemAuditoriaNuvem } from '../services/auditoriaNuvem';
 import { isAdminUser } from '../utils/authUtils';
 import { descreverErroNuvem } from '../utils/erroNuvem';
 import { CloudPushPolicyError } from '../utils/cloudPushGuard';
@@ -146,6 +146,8 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
   const [logCount, setLogCount] = useState<number>(0);
   // F2: eventos da trilha que ainda não foram confirmados pela nuvem.
   const [pendingAuditCount, setPendingAuditCount] = useState<number>(0);
+  // F2: motivo carimbado na fila (o que a nuvem recusou no último envio).
+  const [auditQueueReason, setAuditQueueReason] = useState<string | null>(null);
   // F2: retrato da trilha do contrato na nuvem (contra-prova do «por subir»).
   const [cloudAudit, setCloudAudit] = useState<ContagemAuditoriaNuvem>({
     estado: 'off',
@@ -749,6 +751,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       const lCount = await db.audit_logs.count();
       setLogCount(lCount);
       setPendingAuditCount(await contarAuditoriaPendente());
+      setAuditQueueReason(await motivoDoBloqueioDaFila());
       // Contador remoto por contrato: só leitura, e nunca em BASE LOCAL.
       const remoto = await contarAuditoriaNuvem(tid || activeTenantid || null);
       setCloudAudit(remoto);
@@ -1608,6 +1611,11 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
           <span className="text-[8px] font-bold text-amber-400 uppercase tracking-wider mt-1 leading-tight">
             {pendingAuditCount} por subir para a nuvem
           </span>
+          {auditQueueReason && (
+            <span className="text-[8px] font-mono text-rose-300 uppercase tracking-wider mt-1 leading-tight break-all">
+              fila recusada: {auditQueueReason}
+            </span>
+          )}
           <span
             className={`text-[8px] font-mono uppercase tracking-wider mt-1 leading-tight ${cloudAudit.estado === 'ok' ? 'text-sky-300' : 'text-ink-muted'}`}
           >
