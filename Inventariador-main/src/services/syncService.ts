@@ -1646,6 +1646,14 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
   if (classificado.semChave > 0) {
     linhasDeLog.push(`[SRE_REL] ${classificado.semChave} sem chave (primarykey) — não podem ser enviados.`);
   }
+  if (classificado.outras.length > 0) {
+    // O selo do cabeçalho conta todo o aparelho: o CSV tem de o descrever, senão
+    // «76 pendentes» ficava sem lista («0 nesta sessão, nada para exportar»).
+    linhasDeLog.push(
+      `[SRE_REL] O CSV inclui ${classificado.outras.length.toLocaleString('pt-BR')} linha(s) fora desta sessão `
+      + `(${classificado.foraDaSessao.toLocaleString('pt-BR')} de outro contrato/filial · ${classificado.semChave.toLocaleString('pt-BR')} sem chave), marcadas com na_sessao = NAO.`
+    );
+  }
   linhasDeLog.push(
     `[SRE_REL] ${classificado.recusados.toLocaleString('pt-BR')} com recusa carimbada · `
     + `${classificado.emRecuo.toLocaleString('pt-BR')} em recuo na outbox`

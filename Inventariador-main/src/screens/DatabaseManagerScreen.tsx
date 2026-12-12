@@ -1045,14 +1045,21 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     try {
       const relatorio = await relatorioPendentes();
       relatorio.linhasDeLog.forEach(addLog);
-      if (relatorio.naSessao === 0) {
-        showRecoveryToast('Nenhum ativo pendente nesta sessão — nada para exportar.', 'blue');
+      // O CSV leva TODAS as linhas `_is_synced = 0` do aparelho: as da sessão e
+      // as que ficam de fora (outro contrato/filial, sem chave), com a coluna
+      // `na_sessao`. Sem isso, «76 pendentes» no selo dava um relatório vazio
+      // («0 nesta sessão») e não havia como ver quais eram.
+      const todas = [...relatorio.linhas, ...relatorio.outras];
+      if (todas.length === 0) {
+        showRecoveryToast('Nenhum ativo pendente no aparelho — nada para exportar.', 'blue');
         return;
       }
-      const ficheiro = baixarCsvPendentes(relatorio.linhas);
-      addLog(`[SRE_REL] CSV gerado: ${ficheiro} (${relatorio.naSessao} linha(s)).`);
+      const ficheiro = baixarCsvPendentes(todas);
+      addLog(
+        `[SRE_REL] CSV gerado: ${ficheiro} (${todas.length} linha(s): ${relatorio.naSessao} na sessão, ${relatorio.outras.length} fora).`
+      );
       showRecoveryToast(
-        `Relatório: ${relatorio.naSessao} pendente(s) — ${ficheiro}`,
+        `Relatório: ${todas.length} pendente(s) no aparelho (${relatorio.naSessao} na sessão) — ${ficheiro}`,
         'blue'
       );
     } catch (err: unknown) {
