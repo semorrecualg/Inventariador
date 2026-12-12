@@ -310,7 +310,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 relative bg-slate-200">
+        <div className="flex-1 min-h-0 relative bg-bg-main">
           {/* Posição e tamanho INLINE: o MapLibre põe `position: relative` no
               próprio contentor (`.maplibregl-map`) e, com a classe sozinha, a
               caixa ficava com 0 de altura — o mapa aparecia mas não recebia o

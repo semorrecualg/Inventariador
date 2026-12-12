@@ -15,6 +15,10 @@ import {
   canSeeSeccaoBase
 } from '../utils/gestaoBaseGuards';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
+import {
+  avisoDaVerificacaoDeIntegridade,
+  type ResultadoDaVerificacaoDeIntegridade
+} from '../utils/avisoIntegridade';
 import { registarAbertura, type DestinoUso } from '../utils/usoPortas';
 import SyncSessionNotice from './SyncSessionNotice';
 import Modal from './Modal';
@@ -117,7 +121,7 @@ interface MainMenuProps {
   onResetGPS?: () => void;
   onToggleGpsBypass?: (val: boolean) => void;
   isGpsBypassed?: boolean;
-  onCheckIntegrity?: () => Promise<{ success: boolean; message: string }>;
+  onCheckIntegrity?: () => Promise<ResultadoDaVerificacaoDeIntegridade>;
   showModal: (title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => void;
   onOpenHelp?: () => void;
   campaignsCount?: number;
@@ -215,11 +219,8 @@ const MainMenu: React.FC<MainMenuProps> = ({
     setIsCheckingIntegrity(true);
     try {
       const result = await onCheckIntegrity();
-      showModal(
-        result.success ? "Integridade Confirmada" : "Falha de Integridade",
-        result.message,
-        result.success ? "success" : "error"
-      );
+      const aviso = avisoDaVerificacaoDeIntegridade(result);
+      showModal(aviso.titulo, result.message, aviso.tipo);
     } catch {
       showModal("Erro", "Falha ao realizar verificação de integridade.", "error");
     } finally {
