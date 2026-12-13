@@ -440,7 +440,9 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
             <button
               type="button"
               onClick={onAbrirGestor}
-              className="rounded-xl border border-border bg-surface/70 px-3 py-2.5 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95"
+              className={`rounded-xl border border-border bg-surface/70 px-3 py-2.5 text-[9px] font-black uppercase tracking-widest text-ink-muted active:scale-95 ${
+                soTrilhaDeLado ? 'ml-auto' : ''
+              }`}
             >
               Detalhes
             </button>
