@@ -46,6 +46,16 @@ export const TEMPO_LIMITE_CONTAGEM_MS = 20000;
  * coluna em falta, mais a troca de `upsert` para `insert`.
  */
 const MAXIMO_AJUSTES_DE_ESQUEMA = 12;
+/** Linhas por página na leitura dos `client_event_id` (teto de resposta do PostgREST). */
+export const IDS_POR_PAGINA = 1000;
+/**
+ * Teto de páginas da leitura dos `client_event_id`.
+ *
+ * Sem teto, um contrato grande faria a fila ler a nuvem sem fechar; com o
+ * teto, a leitura que não termina em `IDS_POR_PAGINA * MAXIMO_PAGINAS_IDS`
+ * ids devolve falha e o lote não é inserido.
+ */
+export const MAXIMO_PAGINAS_IDS = 20;
 
 export interface ResultadoFilaAuditoria {
   success: boolean;
@@ -84,53 +94,106 @@ const lerJson = (valor: string | null | undefined): unknown => {
  * caso, porque o `delta` antigo guardava UM estado e perdia o outro.
  */
 /**
- * Lê os `client_event_id` que o contrato já tem na nuvem.
+ * Resultado da leitura dos `client_event_id` do contrato na nuvem.
+ *
+ * `ok: false` significa «não sei o que a nuvem já tem»: lista vazia não é
+ * resposta equivalente a nuvem vazia. Quem chama tem de deixar o lote na fila.
+ */
+export type LeituraIdsNuvem =
+  | { ok: true; ids: string[] }
+  | { ok: false; motivo: string };
+
+/**
+ * Lê os `client_event_id` que o contrato já tem na nuvem, em páginas.
  *
  * Serve só o caminho sem o índice único (`42P10`): a nuvem recusa o
  * `ON CONFLICT`, e um `insert` simples voltava a arquivar o que já lá estava.
  * Com esta lista, a fila envia apenas os ids que faltam.
  *
- * Devolve `[]` quando não há sessão, contrato ou resposta legível: nesse caso
- * o `insert` segue com o lote todo, como antes.
+ * FALHA FECHADA: qualquer dúvida — sem instância, sem contrato, erro da nuvem,
+ * tempo esgotado, resposta sem lista ou leitura que passa do teto de páginas —
+ * devolve `ok: false` com o motivo. Um `[]` era lido como «a nuvem está vazia»
+ * e o lote inteiro seguia por `insert`, que duplica eventos. A fila carimba o
+ * motivo e tenta outra vez; nunca arquiva às cegas.
  */
 export const buscarClientEventIdsJaNaNuvem = async (
   tenantid: string | null
-): Promise<string[]> => {
-  if (!supabase || !canPushToCloud()) return [];
+): Promise<LeituraIdsNuvem> => {
+  if (!supabase) return { ok: false, motivo: 'a instância do Supabase não está disponível' };
+  if (!canPushToCloud()) {
+    return { ok: false, motivo: 'o envio para a nuvem está bloqueado neste ambiente' };
+  }
 
   const tenant = String(tenantid ?? '').trim().toUpperCase();
-  if (!tenant) return [];
+  if (!tenant) {
+    return {
+      ok: false,
+      motivo: 'o contrato (tenantid) está vazio, por isso a leitura não consegue filtrar a nuvem',
+    };
+  }
 
-  try {
-    const resultado = await Promise.race([
-      supabase.from('audit_logs').select('client_event_id').eq('tenantid', tenant),
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () =>
-            reject(
-              new Error(
-                `tempo esgotado ao ler os client_event_id (${Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000)} s)`
-              )
-            ),
-          TEMPO_LIMITE_CONTAGEM_MS
-        )
-      ),
-    ]);
+  const segundos = Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000);
+  const prazo = Date.now() + TEMPO_LIMITE_CONTAGEM_MS;
+  const ids: string[] = [];
 
-    const erro = (resultado as { error?: { message?: string; code?: string } | null }).error;
-    if (erro) {
-      logger.warn(
-        `>>> [Auditoria] Falha ao ler os client_event_id: ${erro.code ? `[${erro.code}]` : ''} ${erro.message || ''}`
-      );
-      return [];
+  for (let pagina = 0; pagina < MAXIMO_PAGINAS_IDS; pagina++) {
+    const de = pagina * IDS_POR_PAGINA;
+    const restante = prazo - Date.now();
+    if (restante <= 0) {
+      return { ok: false, motivo: `tempo esgotado ao ler os client_event_id (${segundos} s)` };
     }
 
-    const dados = (resultado as { data?: Array<{ client_event_id?: unknown }> }).data ?? [];
-    return dados.map((l) => String(l.client_event_id ?? '')).filter((id) => id);
-  } catch (err) {
-    logger.warn(`>>> [Auditoria] Falha ao ler os client_event_id: ${descreverErroNuvem(err)}`);
-    return [];
+    let resultado: {
+      data?: Array<{ client_event_id?: unknown }> | null;
+      error?: { message?: string; code?: string } | null;
+    };
+    try {
+      resultado = await Promise.race([
+        supabase
+          .from('audit_logs')
+          .select('client_event_id')
+          .eq('tenantid', tenant)
+          .order('client_event_id')
+          .range(de, de + IDS_POR_PAGINA - 1),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`tempo esgotado ao ler os client_event_id (${segundos} s)`)),
+            restante
+          )
+        ),
+      ]);
+    } catch (err) {
+      const motivo = descreverErroNuvem(err);
+      logger.warn(`>>> [Auditoria] Falha ao ler os client_event_id: ${motivo}`);
+      return { ok: false, motivo };
+    }
+
+    const erro = resultado?.error;
+    if (erro) {
+      const motivo = `${erro.code ? `[${erro.code}] ` : ''}${erro.message || ''}`.trim();
+      logger.warn(`>>> [Auditoria] Falha ao ler os client_event_id: ${motivo}`);
+      return { ok: false, motivo: motivo || 'a nuvem recusou a leitura dos client_event_id' };
+    }
+
+    const dados = resultado?.data;
+    if (!Array.isArray(dados)) {
+      logger.warn('>>> [Auditoria] A resposta não trouxe a lista de client_event_id: o lote não é inserido.');
+      return { ok: false, motivo: 'a resposta da nuvem não trouxe a lista de client_event_id' };
+    }
+
+    for (const linha of dados) {
+      const id = String(linha?.client_event_id ?? '');
+      if (id) ids.push(id);
+    }
+
+    // Página incompleta = última página.
+    if (dados.length < IDS_POR_PAGINA) return { ok: true, ids };
   }
+
+  return {
+    ok: false,
+    motivo: `a leitura passou de ${MAXIMO_PAGINAS_IDS * IDS_POR_PAGINA} client_event_id sem terminar`,
+  };
 };
 
 export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | null) => {
@@ -392,8 +455,21 @@ const enviarLoteComAjuste = async (
     // A fila lê o que o contrato já tem e arquiva aqui dentro só o que falta:
     // um `insert` com o lote inteiro voltava a gravar os eventos repetidos.
     if ((erro.code === '42P10' || /no unique or exclusion constraint/i.test(texto)) && modo === 'upsert') {
-      const idsNuvem = await buscarClientEventIdsJaNaNuvem(tenantFallback);
+      const leitura = await buscarClientEventIdsJaNaNuvem(tenantFallback);
 
+      // Sem saber o que a nuvem já tem, `insert` arquivaria o lote às cegas e
+      // duplicaria eventos. Falha fechada: o lote fica na fila com o motivo.
+      if (!leitura.ok) {
+        return {
+          error: new Error(
+            `a nuvem não confirmou quais client_event_id já existem (${leitura.motivo}); o lote não foi inserido`
+          ),
+          colunasRetiradas: [...retiradas],
+          enviados: [],
+        };
+      }
+
+      const idsNuvem = leitura.ids;
       if (idsNuvem.length === 0) {
         modo = 'insert';
         logger.warn('>>> [Auditoria] A nuvem não tem o índice único de client_event_id: o lote segue por insert.');

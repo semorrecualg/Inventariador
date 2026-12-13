@@ -10,15 +10,19 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { modo, upsertMock, insertMock, selectMock, eqMock, fromMock } = vi.hoisted(() => {
+const { modo, upsertMock, insertMock, selectMock, eqMock, rangeMock, fromMock } = vi.hoisted(() => {
   const upsertMock = vi.fn();
   const insertMock = vi.fn();
-  const eqMock = vi.fn(
-    (): { count: number; data: unknown[]; error: unknown } => ({ count: 0, data: [], error: null })
-  );
+  // A leitura dos ids encadeia `.select().eq().order().range()`: cada página
+  // é respondida por `rangeMock`.
+  const rangeMock = vi.fn(async (): Promise<{ data: unknown[] | null; error: unknown }> => ({
+    data: [],
+    error: null
+  }));
+  const eqMock = vi.fn(() => ({ order: vi.fn(() => ({ range: rangeMock })) }));
   const selectMock = vi.fn(() => ({ eq: eqMock }));
   const fromMock = vi.fn(() => ({ upsert: upsertMock, insert: insertMock, select: selectMock }));
-  return { modo: { value: 'INTERNAL' }, upsertMock, insertMock, selectMock, eqMock, fromMock };
+  return { modo: { value: 'INTERNAL' }, upsertMock, insertMock, selectMock, eqMock, rangeMock, fromMock };
 });
 
 vi.mock('@capacitor/core', () => ({
@@ -41,7 +45,9 @@ import {
   enviarFilaAuditoria,
   contarAuditoriaPendente,
   motivoDoBloqueioDaFila,
-  mapearLogParaNuvem
+  mapearLogParaNuvem,
+  IDS_POR_PAGINA,
+  MAXIMO_PAGINAS_IDS
 } from '../services/auditoriaNuvem';
 
 const EVENTO = {
@@ -68,8 +74,10 @@ beforeEach(async () => {
   insertMock.mockResolvedValue({ error: null });
   selectMock.mockReset();
   eqMock.mockReset();
+  rangeMock.mockReset();
   selectMock.mockReturnValue({ eq: eqMock });
-  eqMock.mockReturnValue({ count: 0, data: [], error: null });
+  eqMock.mockReturnValue({ order: vi.fn(() => ({ range: rangeMock })) });
+  rangeMock.mockResolvedValue({ data: [], error: null });
   modo.value = 'INTERNAL';
   localStorage.clear();
   sessionStorage.clear();
@@ -217,12 +225,9 @@ describe('fila da trilha — Base Oficial', () => {
         message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
       }
     });
-    selectMock.mockReturnValue({ eq: eqMock });
-    eqMock.mockReturnValue({
-      count: 1,
-      data: [{ client_event_id: 'LOG_JA_EXISTE' }],
-      error: null
-    });
+    // A leitura só devolve o id que já existe: o LOG_JA_EXISTE já está na
+    // nuvem e o LOG_NOVO não.
+    rangeMock.mockResolvedValue({ data: [{ client_event_id: 'LOG_JA_EXISTE' }], error: null });
     await semear('LOG_JA_EXISTE');
     await semear('LOG_NOVO');
 
@@ -237,6 +242,92 @@ describe('fila da trilha — Base Oficial', () => {
     expect(String(loteInserido[0].client_event_id)).toBe('LOG_NOVO');
     expect((await db.audit_logs.get('LOG_JA_EXISTE'))?._synced).toBe(0);
     expect((await db.audit_logs.get('LOG_NOVO'))?._synced).toBe(1);
+  });
+
+  it('leitura dos ids que falha não vira insert do lote inteiro', async () => {
+    // 42P10 manda ler o que já existe; a leitura falha. Antes, o erro virava
+    // `[]` = «nuvem vazia» e o lote inteiro era inserido, duplicando eventos.
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    rangeMock.mockResolvedValue({
+      data: null,
+      error: { code: '57014', message: 'canceling statement due to statement timeout' }
+    });
+    await semear('LOG_LEITURA_FALHA');
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado.success).toBe(false);
+    expect(resultado.falhados).toBe(1);
+    expect(insertMock).not.toHaveBeenCalled();
+
+    const linha = await db.audit_logs.get('LOG_LEITURA_FALHA');
+    expect(linha?._synced).toBe(0);
+    expect(linha?._syncError).toContain('[57014]');
+    expect(await contarAuditoriaPendente()).toBe(1);
+  });
+
+  it('resposta sem lista de ids também não vira insert do lote inteiro', async () => {
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    rangeMock.mockResolvedValue({ data: null, error: null });
+    await semear('LOG_SEM_LISTA');
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: false, falhados: 1 });
+    expect(insertMock).not.toHaveBeenCalled();
+    expect((await db.audit_logs.get('LOG_SEM_LISTA'))?._synced).toBe(0);
+  });
+
+  it('lê os ids em páginas até a última vir incompleta', async () => {
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    const primeiraPagina = Array.from({ length: IDS_POR_PAGINA }, (_, i) => ({
+      client_event_id: `OUTRO_${i}`
+    }));
+    rangeMock
+      .mockResolvedValueOnce({ data: primeiraPagina, error: null })
+      .mockResolvedValueOnce({ data: [], error: null });
+    await semear('LOG_PAGINADO');
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: true, enviados: 1 });
+
+    expect(rangeMock).toHaveBeenNthCalledWith(1, 0, IDS_POR_PAGINA - 1);
+    expect(rangeMock).toHaveBeenNthCalledWith(2, IDS_POR_PAGINA, IDS_POR_PAGINA * 2 - 1);
+    const [lote] = insertMock.mock.calls[0] as [Record<string, unknown>[]];
+    expect(lote).toHaveLength(1);
+    expect(lote[0].client_event_id).toBe('LOG_PAGINADO');
+  });
+
+  it('leitura que passa do teto de páginas não insere o lote', async () => {
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    rangeMock.mockResolvedValue({
+      data: Array.from({ length: IDS_POR_PAGINA }, (_, i) => ({ client_event_id: `OUTRO_${i}` })),
+      error: null
+    });
+    await semear('LOG_TETO');
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: false, falhados: 1 });
+
+    expect(rangeMock).toHaveBeenCalledTimes(MAXIMO_PAGINAS_IDS);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect((await db.audit_logs.get('LOG_TETO'))?._synced).toBe(0);
   });
 
   it('carimba o motivo na linha e o ecrã pode lê-lo', async () => {
