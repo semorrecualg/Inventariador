@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { DatabaseMode } from '../types';
 import { getSyncQueueLength, getUnsyncedAssetsCount } from '../services/syncService';
+import { contarAuditoriaDeLado, devolverEventosDeLado } from '../services/auditoriaNuvem';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
 import { logger } from '../utils/logger';
 
@@ -39,6 +40,11 @@ import { logger } from '../utils/logger';
  *
  * O cartão minimiza-se para uma pastilha (o campo tem pouco ecrã) e desaparece
  * quando não há nada por enviar, para não tapar trabalho nenhum.
+ *
+ * TRILHA POSTA DE LADO: um evento recusado 5 vezes sai da fila e só aparecia no
+ * Gestor de Base. Aqui o operador vê o número e tem «Devolver à fila», em
+ * qualquer ecrã: a devolução é local (não precisa de rede) e o evento volta a
+ * tentar subir no envio seguinte.
  */
 
 /** Cadência da contagem local (mesma ordem de grandeza do selo do cabeçalho). */
@@ -82,6 +88,11 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
 }) => {
   const [ativosPendentes, setAtivosPendentes] = useState(0);
   const [fotosPendentes, setFotosPendentes] = useState(0);
+  /** Eventos da trilha recusados 5 vezes: estão de lado, fora da fila activa. */
+  const [trilhaDeLado, setTrilhaDeLado] = useState(0);
+  const [aDevolver, setADevolver] = useState(false);
+  /** Quantos eventos voltaram à fila — mostra a confirmação por alguns segundos. */
+  const [devolvido, setDevolvido] = useState<number | null>(null);
   const [minimizado, setMinimizado] = useState(false);
   const [concluido, setConcluido] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -95,12 +106,14 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
 
   const contar = useCallback(async (): Promise<number> => {
     try {
-      const [ativos, fotos] = await Promise.all([
+      const [ativos, fotos, deLado] = await Promise.all([
         getUnsyncedAssetsCount(),
-        getSyncQueueLength()
+        getSyncQueueLength(),
+        contarAuditoriaDeLado()
       ]);
       setAtivosPendentes(ativos);
       setFotosPendentes(fotos);
+      setTrilhaDeLado(deLado);
       return ativos + fotos;
     } catch (err) {
       logger.warn('>>> [NuvemPendentes] Falha ao contar pendentes:', err);
@@ -176,7 +189,58 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     return () => clearTimeout(tempo);
   }, [aviso]);
 
+  useEffect(() => {
+    if (devolvido === null) return;
+    const tempo = setTimeout(() => setDevolvido(null), FEEDBACK_CONCLUIDO_MS);
+    return () => clearTimeout(tempo);
+  }, [devolvido]);
+
+  /**
+   * Devolve à fila os eventos da trilha que estavam de lado.
+   *
+   * A devolução é local (só limpa o carimbo no aparelho), por isso funciona
+   * sem rede e em Base Local. Com Base Oficial e rede, o envio arranca logo
+   * para o evento não esperar o próximo ciclo de 60 s.
+   */
+  const aoDevolverTrilha = async () => {
+    setADevolver(true);
+    try {
+      const n = await devolverEventosDeLado();
+      await contar();
+      setDevolvido(n);
+      const faltaSessao = !!syncError && pareceFaltaDeSessao(syncError);
+      if (n > 0 && baseOficial && online && !faltaSessao) onSync();
+    } catch (err) {
+      logger.warn('>>> [NuvemPendentes] Falha ao devolver eventos da trilha:', err);
+      setAviso('Não foi possível devolver os eventos agora.');
+    } finally {
+      setADevolver(false);
+    }
+  };
+
   const posicao = { bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' } as React.CSSProperties;
+
+  if (devolvido !== null) {
+    return (
+      <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 shadow-xl">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-emerald-900">
+              {devolvido === 1
+                ? '1 evento da trilha voltou à fila'
+                : `${formatarNumero(devolvido)} eventos da trilha voltaram à fila`}
+            </p>
+            <p className="mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide text-emerald-800/80">
+              Sobem no próximo envio. Se voltarem a falhar, aparecem aqui outra vez.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (concluido) {
     return (
@@ -198,7 +262,10 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     );
   }
 
-  if (totalPendentes === 0) return null;
+  if (totalPendentes === 0 && trilhaDeLado === 0) return null;
+
+  // Só há eventos de lado: o cartão fala deles, não de «0 ativos pendentes».
+  const soTrilhaDeLado = totalPendentes === 0;
 
   if (minimizado) {
     return (
@@ -215,7 +282,11 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
         }`}
       >
         <Cloud size={12} />
-        <span>{formatarNumero(totalPendentes)} por enviar</span>
+        <span>
+          {totalPendentes > 0
+            ? `${formatarNumero(totalPendentes)} por enviar`
+            : `${formatarNumero(trilhaDeLado)} de lado`}
+        </span>
       </button>
     );
   }
@@ -224,9 +295,11 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   const destino = baseOficial ? 'para a Base Oficial' : 'guardados aqui';
   // Sem ativos mas com fotos na fila (os dados subiram, as imagens não) o
   // título tem de falar das fotos — «0 ativos» não diria nada de útil.
-  const titulo = ativosPendentes === 0
-    ? `${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'} ${destino}`
-    : `${formatarNumero(ativosPendentes)} ${ativosPendentes === 1 ? 'ativo' : 'ativos'} ${destino}`;
+  const titulo = soTrilhaDeLado
+    ? `${formatarNumero(trilhaDeLado)} ${trilhaDeLado === 1 ? 'evento da trilha de lado' : 'eventos da trilha de lado'}`
+    : ativosPendentes === 0
+      ? `${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'} ${destino}`
+      : `${formatarNumero(ativosPendentes)} ${ativosPendentes === 1 ? 'ativo' : 'ativos'} ${destino}`;
 
   const detalheFotos = ativosPendentes > 0 && fotosPendentes > 0
     ? ` + ${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'}`
@@ -234,7 +307,9 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
 
   // O subtítulo é a resposta à dúvida «onde isto vai parar?»: muda com o modo e
   // com o estado da rede/sessão, em vez de repetir sempre a mesma frase.
-  const subtitulo = !baseOficial
+  const subtitulo = soTrilhaDeLado
+    ? 'A nuvem recusou estes eventos 5 vezes. Devolva-os à fila para tentar outra vez — nada foi apagado.'
+    : !baseOficial
     ? 'Base Local (offline): tudo fica guardado neste aparelho e sobe para a Base Oficial quando tiver internet e ativar o modo oficial.'
     : faltaSessao
       ? 'Sem sessão da nuvem neste aparelho — entre de novo para enviar.'
@@ -344,18 +419,40 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
           </button>
         </div>
 
+        {trilhaDeLado > 0 && (
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-2 py-1.5">
+            <AlertTriangle size={12} className="shrink-0 text-red-600" />
+            <p className="min-w-0 flex-1 text-[8px] font-bold uppercase leading-tight tracking-wide text-red-800">
+              {trilhaDeLado === 1
+                ? '1 evento da trilha está de lado'
+                : `${formatarNumero(trilhaDeLado)} eventos da trilha estão de lado`}
+            </p>
+            <button
+              id="nuvem-devolver-trilha-btn"
+              type="button"
+              onClick={() => void aoDevolverTrilha()}
+              disabled={aDevolver}
+              className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1.5 text-[8px] font-black uppercase tracking-widest text-white shadow-sm active:scale-95 disabled:opacity-40"
+            >
+              {aDevolver ? 'A devolver…' : 'Devolver à fila'}
+            </button>
+          </div>
+        )}
+
         <div className="mt-2 flex items-center gap-2">
-          <button
-            id="nuvem-acao-btn"
-            type="button"
-            onClick={aoAcionar}
-            disabled={acaoDesativada}
-            title={!baseOficial && !hasSupabase ? 'Este build não tem as chaves do Supabase.' : subtitulo}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[9px] font-black uppercase tracking-widest shadow-md transition-all active:scale-[0.98] disabled:opacity-40 ${cores.botao}`}
-          >
-            {faltaSessao ? <LogIn size={12} /> : isSyncing ? <Loader2 size={12} className="animate-spin" /> : <UploadCloud size={12} />}
-            <span>{acaoLabel}</span>
-          </button>
+          {!soTrilhaDeLado && (
+            <button
+              id="nuvem-acao-btn"
+              type="button"
+              onClick={aoAcionar}
+              disabled={acaoDesativada}
+              title={!baseOficial && !hasSupabase ? 'Este build não tem as chaves do Supabase.' : subtitulo}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[9px] font-black uppercase tracking-widest shadow-md transition-all active:scale-[0.98] disabled:opacity-40 ${cores.botao}`}
+            >
+              {faltaSessao ? <LogIn size={12} /> : isSyncing ? <Loader2 size={12} className="animate-spin" /> : <UploadCloud size={12} />}
+              <span>{acaoLabel}</span>
+            </button>
+          )}
           {onAbrirGestor && (
             <button
               type="button"

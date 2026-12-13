@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — eventos da trilha postos de lado à vista do operador, com devolução
+
+- **O que era:** um evento da trilha recusado 5 vezes (`_syncPaused = 1`) saía da
+  fila activa e só aparecia no Gestor de Base. No campo, o operador não sabia
+  que havia eventos de lado — e a devolução à fila era um botão que só existia
+  lá dentro.
+- **Agora:** o cartão global de pendentes (`NuvemPendentesCard`, presente em
+  todos os ecrãs depois do login) conta também os eventos de lado e mostra
+  «Devolver à fila», com o número à vista. Um evento só de lado faz o cartão
+  aparecer, com o motivo em texto curto.
+- A devolução é local: limpa o carimbo no aparelho, por isso funciona sem rede e
+  em Base Local. Com Base Oficial, sessão e rede, o envio arranca logo em vez de
+  esperar o ciclo de 60 s.
+- Nada é apagado: o evento continua no aparelho até a nuvem o aceitar.
+- Testes: `nuvemPendentesCard` (mostra e devolve; avisa junto aos pendentes
+  normais; devolve em Base Local sem chamar a nuvem; sem eventos de lado o bloco
+  não aparece).
+
 ### Corrigido — sem o índice único, o evento que já estava na nuvem ficava por confirmar
 
 - **O que era:** sem o índice único de `client_event_id`, a fila segue por

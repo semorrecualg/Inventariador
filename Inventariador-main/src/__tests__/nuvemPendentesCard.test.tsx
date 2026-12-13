@@ -14,10 +14,17 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 
 const contarPendentes = vi.fn();
 const contarFotos = vi.fn();
+const contarDeLado = vi.fn();
+const devolverDeLado = vi.fn();
 
 vi.mock('../services/syncService', () => ({
   getUnsyncedAssetsCount: () => contarPendentes(),
   getSyncQueueLength: () => contarFotos(),
+}));
+
+vi.mock('../services/auditoriaNuvem', () => ({
+  contarAuditoriaDeLado: () => contarDeLado(),
+  devolverEventosDeLado: () => devolverDeLado(),
 }));
 
 import { DatabaseMode } from '../types';
@@ -39,6 +46,8 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   beforeEach(() => {
     contarPendentes.mockResolvedValue(12);
     contarFotos.mockResolvedValue(0);
+    contarDeLado.mockResolvedValue(0);
+    devolverDeLado.mockResolvedValue(0);
     Object.values(props).forEach((valor) => {
       if (typeof valor === 'function') valor.mockClear();
     });
@@ -108,5 +117,66 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     const { container } = render(<NuvemPendentesCard {...props} />);
 
     await waitFor(() => expect(container.querySelector('#nuvem-pendentes-card')).toBeNull());
+  });
+});
+
+describe('NuvemPendentesCard — eventos da trilha postos de lado', () => {
+  beforeEach(() => {
+    contarPendentes.mockResolvedValue(0);
+    contarFotos.mockResolvedValue(0);
+    contarDeLado.mockResolvedValue(3);
+    devolverDeLado.mockResolvedValue(3);
+    Object.values(props).forEach((valor) => {
+      if (typeof valor === 'function') valor.mockClear();
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('mostra os eventos de lado e devolve-os à fila fora do Gestor', async () => {
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('3 eventos da trilha de lado');
+    fireEvent.click(screen.getByRole('button', { name: /devolver à fila/i }));
+
+    await waitFor(() => expect(devolverDeLado).toHaveBeenCalledTimes(1));
+    // Com Base Oficial e rede, o evento volta a tentar subir de imediato.
+    await waitFor(() => expect(props.onSync).toHaveBeenCalledTimes(1));
+    await screen.findByText('3 eventos da trilha voltaram à fila');
+  });
+
+  it('com pendentes normais também avisa dos eventos de lado', async () => {
+    contarPendentes.mockResolvedValue(7);
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('7 ativos para a Base Oficial');
+    expect(screen.getByText('3 eventos da trilha estão de lado')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /enviar/i })).toBeTruthy();
+  });
+
+  it('em Base Local a devolução continua disponível e não chama a nuvem', async () => {
+    const baseLocal = { ...props, databaseMode: DatabaseMode.INTERNAL };
+    render(<NuvemPendentesCard {...baseLocal} />);
+
+    await screen.findByText('3 eventos da trilha de lado');
+    fireEvent.click(screen.getByRole('button', { name: /devolver à fila/i }));
+
+    await waitFor(() => expect(devolverDeLado).toHaveBeenCalledTimes(1));
+    expect(props.onSync).not.toHaveBeenCalled();
+  });
+
+  it('sem eventos de lado o bloco não aparece', async () => {
+    contarDeLado.mockResolvedValue(0);
+    contarPendentes.mockResolvedValue(4);
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('4 ativos para a Base Oficial');
+    expect(screen.queryByRole('button', { name: /devolver à fila/i })).toBeNull();
+    expect(screen.queryByText(/da trilha está de lado/i)).toBeNull();
   });
 });
