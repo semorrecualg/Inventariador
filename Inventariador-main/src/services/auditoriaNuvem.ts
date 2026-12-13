@@ -76,6 +76,15 @@ export const ESPERA_MAXIMA_RETENTATIVA_MS = 30 * 60_000;
  * espera, sem gastar tentativa.
  */
 export const MAXIMO_PEDIDOS_ISOLAMENTO = 30;
+/**
+ * Tempo total da procura do evento que bloqueia, por ciclo.
+ *
+ * O tecto de chamadas não chega: 30 chamadas de 20 s seriam 10 minutos e o
+ * ciclo de sincronização de 60 s ficava preso. A procura fecha ao fim de 40 s:
+ * nenhum envio começa se não couber no prazo, por isso o ciclo não passa dos
+ * 40 s. O que não foi provado fica à espera, sem gastar tentativa.
+ */
+export const TEMPO_LIMITE_ISOLAMENTO_MS = 40_000;
 
 /**
  * Espera antes da tentativa seguinte, a dobrar a cada falha.
@@ -672,10 +681,33 @@ const todosAdiados = (
  *   esperam sem gastar tentativa. Nenhum evento bom fica de lado;
  * - sem orçamento de chamadas → o resto espera sem gastar tentativa.
  */
+/** Orçamento da procura: chamadas que restam e instante-limite (ms epoch). */
+type OrcamentoIsolamento = { restante: number; limite: number };
+
+/** Motivo carimbado quando a procura fecha por tempo ou por chamadas. */
+const MOTIVO_PROCURA_FECHADA = `a procura do evento que bloqueia fechou por tempo (${Math.round(
+  TEMPO_LIMITE_ISOLAMENTO_MS / 1000
+)} s); o evento volta a tentar`;
+
+/**
+ * Ainda dá para dividir o lote sem passar o prazo?
+ *
+ * Os dois lados correm em paralelo e cada um tem no máximo
+ * `TEMPO_LIMITE_ENVIO_MS`. O par só começa se couber no prazo: um envio que
+ * começasse perto do fim acabaria depois dele.
+ */
+const podeDividirLote = (orcamento: OrcamentoIsolamento): boolean =>
+  orcamento.restante >= 2 && Date.now() + TEMPO_LIMITE_ENVIO_MS <= orcamento.limite;
+
 const isolarEventoQueBloqueia = async (
   lote: Record<string, unknown>[],
-  orcamento: { restante: number }
+  orcamento: OrcamentoIsolamento
 ): Promise<DesfechoEnvio> => {
+  // Prazo já passado: nem vale a pena gastar uma chamada com este lado.
+  if (lote.length > 1 && Date.now() >= orcamento.limite) {
+    return todosAdiados(lote, MOTIVO_PROCURA_FECHADA);
+  }
+
   const resultado = await enviarLoteComAjuste(lote);
 
   if (!resultado.error) {
@@ -700,8 +732,12 @@ const isolarEventoQueBloqueia = async (
     };
   }
 
-  if (orcamento.restante < 2) {
-    return todosAdiados(lote, mensagem, resultado.colunasRetiradas);
+  if (!podeDividirLote(orcamento)) {
+    return todosAdiados(
+      lote,
+      orcamento.restante < 2 ? mensagem : `${mensagem} · ${MOTIVO_PROCURA_FECHADA}`,
+      resultado.colunasRetiradas
+    );
   }
 
   const meio = Math.ceil(lote.length / 2);
@@ -810,6 +846,8 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
     const porId = new Map(pendentes.map((log) => [log.id, log]));
     const desfecho = await isolarEventoQueBloqueia(payload, {
       restante: MAXIMO_PEDIDOS_ISOLAMENTO,
+      // O prazo conta do envio, não da leitura da fila.
+      limite: Date.now() + TEMPO_LIMITE_ISOLAMENTO_MS,
     });
 
     if (desfecho.enviados.length > 0) {

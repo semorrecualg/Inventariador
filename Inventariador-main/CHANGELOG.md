@@ -23,8 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tecto de chamadas:** a procura do evento mau gasta no máximo
   `MAXIMO_PEDIDOS_ISOLAMENTO` (30) chamadas por ciclo. O que não for provado
   fica à espera, sem gastar tentativa.
+- **Tecto de tempo:** a procura também fecha por tempo
+  (`TEMPO_LIMITE_ISOLAMENTO_MS`, 40 s). Antes, 30 chamadas de 20 s podiam prender
+  o ciclo de sincronização durante 10 minutos com 200 pendentes. Nenhum envio
+  começa se não couber no prazo; o que falta espera sem gastar tentativa.
 - Testes: `auditoriaNuvem` (falha repetida de um evento não põe os bons de
-  lado; falha de rede faz esperar sem gastar tentativa).
+  lado; falha de rede faz esperar sem gastar tentativa; procura fecha por tempo
+  sem gastar chamadas a mais).
 
 ### Corrigido — um lote de 200 eventos maus bloqueava toda a fila da trilha
 

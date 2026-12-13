@@ -494,6 +494,50 @@ describe('fila da trilha — Base Oficial', () => {
     expect(await contarAuditoriaDeLado()).toBe(0);
   });
 
+  it('a procura do evento mau fecha por tempo e não gasta chamadas a mais', async () => {
+    // Cada chamada à nuvem leva 20 s. Sem prazo, a divisão do lote chegava a
+    // 30 chamadas (10 min) e prendia o ciclo de sincronização de 60 s.
+    const t0 = Date.now();
+    let relogio = t0;
+    const relogioSpy = vi.spyOn(Date, 'now').mockImplementation(() => relogio);
+
+    upsertMock.mockImplementation(async (lote: Array<{ client_event_id: string }>) => {
+      relogio += 20_000;
+      return lote.some((linha) => String(linha.client_event_id) === 'LOG_MAU')
+        ? { error: { code: '23514', message: 'check constraint' } }
+        : { error: null };
+    });
+
+    try {
+      await semear('LOG_MAU', { updated_at: '2026-11-23T08:00:00.000Z' });
+      await semear('LOG_TARDIO_1', { updated_at: '2026-11-23T09:00:00.000Z' });
+      await semear('LOG_TARDIO_2', { updated_at: '2026-11-23T10:00:00.000Z' });
+      await semear('LOG_TARDIO_3', { updated_at: '2026-11-23T11:00:00.000Z' });
+
+      await enviarFilaAuditoria();
+    } finally {
+      relogioSpy.mockRestore();
+    }
+
+    // Um envio do lote, um par de metades, e a procura fecha: nada de 30 chamadas.
+    expect(upsertMock.mock.calls.length).toBeLessThanOrEqual(4);
+
+    // O lado que a nuvem aceitou fica confirmado — o tempo limite não perde nada.
+    for (const id of ['LOG_TARDIO_2', 'LOG_TARDIO_3']) {
+      expect((await db.audit_logs.get(id))?._synced).toBe(1);
+    }
+
+    // O resto espera sem gastar tentativa e sem ser posto de lado.
+    for (const id of ['LOG_MAU', 'LOG_TARDIO_1']) {
+      const linha = await db.audit_logs.get(id);
+      expect(linha?._synced).toBe(0);
+      expect(linha?._syncAttempts ?? 0).toBe(0);
+      expect(linha?._syncPaused).not.toBe(1);
+      expect(Date.parse(String(linha?._syncNextAt))).toBeGreaterThan(Date.now());
+    }
+    expect(await contarAuditoriaDeLado()).toBe(0);
+  });
+
   it('os eventos de lado voltam à fila quando o operador os devolve', async () => {
     await semear('LOG_VOLTA', {
       _syncAttempts: MAXIMO_TENTATIVAS_AUDITORIA,
