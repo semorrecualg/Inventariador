@@ -140,4 +140,23 @@ describe('v15 — índice do estado de sincronização da trilha', () => {
 
     v16.close();
   });
+
+  it('v16 — linha sem `updated_at` não entra no lote (limite que o `orderBy` já tinha)', async () => {
+    const v14 = await abrirV14();
+    await v14.table('audit_logs').bulkPut([evento('SEM_DATA', { updated_at: undefined })]);
+    v14.close();
+
+    const v16 = await abrirV16();
+    const tabela = v16.table('audit_logs');
+
+    // A contagem da fila vê-a (índice `_synced`), mas o índice composto não: o
+    // IndexedDB não guarda chaves com `updated_at` inválido. É o mesmo limite
+    // da leitura anterior (`orderBy('updated_at')`), não um novo.
+    expect(await tabela.where('_synced').equals(0).count()).toBe(1);
+    expect(
+      await tabela.where('[_synced+updated_at]').between([0], [1], true, false).count()
+    ).toBe(0);
+
+    v16.close();
+  });
 });

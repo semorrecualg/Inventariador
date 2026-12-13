@@ -47,10 +47,9 @@ export const registarIndiceEstadoSyncDaTrilha = (banco: Dexie): void => {
 };
 
 /**
- * Declara a v16 no banco: o lote da fila lê por `[_synced+updated_at]`.
- *
- * A v15 já carimbou `_synced` em todas as linhas, por isso o índice composto vê
- * os eventos antigos. Nenhuma coluna nova e nenhuma escrita na migração.
+ * Declara a v16: o lote da fila lê por `[_synced+updated_at]`. Só um índice
+ * novo — a v15 já carimbou `_synced` em todas as linhas, por isso nenhuma fica
+ * fora.
  */
 export const registarIndiceLoteDaTrilha = (banco: Dexie): void => {
   banco.version(16).stores({

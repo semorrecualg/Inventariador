@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sem perder linhas antigas:** a v16 só acrescenta um índice. A etapa de dados
   da v15 já carimbou `_synced = 0` nos eventos antigos sem o campo, por isso o
   índice composto vê-os.
+- **Limite conhecido:** um evento sem `updated_at` (chave inválida) não entra no
+  índice composto e nunca entra no lote. Não é novo: o `orderBy('updated_at')`
+  anterior também o deixava de fora. Os escritores da trilha sempre gravam
+  `updated_at`.
 - `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
   atualizados para a v16.
 - Testes: `auditoriaNuvem` (o lote sai por idade e não chama `filter` nem

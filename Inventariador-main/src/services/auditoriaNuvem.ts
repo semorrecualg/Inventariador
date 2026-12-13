@@ -898,9 +898,7 @@ const enviarLoteDaFila = async (
   // (`_syncNextAt`) ou de lado (`_syncPaused`) não entra.
   //
   // Lê pelo índice composto `[_synced+updated_at]` (v16): a fila já vem por
-  // idade e a história confirmada não é percorrida. O intervalo `[0]`..`[1)`
-  // cobre `_synced = 0` com qualquer `updated_at`; o `.and()` só filtra as
-  // linhas que o índice devolveu.
+  // idade e `[0]`..`[1)` cobre todos os `_synced = 0`.
   const agora = Date.now();
   const pendentes = await db.audit_logs
     .where('[_synced+updated_at]')
