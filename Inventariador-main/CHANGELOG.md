@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — sem o índice único, o evento que já estava na nuvem ficava por confirmar
+
+- **O que era:** sem o índice único de `client_event_id`, a fila segue por
+  `insert` e, para não duplicar, lê os ids que o contrato já tem. Quando o lote
+  inteiro já estava na nuvem, nada era inserido e **nada era confirmado**: as
+  linhas ficavam `_synced = 0` em todos os ciclos seguintes, a subir de novo à
+  leitura da nuvem sem nunca saírem da fila.
+- **Agora:** a leitura dos ids é a prova de presença. O evento que o contrato já
+  tem fica confirmado (`_synced = 1`, sem erro e sem gastar tentativa). Num lote
+  misto, os que já lá estão ficam confirmados e só os que faltam vão no
+  `insert`.
+- Nada é reescrito na nuvem: a confirmação é local e a leitura é só `select` do
+  contrato (mesma função `buscarClientEventIdsJaNaNuvem`, sem `service_role`).
+- Testes: `auditoriaNuvem` (lote todo já na nuvem fica confirmado; lote misto
+  confirma os dois lados).
+
 ### Corrigido — uma falha do lote carimbava tentativa em todos os eventos da trilha
 
 - **O que era:** quando o lote era recusado, `enviarFilaAuditoria` carimbava
