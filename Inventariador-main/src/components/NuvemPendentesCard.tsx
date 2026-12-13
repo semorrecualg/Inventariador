@@ -91,10 +91,9 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   /** Eventos da trilha recusados 5 vezes: estão de lado, fora da fila activa. */
   const [trilhaDeLado, setTrilhaDeLado] = useState(0);
   const [aDevolver, setADevolver] = useState(false);
-  /** Quantos eventos voltaram à fila — mostra a confirmação por alguns segundos. */
-  const [devolvido, setDevolvido] = useState<number | null>(null);
   const [minimizado, setMinimizado] = useState(false);
-  const [concluido, setConcluido] = useState<string | null>(null);
+  /** Cartão verde de confirmação (envio concluído ou eventos devolvidos). */
+  const [confirmacao, setConfirmacao] = useState<{ titulo: string; detalhe: string } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [online, setOnline] = useState<boolean>(() => navigator.onLine);
   const houveTentativaRef = useRef(false);
@@ -166,7 +165,10 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
       if (!activo) return;
       if (restantes === 0) {
         setAviso(null);
-        setConcluido('Tudo na Base Oficial');
+        setConfirmacao({
+          titulo: 'Tudo na Base Oficial',
+          detalhe: 'Os ativos deste aparelho estão no Supabase.'
+        });
       } else {
         setAviso('Continua pendente — veja Detalhes para o motivo.');
       }
@@ -178,22 +180,16 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   }, [isSyncing, contar]);
 
   useEffect(() => {
-    if (!concluido) return;
-    const tempo = setTimeout(() => setConcluido(null), FEEDBACK_CONCLUIDO_MS);
+    if (!confirmacao) return;
+    const tempo = setTimeout(() => setConfirmacao(null), FEEDBACK_CONCLUIDO_MS);
     return () => clearTimeout(tempo);
-  }, [concluido]);
+  }, [confirmacao]);
 
   useEffect(() => {
     if (!aviso) return;
     const tempo = setTimeout(() => setAviso(null), FEEDBACK_CONCLUIDO_MS);
     return () => clearTimeout(tempo);
   }, [aviso]);
-
-  useEffect(() => {
-    if (devolvido === null) return;
-    const tempo = setTimeout(() => setDevolvido(null), FEEDBACK_CONCLUIDO_MS);
-    return () => clearTimeout(tempo);
-  }, [devolvido]);
 
   /**
    * Devolve à fila os eventos da trilha que estavam de lado.
@@ -207,9 +203,18 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     try {
       const n = await devolverEventosDeLado();
       await contar();
-      setDevolvido(n);
+      if (n === 0) {
+        setAviso('Não havia eventos de lado para devolver.');
+        return;
+      }
+      setConfirmacao({
+        titulo: n === 1
+          ? '1 evento da trilha voltou à fila'
+          : `${formatarNumero(n)} eventos da trilha voltaram à fila`,
+        detalhe: 'Sobem no próximo envio. Se voltarem a falhar, aparecem aqui outra vez.'
+      });
       const faltaSessao = !!syncError && pareceFaltaDeSessao(syncError);
-      if (n > 0 && baseOficial && online && !faltaSessao) onSync();
+      if (baseOficial && online && !faltaSessao) onSync();
     } catch (err) {
       logger.warn('>>> [NuvemPendentes] Falha ao devolver eventos da trilha:', err);
       setAviso('Não foi possível devolver os eventos agora.');
@@ -220,7 +225,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
 
   const posicao = { bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' } as React.CSSProperties;
 
-  if (devolvido !== null) {
+  if (confirmacao) {
     return (
       <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
         <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 shadow-xl">
@@ -229,32 +234,10 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-emerald-900">
-              {devolvido === 1
-                ? '1 evento da trilha voltou à fila'
-                : `${formatarNumero(devolvido)} eventos da trilha voltaram à fila`}
+              {confirmacao.titulo}
             </p>
             <p className="mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide text-emerald-800/80">
-              Sobem no próximo envio. Se voltarem a falhar, aparecem aqui outra vez.
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (concluido) {
-    return (
-      <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 shadow-xl">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-            <CheckCircle2 size={18} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-emerald-900">
-              {concluido}
-            </p>
-            <p className="mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide text-emerald-800/80">
-              Os ativos deste aparelho estão no Supabase.
+              {confirmacao.detalhe}
             </p>
           </div>
         </div>
@@ -296,7 +279,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   // Sem ativos mas com fotos na fila (os dados subiram, as imagens não) o
   // título tem de falar das fotos — «0 ativos» não diria nada de útil.
   const titulo = soTrilhaDeLado
-    ? `${formatarNumero(trilhaDeLado)} ${trilhaDeLado === 1 ? 'evento da trilha de lado' : 'eventos da trilha de lado'}`
+    ? 'Eventos da trilha de lado'
     : ativosPendentes === 0
       ? `${formatarNumero(fotosPendentes)} ${fotosPendentes === 1 ? 'foto' : 'fotos'} ${destino}`
       : `${formatarNumero(ativosPendentes)} ${ativosPendentes === 1 ? 'ativo' : 'ativos'} ${destino}`;
@@ -308,7 +291,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   // O subtítulo é a resposta à dúvida «onde isto vai parar?»: muda com o modo e
   // com o estado da rede/sessão, em vez de repetir sempre a mesma frase.
   const subtitulo = soTrilhaDeLado
-    ? 'A nuvem recusou estes eventos 5 vezes. Devolva-os à fila para tentar outra vez — nada foi apagado.'
+    ? aviso ?? 'A nuvem recusou estes eventos 5 vezes. Devolva-os à fila para tentar outra vez — nada foi apagado.'
     : !baseOficial
     ? 'Base Local (offline): tudo fica guardado neste aparelho e sobe para a Base Oficial quando tiver internet e ativar o modo oficial.'
     : faltaSessao

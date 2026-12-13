@@ -312,23 +312,12 @@ export const contarAuditoriaDeLado = async (): Promise<number> =>
  * Serve depois de corrigir a causa (migração aplicada, sessão aberta): sem
  * isto, um evento posto de lado ficava parado no aparelho para sempre.
  */
-export const devolverEventosDeLado = async (): Promise<number> => {
-  const deLado = await db.audit_logs
+export const devolverEventosDeLado = async (): Promise<number> =>
+  db.audit_logs
     .where('_syncPaused')
     .equals(1)
     .and((log) => log._synced !== 1)
-    .toArray();
-  await db.transaction('rw', db.audit_logs, async () => {
-    for (const log of deLado) {
-      await db.audit_logs.update(log.id, {
-        _syncPaused: 0,
-        _syncAttempts: 0,
-        _syncNextAt: null,
-      });
-    }
-  });
-  return deLado.length;
-};
+    .modify({ _syncPaused: 0, _syncAttempts: 0, _syncNextAt: null });
 
 /**
  * Motivo carimbado na fila da trilha (o mais recente que houver).
