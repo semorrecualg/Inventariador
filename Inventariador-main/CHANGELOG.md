@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — um lote de 200 eventos maus bloqueava toda a fila da trilha
+
+- **O que era:** `enviarFilaAuditoria` lia 200 pendentes sem ordenação e sem
+  desvio. Um bloco de eventos que a nuvem recusa sempre (por exemplo, um
+  `tenantid` inválido) ocupava o lote em todos os ciclos: os eventos seguintes
+  nunca chegavam a ser tentados, e `_syncAttempts` era incrementado mas nunca
+  lido.
+- **Agora:** o lote é ordenado por idade (`updated_at`), do mais antigo para o
+  mais novo.
+- **Espera crescente:** depois de uma falha, a linha fica com `_syncNextAt` (1,
+  2, 4, 8, 16 min, teto de 30 min) e não é reenviada no ciclo seguinte.
+- **De lado:** ao chegar a `MAXIMO_TENTATIVAS_AUDITORIA` (5) tentativas, a linha
+  recebe `_syncPaused = 1` e o motivo carimbado («posto de lado após N
+  tentativas»). O evento continua no aparelho e não volta a ser tentado sozinho.
+- **Gestor de Base:** o cartão «Registros de Auditoria (local)» mostra quantos
+  eventos estão de lado e tem o botão «Devolver à fila» (para depois de a causa
+  estar corrigida). Os eventos de lado não contam como «por subir».
+- Testes: `auditoriaNuvem` (ordem por idade, espera a dobrar, tecto de
+  tentativas, evento de lado que não bloqueia os seguintes, devolver à fila).
+
 ### Corrigido — eventos da trilha de auditoria presos na fila e contagem em «tempo esgotado»
 
 - **O que era:** a fila da trilha (`enviarFilaAuditoria`) fazia **uma** tentativa

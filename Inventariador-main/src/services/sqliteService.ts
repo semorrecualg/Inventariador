@@ -171,6 +171,16 @@ export interface DexieAuditLog {
   _syncAttempts?: number;
   /** Motivo da última recusa da nuvem; `null` depois de confirmada. */
   _syncError?: string | null;
+  /**
+   * Próxima tentativa permitida (ISO), carimbada com espera crescente em
+   * `auditoriaNuvem`. Ausente = pode tentar já (linha nova ou legada).
+   */
+  _syncNextAt?: string | null;
+  /**
+   * `1` = evento posto de lado: passou o máximo de tentativas e já não entra
+   * na fila activa. Fica no aparelho com o motivo em `_syncError`.
+   */
+  _syncPaused?: number;
 }
 
 export interface EntradaAuditoriaLocal {

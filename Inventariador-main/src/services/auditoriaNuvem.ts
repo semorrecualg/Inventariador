@@ -56,6 +56,36 @@ export const IDS_POR_PAGINA = 1000;
  * ids devolve falha e o lote não é inserido.
  */
 export const MAXIMO_PAGINAS_IDS = 20;
+/**
+ * Quantas tentativas um evento aceita antes de ser posto de lado.
+ *
+ * Sem este tecto, uma linha que a nuvem recusa sempre (por exemplo, um
+ * `tenantid` que viola uma política) ficava na fila para sempre.
+ */
+export const MAXIMO_TENTATIVAS_AUDITORIA = 5;
+/** Primeira espera depois de uma falha (o ciclo de fundo corre a cada 60 s). */
+export const ESPERA_BASE_RETENTATIVA_MS = 60_000;
+/** Tecto da espera crescente: 30 min entre tentativas do mesmo evento. */
+export const ESPERA_MAXIMA_RETENTATIVA_MS = 30 * 60_000;
+
+/**
+ * Espera antes da tentativa seguinte, a dobrar a cada falha.
+ *
+ * 1 → 1 min, 2 → 2 min, 3 → 4 min, 4 → 8 min, 5 → 16 min (tecto 30 min).
+ * `_syncAttempts` já era incrementado e nunca lido: o evento era reenviado em
+ * todos os ciclos, sempre com o mesmo erro.
+ */
+export const esperaDaTentativa = (tentativas: number): number => {
+  const n = Math.max(1, Math.floor(tentativas));
+  return Math.min(ESPERA_BASE_RETENTATIVA_MS * 2 ** (n - 1), ESPERA_MAXIMA_RETENTATIVA_MS);
+};
+
+/** Este evento pode entrar no lote agora? (fora de lado ou à espera → não) */
+const podeTentarAgora = (log: DexieAuditLog, agora: number): boolean => {
+  if (log._syncPaused === 1) return false;
+  const proxima = log._syncNextAt ? Date.parse(log._syncNextAt) : NaN;
+  return !Number.isFinite(proxima) || proxima <= agora;
+};
 
 export interface ResultadoFilaAuditoria {
   success: boolean;
@@ -215,9 +245,40 @@ export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | 
   };
 };
 
-/** Quantos eventos ainda não foram confirmados pela nuvem. */
+/**
+ * Quantos eventos ainda estão na fila activa (por subir, à espera ou a tentar).
+ *
+ * Os eventos postos de lado depois de `MAXIMO_TENTATIVAS_AUDITORIA` não contam
+ * aqui: contam em `contarAuditoriaDeLado`, para o operador ver os dois números.
+ */
 export const contarAuditoriaPendente = async (): Promise<number> =>
-  db.audit_logs.filter((log) => log._synced !== 1).count();
+  db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused !== 1).count();
+
+/** Quantos eventos foram postos de lado (não voltam a ser tentados sós). */
+export const contarAuditoriaDeLado = async (): Promise<number> =>
+  db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused === 1).count();
+
+/**
+ * Devolve à fila todos os eventos postos de lado (tentativas a zero).
+ *
+ * Serve depois de corrigir a causa (migração aplicada, sessão aberta): sem
+ * isto, um evento posto de lado ficava parado no aparelho para sempre.
+ */
+export const devolverEventosDeLado = async (): Promise<number> => {
+  const deLado = await db.audit_logs
+    .filter((log) => log._synced !== 1 && log._syncPaused === 1)
+    .toArray();
+  await db.transaction('rw', db.audit_logs, async () => {
+    for (const log of deLado) {
+      await db.audit_logs.update(log.id, {
+        _syncPaused: 0,
+        _syncAttempts: 0,
+        _syncNextAt: null,
+      });
+    }
+  });
+  return deLado.length;
+};
 
 /**
  * Motivo carimbado na fila da trilha (o mais recente que houver).
@@ -227,6 +288,13 @@ export const contarAuditoriaPendente = async (): Promise<number> =>
  * Devolve `null` quando não há erro carimbado (fila limpa ou só à espera).
  */
 export const motivoDoBloqueioDaFila = async (): Promise<string | null> => {
+  // Primeiro um evento posto de lado: é o que precisa de decisão do operador.
+  const deLado = await db.audit_logs
+    .filter((log) => log._synced !== 1 && log._syncPaused === 1 && !!log._syncError)
+    .limit(1)
+    .toArray();
+  if (deLado[0]?._syncError) return String(deLado[0]._syncError);
+
   const comErro = await db.audit_logs
     .filter((log) => log._synced !== 1 && !!log._syncError)
     .limit(1)
@@ -344,18 +412,38 @@ export const contarAuditoriaNuvem = async (
 const marcarEnviados = async (ids: string[]): Promise<void> => {
   await db.transaction('rw', db.audit_logs, async () => {
     for (const id of ids) {
-      await db.audit_logs.update(id, { _synced: 1, _syncError: null });
+      await db.audit_logs.update(id, { _synced: 1, _syncError: null, _syncNextAt: null });
     }
   });
 };
 
+/**
+ * Carimba a falha e decide o que acontece à linha.
+ *
+ * - abaixo de `MAXIMO_TENTATIVAS_AUDITORIA`: espera crescente (`_syncNextAt`),
+ *   para o evento não ser reenviado em todos os ciclos com o mesmo erro;
+ * - no tecto: `_syncPaused = 1` e o motivo diz que ficou de lado, para o Gestor
+ *   de Base o mostrar. O evento continua no aparelho, nada é apagado.
+ */
 const marcarFalha = async (logs: DexieAuditLog[], mensagem: string): Promise<void> => {
   const erro = mensagem.slice(0, 300);
+  const agora = Date.now();
   await db.transaction('rw', db.audit_logs, async () => {
     for (const log of logs) {
+      const tentativas = (log._syncAttempts ?? 0) + 1;
+      if (tentativas >= MAXIMO_TENTATIVAS_AUDITORIA) {
+        await db.audit_logs.update(log.id, {
+          _syncError: `${erro} · posto de lado após ${tentativas} tentativas`,
+          _syncAttempts: tentativas,
+          _syncNextAt: null,
+          _syncPaused: 1,
+        });
+        continue;
+      }
       await db.audit_logs.update(log.id, {
         _syncError: erro,
-        _syncAttempts: (log._syncAttempts ?? 0) + 1,
+        _syncAttempts: tentativas,
+        _syncNextAt: new Date(agora + esperaDaTentativa(tentativas)).toISOString(),
       });
     }
   });
@@ -526,13 +614,24 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
   }
 
   try {
+    // ORDEM POR IDADE: os 200 pendentes mais antigos. Antes o lote era o que o
+    // Dexie devolvesse, sem ordem — um bloco de linhas más ocupava o lote e os
+    // eventos novos nunca chegavam a ser tentados. Quem está em espera crescente
+    // (`_syncNextAt`) ou de lado (`_syncPaused`) não entra.
+    const agora = Date.now();
     const pendentes = await db.audit_logs
-      .filter((log) => log._synced !== 1)
+      .orderBy('updated_at')
+      .filter((log) => log._synced !== 1 && podeTentarAgora(log, agora))
       .limit(LOTE_AUDITORIA)
       .toArray();
 
     if (pendentes.length === 0) {
-      return { success: true, enviados: 0, falhados: 0, pendentes: 0 };
+      return {
+        success: true,
+        enviados: 0,
+        falhados: 0,
+        pendentes: await contarAuditoriaPendente(),
+      };
     }
 
     // Fallback só para linhas legadas, sem contrato carimbado no nascimento.
