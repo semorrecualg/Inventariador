@@ -241,15 +241,48 @@ describe('fila da trilha — Base Oficial', () => {
 
     const resultado = await enviarFilaAuditoria();
 
-    expect(resultado).toMatchObject({ success: true, enviados: 1, falhados: 0 });
+    // Dois confirmados: o que já estava na nuvem (a leitura provou-o) e o que
+    // foi inserido agora.
+    expect(resultado).toMatchObject({ success: true, enviados: 2, falhados: 0, pendentes: 0 });
 
     expect(upsertMock).toHaveBeenCalledTimes(1);
     expect(insertMock).toHaveBeenCalledTimes(1);
     const loteInserido = insertMock.mock.calls[0][0] as Record<string, unknown>[];
     expect(loteInserido).toHaveLength(1);
     expect(String(loteInserido[0].client_event_id)).toBe('LOG_NOVO');
-    expect((await db.audit_logs.get('LOG_JA_EXISTE'))?._synced).toBe(0);
+    expect((await db.audit_logs.get('LOG_JA_EXISTE'))?._synced).toBe(1);
     expect((await db.audit_logs.get('LOG_NOVO'))?._synced).toBe(1);
+  });
+
+  it('sem o índice único, o lote que já está todo na nuvem fica confirmado', async () => {
+    // Sem o índice único, a fila lê os ids do contrato. Se o lote inteiro já
+    // lá está, nada era inserido e nada era confirmado: as linhas ficavam
+    // `_synced = 0` em todos os ciclos, para sempre.
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    rangeMock.mockResolvedValue({
+      data: [{ client_event_id: 'LOG_JA_LA' }, { client_event_id: 'LOG_JA_LA_2' }],
+      error: null
+    });
+    await semear('LOG_JA_LA', { updated_at: '2026-11-23T08:00:00.000Z' });
+    await semear('LOG_JA_LA_2', { updated_at: '2026-11-23T09:00:00.000Z' });
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado).toMatchObject({ success: true, enviados: 2, falhados: 0, pendentes: 0 });
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    for (const id of ['LOG_JA_LA', 'LOG_JA_LA_2']) {
+      const linha = await db.audit_logs.get(id);
+      expect(linha?._synced).toBe(1);
+      expect(linha?._syncError ?? null).toBeNull();
+      expect(linha?._syncAttempts ?? 0).toBe(0);
+    }
+    expect(await contarAuditoriaPendente()).toBe(0);
   });
 
   it('leitura dos ids que falha não vira insert do lote inteiro', async () => {

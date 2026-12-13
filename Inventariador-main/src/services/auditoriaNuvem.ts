@@ -553,7 +553,7 @@ type ErroDeEnvio = { code?: string; message?: string; details?: string; hint?: s
 type ResultadoLote = {
   error?: unknown;
   colunasRetiradas: string[];
-  /** `client_event_id` que este lote arquivou na nuvem. */
+  /** `client_event_id` confirmados na nuvem (arquivados agora ou já presentes). */
   enviados: string[];
 };
 
@@ -565,6 +565,10 @@ const enviarLoteComAjuste = async (
   const retiradas = new Set<string>();
   let modo: 'upsert' | 'insert' = 'upsert';
   const tenantFallback = getCurrentTenantid() || null;
+  // Eventos que a leitura dos ids provou já estarem na nuvem. Sem esta lista
+  // eles ficavam `_synced = 0` para sempre: o `insert` só arquiva os que
+  // faltam e nada os voltava a carimbar.
+  const jaConfirmados: string[] = [];
 
   for (let tentativa = 0; tentativa < MAXIMO_AJUSTES_DE_ESQUEMA; tentativa++) {
     // Cada pedido é cortado pelo tempo que resta: um ajuste de esquema que
@@ -610,7 +614,7 @@ const enviarLoteComAjuste = async (
     if (!erro) {
       return {
         colunasRetiradas: [...retiradas],
-        enviados: payload.map((l) => String(l.client_event_id)),
+        enviados: [...jaConfirmados, ...payload.map((l) => String(l.client_event_id))],
       };
     }
 
@@ -645,13 +649,21 @@ const enviarLoteComAjuste = async (
       }
 
       const jaNaNuvem = new Set(idsNuvem);
+      // A leitura é a prova de que o evento está na nuvem: fica confirmado.
+      // Antes, um lote inteiro já arquivado voltava como «nada enviado» e as
+      // linhas ficavam `_synced = 0` em todos os ciclos seguintes.
+      for (const linha of payload) {
+        const id = String(linha.client_event_id);
+        if (jaNaNuvem.has(id)) jaConfirmados.push(id);
+      }
+
       const idsFaltantes = payload.filter((l) => !jaNaNuvem.has(String(l.client_event_id)));
 
       if (idsFaltantes.length === 0) {
         logger.warn(
-          '>>> [Auditoria] Sem o índice único, mas nada do lote falta na nuvem — nada para enviar.'
+          `>>> [Auditoria] Sem o índice único: os ${jaConfirmados.length} evento(s) do lote já estão na nuvem — o lote fica confirmado.`
         );
-        return { colunasRetiradas: [...retiradas], enviados: [] };
+        return { colunasRetiradas: [...retiradas], enviados: [...jaConfirmados] };
       }
 
       payload = idsFaltantes;
