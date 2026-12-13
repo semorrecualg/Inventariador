@@ -25,11 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fica à espera, sem gastar tentativa.
 - **Tecto de tempo:** a procura também fecha por tempo
   (`TEMPO_LIMITE_ISOLAMENTO_MS`, 40 s). Antes, 30 chamadas de 20 s podiam prender
-  o ciclo de sincronização durante 10 minutos com 200 pendentes. Nenhum envio
-  começa se não couber no prazo; o que falta espera sem gastar tentativa.
+  o ciclo de sincronização durante 10 minutos com 200 pendentes.
+- **Metades em paralelo:** as duas metades do lote seguem juntas. Em série, duas
+  chamadas de 20 s davam 60 s de pior caso; agora o pior caso é 40 s, o próprio
+  prazo.
+- **Corte por tempo que resta:** cada pedido é cortado pelo tempo que falta até
+  ao prazo, e nenhum envio começa se não couber nele. O que falta espera com
+  `_syncNextAt`, sem gastar tentativa, e o carimbo guarda o erro real da nuvem
+  seguido do motivo do fecho.
 - Testes: `auditoriaNuvem` (falha repetida de um evento não põe os bons de
-  lado; falha de rede faz esperar sem gastar tentativa; procura fecha por tempo
-  sem gastar chamadas a mais).
+  lado; falha de rede faz esperar sem gastar tentativa; procura fecha por tempo,
+  corre as metades em paralelo e guarda o erro real).
 
 ### Corrigido — um lote de 200 eventos maus bloqueava toda a fila da trilha
 

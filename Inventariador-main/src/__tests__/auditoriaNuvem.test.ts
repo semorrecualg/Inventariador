@@ -501,8 +501,25 @@ describe('fila da trilha — Base Oficial', () => {
     let relogio = t0;
     const relogioSpy = vi.spyOn(Date, 'now').mockImplementation(() => relogio);
 
+    // As duas metades têm de estar a voar ao mesmo tempo: em série, o pior caso
+    // do ciclo passava de 40 s para 60 s. Se corressem uma a seguir à outra,
+    // este teste ficava preso à espera do par até ao tempo limite do Vitest.
+    let emCurso = 0;
+    let maximoEmCurso = 0;
+    let libertarPar: () => void = () => {};
+    const parAAvoar = new Promise<void>((resolve) => {
+      libertarPar = resolve;
+    });
+
     upsertMock.mockImplementation(async (lote: Array<{ client_event_id: string }>) => {
+      emCurso += 1;
+      maximoEmCurso = Math.max(maximoEmCurso, emCurso);
+      if (emCurso === 2) libertarPar();
+      if (lote.length === 2) await parAAvoar;
+      // O relógio só avança no fim: as duas metades começam com o mesmo tempo
+      // que resta, como na rede real.
       relogio += 20_000;
+      emCurso -= 1;
       return lote.some((linha) => String(linha.client_event_id) === 'LOG_MAU')
         ? { error: { code: '23514', message: 'check constraint' } }
         : { error: null };
@@ -519,6 +536,8 @@ describe('fila da trilha — Base Oficial', () => {
       relogioSpy.mockRestore();
     }
 
+    expect(maximoEmCurso).toBe(2);
+
     // Um envio do lote, um par de metades, e a procura fecha: nada de 30 chamadas.
     expect(upsertMock.mock.calls.length).toBeLessThanOrEqual(4);
 
@@ -527,12 +546,14 @@ describe('fila da trilha — Base Oficial', () => {
       expect((await db.audit_logs.get(id))?._synced).toBe(1);
     }
 
-    // O resto espera sem gastar tentativa e sem ser posto de lado.
+    // O resto espera sem gastar tentativa e sem ser posto de lado, e o carimbo
+    // guarda o erro real da nuvem (23514), não só o motivo do fecho.
     for (const id of ['LOG_MAU', 'LOG_TARDIO_1']) {
       const linha = await db.audit_logs.get(id);
       expect(linha?._synced).toBe(0);
       expect(linha?._syncAttempts ?? 0).toBe(0);
       expect(linha?._syncPaused).not.toBe(1);
+      expect(linha?._syncError).toContain('23514');
       expect(Date.parse(String(linha?._syncNextAt))).toBeGreaterThan(Date.now());
     }
     expect(await contarAuditoriaDeLado()).toBe(0);

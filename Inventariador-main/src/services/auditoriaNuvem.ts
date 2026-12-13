@@ -165,7 +165,9 @@ export type LeituraIdsNuvem =
  * motivo e tenta outra vez; nunca arquiva às cegas.
  */
 export const buscarClientEventIdsJaNaNuvem = async (
-  tenantid: string | null
+  tenantid: string | null,
+  /** Tecto de tempo desta leitura; o chamador pode encurtá-lo. */
+  tempoLimiteMs: number = TEMPO_LIMITE_CONTAGEM_MS
 ): Promise<LeituraIdsNuvem> => {
   if (!supabase) return { ok: false, motivo: 'a instância do Supabase não está disponível' };
   if (!canPushToCloud()) {
@@ -180,8 +182,8 @@ export const buscarClientEventIdsJaNaNuvem = async (
     };
   }
 
-  const segundos = Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000);
-  const prazo = Date.now() + TEMPO_LIMITE_CONTAGEM_MS;
+  const segundos = Math.round(tempoLimiteMs / 1000);
+  const prazo = Date.now() + tempoLimiteMs;
   const ids: string[] = [];
 
   for (let pagina = 0; pagina < MAXIMO_PAGINAS_IDS; pagina++) {
@@ -535,13 +537,25 @@ type ResultadoLote = {
 };
 
 const enviarLoteComAjuste = async (
-  payload: Record<string, unknown>[]
+  payload: Record<string, unknown>[],
+  /** Instante-limite (ms epoch) de todo o envio, ajustes de esquema incluídos. */
+  limite: number = Date.now() + TEMPO_LIMITE_ENVIO_MS
 ): Promise<ResultadoLote> => {
   const retiradas = new Set<string>();
   let modo: 'upsert' | 'insert' = 'upsert';
   const tenantFallback = getCurrentTenantid() || null;
 
   for (let tentativa = 0; tentativa < MAXIMO_AJUSTES_DE_ESQUEMA; tentativa++) {
+    // Cada pedido é cortado pelo tempo que resta: um ajuste de esquema que
+    // começasse perto do prazo não o passava.
+    const resta = limite - Date.now();
+    if (resta <= 0) {
+      return {
+        error: new Error('AUDIT_PUSH_TIMEOUT'),
+        colunasRetiradas: [...retiradas],
+        enviados: [],
+      };
+    }
     if (!supabase) {
       return {
         error: new Error('Instância do Supabase indisponível.'),
@@ -567,7 +581,7 @@ const enviarLoteComAjuste = async (
         ? supabase.from('audit_logs').upsert(lote, { onConflict: 'client_event_id', ignoreDuplicates: true })
         : supabase.from('audit_logs').insert(lote),
       new Promise<{ error: unknown }>((_, reject) =>
-        setTimeout(() => reject(new Error('AUDIT_PUSH_TIMEOUT')), TEMPO_LIMITE_ENVIO_MS)
+        setTimeout(() => reject(new Error('AUDIT_PUSH_TIMEOUT')), Math.min(resta, TEMPO_LIMITE_ENVIO_MS))
       ),
     ]).catch((err: unknown) => ({ error: err }));
 
@@ -585,7 +599,10 @@ const enviarLoteComAjuste = async (
     // A fila lê o que o contrato já tem e arquiva aqui dentro só o que falta:
     // um `insert` com o lote inteiro voltava a gravar os eventos repetidos.
     if ((erro.code === '42P10' || /no unique or exclusion constraint/i.test(texto)) && modo === 'upsert') {
-      const leitura = await buscarClientEventIdsJaNaNuvem(tenantFallback);
+      const leitura = await buscarClientEventIdsJaNaNuvem(
+        tenantFallback,
+        Math.min(TEMPO_LIMITE_CONTAGEM_MS, Math.max(1, limite - Date.now()))
+      );
 
       // Sem saber o que a nuvem já tem, `insert` arquivaria o lote às cegas e
       // duplicaria eventos. Falha fechada: o lote fica na fila com o motivo.
@@ -701,14 +718,21 @@ const podeDividirLote = (orcamento: OrcamentoIsolamento): boolean =>
 
 const isolarEventoQueBloqueia = async (
   lote: Record<string, unknown>[],
-  orcamento: OrcamentoIsolamento
+  orcamento: OrcamentoIsolamento,
+  /** Erro real da nuvem que abriu a procura; vai para o carimbo. */
+  motivoAnterior?: string
 ): Promise<DesfechoEnvio> => {
-  // Prazo já passado: nem vale a pena gastar uma chamada com este lado.
-  if (lote.length > 1 && Date.now() >= orcamento.limite) {
-    return todosAdiados(lote, MOTIVO_PROCURA_FECHADA);
+  // Prazo esgotado: um envio começado agora acabaria depois do prazo, por isso
+  // este lado volta à fila sem gastar tentativa. O erro real da nuvem mantém-se
+  // no carimbo, seguido do motivo do fecho.
+  if (Date.now() + TEMPO_LIMITE_ENVIO_MS > orcamento.limite) {
+    return todosAdiados(
+      lote,
+      motivoAnterior ? `${motivoAnterior} · ${MOTIVO_PROCURA_FECHADA}` : MOTIVO_PROCURA_FECHADA
+    );
   }
 
-  const resultado = await enviarLoteComAjuste(lote);
+  const resultado = await enviarLoteComAjuste(lote, orcamento.limite);
 
   if (!resultado.error) {
     return {
@@ -745,8 +769,12 @@ const isolarEventoQueBloqueia = async (
   const direita = lote.slice(meio);
   orcamento.restante -= 2;
 
-  const rEsquerda = await enviarLoteComAjuste(esquerda);
-  const rDireita = await enviarLoteComAjuste(direita);
+  // As duas metades em paralelo: em série, duas chamadas de 20 s dobravam o
+  // pior caso do ciclo (40 s passavam a 60 s).
+  const [rEsquerda, rDireita] = await Promise.all([
+    enviarLoteComAjuste(esquerda, orcamento.limite),
+    enviarLoteComAjuste(direita, orcamento.limite),
+  ]);
 
   const erroEsquerda = rEsquerda.error ? descreverErroNuvem(rEsquerda.error) : null;
   const erroDireita = rDireita.error ? descreverErroNuvem(rDireita.error) : null;
@@ -776,7 +804,11 @@ const isolarEventoQueBloqueia = async (
   // Um lado passou: o suspeito está no lado que falhou. Continua a dividir.
   const bom = erroEsquerda ? rDireita : rEsquerda;
   const suspeito = erroEsquerda ? esquerda : direita;
-  const resto = await isolarEventoQueBloqueia(suspeito, orcamento);
+  const resto = await isolarEventoQueBloqueia(
+    suspeito,
+    orcamento,
+    erroEsquerda ?? erroDireita ?? mensagem
+  );
 
   return {
     enviados: [...bom.enviados, ...resto.enviados],
