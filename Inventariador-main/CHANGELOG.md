@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a escolha do lote e o motivo da fila da trilha leem pelo índice
+
+- **O que era:** `enviarFilaAuditoria` escolhia o lote com
+  `orderBy('updated_at').filter(...)`, que lia a `audit_logs` inteira a cada
+  ciclo, e `motivoDoBloqueioDaFila` tinha um segundo `filter(...)` sobre a mesma
+  tabela.
+- **Agora:** o schema local passa a v16 com o índice composto
+  `[_synced+updated_at]` em `audit_logs`. A escolha do lote lê os pendentes já
+  por idade (os mais antigos primeiro, como antes) e o motivo só abre a fila
+  activa.
+- **Sem perder linhas antigas:** a v16 só acrescenta um índice. A etapa de dados
+  da v15 já carimbou `_synced = 0` nos eventos antigos sem o campo, por isso o
+  índice composto vê-os.
+- **Limite conhecido:** um evento sem `updated_at` (chave inválida) não entra no
+  índice composto e nunca entra no lote. Não é novo: o `orderBy('updated_at')`
+  anterior também o deixava de fora. Os escritores da trilha sempre gravam
+  `updated_at`.
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v16.
+- Testes: `auditoriaNuvem` (o lote sai por idade e não chama `filter` nem
+  `toCollection`; o motivo acha o erro do evento pendente, não o do confirmado)
+  e `migracaoTrilhaSync` (base v15 → v16, nenhuma linha perdida, fila por idade).
+
+### Alterado — a contagem da fila da trilha lê pelo índice, não pela tabela toda
+
+- **O que era:** `contarAuditoriaPendente` usava `filter(...)` e por isso abria a
+  `audit_logs` inteira em cada chamada. O cartão global de pendentes e o Gestor
+  de Base repetem essa contagem sobre uma tabela que cresce com cada ação de
+  campo.
+- **Agora:** o schema local passa a v15 com o índice `_synced` em `audit_logs`.
+  A contagem da fila activa lê só os eventos por subir; o evento de lado e o já
+  confirmado ficam fora, como antes.
+- **Sem subcontagem:** um evento antigo pode não ter `_synced`. A etapa de dados
+  da v15 carimba `_synced = 0` nessas linhas — é o estado que a fila já lhes dava
+  (`_synced !== 1`). O restauro de um pacote antigo faz o mesmo carimbo, para o
+  índice não perder o evento. Nenhuma chave muda e nenhum outro campo é
+  reescrito.
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v15.
+- Testes: `auditoriaNuvem` (a contagem não chama `filter` nem `toCollection`),
+  `migracaoTrilhaSync` (evento sem `_synced` entra na fila; migração idempotente)
+  e `restaurosVaziosPreservamBase` (pacote antigo restaurado com carimbo).
+
+### Alterado — a contagem dos eventos de lado lê pelo índice, não pela tabela toda
+
+- **O que era:** `contarAuditoriaDeLado` usava `filter(...)` e por isso abria a
+  `audit_logs` inteira a cada chamada. O cartão global de pendentes repete essa
+  contagem a cada 5 s, em todos os ecrãs, sobre uma tabela que cresce com cada
+  ação de campo.
+- **Agora:** o schema local passa a v14 com o índice `_syncPaused` em
+  `audit_logs`. A contagem, a devolução e a leitura do motivo leem só os eventos
+  postos de lado. Nenhuma chave muda e nenhum dado é reescrito (só um índice
+  novo, reconstruído pelo Dexie ao abrir).
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v14.
+- Testes: `auditoriaNuvem` (a contagem não chama `filter` nem `toCollection` e
+  ignora o evento de lado que já subiu; a devolução também usa o índice).
+
+### Adicionado — eventos da trilha postos de lado à vista do operador, com devolução
+
+- **O que era:** um evento da trilha recusado 5 vezes (`_syncPaused = 1`) saía da
+  fila activa e só aparecia no Gestor de Base. No campo, o operador não sabia
+  que havia eventos de lado — e a devolução à fila era um botão que só existia
+  lá dentro.
+- **Agora:** o cartão global de pendentes (`NuvemPendentesCard`, presente em
+  todos os ecrãs depois do login) conta também os eventos de lado e mostra
+  «Devolver à fila», com o número à vista. Um evento só de lado faz o cartão
+  aparecer, com o motivo em texto curto.
+- A devolução é local: limpa o carimbo no aparelho, por isso funciona sem rede e
+  em Base Local. Com Base Oficial, sessão e rede, o envio arranca logo em vez de
+  esperar o ciclo de 60 s.
+- Nada é apagado: o evento continua no aparelho até a nuvem o aceitar.
+- Testes: `nuvemPendentesCard` (mostra e devolve; avisa junto aos pendentes
+  normais; devolve em Base Local sem chamar a nuvem; sem eventos de lado o bloco
+  não aparece).
+
 ### Corrigido — sem o índice único, o evento que já estava na nuvem ficava por confirmar
 
 - **O que era:** sem o índice único de `client_event_id`, a fila segue por

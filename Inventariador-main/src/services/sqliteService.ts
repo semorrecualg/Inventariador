@@ -16,6 +16,7 @@ import { listasDoEstado } from '../utils/estadoInventario';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
+import { registarIndiceEstadoSyncDaTrilha, registarIndiceLoteDaTrilha } from './migrationTrilhaSync';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -547,6 +548,22 @@ class InventoryDexieDatabase extends Dexie {
       local_assets: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial], etiqueta, [etiqueta+filial], [etiqueta+_unitid]',
       ativos: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial], etiqueta, [etiqueta+filial], [etiqueta+_unitid]'
     });
+    // v14 — índice do ESTADO DE LADO na trilha. `contarAuditoriaDeLado` usava
+    // `filter(...)`, que abre a tabela inteira: o cartão global de pendentes
+    // repete essa contagem a cada 5 s, em todos os ecrãs, sobre uma tabela que
+    // cresce com cada ação de campo. Com o índice `_syncPaused`, a consulta lê
+    // só os eventos postos de lado. Nenhuma chave primária muda e nenhum dado é
+    // reescrito: só entra um índice novo.
+    this.version(14).stores({
+      audit_logs: 'id, updated_at, _syncPaused'
+    });
+    // v15 — índice do ESTADO DE SINCRONIZAÇÃO na trilha, para a contagem da fila
+    // não abrir a tabela. A etapa de dados carimba os eventos antigos sem
+    // `_synced`; está em `migrationTrilhaSync` para o teste correr a MESMA migração.
+    registarIndiceEstadoSyncDaTrilha(this);
+    // v16 — índice composto `[_synced+updated_at]`: o lote da fila passa a ler os
+    // pendentes já por idade, sem `filter` sobre a tabela. Só um índice novo.
+    registarIndiceLoteDaTrilha(this);
   }
 }
 

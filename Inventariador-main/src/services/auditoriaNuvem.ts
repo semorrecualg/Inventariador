@@ -291,13 +291,25 @@ export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | 
  *
  * Os eventos postos de lado depois de `MAXIMO_TENTATIVAS_AUDITORIA` não contam
  * aqui: contam em `contarAuditoriaDeLado`, para o operador ver os dois números.
+ *
+ * Lê pelo índice `_synced` (v15), não pela tabela inteira: a `audit_logs`
+ * cresce com cada ação de campo e o cartão global repete esta contagem em todos
+ * os ecrãs. O `.and()` só filtra as linhas que o índice já devolveu. Eventos
+ * antigos sem `_synced` entram no índice como pendentes na migração da v15.
  */
 export const contarAuditoriaPendente = async (): Promise<number> =>
-  db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused !== 1).count();
+  db.audit_logs.where('_synced').equals(0).and((log) => log._syncPaused !== 1).count();
 
-/** Quantos eventos foram postos de lado (não voltam a ser tentados sós). */
+/**
+ * Quantos eventos foram postos de lado (não voltam a ser tentados sós).
+ *
+ * Lê pelo índice `_syncPaused` (v14), não pela tabela inteira: o cartão global
+ * de pendentes repete esta contagem a cada 5 s, em todos os ecrãs, e a
+ * `audit_logs` cresce com cada ação de campo. O `.and()` só filtra as linhas
+ * que o índice já devolveu.
+ */
 export const contarAuditoriaDeLado = async (): Promise<number> =>
-  db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused === 1).count();
+  db.audit_logs.where('_syncPaused').equals(1).and((log) => log._synced !== 1).count();
 
 /**
  * Devolve à fila todos os eventos postos de lado (tentativas a zero).
@@ -305,21 +317,12 @@ export const contarAuditoriaDeLado = async (): Promise<number> =>
  * Serve depois de corrigir a causa (migração aplicada, sessão aberta): sem
  * isto, um evento posto de lado ficava parado no aparelho para sempre.
  */
-export const devolverEventosDeLado = async (): Promise<number> => {
-  const deLado = await db.audit_logs
-    .filter((log) => log._synced !== 1 && log._syncPaused === 1)
-    .toArray();
-  await db.transaction('rw', db.audit_logs, async () => {
-    for (const log of deLado) {
-      await db.audit_logs.update(log.id, {
-        _syncPaused: 0,
-        _syncAttempts: 0,
-        _syncNextAt: null,
-      });
-    }
-  });
-  return deLado.length;
-};
+export const devolverEventosDeLado = async (): Promise<number> =>
+  db.audit_logs
+    .where('_syncPaused')
+    .equals(1)
+    .and((log) => log._synced !== 1)
+    .modify({ _syncPaused: 0, _syncAttempts: 0, _syncNextAt: null });
 
 /**
  * Motivo carimbado na fila da trilha (o mais recente que houver).
@@ -331,13 +334,19 @@ export const devolverEventosDeLado = async (): Promise<number> => {
 export const motivoDoBloqueioDaFila = async (): Promise<string | null> => {
   // Primeiro um evento posto de lado: é o que precisa de decisão do operador.
   const deLado = await db.audit_logs
-    .filter((log) => log._synced !== 1 && log._syncPaused === 1 && !!log._syncError)
+    .where('_syncPaused')
+    .equals(1)
+    .and((log) => log._synced !== 1 && !!log._syncError)
     .limit(1)
     .toArray();
   if (deLado[0]?._syncError) return String(deLado[0]._syncError);
 
+  // Depois um evento ainda na fila: lê pelo índice `_synced` (v15), por isso a
+  // história já confirmada não é aberta para achar o erro carimbado.
   const comErro = await db.audit_logs
-    .filter((log) => log._synced !== 1 && !!log._syncError)
+    .where('_synced')
+    .equals(0)
+    .and((log) => !!log._syncError)
     .limit(1)
     .toArray();
   const motivo = comErro[0]?._syncError;
@@ -887,10 +896,14 @@ const enviarLoteDaFila = async (
   // Dexie devolvesse, sem ordem — um bloco de linhas más ocupava o lote e os
   // eventos novos nunca chegavam a ser tentados. Quem está em espera crescente
   // (`_syncNextAt`) ou de lado (`_syncPaused`) não entra.
+  //
+  // Lê pelo índice composto `[_synced+updated_at]` (v16): a fila já vem por
+  // idade e `[0]`..`[1)` cobre todos os `_synced = 0`.
   const agora = Date.now();
   const pendentes = await db.audit_logs
-    .orderBy('updated_at')
-    .filter((log) => log._synced !== 1 && podeTentarAgora(log, agora) && !tentados.has(log.id))
+    .where('[_synced+updated_at]')
+    .between([0], [1], true, false)
+    .and((log) => podeTentarAgora(log, agora) && !tentados.has(log.id))
     .limit(LOTE_AUDITORIA)
     .toArray();
 
