@@ -745,7 +745,28 @@ describe('mapeamento local → nuvem', () => {
   });
 });
 
-describe('eventos de lado — contagem barata (índice, não a tabela toda)', () => {
+describe('contagens da fila — baratas (índice, não a tabela toda)', () => {
+  it('conta a fila activa pelo índice, sem abrir a audit_logs inteira', async () => {
+    // A contagem corre no cartão global em todos os ecrãs: com `filter(...)`
+    // cada chamada lia todos os eventos já gravados. Com o índice `_synced`
+    // (v15) lê só os que ainda estão na fila.
+    await semear('LOG_FILA_1', { _synced: 0 });
+    await semear('LOG_FILA_2', { _synced: 0 });
+    await semear('LOG_LADO', { _synced: 0, _syncPaused: 1 });
+    await semear('LOG_FEITO', { _synced: 1 });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    // O evento de lado não entra na fila activa; o confirmado também não.
+    await expect(contarAuditoriaPendente()).resolves.toBe(2);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+
   it('conta só os eventos de lado, sem abrir a audit_logs inteira', async () => {
     // O cartão global repete esta contagem a cada 5 s, em todos os ecrãs. Com
     // `filter(...)` sobre a tabela, cada ciclo lia todos os eventos já alguma

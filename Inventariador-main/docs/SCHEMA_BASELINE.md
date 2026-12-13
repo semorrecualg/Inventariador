@@ -1,7 +1,7 @@
 # GBR KARDEK – Inventariador · Baseline de Schema (Fase 0)
 
-> **Status:** CONGELADO ✅ · **Data:** 2026-08-06 (v4) · **v5:** 2026-08-07 (Fase C4) · **v7:** 2026-08-12 (Muro multi-tenant) · **v8:** 2026-11-22 (backup da limpeza de cópias exatas) · **v9:** 2026-11-25 (fila de subida durável) · **v10:** 2026-11-25 (resgate do terceiro espelho) · **v11:** 2026-11-25 (remoção do terceiro espelho) · **v12:** 2026-11-29 (reparação única da fila da conta 131105001) · **v13:** 2026-12-02 (índices da etiqueta para a leitura do scanner) · **v14:** 2026-12-13 (índice do estado de lado da trilha)
-> **Banco:** `InventoryLocalStore` (`class InventoryDexieDatabase`) · **Versão atual:** **13**
+> **Status:** CONGELADO ✅ · **Data:** 2026-08-06 (v4) · **v5:** 2026-08-07 (Fase C4) · **v7:** 2026-08-12 (Muro multi-tenant) · **v8:** 2026-11-22 (backup da limpeza de cópias exatas) · **v9:** 2026-11-25 (fila de subida durável) · **v10:** 2026-11-25 (resgate do terceiro espelho) · **v11:** 2026-11-25 (remoção do terceiro espelho) · **v12:** 2026-11-29 (reparação única da fila da conta 131105001) · **v13:** 2026-12-02 (índices da etiqueta para a leitura do scanner) · **v14:** 2026-12-13 (índice do estado de lado da trilha) · **v15:** 2026-12-13 (índice do estado de sincronização da trilha)
+> **Banco:** `InventoryLocalStore` (`class InventoryDexieDatabase`) · **Versão atual:** **15**
 > **Fase:** 0 do plano `docs/MIGRACAO_HIBRIDA.md` (baseline estável) + Fase C4
 > (`docs/PLANO_FASE_C_HIGIENIZACAO.md` §6 — v5 = v4 **sem mudança estrutural**, apenas etapa de dados)
 > + Muro multi-tenant (v6→v7 — chave composta `[tenantid+primarykey]`, ver §1).
@@ -32,6 +32,7 @@
 | **v10** | **Resgate do terceiro espelho** — antes de o remover, compara `assets` com `local_assets`/`ativos` por `[tenantid+primarykey]` e **acerta os dois espelhos**: quando a chave já existe numa delas, copia essa linha viva para a que falta (a versão atrasada de `assets` não ganha, para os espelhos não ficarem divergentes); a linha de `assets` só entra quando a chave não existe em nenhuma das duas. A leitura tem de acontecer numa versão anterior à remoção: o Dexie não expõe uma store no upgrade que a apaga (dexie#275/#276). Nenhuma tabela muda de chave/índices; nada é apagado. Prova: `src/__tests__/migracaoV10.test.ts` |
 | **v11** | **Remoção do terceiro espelho** — `assets: null` apaga a store no upgrade. Desde a A.3a.3 ninguém lhe escrevia e desde a A.3a.1 ninguém a lia; o que tinha de único foi resgatado na v10 |
 | **v14** | **Índice do estado de lado da trilha** — `_syncPaused` passa a índice em `audit_logs`. `contarAuditoriaDeLado` e `devolverEventosDeLado` usavam `filter(...)` sobre a tabela inteira e o cartão global de pendentes repete a contagem a cada 5 s, em todos os ecrãs. Com o índice, a consulta lê só os eventos postos de lado. Nenhuma chave/coluna muda e nenhum dado é reescrito (só um índice novo). Módulo: `src/services/auditoriaNuvem.ts` · Prova: `src/__tests__/auditoriaNuvem.test.ts` |
+| **v15** | **Índice do estado de sincronização da trilha** — `_synced` passa a índice em `audit_logs`, e a etapa de dados carimba `_synced = 0` nos eventos antigos sem o campo. `contarAuditoriaPendente` usava `filter(...)` sobre a tabela inteira e o cartão global de pendentes repete a contagem em todos os ecrãs; com o índice lê só a fila activa. O carimbo é o estado que a fila já dava a essas linhas (`_synced !== 1` = pendente), por isso a contagem não as perde. Nenhuma chave muda. O restauro de um pacote antigo carimba as mesmas linhas. Módulo: `src/services/migrationTrilhaSync.ts` · Prova: `src/__tests__/migracaoTrilhaSync.test.ts` |
 | **v13** | **Índices da etiqueta (leitura do scanner)** — `etiqueta`, `[etiqueta+filial]` e `[etiqueta+_unitid]` passam a índices nas 2 tabelas de ativos. O `scanAsset` lia `db.ativos.toArray()` (a tabela inteira) e o fallback do `handleScan` repetia a varredura 2 a 4 vezes por etiqueta; com estes índices a leitura é uma consulta de chave. Nenhuma chave primária muda, nenhuma coluna é reescrita e a etapa de dados é nenhuma (só índices novos). Módulo: `src/services/localDbService.ts` · Prova: `src/__tests__/scanAsset.index.test.ts` |
 | **v12** | **Reparação única da fila da conta 131105001** — a regra fiscal antiga marcava estes ativos `_is_synced = 1` sem os enviar. A etapa de dados (sem mudança de chave/índices) repõe como pendentes os registos **vivos** dessa conta nos dois espelhos (`local_assets`, `ativos`), preservando `_lastUpdated`, limpa o carimbo de recusa (`_syncFailAt`/`_syncFailReason`) e remove o envelope de recuo da `sync_outbox` desses ativos (a primeira tentativa volta a criá-lo se falhar). Outra conta, pendentes, apagados e recuos alheios ficam intactos. Idempotente (`modify` só escreve o que muda). Módulo: `src/services/migrationFilaContaFiscal.ts` · Prova: `src/__tests__/migracaoFilaContaFiscal.test.ts` |
 
@@ -41,13 +42,13 @@ atualização **deste** documento e do teste de contrato. Proibido editar `versi
 
 ---
 
-## 2. Tabelas — snapshot canônico v14 (10 tabelas + 3 backups transitórios descartados em v6)
+## 2. Tabelas — snapshot canônico v15 (10 tabelas + 3 backups transitórios descartados em v6)
 
 | Tabela | Chave primária | Índices | Tipo (fonte) |
 |---|---|---|---|
 | `local_assets` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]`, `etiqueta`, `[etiqueta+filial]`, `[etiqueta+_unitid]` | `DexieAsset` |
 | `ativos` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]`, `etiqueta`, `[etiqueta+filial]`, `[etiqueta+_unitid]` | `DexieAsset` |
-| `audit_logs` | `id` | `updated_at`, `_syncPaused` | `DexieAuditLog` |
+| `audit_logs` | `id` | `updated_at`, `_syncPaused`, `_synced` | `DexieAuditLog` |
 | `campaigns` | `id` | `tenantid` | `DexieCampaign` |
 | `SYSTEM_CONTEXT` | `key` | — | `DexieSystemContext` |
 | `unit_configs` | `id` | `filial` | `DexieUnitConfig` |

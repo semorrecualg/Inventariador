@@ -16,6 +16,7 @@ import { listasDoEstado } from '../utils/estadoInventario';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
+import { registarIndiceEstadoSyncDaTrilha } from './migrationTrilhaSync';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -556,6 +557,13 @@ class InventoryDexieDatabase extends Dexie {
     this.version(14).stores({
       audit_logs: 'id, updated_at, _syncPaused'
     });
+    // v15 — índice do ESTADO DE SINCRONIZAÇÃO na trilha. `contarAuditoriaPendente`
+    // filtrava a tabela inteira para achar os eventos por subir. Com `_synced`
+    // indexado, a contagem lê só a fila. A etapa de dados carimba `_synced = 0`
+    // nos eventos antigos sem o campo (o estado que a fila já lhes dava), sem os
+    // quais o índice não os via e a contagem subcontava. Vive em
+    // `migrationTrilhaSync` para o teste correr a MESMA migração.
+    registarIndiceEstadoSyncDaTrilha(this);
   }
 }
 

@@ -291,9 +291,14 @@ export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | 
  *
  * Os eventos postos de lado depois de `MAXIMO_TENTATIVAS_AUDITORIA` não contam
  * aqui: contam em `contarAuditoriaDeLado`, para o operador ver os dois números.
+ *
+ * Lê pelo índice `_synced` (v15), não pela tabela inteira: a `audit_logs`
+ * cresce com cada ação de campo e o cartão global repete esta contagem em todos
+ * os ecrãs. O `.and()` só filtra as linhas que o índice já devolveu. Eventos
+ * antigos sem `_synced` entram no índice como pendentes na migração da v15.
  */
 export const contarAuditoriaPendente = async (): Promise<number> =>
-  db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused !== 1).count();
+  db.audit_logs.where('_synced').equals(0).and((log) => log._syncPaused !== 1).count();
 
 /**
  * Quantos eventos foram postos de lado (não voltam a ser tentados sós).

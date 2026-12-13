@@ -90,6 +90,29 @@ describe('pacote seguro do telemóvel: pacote vazio não esvazia a base', () => 
   });
 });
 
+describe('pacote seguro antigo: evento da trilha sem `_synced` continua na fila', () => {
+  it('carimba `_synced = 0` no restauro, para o índice da v15 contar o evento', async () => {
+    const src = new Dexie(`RestaurosTrilha_src_${++counter}`);
+    src.version(1).stores({ audit_logs: 'id' });
+    const dst = new Dexie(`RestaurosTrilha_dst_${++counter}`);
+    dst.version(1).stores({ audit_logs: 'id' });
+    await src.open();
+    await dst.open();
+    try {
+      // Evento gravado antes de a coluna existir: sem carimbo não era indexado.
+      await src.table('audit_logs').put({ id: 'LOG_ANTIGO', acao: 'CONFERENCIA' });
+
+      const manifest = await buildSecurityExport(src);
+      await restoreSecurityExport(manifest, dst);
+
+      expect((await dst.table('audit_logs').get('LOG_ANTIGO'))?._synced).toBe(0);
+    } finally {
+      await src.delete();
+      await dst.delete();
+    }
+  });
+});
+
 describe('backup físico em lista (Gestor de Base): lista vazia não esvazia a base', () => {
   beforeEach(async () => {
     await db.local_assets.clear();

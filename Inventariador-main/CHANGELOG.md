@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a contagem da fila da trilha lê pelo índice, não pela tabela toda
+
+- **O que era:** `contarAuditoriaPendente` usava `filter(...)` e por isso abria a
+  `audit_logs` inteira em cada chamada. O cartão global de pendentes e o Gestor
+  de Base repetem essa contagem sobre uma tabela que cresce com cada ação de
+  campo.
+- **Agora:** o schema local passa a v15 com o índice `_synced` em `audit_logs`.
+  A contagem da fila activa lê só os eventos por subir; o evento de lado e o já
+  confirmado ficam fora, como antes.
+- **Sem subcontagem:** um evento antigo pode não ter `_synced`. A etapa de dados
+  da v15 carimba `_synced = 0` nessas linhas — é o estado que a fila já lhes dava
+  (`_synced !== 1`). O restauro de um pacote antigo faz o mesmo carimbo, para o
+  índice não perder o evento. Nenhuma chave muda e nenhum outro campo é
+  reescrito.
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v15.
+- Testes: `auditoriaNuvem` (a contagem não chama `filter` nem `toCollection`),
+  `migracaoTrilhaSync` (evento sem `_synced` entra na fila; migração idempotente)
+  e `restaurosVaziosPreservamBase` (pacote antigo restaurado com carimbo).
+
 ### Alterado — a contagem dos eventos de lado lê pelo índice, não pela tabela toda
 
 - **O que era:** `contarAuditoriaDeLado` usava `filter(...)` e por isso abria a
