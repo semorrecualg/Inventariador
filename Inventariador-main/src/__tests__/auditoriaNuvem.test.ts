@@ -44,10 +44,15 @@ import { db } from '../services/sqliteService';
 import {
   enviarFilaAuditoria,
   contarAuditoriaPendente,
+  contarAuditoriaDeLado,
+  devolverEventosDeLado,
   motivoDoBloqueioDaFila,
   mapearLogParaNuvem,
+  esperaDaTentativa,
   IDS_POR_PAGINA,
-  MAXIMO_PAGINAS_IDS
+  MAXIMO_PAGINAS_IDS,
+  MAXIMO_TENTATIVAS_AUDITORIA,
+  ESPERA_BASE_RETENTATIVA_MS
 } from '../services/auditoriaNuvem';
 
 const EVENTO = {
@@ -328,6 +333,244 @@ describe('fila da trilha — Base Oficial', () => {
     expect(rangeMock).toHaveBeenCalledTimes(MAXIMO_PAGINAS_IDS);
     expect(insertMock).not.toHaveBeenCalled();
     expect((await db.audit_logs.get('LOG_TETO'))?._synced).toBe(0);
+  });
+
+  it('envia primeiro os eventos mais antigos, não a ordem em que o Dexie os devolve', async () => {
+    // A linha mais nova entra primeiro na tabela: sem ordenação por idade era
+    // ela que ocupava o lote.
+    await semear('LOG_NOVO', { updated_at: '2026-11-23T12:00:00.000Z' });
+    await semear('LOG_VELHO', { updated_at: '2026-11-23T08:00:00.000Z' });
+    await semear('LOG_MEIO', { updated_at: '2026-11-23T10:00:00.000Z' });
+
+    await enviarFilaAuditoria();
+
+    const [payload] = upsertMock.mock.calls[0] as [Record<string, unknown>[]];
+    expect(payload.map((linha) => String(linha.client_event_id))).toEqual([
+      'LOG_VELHO',
+      'LOG_MEIO',
+      'LOG_NOVO'
+    ]);
+  });
+
+  it('depois de uma falha o evento espera antes da tentativa seguinte', async () => {
+    upsertMock.mockResolvedValue({
+      error: { code: '42501', message: 'permission denied for table audit_logs' }
+    });
+    await semear('LOG_ESPERA');
+
+    await enviarFilaAuditoria();
+
+    const linha = await db.audit_logs.get('LOG_ESPERA');
+    expect(linha?._syncAttempts).toBe(1);
+    const espera = Date.parse(String(linha?._syncNextAt)) - Date.now();
+    expect(espera).toBeGreaterThan(30_000);
+    expect(espera).toBeLessThanOrEqual(ESPERA_BASE_RETENTATIVA_MS);
+
+    // O ciclo seguinte não volta a tentar: a linha está em espera.
+    upsertMock.mockClear();
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ enviados: 0, pendentes: 1 });
+    expect(upsertMock).not.toHaveBeenCalled();
+  });
+
+  it('a espera dobra a cada falha', async () => {
+    upsertMock.mockResolvedValue({
+      error: { code: '42501', message: 'permission denied for table audit_logs' }
+    });
+    await semear('LOG_DOBRA');
+
+    await enviarFilaAuditoria();
+    await db.audit_logs.update('LOG_DOBRA', {
+      _syncNextAt: new Date(Date.now() - 1_000).toISOString()
+    });
+    await enviarFilaAuditoria();
+
+    const linha = await db.audit_logs.get('LOG_DOBRA');
+    expect(linha?._syncAttempts).toBe(2);
+    expect(esperaDaTentativa(2)).toBe(ESPERA_BASE_RETENTATIVA_MS * 2);
+    const espera = Date.parse(String(linha?._syncNextAt)) - Date.now();
+    expect(espera).toBeGreaterThan(ESPERA_BASE_RETENTATIVA_MS);
+    expect(espera).toBeLessThanOrEqual(ESPERA_BASE_RETENTATIVA_MS * 2);
+  });
+
+  it('ao chegar ao máximo de tentativas o evento fica de lado com o motivo', async () => {
+    upsertMock.mockResolvedValue({
+      error: { code: '42501', message: 'permission denied for table audit_logs' }
+    });
+    await semear('LOG_DE_LADO', {
+      _syncAttempts: MAXIMO_TENTATIVAS_AUDITORIA - 1,
+      _syncNextAt: new Date(Date.now() - 1_000).toISOString()
+    });
+
+    await enviarFilaAuditoria();
+
+    const linha = await db.audit_logs.get('LOG_DE_LADO');
+    expect(linha?._synced).toBe(0);
+    expect(linha?._syncPaused).toBe(1);
+    expect(linha?._syncAttempts).toBe(MAXIMO_TENTATIVAS_AUDITORIA);
+    expect(linha?._syncError).toContain('posto de lado');
+    expect(await contarAuditoriaPendente()).toBe(0);
+    expect(await contarAuditoriaDeLado()).toBe(1);
+    await expect(motivoDoBloqueioDaFila()).resolves.toContain('posto de lado');
+
+    // Já não volta a ser tentado, mesmo com o ciclo a correr de novo.
+    upsertMock.mockClear();
+    await enviarFilaAuditoria();
+    expect(upsertMock).not.toHaveBeenCalled();
+  });
+
+  it('um evento de lado não bloqueia os eventos seguintes', async () => {
+    await semear('LOG_ZUMBIDO', {
+      updated_at: '2026-11-01T00:00:00.000Z',
+      _syncAttempts: MAXIMO_TENTATIVAS_AUDITORIA,
+      _syncPaused: 1,
+      _syncError: 'recusa fixa'
+    });
+    await semear('LOG_SEGUINTE', { updated_at: '2026-11-23T10:00:00.000Z' });
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: true, enviados: 1 });
+
+    const [payload] = upsertMock.mock.calls[0] as [Record<string, unknown>[]];
+    expect(payload.map((linha) => String(linha.client_event_id))).toEqual(['LOG_SEGUINTE']);
+    expect((await db.audit_logs.get('LOG_SEGUINTE'))?._synced).toBe(1);
+    expect((await db.audit_logs.get('LOG_ZUMBIDO'))?._synced).toBe(0);
+  });
+
+  it('uma falha repetida de um evento não põe os bons de lado', async () => {
+    // Só o evento mau é recusado. Antes, a falha do lote carimbava tentativa
+    // nos três eventos e, à 5.ª falha, punha os três de lado ao mesmo tempo.
+    upsertMock.mockImplementation(async (lote: Array<{ client_event_id: string }>) =>
+      lote.some((linha) => String(linha.client_event_id) === 'LOG_MAU')
+        ? {
+            error: {
+              code: '23514',
+              message: 'new row for relation "audit_logs" violates check constraint',
+            },
+          }
+        : { error: null }
+    );
+    await semear('LOG_MAU', { updated_at: '2026-11-23T08:00:00.000Z' });
+    await semear('LOG_BOM_1', { updated_at: '2026-11-23T09:00:00.000Z' });
+    await semear('LOG_BOM_2', { updated_at: '2026-11-23T10:00:00.000Z' });
+
+    for (let volta = 0; volta <= MAXIMO_TENTATIVAS_AUDITORIA; volta++) {
+      // A espera cresce a cada falha: o teste não espera 1 minuto entre ciclos.
+      await db.audit_logs.update('LOG_MAU', {
+        _syncNextAt: new Date(Date.now() - 1_000).toISOString(),
+      });
+      await enviarFilaAuditoria();
+    }
+
+    const mau = await db.audit_logs.get('LOG_MAU');
+    expect(mau?._synced).toBe(0);
+    expect(mau?._syncAttempts).toBe(MAXIMO_TENTATIVAS_AUDITORIA);
+    expect(mau?._syncPaused).toBe(1);
+
+    for (const id of ['LOG_BOM_1', 'LOG_BOM_2']) {
+      const bom = await db.audit_logs.get(id);
+      expect(bom?._synced).toBe(1);
+      expect(bom?._syncPaused).not.toBe(1);
+      expect(bom?._syncAttempts ?? 0).toBe(0);
+    }
+
+    expect(await contarAuditoriaDeLado()).toBe(1);
+    expect(await contarAuditoriaPendente()).toBe(0);
+  });
+
+  it('falha que atinge o lote inteiro faz esperar sem gastar tentativa', async () => {
+    // Sem evento culpado (rede em baixo), nenhum evento bom pode chegar ao tecto.
+    upsertMock.mockResolvedValue({ error: new Error('Failed to fetch') });
+    await semear('LOG_REDE_1', { updated_at: '2026-11-23T08:00:00.000Z' });
+    await semear('LOG_REDE_2', { updated_at: '2026-11-23T09:00:00.000Z' });
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: false, falhados: 2 });
+
+    for (const id of ['LOG_REDE_1', 'LOG_REDE_2']) {
+      const linha = await db.audit_logs.get(id);
+      expect(linha?._synced).toBe(0);
+      expect(linha?._syncAttempts ?? 0).toBe(0);
+      expect(linha?._syncPaused).not.toBe(1);
+      expect(Date.parse(String(linha?._syncNextAt))).toBeGreaterThan(Date.now());
+    }
+    expect(await contarAuditoriaDeLado()).toBe(0);
+  });
+
+  it('a procura do evento mau fecha por tempo e não gasta chamadas a mais', async () => {
+    // Cada chamada à nuvem leva 20 s. Sem prazo, a divisão do lote chegava a
+    // 30 chamadas (10 min) e prendia o ciclo de sincronização de 60 s.
+    const t0 = Date.now();
+    let relogio = t0;
+    const relogioSpy = vi.spyOn(Date, 'now').mockImplementation(() => relogio);
+
+    // As duas metades têm de estar a voar ao mesmo tempo: em série, o pior caso
+    // do ciclo passava de 40 s para 60 s. Se corressem uma a seguir à outra,
+    // este teste ficava preso à espera do par até ao tempo limite do Vitest.
+    let emCurso = 0;
+    let maximoEmCurso = 0;
+    let libertarPar: () => void = () => {};
+    const parAAvoar = new Promise<void>((resolve) => {
+      libertarPar = resolve;
+    });
+
+    upsertMock.mockImplementation(async (lote: Array<{ client_event_id: string }>) => {
+      emCurso += 1;
+      maximoEmCurso = Math.max(maximoEmCurso, emCurso);
+      if (emCurso === 2) libertarPar();
+      if (lote.length === 2) await parAAvoar;
+      // O relógio só avança no fim: as duas metades começam com o mesmo tempo
+      // que resta, como na rede real.
+      relogio += 20_000;
+      emCurso -= 1;
+      return lote.some((linha) => String(linha.client_event_id) === 'LOG_MAU')
+        ? { error: { code: '23514', message: 'check constraint' } }
+        : { error: null };
+    });
+
+    try {
+      await semear('LOG_MAU', { updated_at: '2026-11-23T08:00:00.000Z' });
+      await semear('LOG_TARDIO_1', { updated_at: '2026-11-23T09:00:00.000Z' });
+      await semear('LOG_TARDIO_2', { updated_at: '2026-11-23T10:00:00.000Z' });
+      await semear('LOG_TARDIO_3', { updated_at: '2026-11-23T11:00:00.000Z' });
+
+      await enviarFilaAuditoria();
+    } finally {
+      relogioSpy.mockRestore();
+    }
+
+    expect(maximoEmCurso).toBe(2);
+
+    // Um envio do lote, um par de metades, e a procura fecha: nada de 30 chamadas.
+    expect(upsertMock.mock.calls.length).toBeLessThanOrEqual(4);
+
+    // O lado que a nuvem aceitou fica confirmado — o tempo limite não perde nada.
+    for (const id of ['LOG_TARDIO_2', 'LOG_TARDIO_3']) {
+      expect((await db.audit_logs.get(id))?._synced).toBe(1);
+    }
+
+    // O resto espera sem gastar tentativa e sem ser posto de lado, e o carimbo
+    // guarda o erro real da nuvem (23514), não só o motivo do fecho.
+    for (const id of ['LOG_MAU', 'LOG_TARDIO_1']) {
+      const linha = await db.audit_logs.get(id);
+      expect(linha?._synced).toBe(0);
+      expect(linha?._syncAttempts ?? 0).toBe(0);
+      expect(linha?._syncPaused).not.toBe(1);
+      expect(linha?._syncError).toContain('23514');
+      expect(Date.parse(String(linha?._syncNextAt))).toBeGreaterThan(Date.now());
+    }
+    expect(await contarAuditoriaDeLado()).toBe(0);
+  });
+
+  it('os eventos de lado voltam à fila quando o operador os devolve', async () => {
+    await semear('LOG_VOLTA', {
+      _syncAttempts: MAXIMO_TENTATIVAS_AUDITORIA,
+      _syncPaused: 1,
+      _syncError: 'recusa fixa'
+    });
+
+    await expect(devolverEventosDeLado()).resolves.toBe(1);
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: true, enviados: 1 });
+
+    expect((await db.audit_logs.get('LOG_VOLTA'))?._synced).toBe(1);
+    expect(await contarAuditoriaDeLado()).toBe(0);
   });
 
   it('carimba o motivo na linha e o ecrã pode lê-lo', async () => {
