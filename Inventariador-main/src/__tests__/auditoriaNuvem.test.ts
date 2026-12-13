@@ -10,11 +10,15 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { modo, upsertMock, insertMock, fromMock } = vi.hoisted(() => {
+const { modo, upsertMock, insertMock, selectMock, eqMock, fromMock } = vi.hoisted(() => {
   const upsertMock = vi.fn();
   const insertMock = vi.fn();
-  const fromMock = vi.fn(() => ({ upsert: upsertMock, insert: insertMock }));
-  return { modo: { value: 'INTERNAL' }, upsertMock, insertMock, fromMock };
+  const eqMock = vi.fn(
+    (): { count: number; data: unknown[]; error: unknown } => ({ count: 0, data: [], error: null })
+  );
+  const selectMock = vi.fn(() => ({ eq: eqMock }));
+  const fromMock = vi.fn(() => ({ upsert: upsertMock, insert: insertMock, select: selectMock }));
+  return { modo: { value: 'INTERNAL' }, upsertMock, insertMock, selectMock, eqMock, fromMock };
 });
 
 vi.mock('@capacitor/core', () => ({
@@ -62,6 +66,10 @@ beforeEach(async () => {
   upsertMock.mockResolvedValue({ error: null });
   insertMock.mockReset();
   insertMock.mockResolvedValue({ error: null });
+  selectMock.mockReset();
+  eqMock.mockReset();
+  selectMock.mockReturnValue({ eq: eqMock });
+  eqMock.mockReturnValue({ count: 0, data: [], error: null });
   modo.value = 'INTERNAL';
   localStorage.clear();
   sessionStorage.clear();
@@ -200,6 +208,35 @@ describe('fila da trilha — Base Oficial', () => {
     const [loteInserido] = insertMock.mock.calls[0] as [Record<string, unknown>[]];
     expect(loteInserido[0]).toMatchObject({ client_event_id: 'LOG_SEM_INDICE' });
     expect((await db.audit_logs.get('LOG_SEM_INDICE'))?._synced).toBe(1);
+  });
+
+  it('sem o índice único, só envia os client_event_id que faltam na nuvem', async () => {
+    upsertMock.mockResolvedValue({
+      error: {
+        code: '42P10',
+        message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification'
+      }
+    });
+    selectMock.mockReturnValue({ eq: eqMock });
+    eqMock.mockReturnValue({
+      count: 1,
+      data: [{ client_event_id: 'LOG_JA_EXISTE' }],
+      error: null
+    });
+    await semear('LOG_JA_EXISTE');
+    await semear('LOG_NOVO');
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado).toMatchObject({ success: true, enviados: 1, falhados: 0 });
+
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    expect(insertMock).toHaveBeenCalledTimes(1);
+    const loteInserido = insertMock.mock.calls[0][0] as Record<string, unknown>[];
+    expect(loteInserido).toHaveLength(1);
+    expect(String(loteInserido[0].client_event_id)).toBe('LOG_NOVO');
+    expect((await db.audit_logs.get('LOG_JA_EXISTE'))?._synced).toBe(0);
+    expect((await db.audit_logs.get('LOG_NOVO'))?._synced).toBe(1);
   });
 
   it('carimba o motivo na linha e o ecrã pode lê-lo', async () => {

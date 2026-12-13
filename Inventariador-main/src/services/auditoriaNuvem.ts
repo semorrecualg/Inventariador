@@ -83,6 +83,56 @@ const lerJson = (valor: string | null | undefined): unknown => {
  * `delta` continua a alimentar `new_data` quando a linha é legada — e só nesse
  * caso, porque o `delta` antigo guardava UM estado e perdia o outro.
  */
+/**
+ * Lê os `client_event_id` que o contrato já tem na nuvem.
+ *
+ * Serve só o caminho sem o índice único (`42P10`): a nuvem recusa o
+ * `ON CONFLICT`, e um `insert` simples voltava a arquivar o que já lá estava.
+ * Com esta lista, a fila envia apenas os ids que faltam.
+ *
+ * Devolve `[]` quando não há sessão, contrato ou resposta legível: nesse caso
+ * o `insert` segue com o lote todo, como antes.
+ */
+export const buscarClientEventIdsJaNaNuvem = async (
+  tenantid: string | null
+): Promise<string[]> => {
+  if (!supabase || !canPushToCloud()) return [];
+
+  const tenant = String(tenantid ?? '').trim().toUpperCase();
+  if (!tenant) return [];
+
+  try {
+    const resultado = await Promise.race([
+      supabase.from('audit_logs').select('client_event_id').eq('tenantid', tenant),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                `tempo esgotado ao ler os client_event_id (${Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000)} s)`
+              )
+            ),
+          TEMPO_LIMITE_CONTAGEM_MS
+        )
+      ),
+    ]);
+
+    const erro = (resultado as { error?: { message?: string; code?: string } | null }).error;
+    if (erro) {
+      logger.warn(
+        `>>> [Auditoria] Falha ao ler os client_event_id: ${erro.code ? `[${erro.code}]` : ''} ${erro.message || ''}`
+      );
+      return [];
+    }
+
+    const dados = (resultado as { data?: Array<{ client_event_id?: unknown }> }).data ?? [];
+    return dados.map((l) => String(l.client_event_id ?? '')).filter((id) => id);
+  } catch (err) {
+    logger.warn(`>>> [Auditoria] Falha ao ler os client_event_id: ${descreverErroNuvem(err)}`);
+    return [];
+  }
+};
+
 export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | null) => {
   const newData = lerJson(log.new_data) ?? lerJson(log.delta);
   const oldData = lerJson(log.old_data);
@@ -284,15 +334,27 @@ type ErroDeEnvio = { code?: string; message?: string; details?: string; hint?: s
  *   não há nada a reescrever, só eventos novos);
  * - qualquer outro erro (rede, 42501) volta ao chamador e fica carimbado.
  */
+type ResultadoLote = {
+  error?: unknown;
+  colunasRetiradas: string[];
+  /** `client_event_id` que este lote arquivou na nuvem. */
+  enviados: string[];
+};
+
 const enviarLoteComAjuste = async (
   payload: Record<string, unknown>[]
-): Promise<{ error?: unknown; colunasRetiradas: string[] }> => {
+): Promise<ResultadoLote> => {
   const retiradas = new Set<string>();
   let modo: 'upsert' | 'insert' = 'upsert';
+  const tenantFallback = getCurrentTenantid() || null;
 
   for (let tentativa = 0; tentativa < MAXIMO_AJUSTES_DE_ESQUEMA; tentativa++) {
     if (!supabase) {
-      return { error: new Error('Instância do Supabase indisponível.'), colunasRetiradas: [...retiradas] };
+      return {
+        error: new Error('Instância do Supabase indisponível.'),
+        colunasRetiradas: [...retiradas],
+        enviados: [],
+      };
     }
     const lote =
       retiradas.size === 0
@@ -317,15 +379,42 @@ const enviarLoteComAjuste = async (
     ]).catch((err: unknown) => ({ error: err }));
 
     const erro = (resposta as { error?: unknown }).error as ErroDeEnvio | undefined;
-    if (!erro) return { colunasRetiradas: [...retiradas] };
+    if (!erro) {
+      return {
+        colunasRetiradas: [...retiradas],
+        enviados: payload.map((l) => String(l.client_event_id)),
+      };
+    }
 
     const texto = `${erro.message || ''} ${erro.details || ''}`;
 
-    // Sem o índice único de `client_event_id`, o ON CONFLICT é recusado (42P10):
-    // um `insert` simples arquiva o evento (a tabela é append-only).
+    // Sem o índice único de `client_event_id`, o ON CONFLICT é recusado (42P10).
+    // A fila lê o que o contrato já tem e arquiva aqui dentro só o que falta:
+    // um `insert` com o lote inteiro voltava a gravar os eventos repetidos.
     if ((erro.code === '42P10' || /no unique or exclusion constraint/i.test(texto)) && modo === 'upsert') {
+      const idsNuvem = await buscarClientEventIdsJaNaNuvem(tenantFallback);
+
+      if (idsNuvem.length === 0) {
+        modo = 'insert';
+        logger.warn('>>> [Auditoria] A nuvem não tem o índice único de client_event_id: o lote segue por insert.');
+        continue;
+      }
+
+      const jaNaNuvem = new Set(idsNuvem);
+      const idsFaltantes = payload.filter((l) => !jaNaNuvem.has(String(l.client_event_id)));
+
+      if (idsFaltantes.length === 0) {
+        logger.warn(
+          '>>> [Auditoria] Sem o índice único, mas nada do lote falta na nuvem — nada para enviar.'
+        );
+        return { colunasRetiradas: [...retiradas], enviados: [] };
+      }
+
+      payload = idsFaltantes;
       modo = 'insert';
-      logger.warn('>>> [Auditoria] A nuvem não tem o índice único de client_event_id: o lote segue por insert.');
+      logger.warn(
+        `>>> [Auditoria] Sem o índice único: só ${payload.length} evento(s) do lote faltam na nuvem — o resto fica fora do insert.`
+      );
       continue;
     }
 
@@ -336,12 +425,13 @@ const enviarLoteComAjuste = async (
       continue;
     }
 
-    return { error: resposta.error, colunasRetiradas: [...retiradas] };
+    return { error: resposta.error, colunasRetiradas: [...retiradas], enviados: [] };
   }
 
   return {
     error: new Error('o envio da trilha não convergiu com o esquema remoto de audit_logs'),
     colunasRetiradas: [...retiradas],
+    enviados: [],
   };
 };
 
@@ -376,7 +466,7 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
     // O erro é guardado inteiro: o PostgREST responde `{ code, message,
     // details, hint }` e resumir a `message` perdia o código real (42501,
     // PGRST205) no carimbo da fila e no log.
-    const { error: erro, colunasRetiradas } = await enviarLoteComAjuste(payload);
+    const { error: erro, colunasRetiradas, enviados: idsEnviados } = await enviarLoteComAjuste(payload);
 
     if (erro) {
       const mensagem = descreverErroNuvem(erro);
@@ -390,11 +480,11 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
       );
     }
 
-    await marcarEnviados(pendentes.map((log) => log.id));
-    logger.info(`>>> [Auditoria] ${pendentes.length} evento(s) da trilha confirmados na nuvem.`);
+    await marcarEnviados(idsEnviados);
+    logger.info(`>>> [Auditoria] ${idsEnviados.length} evento(s) da trilha confirmados na nuvem.`);
     return {
       success: true,
-      enviados: pendentes.length,
+      enviados: idsEnviados.length,
       falhados: 0,
       pendentes: await contarAuditoriaPendente()
     };
