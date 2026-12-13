@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a data do evento é validada antes de entrar na fila
+
+- **O que era:** um evento com carimbo inválido (`updated_at: "nao-e-data"`) era
+  aceite no aparelho e gravado como qualquer outro. A recusa só aparecia na
+  nuvem (`22007 · invalid input syntax for type timestamp with time zone`), a
+  cada ciclo, a gastar tentativa. Ao fim de 5 tentativas o evento ficava de lado
+  sem nunca subir: a trilha perdia-o.
+- **Agora:** a data do evento é validada em `construirAuditoria` (ponto único de
+  escrita). Se o valor não for uma data, o evento fica com a hora local e o
+  motivo vai para o log técnico. O evento entra na fila na mesma — nada é
+  apagado nem recusado.
+- **Defesa na fila:** `mapearLogParaNuvem` valida a data outra vez, para os
+  eventos que já estão no aparelho com o carimbo inválido (gravados antes desta
+  correção) subirem com data válida em vez de fazerem o lote falhar.
+- Testes: `auditoriaNuvem` (carimbo inválido nasce com hora local; carimbo
+  válido fica como está; sem carimbo usa agora; evento já gravado com data
+  inválida sobe e fica confirmado, sem gastar tentativa).
+
 ### Corrigido — sem o índice único, o evento que já estava na nuvem ficava por confirmar
 
 - **O que era:** sem o índice único de `client_event_id`, a fila segue por

@@ -40,7 +40,7 @@ vi.mock('../utils/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
 }));
 
-import { db } from '../services/sqliteService';
+import { db, construirAuditoria } from '../services/sqliteService';
 import {
   enviarFilaAuditoria,
   contarAuditoriaPendente,
@@ -742,5 +742,65 @@ describe('mapeamento local → nuvem', () => {
     expect(mapa.new_data).toEqual({ status: 'CONFERIDO' });
     expect(mapa).not.toHaveProperty('old_data');
     expect(mapa.tenantid).toBe('CICOPAL');
+  });
+});
+
+describe('data do evento — validada antes de entrar na fila', () => {
+  beforeEach(() => {
+    modo.value = 'SUPABASE';
+    localStorage.setItem('tenantid', 'CICOPAL');
+  });
+
+  it('um carimbo inválido nasce com a hora local e entra na fila', () => {
+    // O caso real: `updated_at: "nao-e-data"` só era recusado pela nuvem
+    // (`22007`), gastava tentativas e acabava de lado sem subir.
+    const linha = construirAuditoria({
+      usuario: 'auditor@gbr.com.br',
+      acao: 'CONFERENCIA',
+      updated_at: 'nao-e-data'
+    });
+
+    expect(Number.isFinite(Date.parse(linha.updated_at))).toBe(true);
+    expect(linha._synced).toBe(0);
+    expect(linha.acao).toBe('CONFERENCIA');
+  });
+
+  it('um carimbo válido fica como está', () => {
+    const linha = construirAuditoria({
+      usuario: 'auditor@gbr.com.br',
+      acao: 'CONFERENCIA',
+      updated_at: '2026-11-23T10:00:00.000Z'
+    });
+
+    expect(linha.updated_at).toBe('2026-11-23T10:00:00.000Z');
+  });
+
+  it('sem carimbo, ou só com espaços, usa a hora de agora', () => {
+    const antes = Date.now();
+    const semCarimbo = construirAuditoria({ usuario: 'u', acao: 'LOGIN' });
+    const vazio = construirAuditoria({ usuario: 'u', acao: 'LOGIN', updated_at: '   ' });
+    const depois = Date.now();
+
+    for (const linha of [semCarimbo, vazio]) {
+      const ms = Date.parse(linha.updated_at);
+      expect(Number.isFinite(ms)).toBe(true);
+      expect(ms).toBeGreaterThanOrEqual(antes);
+      expect(ms).toBeLessThanOrEqual(depois);
+    }
+  });
+
+  it('o evento já gravado com data inválida sobe com data válida e sem gastar tentativa', async () => {
+    await semear('LOG_DATA_MA', { updated_at: 'nao-e-data' });
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado).toMatchObject({ success: true, enviados: 1, falhados: 0, pendentes: 0 });
+    const lote = upsertMock.mock.calls[0][0] as Record<string, unknown>[];
+    expect(lote).toHaveLength(1);
+    expect(Number.isFinite(Date.parse(String(lote[0].created_at)))).toBe(true);
+    const linha = await db.audit_logs.get('LOG_DATA_MA');
+    expect(linha?._synced).toBe(1);
+    expect(linha?._syncAttempts ?? 0).toBe(0);
+    expect(linha?._syncError ?? null).toBeNull();
   });
 });
