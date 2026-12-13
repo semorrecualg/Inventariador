@@ -744,3 +744,44 @@ describe('mapeamento local → nuvem', () => {
     expect(mapa.tenantid).toBe('CICOPAL');
   });
 });
+
+describe('eventos de lado — contagem barata (índice, não a tabela toda)', () => {
+  it('conta só os eventos de lado, sem abrir a audit_logs inteira', async () => {
+    // O cartão global repete esta contagem a cada 5 s, em todos os ecrãs. Com
+    // `filter(...)` sobre a tabela, cada ciclo lia todos os eventos já alguma
+    // vez gravados; com o índice `_syncPaused` lê só os que estão de lado.
+    await semear('LOG_LADO_1', { _syncPaused: 1, _syncError: 'recusado pela nuvem' });
+    await semear('LOG_LADO_2', { _syncPaused: 1, _syncError: 'recusado pela nuvem' });
+    await semear('LOG_PENDENTE');
+    await semear('LOG_FEITO', { _synced: 1 });
+    // De lado que já subiu não conta: o cartão não pode pedir devolução de um
+    // evento que já está na nuvem.
+    await semear('LOG_LADO_MAS_SUBIU', { _syncPaused: 1, _synced: 1 });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    await expect(contarAuditoriaDeLado()).resolves.toBe(2);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+
+  it('a devolução usa o índice e devolve todos os eventos de lado', async () => {
+    await semear('LOG_LADO_A', { _syncPaused: 1, _syncAttempts: 5 });
+    await semear('LOG_LADO_B', { _syncPaused: 1, _syncAttempts: 5 });
+    await semear('LOG_NORMAL');
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+
+    await expect(devolverEventosDeLado()).resolves.toBe(2);
+    expect(await contarAuditoriaDeLado()).toBe(0);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    filtroSpy.mockRestore();
+
+    // De volta à fila: os dois eventos voltam a contar como pendentes.
+    expect(await contarAuditoriaPendente()).toBe(3);
+  });
+});

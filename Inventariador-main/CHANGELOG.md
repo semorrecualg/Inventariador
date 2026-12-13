@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a contagem dos eventos de lado lê pelo índice, não pela tabela toda
+
+- **O que era:** `contarAuditoriaDeLado` usava `filter(...)` e por isso abria a
+  `audit_logs` inteira a cada chamada. O cartão global de pendentes repete essa
+  contagem a cada 5 s, em todos os ecrãs, sobre uma tabela que cresce com cada
+  ação de campo.
+- **Agora:** o schema local passa a v14 com o índice `_syncPaused` em
+  `audit_logs`. A contagem, a devolução e a leitura do motivo leem só os eventos
+  postos de lado. Nenhuma chave muda e nenhum dado é reescrito (só um índice
+  novo, reconstruído pelo Dexie ao abrir).
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v14.
+- Testes: `auditoriaNuvem` (a contagem não chama `filter` nem `toCollection` e
+  ignora o evento de lado que já subiu; a devolução também usa o índice).
+
 ### Adicionado — eventos da trilha postos de lado à vista do operador, com devolução
 
 - **O que era:** um evento da trilha recusado 5 vezes (`_syncPaused = 1`) saía da

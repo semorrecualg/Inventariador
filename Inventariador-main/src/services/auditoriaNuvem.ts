@@ -295,9 +295,16 @@ export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | 
 export const contarAuditoriaPendente = async (): Promise<number> =>
   db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused !== 1).count();
 
-/** Quantos eventos foram postos de lado (não voltam a ser tentados sós). */
+/**
+ * Quantos eventos foram postos de lado (não voltam a ser tentados sós).
+ *
+ * Lê pelo índice `_syncPaused` (v14), não pela tabela inteira: o cartão global
+ * de pendentes repete esta contagem a cada 5 s, em todos os ecrãs, e a
+ * `audit_logs` cresce com cada ação de campo. O `.and()` só filtra as linhas
+ * que o índice já devolveu.
+ */
 export const contarAuditoriaDeLado = async (): Promise<number> =>
-  db.audit_logs.filter((log) => log._synced !== 1 && log._syncPaused === 1).count();
+  db.audit_logs.where('_syncPaused').equals(1).and((log) => log._synced !== 1).count();
 
 /**
  * Devolve à fila todos os eventos postos de lado (tentativas a zero).
@@ -307,7 +314,9 @@ export const contarAuditoriaDeLado = async (): Promise<number> =>
  */
 export const devolverEventosDeLado = async (): Promise<number> => {
   const deLado = await db.audit_logs
-    .filter((log) => log._synced !== 1 && log._syncPaused === 1)
+    .where('_syncPaused')
+    .equals(1)
+    .and((log) => log._synced !== 1)
     .toArray();
   await db.transaction('rw', db.audit_logs, async () => {
     for (const log of deLado) {
@@ -331,7 +340,9 @@ export const devolverEventosDeLado = async (): Promise<number> => {
 export const motivoDoBloqueioDaFila = async (): Promise<string | null> => {
   // Primeiro um evento posto de lado: é o que precisa de decisão do operador.
   const deLado = await db.audit_logs
-    .filter((log) => log._synced !== 1 && log._syncPaused === 1 && !!log._syncError)
+    .where('_syncPaused')
+    .equals(1)
+    .and((log) => log._synced !== 1 && !!log._syncError)
     .limit(1)
     .toArray();
   if (deLado[0]?._syncError) return String(deLado[0]._syncError);

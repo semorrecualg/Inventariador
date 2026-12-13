@@ -547,6 +547,15 @@ class InventoryDexieDatabase extends Dexie {
       local_assets: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial], etiqueta, [etiqueta+filial], [etiqueta+_unitid]',
       ativos: '[tenantid+primarykey], primarykey, filial, _is_synced, [tenantid+filial], etiqueta, [etiqueta+filial], [etiqueta+_unitid]'
     });
+    // v14 — índice do ESTADO DE LADO na trilha. `contarAuditoriaDeLado` usava
+    // `filter(...)`, que abre a tabela inteira: o cartão global de pendentes
+    // repete essa contagem a cada 5 s, em todos os ecrãs, sobre uma tabela que
+    // cresce com cada ação de campo. Com o índice `_syncPaused`, a consulta lê
+    // só os eventos postos de lado. Nenhuma chave primária muda e nenhum dado é
+    // reescrito: só entra um índice novo.
+    this.version(14).stores({
+      audit_logs: 'id, updated_at, _syncPaused'
+    });
   }
 }
 
