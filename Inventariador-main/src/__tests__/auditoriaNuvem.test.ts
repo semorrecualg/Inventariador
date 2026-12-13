@@ -50,9 +50,12 @@ import {
   mapearLogParaNuvem,
   esperaDaTentativa,
   IDS_POR_PAGINA,
+  LOTE_AUDITORIA,
   MAXIMO_PAGINAS_IDS,
+  MAXIMO_LOTES_POR_CICLO,
   MAXIMO_TENTATIVAS_AUDITORIA,
-  ESPERA_BASE_RETENTATIVA_MS
+  ESPERA_BASE_RETENTATIVA_MS,
+  TEMPO_LIMITE_ENVIO_MS
 } from '../services/auditoriaNuvem';
 
 const EVENTO = {
@@ -590,6 +593,71 @@ describe('fila da trilha — Base Oficial', () => {
       expect(Date.parse(String(linha?._syncNextAt))).toBeGreaterThan(Date.now());
     }
     expect(await contarAuditoriaDeLado()).toBe(0);
+  });
+
+  it('esvazia a fila em vários lotes no mesmo ciclo', async () => {
+    // Um aparelho que ficou um dia offline tem mais do que os 200 de um lote.
+    // Antes, cada ciclo subia 200 e o resto esperava o minuto seguinte.
+    const total = LOTE_AUDITORIA * 3 - 50;
+    const linhas = Array.from({ length: total }, (_, i) => ({
+      id: `LOG_LOTE_${i}`,
+      ...EVENTO,
+      updated_at: new Date(Date.UTC(2026, 10, 23, 8, 0, i)).toISOString(),
+    }));
+    await db.audit_logs.bulkPut(linhas);
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado).toMatchObject({
+      success: true,
+      enviados: total,
+      falhados: 0,
+      lotes: 3,
+      pendentes: 0,
+    });
+    expect(upsertMock).toHaveBeenCalledTimes(3);
+    expect((upsertMock.mock.calls[1][0] as unknown[]).length).toBe(LOTE_AUDITORIA);
+    expect(await contarAuditoriaPendente()).toBe(0);
+  });
+
+  it('para no prazo do ciclo e deixa o lote que não começou intacto', async () => {
+    const t0 = Date.now();
+    let relogio = t0;
+    const relogioSpy = vi.spyOn(Date, 'now').mockImplementation(() => relogio);
+    // Cada lote leva 20 s: no prazo do ciclo só cabem dois envios.
+    upsertMock.mockImplementation(async () => {
+      relogio += TEMPO_LIMITE_ENVIO_MS;
+      return { error: null };
+    });
+
+    const total = LOTE_AUDITORIA * 3;
+    const linhas = Array.from({ length: total }, (_, i) => ({
+      id: `LOG_PRAZO_${i}`,
+      ...EVENTO,
+      updated_at: new Date(Date.UTC(2026, 10, 23, 8, 0, i)).toISOString(),
+    }));
+    await db.audit_logs.bulkPut(linhas);
+
+    let resultado: Awaited<ReturnType<typeof enviarFilaAuditoria>>;
+    try {
+      resultado = await enviarFilaAuditoria();
+    } finally {
+      relogioSpy.mockRestore();
+    }
+
+    // Só os lotes que cabiam no prazo subiram; o terceiro espera o próximo ciclo.
+    expect(resultado).toMatchObject({ success: true, enviados: 2 * LOTE_AUDITORIA, lotes: 2 });
+    expect(resultado.pendentes).toBe(total - 2 * LOTE_AUDITORIA);
+    expect(resultado.lotes).toBeLessThanOrEqual(MAXIMO_LOTES_POR_CICLO);
+
+    // O lote que não começou não gasta tentativa nem ganha espera: o ciclo
+    // seguinte pega nele logo no arranque.
+    const restantes = await db.audit_logs.filter((log) => log._synced !== 1).toArray();
+    expect(restantes).toHaveLength(total - 2 * LOTE_AUDITORIA);
+    for (const linha of restantes) {
+      expect(linha._syncAttempts ?? 0).toBe(0);
+      expect(linha._syncNextAt ?? null).toBeNull();
+    }
   });
 
   it('os eventos de lado voltam à fila quando o operador os devolve', async () => {
