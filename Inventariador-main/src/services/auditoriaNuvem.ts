@@ -1,9 +1,19 @@
-/** @vitest-environment jsdom */
-// ============================================================================
-// auditoriaNuvem.service.ts — trilha de auditoria com deduplicação por
-// client_event_id e fallback de insert só quando o upsert falha com 42P10.
-// ============================================================================
-
+/**
+ * FILA DA TRILHA DE AUDITORIA PARA A NUVEM (F2)
+ * ============================================================================
+ * Em Base Oficial, `logAuditEvent` escrevia direto no Supabase com um timeout
+ * de 2 s e, se a rede falhasse, só deixava uma linha no log técnico: o evento
+ * de auditoria perdia-se. A trilha local (`audit_logs` do Dexie) passa a ser o
+ * destino durável — todo o evento é gravado no aparelho e sobe depois por esta
+ * fila, em lotes, com retry.
+ *
+ * IDEMPOTÊNCIA: cada evento leva `client_event_id` = `id` local (estável). O
+ * envio é um `upsert` por essa coluna, por isso reenviar o mesmo lote não
+ * duplica linhas na nuvem. A coluna e o índice único estão em
+ * `docs/supabase_bootstrap.sql`; sem a migração aplicada o envio falha, a
+ * linha fica na fila com o erro carimbado e o contador do Gestor mostra o
+ * atraso — nada é apagado nem dado como enviado.
+ */
 import { supabase, estadoDaSessaoNuvem } from './supabaseService';
 import { mensagemDeRecusa42501 } from '../utils/sessaoNuvem';
 import { canPushToCloud } from './pushGate';
@@ -12,22 +22,43 @@ import { getCurrentTenantid } from '../utils/tenantAtual';
 import { descreverErroNuvem } from '../utils/erroNuvem';
 import { logger } from '../utils/logger';
 
+/** Eventos por lote — o mesmo porte das cargas (`DatabaseLoaderService`). */
 export const LOTE_AUDITORIA = 200;
-
+/**
+ * Tempo máximo de um lote antes de a tentativa ser dada por falhada.
+ *
+ * Eram 8 s — menos do que o envio dos ativos (`UPSERT_TIMEOUT_MS`, 15 s). Num
+ * link de campo lento o lote da trilha era cortado a meio, ficava carimbado
+ * como falhado e nunca subia, mesmo com o esquema em ordem. Passa a 20 s: um
+ * lote de 200 eventos com TLS aberto não cabe em 8 s a 0,2 KB/s.
+ */
 export const TEMPO_LIMITE_ENVIO_MS = 20000;
-
+/**
+ * Tempo máximo da contagem da trilha na nuvem (só leitura).
+ *
+ * Contar exige uma varredura do contrato na nuvem — com a rede do aparelho
+ * lenta, 8 s davam sempre «tempo esgotado» e o cartão dizia «nuvem
+ * indisponível» sem que nada estivesse errado.
+ */
 export const TEMPO_LIMITE_CONTAGEM_MS = 20000;
-
+/**
+ * Quantas correções de esquema um lote aceita antes de desistir: uma por
+ * coluna em falta, mais a troca de `upsert` para `insert`.
+ */
 const MAXIMO_AJUSTES_DE_ESQUEMA = 12;
 
 export interface ResultadoFilaAuditoria {
   success: boolean;
+  /** Eventos confirmados pela nuvem nesta passagem. */
   enviados: number;
+  /** Eventos que ficaram na fila nesta passagem. */
   falhados: number;
-  pendentes: number;
+  /** Eventos ainda por subir depois da passagem (só conta). */
+  pendentes?: number;
   error?: string;
 }
 
+/** Lê um campo JSON local sem rebentar com texto livre. */
 const lerJson = (valor: string | null | undefined): unknown => {
   if (!valor) return undefined;
   try {
@@ -38,6 +69,30 @@ const lerJson = (valor: string | null | undefined): unknown => {
   }
 };
 
+/**
+ * Mapeamento local → nuvem, fixado pelo plano de F2:
+ * `usuario → user_email`, `acao → action`, `tabela → table_name`,
+ * `registro_id → record_id`, `new_data`/`old_data` → as mesmas colunas e
+ * `updated_at → created_at`.
+ *
+ * O `tenantid` do evento vem do **nascimento** (carimbado em `sqliteService` e
+ * em `localDb.auditLogs.add`): subir com o contrato activo no momento do envio
+ * arquivava em B um evento que aconteceu em A. O `tenantFallback` só serve as
+ * linhas antigas, escritas antes deste carimbo existir.
+ *
+ * `delta` continua a alimentar `new_data` quando a linha é legada — e só nesse
+ * caso, porque o `delta` antigo guardava UM estado e perdia o outro.
+ */
+/**
+ * Lê os `client_event_id` que o contrato já tem na nuvem.
+ *
+ * Serve só o caminho sem o índice único (`42P10`): a nuvem recusa o
+ * `ON CONFLICT`, e um `insert` simples voltava a arquivar o que já lá estava.
+ * Com esta lista, a fila envia apenas os ids que faltam.
+ *
+ * Devolve `[]` quando não há sessão, contrato ou resposta legível: nesse caso
+ * o `insert` segue com o lote todo, como antes.
+ */
 export const buscarClientEventIdsJaNaNuvem = async (
   tenantid: string | null
 ): Promise<string[]> => {
@@ -48,45 +103,37 @@ export const buscarClientEventIdsJaNaNuvem = async (
 
   try {
     const resultado = await Promise.race([
-      supabase
-        .from('audit_logs')
-        .select('client_event_id')
-        .eq('tenantid', tenant),
+      supabase.from('audit_logs').select('client_event_id').eq('tenantid', tenant),
       new Promise<never>((_, reject) =>
         setTimeout(
           () =>
             reject(
               new Error(
-                `tempo esgotado ao ler os client_event_id (${Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000)}s)`
+                `tempo esgotado ao ler os client_event_id (${Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000)} s)`
               )
             ),
           TEMPO_LIMITE_CONTAGEM_MS
         )
-      )
+      ),
     ]);
 
     const erro = (resultado as { error?: { message?: string; code?: string } | null }).error;
     if (erro) {
-      logger.warn(`>>> [Auditoria] Falha ao ler os client_event_id: ${erro.code ? `[${erro.code}]` : ''} ${erro.message || ''}`);
+      logger.warn(
+        `>>> [Auditoria] Falha ao ler os client_event_id: ${erro.code ? `[${erro.code}]` : ''} ${erro.message || ''}`
+      );
       return [];
     }
 
-    if (!supabase) return [];
-
-    const dados = (resultado as { data?: Array<{ client_event_id?: string }> }).data ?? [];
-    return dados
-      .map((l) => String((l as { client_event_id?: unknown }).client_event_id ?? ''))
-      .filter((id) => id);
+    const dados = (resultado as { data?: Array<{ client_event_id?: unknown }> }).data ?? [];
+    return dados.map((l) => String(l.client_event_id ?? '')).filter((id) => id);
   } catch (err) {
     logger.warn(`>>> [Auditoria] Falha ao ler os client_event_id: ${descreverErroNuvem(err)}`);
     return [];
   }
 };
 
-export const mapearLogParaNuvem = (
-  log: DexieAuditLog,
-  tenantFallback: string | null
-) => {
+export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | null) => {
   const newData = lerJson(log.new_data) ?? lerJson(log.delta);
   const oldData = lerJson(log.old_data);
   return {
@@ -98,15 +145,24 @@ export const mapearLogParaNuvem = (
     details: log.details || '',
     origin: 'APP',
     tenantid: log.tenantid || tenantFallback,
+    // A hora do evento, não a do envio: a trilha tem de dizer QUANDO aconteceu.
     created_at: log.updated_at,
     ...(newData !== undefined ? { new_data: newData } : {}),
     ...(oldData !== undefined ? { old_data: oldData } : {}),
   };
 };
 
+/** Quantos eventos ainda não foram confirmados pela nuvem. */
 export const contarAuditoriaPendente = async (): Promise<number> =>
   db.audit_logs.filter((log) => log._synced !== 1).count();
 
+/**
+ * Motivo carimbado na fila da trilha (o mais recente que houver).
+ *
+ * Sem isto, um evento preso só dizia «N por subir»: o operador não tinha como
+ * dizer o que a nuvem recusou, e o erro ficava só no log técnico do aparelho.
+ * Devolve `null` quando não há erro carimbado (fila limpa ou só à espera).
+ */
 export const motivoDoBloqueioDaFila = async (): Promise<string | null> => {
   const comErro = await db.audit_logs
     .filter((log) => log._synced !== 1 && !!log._syncError)
@@ -116,13 +172,32 @@ export const motivoDoBloqueioDaFila = async (): Promise<string | null> => {
   return motivo ? String(motivo) : null;
 };
 
+/**
+ * Retrato do contador remoto da trilha.
+ *
+ * `off` = a nuvem não foi consultada (BASE LOCAL ou aparelho offline) — não é
+ * erro. `ok` = total lido para o contrato. `erro` = a nuvem recusou, o pedido
+ * passou do tempo limite, ou não há contrato resolvido (nunca se conta a
+ * tabela inteira: a trilha é multi-tenant, e uma contagem global expunha
+ * eventos de outro contrato).
+ */
 export interface ContagemAuditoriaNuvem {
   estado: 'off' | 'ok' | 'erro';
+  /** Contrato consultado (normalizado em maiúsculas); `null` sem contrato. */
   tenantid: string | null;
+  /** Linhas da trilha na nuvem para o contrato (só quando `estado === 'ok'`). */
   total: number | null;
   message?: string;
 }
 
+/**
+ * Quantos eventos da trilha do contrato já estão na nuvem.
+ *
+ * É só leitura (`head: true`, `count: exact`): nenhuma linha é transferida,
+ * enviada ou alterada. Serve de contra-prova ao contador «N por subir» — um
+ * erro de esquema (por exemplo, a migração `client_event_id` por aplicar)
+ * aparece carimbado aqui, em vez de deixar o operador sem saber se subiu.
+ */
 export const contarAuditoriaNuvem = async (
   tenantid?: string | null
 ): Promise<ContagemAuditoriaNuvem> => {
@@ -133,23 +208,18 @@ export const contarAuditoriaNuvem = async (
       estado: 'off',
       tenantid: tenant || null,
       total: null,
-      message: 'BASE LOCAL — a nuvem não é consultada.',
+      message: 'BASE LOCAL — a nuvem não é consultada.'
     };
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return {
-      estado: 'off',
-      tenantid: tenant || null,
-      total: null,
-      message: 'Aparelho sem conexão.',
-    };
+    return { estado: 'off', tenantid: tenant || null, total: null, message: 'Aparelho sem conexão.' };
   }
   if (!tenant) {
     return {
       estado: 'erro',
       tenantid: null,
       total: null,
-      message: 'Sem contrato resolvido — a contagem não é global.',
+      message: 'Sem contrato resolvido — a contagem não é global.'
     };
   }
 
@@ -161,50 +231,39 @@ export const contarAuditoriaNuvem = async (
         .eq('tenantid', tenant),
       new Promise<never>((_, reject) =>
         setTimeout(
-          () =>
-            reject(
-              new Error(
-                `tempo esgotado ao contar a trilha (${Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000)}s)`
-              )
-            ),
+          () => reject(new Error(`tempo esgotado ao contar a trilha (${Math.round(TEMPO_LIMITE_CONTAGEM_MS / 1000)} s)`)),
           TEMPO_LIMITE_CONTAGEM_MS
         )
-      )
+      ),
     ]);
 
     const erro = (resposta as {
-      error?: {
-        message?: string;
-        code?: string;
-        details?: string;
-        hint?: string;
-      } | null;
+      error?: { message?: string; code?: string; details?: string; hint?: string } | null;
     }).error;
     if (erro) {
-      const detalhe = [
-        erro.message,
-        erro.code ? `código ${erro.code}` : '',
-        erro.details,
-      ]
+      // Sem o código, um HEAD recusado sem corpo virava «Falha ao contar a
+      // trilha na nuvem.» e não se sabia o que corrigir.
+      const detalhe = [erro.message, erro.code ? `código ${erro.code}` : '', erro.details]
         .filter(Boolean)
         .join(' · ');
+      // Um 42501 sem token é o pedido a chegar como `anon`, não falta de GRANT:
+      // a acção é entrar com a credencial da nuvem (os eventos nunca saem da fila).
       if (erro.code === '42501' || /permission denied|row-level security/i.test(detalhe)) {
         const estado = await estadoDaSessaoNuvem();
         return {
           estado: 'erro',
           tenantid: tenant,
           total: null,
-          message:
-            estado === 'ausente'
-              ? 'Sem sessão da nuvem neste aparelho — a trilha fica na fila até entrar com e-mail e senha.'
-              : mensagemDeRecusa42501(estado, erro.message),
+          message: estado === 'ausente'
+            ? 'Sem sessão da nuvem neste aparelho — a trilha fica na fila até entrar com e-mail e senha.'
+            : mensagemDeRecusa42501(estado, erro.message)
         };
       }
       return {
         estado: 'erro',
         tenantid: tenant,
         total: null,
-        message: descreverErroNuvem(erro) || detalhe || 'Falha ao contar a trilha na nuvem.',
+        message: descreverErroNuvem(erro) || detalhe || 'Falha ao contar a trilha na nuvem.'
       };
     }
     const total = (resposta as { count?: number | null }).count ?? 0;
@@ -214,7 +273,7 @@ export const contarAuditoriaNuvem = async (
       estado: 'erro',
       tenantid: tenant,
       total: null,
-      message: descreverErroNuvem(err),
+      message: descreverErroNuvem(err)
     };
   }
 };
@@ -239,27 +298,52 @@ const marcarFalha = async (logs: DexieAuditLog[], mensagem: string): Promise<voi
   });
 };
 
-export const colunaAusenteNaNuvem = (
-  erro: { message?: string; details?: string; hint?: string }
-): string | null => {
+/**
+ * Nome da coluna que o PostgREST disse não existir.
+ *
+ * `PGRST204` responde «Could not find the 'origin' column of 'audit_logs' in
+ * the schema cache»; `42703` responde «column "origin" does not exist».
+ */
+export const colunaAusenteNaNuvem = (erro: {
+  message?: string;
+  details?: string;
+  hint?: string;
+}): string | null => {
   const texto = `${erro.message || ''} ${erro.details || ''} ${erro.hint || ''}`;
   return (
     /'([A-Za-z0-9_]+)' column/.exec(texto)?.[1] ||
-    /column "([A-Za-z0-9_]+)"/.exec(texto)?.[1] ||
+    /column "?([A-Za-z0-9_]+)"?/.exec(texto)?.[1] ||
     null
   );
 };
 
-type ErroDeEnvio = {
-  code?: string;
-  message?: string;
-  details?: string;
-  hint?: string;
+type ErroDeEnvio = { code?: string; message?: string; details?: string; hint?: string };
+
+/**
+ * Envia um lote e adapta-o ao esquema real da nuvem.
+ *
+ * **A CAUSA DOS EVENTOS PRESOS:** o envio era uma tentativa única. Se o
+ * `audit_logs` da nuvem não tivesse uma das colunas do payload (`PGRST204`) ou
+ * o índice único de `client_event_id` (`42P10`), o mesmo erro repetia-se em cada
+ * ciclo de 60 s e os eventos nunca saíam da fila. O envio dos ativos já se
+ * corrigia sozinho (`syncService`); a trilha não.
+ *
+ * Agora:
+ * - coluna em falta → sai do lote e o evento sobe com o resto;
+ * - índice único em falta → o lote segue por `insert` (a trilha é append-only:
+ *   não há nada a reescrever, só eventos novos);
+ * - qualquer outro erro (rede, 42501) volta ao chamador e fica carimbado.
+ */
+type ResultadoLote = {
+  error?: unknown;
+  colunasRetiradas: string[];
+  /** `client_event_id` que este lote arquivou na nuvem. */
+  enviados: string[];
 };
 
 const enviarLoteComAjuste = async (
   payload: Record<string, unknown>[]
-): Promise<{ error?: unknown; colunasRetiradas: string[]; enviados: string[] }> => {
+): Promise<ResultadoLote> => {
   const retiradas = new Set<string>();
   let modo: 'upsert' | 'insert' = 'upsert';
   const tenantFallback = getCurrentTenantid() || null;
@@ -272,7 +356,6 @@ const enviarLoteComAjuste = async (
         enviados: [],
       };
     }
-
     const lote =
       retiradas.size === 0
         ? payload
@@ -282,15 +365,17 @@ const enviarLoteComAjuste = async (
             return copia;
           });
 
+    // `ignoreDuplicates` = ON CONFLICT DO NOTHING: a trilha na nuvem é
+    // append-only (as políticas de `audit_logs` só têm SELECT/INSERT), pelo que
+    // um reenvio com `client_event_id` já arquivado é ignorado em vez de exigir
+    // UPDATE — nada é reescrito e o evento continua confirmado.
     const resposta = await Promise.race([
       modo === 'upsert'
-        ? supabase
-            .from('audit_logs')
-            .upsert(lote, { onConflict: 'client_event_id', ignoreDuplicates: true })
+        ? supabase.from('audit_logs').upsert(lote, { onConflict: 'client_event_id', ignoreDuplicates: true })
         : supabase.from('audit_logs').insert(lote),
       new Promise<{ error: unknown }>((_, reject) =>
         setTimeout(() => reject(new Error('AUDIT_PUSH_TIMEOUT')), TEMPO_LIMITE_ENVIO_MS)
-      )
+      ),
     ]).catch((err: unknown) => ({ error: err }));
 
     const erro = (resposta as { error?: unknown }).error as ErroDeEnvio | undefined;
@@ -303,41 +388,38 @@ const enviarLoteComAjuste = async (
 
     const texto = `${erro.message || ''} ${erro.details || ''}`;
 
-    if (
-      ((erro.code === '42P10' || /no unique or exclusion constraint/i.test(texto)) &&
-        modo === 'upsert')
-    ) {
+    // Sem o índice único de `client_event_id`, o ON CONFLICT é recusado (42P10).
+    // A fila lê o que o contrato já tem e arquiva aqui dentro só o que falta:
+    // um `insert` com o lote inteiro voltava a gravar os eventos repetidos.
+    if ((erro.code === '42P10' || /no unique or exclusion constraint/i.test(texto)) && modo === 'upsert') {
       const idsNuvem = await buscarClientEventIdsJaNaNuvem(tenantFallback);
 
       if (idsNuvem.length === 0) {
-        // Sem ids na nuvem, o insert leva o lote todo.
         modo = 'insert';
+        logger.warn('>>> [Auditoria] A nuvem não tem o índice único de client_event_id: o lote segue por insert.');
         continue;
       }
 
-      const idsFaltantes = payload.filter(
-        (l) => !idsNuvem.includes(String(l.client_event_id))
-      );
+      const jaNaNuvem = new Set(idsNuvem);
+      const idsFaltantes = payload.filter((l) => !jaNaNuvem.has(String(l.client_event_id)));
 
       if (idsFaltantes.length === 0) {
-        logger.warn('>>> [Auditoria] Sem o índice único mas tudo o que faltava já está na nuvem — nada para enviar.');
+        logger.warn(
+          '>>> [Auditoria] Sem o índice único, mas nada do lote falta na nuvem — nada para enviar.'
+        );
         return { colunasRetiradas: [...retiradas], enviados: [] };
       }
 
-      // A fila filtra e insere com o payload filtrado dentro de si mesma,
-      // retornando só o resultado desse insert — sem payloadFiltrado, sem
-      // retry externo.
       payload = idsFaltantes;
       modo = 'insert';
+      logger.warn(
+        `>>> [Auditoria] Sem o índice único: só ${payload.length} evento(s) do lote faltam na nuvem — o resto fica fora do insert.`
+      );
       continue;
     }
 
     const coluna = colunaAusenteNaNuvem(erro);
-    if (
-      ((erro.code === 'PGRST204' || /schema cache/i.test(texto)) &&
-        coluna &&
-        !retiradas.has(coluna))
-    ) {
+    if ((erro.code === 'PGRST204' || /schema cache/i.test(texto)) && coluna && !retiradas.has(coluna)) {
       retiradas.add(coluna);
       logger.warn(`>>> [Auditoria] Coluna '${coluna}' não existe em audit_logs: sai do lote e o evento sobe sem ela.`);
       continue;
@@ -353,18 +435,18 @@ const enviarLoteComAjuste = async (
   };
 };
 
+/**
+ * Envia um lote da trilha local para a nuvem (append-only: reenvio ignorado).
+ *
+ * Devolve sempre um resultado (nunca lança): o ciclo de fundo não pode morrer
+ * por causa da trilha, e uma falha tem de deixar a linha na fila com o motivo.
+ */
 export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => {
   if (!canPushToCloud() || !supabase) {
-    return { success: true, enviados: 0, falhados: 0, pendentes: 0 };
+    return { success: true, enviados: 0, falhados: 0 };
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return {
-      success: false,
-      enviados: 0,
-      falhados: 0,
-      pendentes: 0,
-      error: 'Dispositivo em modo Offline',
-    };
+    return { success: false, enviados: 0, falhados: 0, error: 'Dispositivo em modo Offline' };
   }
 
   try {
@@ -377,26 +459,24 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
       return { success: true, enviados: 0, falhados: 0, pendentes: 0 };
     }
 
+    // Fallback só para linhas legadas, sem contrato carimbado no nascimento.
     const tenantFallback = getCurrentTenantid() || null;
     const payload = pendentes.map((log) => mapearLogParaNuvem(log, tenantFallback));
 
+    // O erro é guardado inteiro: o PostgREST responde `{ code, message,
+    // details, hint }` e resumir a `message` perdia o código real (42501,
+    // PGRST205) no carimbo da fila e no log.
     const { error: erro, colunasRetiradas, enviados: idsEnviados } = await enviarLoteComAjuste(payload);
 
     if (erro) {
       const mensagem = descreverErroNuvem(erro);
       await marcarFalha(pendentes, mensagem);
       logger.warn(`>>> [Auditoria] ${pendentes.length} evento(s) ficaram na fila:`, mensagem);
-      return {
-        success: false,
-        enviados: 0,
-        falhados: pendentes.length,
-        pendentes: await contarAuditoriaPendente(),
-        error: mensagem,
-      };
+      return { success: false, enviados: 0, falhados: pendentes.length, error: mensagem };
     }
     if (colunasRetiradas.length > 0) {
       logger.warn(
-        `>>> [Auditoria] ${payload.length} evento(s) subiram sem as colunas que a nuvem não tem: ${colunasRetiradas.join(', ')}.`
+        `>>> [Auditoria] ${pendentes.length} evento(s) subiram sem as colunas que a nuvem não tem: ${colunasRetiradas.join(', ')}.`
       );
     }
 
@@ -406,11 +486,11 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
       success: true,
       enviados: idsEnviados.length,
       falhados: 0,
-      pendentes: await contarAuditoriaPendente(),
+      pendentes: await contarAuditoriaPendente()
     };
   } catch (err) {
     const msg = descreverErroNuvem(err);
     logger.warn('>>> [Auditoria] Falha inesperada na fila da trilha:', msg);
-    return { success: false, enviados: 0, falhados: 0, pendentes: 0, error: msg };
+    return { success: false, enviados: 0, falhados: 0, error: msg };
   }
 };
