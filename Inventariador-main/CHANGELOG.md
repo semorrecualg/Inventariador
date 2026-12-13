@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a fila da trilha esvazia em vários lotes por ciclo
+
+- **O que era:** `enviarFilaAuditoria` subia no máximo `LOTE_AUDITORIA` (200)
+  eventos por ciclo de 60 s. Um aparelho que ficava um dia offline chegava a
+  milhares de pendentes e a fila levava horas a esvaziar, mesmo com o envio de
+  200 a demorar ~2 s na rede boa.
+- **Agora:** a mesma passagem repete lotes enquanto houver pendentes e o prazo
+  do ciclo chegar. A passagem acaba quando a fila fica vazia, quando um lote não
+  confirma nada (os eventos ficam com `_syncNextAt`), quando não cabe mais um
+  envio completo no prazo ou ao chegar a `MAXIMO_LOTES_POR_CICLO` (25 lotes =
+  5000 eventos).
+- **Prazo do ciclo:** `TEMPO_LIMITE_CICLO_AUDITORIA_MS` (40 s) limita a
+  passagem inteira. O ciclo de fundo tem 60 s e ainda envia ativos, fotos e faz
+  a reconciliação; a trava de 2 min do ciclo continua longe.
+- **Sem penalizar quem não foi tentado:** um lote que não chega a começar não
+  gasta tentativa nem recebe espera. O ciclo seguinte pega nele logo no arranque.
+- **Sem repetir o mesmo evento:** os eventos já tentados na passagem não voltam
+  a entrar num lote seguinte do mesmo ciclo.
+- O resultado passa a trazer `lotes` (quantos lotes subiram) e o total de
+  `enviados` do ciclo.
+- Testes: `auditoriaNuvem` (esvazia vários lotes num ciclo; para no prazo e
+  deixa o lote que não começou intacto).
+
 ### Corrigido — uma falha do lote carimbava tentativa em todos os eventos da trilha
 
 - **O que era:** quando o lote era recusado, `enviarFilaAuditoria` carimbava

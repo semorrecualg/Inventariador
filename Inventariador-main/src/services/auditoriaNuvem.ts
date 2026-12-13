@@ -85,6 +85,25 @@ export const MAXIMO_PEDIDOS_ISOLAMENTO = 30;
  * 40 s. O que não foi provado fica à espera, sem gastar tentativa.
  */
 export const TEMPO_LIMITE_ISOLAMENTO_MS = 40_000;
+/**
+ * Tempo total que a fila da trilha pode gastar num ciclo de sincronização.
+ *
+ * O ciclo de fundo corre a cada 60 s e ainda envia ativos, fotos e faz a
+ * reconciliação, por isso a fila para aos 40 s e deixa 20 s de folga. Fica
+ * também muito longe da trava de 2 min do ciclo (`isSyncLockStuck`).
+ *
+ * Sem este tecto, repetir lotes sem fim prendia o ciclo e adiava as outras
+ * filas (ativos e fotos).
+ */
+export const TEMPO_LIMITE_CICLO_AUDITORIA_MS = 40_000;
+/**
+ * Quantos lotes a fila pode subir num ciclo.
+ *
+ * Repetir lotes é o que esvazia a fila de um aparelho que ficou dias offline,
+ * mas a passagem tem de acabar. Com 200 eventos por lote, 25 lotes são 5000
+ * eventos por ciclo — qualquer fila real esvazia em poucos minutos.
+ */
+export const MAXIMO_LOTES_POR_CICLO = 25;
 
 /**
  * Espera antes da tentativa seguinte, a dobrar a cada falha.
@@ -113,6 +132,8 @@ export interface ResultadoFilaAuditoria {
   falhados: number;
   /** Eventos ainda por subir depois da passagem (só conta). */
   pendentes?: number;
+  /** Quantos lotes subiram nesta passagem (1 por ciclo, antes desta correção). */
+  lotes?: number;
   error?: string;
 }
 
@@ -829,105 +850,172 @@ const agruparPorMensagem = (pares: Array<[string, string]>): Map<string, string[
   return grupos;
 };
 
+/** Desfecho de um lote dentro do ciclo. */
+type DesfechoDeLote = {
+  /** Havia eventos por tentar? `false` = fila vazia (ou tudo em espera). */
+  tentou: boolean;
+  enviados: number;
+  falhados: number;
+  error?: string;
+};
+
 /**
- * Envia um lote da trilha local para a nuvem (append-only: reenvio ignorado).
+ * Envia o lote mais antigo da fila (até `LOTE_AUDITORIA` eventos).
+ *
+ * `tentados` guarda os ids já tentados neste ciclo: um evento que a nuvem
+ * recusa sem carimbar espera não pode voltar a entrar no lote seguinte do
+ * mesmo ciclo — isso repetiria o mesmo pedido sem progresso.
+ */
+const enviarLoteDaFila = async (
+  prazoCiclo: number,
+  tenantFallback: string | null,
+  tentados: Set<string>
+): Promise<DesfechoDeLote> => {
+  // ORDEM POR IDADE: os 200 pendentes mais antigos. Antes o lote era o que o
+  // Dexie devolvesse, sem ordem — um bloco de linhas más ocupava o lote e os
+  // eventos novos nunca chegavam a ser tentados. Quem está em espera crescente
+  // (`_syncNextAt`) ou de lado (`_syncPaused`) não entra.
+  const agora = Date.now();
+  const pendentes = await db.audit_logs
+    .orderBy('updated_at')
+    .filter((log) => log._synced !== 1 && podeTentarAgora(log, agora) && !tentados.has(log.id))
+    .limit(LOTE_AUDITORIA)
+    .toArray();
+
+  if (pendentes.length === 0) {
+    return { tentou: false, enviados: 0, falhados: 0 };
+  }
+  for (const log of pendentes) tentados.add(log.id);
+
+  const payload = pendentes.map((log) => mapearLogParaNuvem(log, tenantFallback));
+
+  // O erro é guardado inteiro: o PostgREST responde `{ code, message,
+  // details, hint }` e resumir a `message` perdia o código real (42501,
+  // PGRST205) no carimbo da fila e no log.
+  //
+  // FALHA DO LOTE NÃO É FALHA DE TODOS: quando o lote é recusado, a procura
+  // do evento que bloqueia separa os bons (confirmados) do mau (tentativa
+  // gasta). Só o mau chega ao tecto e é posto de lado.
+  const porId = new Map(pendentes.map((log) => [log.id, log]));
+  const desfecho = await isolarEventoQueBloqueia(payload, {
+    restante: MAXIMO_PEDIDOS_ISOLAMENTO,
+    // O prazo conta do envio, não da leitura da fila, e nunca passa o prazo
+    // do ciclo: um lote que começasse no fim só adiava os eventos bons.
+    limite: Math.min(Date.now() + TEMPO_LIMITE_ISOLAMENTO_MS, prazoCiclo),
+  });
+
+  if (desfecho.enviados.length > 0) {
+    await marcarEnviados(desfecho.enviados);
+    logger.info(
+      `>>> [Auditoria] ${desfecho.enviados.length} evento(s) da trilha confirmados na nuvem.`
+    );
+  }
+  if (desfecho.colunasRetiradas.length > 0) {
+    logger.warn(
+      `>>> [Auditoria] ${desfecho.enviados.length} evento(s) subiram sem as colunas que a nuvem não tem: ${desfecho.colunasRetiradas.join(', ')}.`
+    );
+  }
+
+  const recusados = [...desfecho.recusados];
+  const adiados = [...desfecho.adiados];
+  const logsDe = (ids: string[]): DexieAuditLog[] =>
+    ids.map((id) => porId.get(id)).filter((log): log is DexieAuditLog => Boolean(log));
+
+  for (const [mensagem, ids] of agruparPorMensagem(recusados)) {
+    await marcarFalha(logsDe(ids), mensagem);
+  }
+  for (const [mensagem, ids] of agruparPorMensagem(adiados)) {
+    await marcarEsperaSemTentativa(logsDe(ids), mensagem);
+  }
+
+  const falhados = recusados.length + adiados.length;
+  if (falhados > 0) {
+    const mensagem =
+      recusados[0]?.[1] ?? adiados[0]?.[1] ?? 'a nuvem recusou o lote da trilha';
+    logger.warn(`>>> [Auditoria] ${falhados} evento(s) ficaram na fila:`, mensagem);
+    return {
+      tentou: true,
+      enviados: desfecho.enviados.length,
+      falhados,
+      error: mensagem,
+    };
+  }
+
+  return { tentou: true, enviados: desfecho.enviados.length, falhados: 0 };
+};
+
+/**
+ * Envia a trilha local para a nuvem (append-only: reenvio ignorado).
+ *
+ * Repete lotes enquanto houver pendentes e o prazo do ciclo chegar: um aparelho
+ * que ficou um dia offline tem milhares de eventos e, com um lote de 200 por
+ * ciclo de 60 s, levava horas a esvaziar. A passagem acaba quando:
+ *
+ * - a fila fica vazia (ou só tem eventos em espera);
+ * - um lote não confirma nada (a nuvem recusou ou o prazo da procura fechou) —
+ *   esses eventos ficam com `_syncNextAt` e o ciclo seguinte volta a tentar;
+ * - o prazo do ciclo (`TEMPO_LIMITE_CICLO_AUDITORIA_MS`) não deixa começar um
+ *   envio completo. O que falta fica intacto, sem gastar tentativa;
+ * - o tecto de `MAXIMO_LOTES_POR_CICLO` lotes é atingido.
  *
  * Devolve sempre um resultado (nunca lança): o ciclo de fundo não pode morrer
  * por causa da trilha, e uma falha tem de deixar a linha na fila com o motivo.
  */
 export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => {
   if (!canPushToCloud() || !supabase) {
-    return { success: true, enviados: 0, falhados: 0 };
+    return { success: true, enviados: 0, falhados: 0, lotes: 0 };
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { success: false, enviados: 0, falhados: 0, error: 'Dispositivo em modo Offline' };
   }
 
+  // Fallback só para linhas legadas, sem contrato carimbado no nascimento.
+  const tenantFallback = getCurrentTenantid() || null;
+  const prazoCiclo = Date.now() + TEMPO_LIMITE_CICLO_AUDITORIA_MS;
+  const tentados = new Set<string>();
+  let enviados = 0;
+  let falhados = 0;
+  let lotes = 0;
+  let primeiroErro: string | undefined;
+
   try {
-    // ORDEM POR IDADE: os 200 pendentes mais antigos. Antes o lote era o que o
-    // Dexie devolvesse, sem ordem — um bloco de linhas más ocupava o lote e os
-    // eventos novos nunca chegavam a ser tentados. Quem está em espera crescente
-    // (`_syncNextAt`) ou de lado (`_syncPaused`) não entra.
-    const agora = Date.now();
-    const pendentes = await db.audit_logs
-      .orderBy('updated_at')
-      .filter((log) => log._synced !== 1 && podeTentarAgora(log, agora))
-      .limit(LOTE_AUDITORIA)
-      .toArray();
+    while (lotes < MAXIMO_LOTES_POR_CICLO) {
+      // Um lote só começa se ainda couber um envio completo no prazo: um envio
+      // começado no fim do ciclo só adiava eventos bons sem os tentar, e o
+      // evento ficava 1 min à espera sem culpa.
+      if (Date.now() + TEMPO_LIMITE_ENVIO_MS > prazoCiclo) break;
 
-    if (pendentes.length === 0) {
-      return {
-        success: true,
-        enviados: 0,
-        falhados: 0,
-        pendentes: await contarAuditoriaPendente(),
-      };
+      const lote = await enviarLoteDaFila(prazoCiclo, tenantFallback, tentados);
+      if (!lote.tentou) break;
+
+      lotes += 1;
+      enviados += lote.enviados;
+      falhados += lote.falhados;
+      if (lote.error) primeiroErro ??= lote.error;
+
+      // Sem progresso: o resto do lote já tem `_syncNextAt` e tentar outro lote
+      // no mesmo ciclo só gastaria a rede do aparelho.
+      if (lote.enviados === 0) break;
     }
 
-    // Fallback só para linhas legadas, sem contrato carimbado no nascimento.
-    const tenantFallback = getCurrentTenantid() || null;
-    const payload = pendentes.map((log) => mapearLogParaNuvem(log, tenantFallback));
-
-    // O erro é guardado inteiro: o PostgREST responde `{ code, message,
-    // details, hint }` e resumir a `message` perdia o código real (42501,
-    // PGRST205) no carimbo da fila e no log.
-    //
-    // FALHA DO LOTE NÃO É FALHA DE TODOS: quando o lote é recusado, a procura
-    // do evento que bloqueia separa os bons (confirmados) do mau (tentativa
-    // gasta). Só o mau chega ao tecto e é posto de lado.
-    const porId = new Map(pendentes.map((log) => [log.id, log]));
-    const desfecho = await isolarEventoQueBloqueia(payload, {
-      restante: MAXIMO_PEDIDOS_ISOLAMENTO,
-      // O prazo conta do envio, não da leitura da fila.
-      limite: Date.now() + TEMPO_LIMITE_ISOLAMENTO_MS,
-    });
-
-    if (desfecho.enviados.length > 0) {
-      await marcarEnviados(desfecho.enviados);
+    const pendentes = await contarAuditoriaPendente();
+    if (lotes > 1) {
       logger.info(
-        `>>> [Auditoria] ${desfecho.enviados.length} evento(s) da trilha confirmados na nuvem.`
+        `>>> [Auditoria] Ciclo terminou: ${enviados} evento(s) em ${lotes} lote(s), ${pendentes} por subir.`
       );
-    }
-    if (desfecho.colunasRetiradas.length > 0) {
-      logger.warn(
-        `>>> [Auditoria] ${desfecho.enviados.length} evento(s) subiram sem as colunas que a nuvem não tem: ${desfecho.colunasRetiradas.join(', ')}.`
-      );
-    }
-
-    const recusados = [...desfecho.recusados];
-    const adiados = [...desfecho.adiados];
-    const logsDe = (ids: string[]): DexieAuditLog[] =>
-      ids.map((id) => porId.get(id)).filter((log): log is DexieAuditLog => Boolean(log));
-
-    for (const [mensagem, ids] of agruparPorMensagem(recusados)) {
-      await marcarFalha(logsDe(ids), mensagem);
-    }
-    for (const [mensagem, ids] of agruparPorMensagem(adiados)) {
-      await marcarEsperaSemTentativa(logsDe(ids), mensagem);
-    }
-
-    const falhados = recusados.length + adiados.length;
-    if (falhados > 0) {
-      const mensagem =
-        recusados[0]?.[1] ?? adiados[0]?.[1] ?? 'a nuvem recusou o lote da trilha';
-      logger.warn(`>>> [Auditoria] ${falhados} evento(s) ficaram na fila:`, mensagem);
-      return {
-        success: false,
-        enviados: desfecho.enviados.length,
-        falhados,
-        error: mensagem,
-      };
     }
 
     return {
-      success: true,
-      enviados: desfecho.enviados.length,
-      falhados: 0,
-      pendentes: await contarAuditoriaPendente()
+      success: !primeiroErro,
+      enviados,
+      falhados,
+      pendentes,
+      lotes,
+      ...(primeiroErro ? { error: primeiroErro } : {}),
     };
   } catch (err) {
     const msg = descreverErroNuvem(err);
     logger.warn('>>> [Auditoria] Falha inesperada na fila da trilha:', msg);
-    return { success: false, enviados: 0, falhados: 0, error: msg };
+    return { success: false, enviados, falhados, lotes, error: msg };
   }
 };
