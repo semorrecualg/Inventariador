@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a escolha do lote e o motivo da fila da trilha leem pelo índice
+
+- **O que era:** `enviarFilaAuditoria` escolhia o lote com
+  `orderBy('updated_at').filter(...)`, que lia a `audit_logs` inteira a cada
+  ciclo, e `motivoDoBloqueioDaFila` tinha um segundo `filter(...)` sobre a mesma
+  tabela.
+- **Agora:** o schema local passa a v16 com o índice composto
+  `[_synced+updated_at]` em `audit_logs`. A escolha do lote lê os pendentes já
+  por idade (os mais antigos primeiro, como antes) e o motivo só abre a fila
+  activa.
+- **Sem perder linhas antigas:** a v16 só acrescenta um índice. A etapa de dados
+  da v15 já carimbou `_synced = 0` nos eventos antigos sem o campo, por isso o
+  índice composto vê-os.
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v16.
+- Testes: `auditoriaNuvem` (o lote sai por idade e não chama `filter` nem
+  `toCollection`; o motivo acha o erro do evento pendente, não o do confirmado)
+  e `migracaoTrilhaSync` (base v15 → v16, nenhuma linha perdida, fila por idade).
+
 ### Alterado — a contagem da fila da trilha lê pelo índice, não pela tabela toda
 
 - **O que era:** `contarAuditoriaPendente` usava `filter(...)` e por isso abria a

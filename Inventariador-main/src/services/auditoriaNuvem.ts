@@ -341,8 +341,12 @@ export const motivoDoBloqueioDaFila = async (): Promise<string | null> => {
     .toArray();
   if (deLado[0]?._syncError) return String(deLado[0]._syncError);
 
+  // Depois um evento ainda na fila: lê pelo índice `_synced` (v15), por isso a
+  // história já confirmada não é aberta para achar o erro carimbado.
   const comErro = await db.audit_logs
-    .filter((log) => log._synced !== 1 && !!log._syncError)
+    .where('_synced')
+    .equals(0)
+    .and((log) => !!log._syncError)
     .limit(1)
     .toArray();
   const motivo = comErro[0]?._syncError;
@@ -892,10 +896,16 @@ const enviarLoteDaFila = async (
   // Dexie devolvesse, sem ordem — um bloco de linhas más ocupava o lote e os
   // eventos novos nunca chegavam a ser tentados. Quem está em espera crescente
   // (`_syncNextAt`) ou de lado (`_syncPaused`) não entra.
+  //
+  // Lê pelo índice composto `[_synced+updated_at]` (v16): a fila já vem por
+  // idade e a história confirmada não é percorrida. O intervalo `[0]`..`[1)`
+  // cobre `_synced = 0` com qualquer `updated_at`; o `.and()` só filtra as
+  // linhas que o índice devolveu.
   const agora = Date.now();
   const pendentes = await db.audit_logs
-    .orderBy('updated_at')
-    .filter((log) => log._synced !== 1 && podeTentarAgora(log, agora) && !tentados.has(log.id))
+    .where('[_synced+updated_at]')
+    .between([0], [1], true, false)
+    .and((log) => podeTentarAgora(log, agora) && !tentados.has(log.id))
     .limit(LOTE_AUDITORIA)
     .toArray();
 

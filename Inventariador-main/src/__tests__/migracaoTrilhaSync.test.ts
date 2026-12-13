@@ -1,19 +1,21 @@
 // @vitest-environment jsdom
-// migracaoTrilhaSync.test.ts — v15: o índice `_synced` conta a fila da trilha.
+// migracaoTrilhaSync.test.ts — v15 e v16: índices da fila da trilha.
 //
 // O teste abre uma base v14 (sem o índice `_synced`) com eventos das três
 // espécies e deixa a MESMA migração de produção (migrationTrilhaSync) abrir a
-// v15. Prova que:
+// v15 e, depois, a v16. Prova que:
 //  - os eventos antigos SEM `_synced` entram no índice como pendentes, por isso
 //    a contagem não os perde (não há subcontagem);
 //  - o evento confirmado (`_synced = 1`) não volta à fila;
-//  - a migração é idempotente.
+//  - a migração é idempotente;
+//  - o índice composto da v16 devolve o lote por idade, com as linhas todas.
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   normalizarEstadoSyncDaTrilha,
-  registarIndiceEstadoSyncDaTrilha
+  registarIndiceEstadoSyncDaTrilha,
+  registarIndiceLoteDaTrilha
 } from '../services/migrationTrilhaSync';
 
 const NOME = 'InventoryLocalStore_v15_prova';
@@ -44,6 +46,15 @@ const abrirV15 = async () => {
   const d = new Dexie(NOME);
   d.version(14).stores(STORES_V14);
   registarIndiceEstadoSyncDaTrilha(d);
+  await d.open();
+  return d;
+};
+
+const abrirV16 = async () => {
+  const d = new Dexie(NOME);
+  d.version(14).stores(STORES_V14);
+  registarIndiceEstadoSyncDaTrilha(d);
+  registarIndiceLoteDaTrilha(d);
   await d.open();
   return d;
 };
@@ -101,5 +112,32 @@ describe('v15 — índice do estado de sincronização da trilha', () => {
     expect(await v15.table('audit_logs').toArray()).toEqual(antes);
     expect(await v15.table('audit_logs').where('_synced').equals(0).count()).toBe(1);
     v15.close();
+  });
+
+  it('v16 — o lote lê pelo índice composto, por idade, sem perder o evento antigo', async () => {
+    // base antiga (v14): um evento sem `_synced` e um já confirmado
+    const v14 = await abrirV14();
+    await v14.table('audit_logs').bulkPut([
+      evento('ANTIGO', { updated_at: '2026-12-13T09:00:00.000Z' }),
+      evento('PENDENTE', { _synced: 0, updated_at: '2026-12-13T11:00:00.000Z' }),
+      evento('FEITO', { _synced: 1, updated_at: '2026-12-13T08:00:00.000Z' })
+    ]);
+    v14.close();
+
+    const v16 = await abrirV16();
+
+    expect(v16.verno).toBe(16);
+    // A v16 só acrescenta um índice: nenhuma linha se perde.
+    expect(await v16.table('audit_logs').count()).toBe(3);
+
+    // A leitura do lote: pendentes, do mais antigo para o mais novo.
+    const fila = await v16
+      .table('audit_logs')
+      .where('[_synced+updated_at]')
+      .between([0], [1], true, false)
+      .toArray();
+    expect(fila.map((linha) => linha.id)).toEqual(['ANTIGO', 'PENDENTE']);
+
+    v16.close();
   });
 });

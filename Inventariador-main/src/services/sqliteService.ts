@@ -16,7 +16,7 @@ import { listasDoEstado } from '../utils/estadoInventario';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
-import { registarIndiceEstadoSyncDaTrilha } from './migrationTrilhaSync';
+import { registarIndiceEstadoSyncDaTrilha, registarIndiceLoteDaTrilha } from './migrationTrilhaSync';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -561,6 +561,9 @@ class InventoryDexieDatabase extends Dexie {
     // não abrir a tabela. A etapa de dados carimba os eventos antigos sem
     // `_synced`; está em `migrationTrilhaSync` para o teste correr a MESMA migração.
     registarIndiceEstadoSyncDaTrilha(this);
+    // v16 — índice composto `[_synced+updated_at]`: o lote da fila passa a ler os
+    // pendentes já por idade, sem `filter` sobre a tabela. Só um índice novo.
+    registarIndiceLoteDaTrilha(this);
   }
 }
 

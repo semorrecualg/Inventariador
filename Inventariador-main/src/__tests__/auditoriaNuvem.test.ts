@@ -806,3 +806,61 @@ describe('contagens da fila — baratas (índice, não a tabela toda)', () => {
     expect(await contarAuditoriaPendente()).toBe(3);
   });
 });
+
+describe('leituras da fila — baratas (índice, não a tabela toda)', () => {
+  beforeEach(() => {
+    modo.value = 'SUPABASE';
+    localStorage.setItem('tenantid', 'CICOPAL');
+  });
+
+  it('escolhe o lote por idade pelo índice, sem abrir a audit_logs inteira', async () => {
+    // A escolha do lote corria `orderBy('updated_at').filter(...)`: lia a tabela
+    // toda para juntar 200 pendentes. O índice composto (v16) devolve a fila já
+    // por idade, e a história confirmada não é percorrida.
+    await semear('LOG_FEITO_VELHO', {
+      _synced: 1,
+      updated_at: '2026-11-01T10:00:00.000Z',
+      _syncError: 'recusa antiga'
+    });
+    await semear('LOG_LADO_VELHO', {
+      _syncPaused: 1,
+      updated_at: '2026-11-02T10:00:00.000Z'
+    });
+    await semear('LOG_NOVO', { updated_at: '2026-11-04T10:00:00.000Z' });
+    await semear('LOG_VELHO', { updated_at: '2026-11-03T10:00:00.000Z' });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado).toMatchObject({ success: true, enviados: 2 });
+    const enviados = (upsertMock.mock.calls[0][0] as Array<{ client_event_id: string }>).map(
+      (linha) => linha.client_event_id
+    );
+    // Só os pendentes, do mais antigo para o mais novo.
+    expect(enviados).toEqual(['LOG_VELHO', 'LOG_NOVO']);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+
+  it('o motivo do bloqueio lê pelo índice e acha o erro do evento pendente', async () => {
+    // Antes, o segundo ramo abria a tabela toda e podia devolver o erro de um
+    // evento já confirmado. O índice `_synced` só devolve a fila.
+    await semear('LOG_FEITO_ERRO', { _synced: 1, _syncError: 'recusa já resolvida' });
+    await semear('LOG_ESPERA_ERRO', { _syncError: 'recusa actual' });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    await expect(motivoDoBloqueioDaFila()).resolves.toBe('recusa actual');
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+});
