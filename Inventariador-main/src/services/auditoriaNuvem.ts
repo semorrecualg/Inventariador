@@ -67,6 +67,15 @@ export const MAXIMO_TENTATIVAS_AUDITORIA = 5;
 export const ESPERA_BASE_RETENTATIVA_MS = 60_000;
 /** Tecto da espera crescente: 30 min entre tentativas do mesmo evento. */
 export const ESPERA_MAXIMA_RETENTATIVA_MS = 30 * 60_000;
+/**
+ * Quantas chamadas à nuvem a procura do evento que bloqueia pode gastar.
+ *
+ * O lote que falha é dividido ao meio até ficar um evento só: um lote de 200
+ * com um evento mau custa cerca de 17 chamadas. O tecto protege a rede do
+ * aparelho quando há muitos eventos maus — o que não for provado fica à
+ * espera, sem gastar tentativa.
+ */
+export const MAXIMO_PEDIDOS_ISOLAMENTO = 30;
 
 /**
  * Espera antes da tentativa seguinte, a dobrar a cada falha.
@@ -450,6 +459,30 @@ const marcarFalha = async (logs: DexieAuditLog[], mensagem: string): Promise<voi
 };
 
 /**
+ * Marca espera sem gastar tentativa.
+ *
+ * Serve a falha que atinge o lote inteiro (rede em baixo, sessão expirada):
+ * nenhum evento provou ser o culpado, por isso nenhum chega ao tecto. A espera
+ * cresce com as tentativas já gastas e o evento volta a tentar sozinho.
+ */
+const marcarEsperaSemTentativa = async (
+  logs: DexieAuditLog[],
+  mensagem: string
+): Promise<void> => {
+  const erro = mensagem.slice(0, 300);
+  const agora = Date.now();
+  await db.transaction('rw', db.audit_logs, async () => {
+    for (const log of logs) {
+      const tentativas = Math.max(1, log._syncAttempts ?? 0);
+      await db.audit_logs.update(log.id, {
+        _syncError: erro,
+        _syncNextAt: new Date(agora + esperaDaTentativa(tentativas)).toISOString(),
+      });
+    }
+  });
+};
+
+/**
  * Nome da coluna que o PostgREST disse não existir.
  *
  * `PGRST204` responde «Could not find the 'origin' column of 'audit_logs' in
@@ -599,6 +632,135 @@ const enviarLoteComAjuste = async (
   };
 };
 
+/** Desfecho de um grupo de eventos: quem subiu, quem foi recusado e quem espera. */
+type DesfechoEnvio = {
+  enviados: string[];
+  /** id → motivo, para o evento que a nuvem recusa sozinho. */
+  recusados: Map<string, string>;
+  /** id → motivo, para eventos que esperam sem gastar tentativa. */
+  adiados: Map<string, string>;
+  colunasRetiradas: string[];
+};
+
+const idsDoLote = (lote: Record<string, unknown>[]): string[] =>
+  lote.map((linha) => String(linha.client_event_id));
+
+/** Todos os eventos de um grupo ficam à espera, sem gastar tentativa. */
+const todosAdiados = (
+  lote: Record<string, unknown>[],
+  mensagem: string,
+  colunasRetiradas: string[] = []
+): DesfechoEnvio => ({
+  enviados: [],
+  recusados: new Map(),
+  adiados: new Map(idsDoLote(lote).map((id) => [id, mensagem])),
+  colunasRetiradas,
+});
+
+/**
+ * Envia um lote e, se a nuvem o recusar, procura o evento que bloqueia.
+ *
+ * **A CAUSA DOS BONS EVENTOS POSTOS DE LADO:** uma falha do lote carimbava
+ * tentativa em todos os 200 eventos. Um evento mau levava os bons ao tecto de
+ * 5 tentativas e os bons eram postos de lado ao mesmo tempo. Agora, quando o
+ * lote falha, ele é dividido ao meio:
+ *
+ * - um lado passa → esses eventos são confirmados e o outro lado é dividido
+ *   de novo, até sobrar o evento mau. Só ele gasta tentativa e só ele chega ao
+ *   tecto;
+ * - os dois lados falham → a causa não é um evento só (rede, sessão): todos
+ *   esperam sem gastar tentativa. Nenhum evento bom fica de lado;
+ * - sem orçamento de chamadas → o resto espera sem gastar tentativa.
+ */
+const isolarEventoQueBloqueia = async (
+  lote: Record<string, unknown>[],
+  orcamento: { restante: number }
+): Promise<DesfechoEnvio> => {
+  const resultado = await enviarLoteComAjuste(lote);
+
+  if (!resultado.error) {
+    return {
+      enviados: resultado.enviados,
+      recusados: new Map(),
+      adiados: new Map(),
+      colunasRetiradas: resultado.colunasRetiradas,
+    };
+  }
+
+  const mensagem = descreverErroNuvem(resultado.error);
+  const ids = idsDoLote(lote);
+
+  // Um só evento: não há bom evento a proteger deste lado — a recusa é dele.
+  if (lote.length === 1) {
+    return {
+      enviados: [],
+      recusados: new Map([[ids[0], mensagem]]),
+      adiados: new Map(),
+      colunasRetiradas: resultado.colunasRetiradas,
+    };
+  }
+
+  if (orcamento.restante < 2) {
+    return todosAdiados(lote, mensagem, resultado.colunasRetiradas);
+  }
+
+  const meio = Math.ceil(lote.length / 2);
+  const esquerda = lote.slice(0, meio);
+  const direita = lote.slice(meio);
+  orcamento.restante -= 2;
+
+  const rEsquerda = await enviarLoteComAjuste(esquerda);
+  const rDireita = await enviarLoteComAjuste(direita);
+
+  const erroEsquerda = rEsquerda.error ? descreverErroNuvem(rEsquerda.error) : null;
+  const erroDireita = rDireita.error ? descreverErroNuvem(rDireita.error) : null;
+  const colunasRetiradas = [
+    ...new Set([
+      ...resultado.colunasRetiradas,
+      ...rEsquerda.colunasRetiradas,
+      ...rDireita.colunasRetiradas,
+    ]),
+  ];
+
+  // Os dois lados falham: a causa não é um evento só. Espera sem gastar
+  // tentativa, para uma rede em baixo não pôr os bons eventos de lado.
+  if (erroEsquerda && erroDireita) {
+    return todosAdiados(lote, erroEsquerda, colunasRetiradas);
+  }
+
+  if (!erroEsquerda && !erroDireita) {
+    return {
+      enviados: [...rEsquerda.enviados, ...rDireita.enviados],
+      recusados: new Map(),
+      adiados: new Map(),
+      colunasRetiradas,
+    };
+  }
+
+  // Um lado passou: o suspeito está no lado que falhou. Continua a dividir.
+  const bom = erroEsquerda ? rDireita : rEsquerda;
+  const suspeito = erroEsquerda ? esquerda : direita;
+  const resto = await isolarEventoQueBloqueia(suspeito, orcamento);
+
+  return {
+    enviados: [...bom.enviados, ...resto.enviados],
+    recusados: resto.recusados,
+    adiados: resto.adiados,
+    colunasRetiradas: [...new Set([...colunasRetiradas, ...resto.colunasRetiradas])],
+  };
+};
+
+/** Junta pares id → motivo por motivo, para carimbar cada grupo uma vez. */
+const agruparPorMensagem = (pares: Array<[string, string]>): Map<string, string[]> => {
+  const grupos = new Map<string, string[]>();
+  for (const [id, mensagem] of pares) {
+    const lista = grupos.get(mensagem);
+    if (lista) lista.push(id);
+    else grupos.set(mensagem, [id]);
+  }
+  return grupos;
+};
+
 /**
  * Envia um lote da trilha local para a nuvem (append-only: reenvio ignorado).
  *
@@ -641,25 +803,55 @@ export const enviarFilaAuditoria = async (): Promise<ResultadoFilaAuditoria> => 
     // O erro é guardado inteiro: o PostgREST responde `{ code, message,
     // details, hint }` e resumir a `message` perdia o código real (42501,
     // PGRST205) no carimbo da fila e no log.
-    const { error: erro, colunasRetiradas, enviados: idsEnviados } = await enviarLoteComAjuste(payload);
+    //
+    // FALHA DO LOTE NÃO É FALHA DE TODOS: quando o lote é recusado, a procura
+    // do evento que bloqueia separa os bons (confirmados) do mau (tentativa
+    // gasta). Só o mau chega ao tecto e é posto de lado.
+    const porId = new Map(pendentes.map((log) => [log.id, log]));
+    const desfecho = await isolarEventoQueBloqueia(payload, {
+      restante: MAXIMO_PEDIDOS_ISOLAMENTO,
+    });
 
-    if (erro) {
-      const mensagem = descreverErroNuvem(erro);
-      await marcarFalha(pendentes, mensagem);
-      logger.warn(`>>> [Auditoria] ${pendentes.length} evento(s) ficaram na fila:`, mensagem);
-      return { success: false, enviados: 0, falhados: pendentes.length, error: mensagem };
+    if (desfecho.enviados.length > 0) {
+      await marcarEnviados(desfecho.enviados);
+      logger.info(
+        `>>> [Auditoria] ${desfecho.enviados.length} evento(s) da trilha confirmados na nuvem.`
+      );
     }
-    if (colunasRetiradas.length > 0) {
+    if (desfecho.colunasRetiradas.length > 0) {
       logger.warn(
-        `>>> [Auditoria] ${pendentes.length} evento(s) subiram sem as colunas que a nuvem não tem: ${colunasRetiradas.join(', ')}.`
+        `>>> [Auditoria] ${desfecho.enviados.length} evento(s) subiram sem as colunas que a nuvem não tem: ${desfecho.colunasRetiradas.join(', ')}.`
       );
     }
 
-    await marcarEnviados(idsEnviados);
-    logger.info(`>>> [Auditoria] ${idsEnviados.length} evento(s) da trilha confirmados na nuvem.`);
+    const recusados = [...desfecho.recusados];
+    const adiados = [...desfecho.adiados];
+    const logsDe = (ids: string[]): DexieAuditLog[] =>
+      ids.map((id) => porId.get(id)).filter((log): log is DexieAuditLog => Boolean(log));
+
+    for (const [mensagem, ids] of agruparPorMensagem(recusados)) {
+      await marcarFalha(logsDe(ids), mensagem);
+    }
+    for (const [mensagem, ids] of agruparPorMensagem(adiados)) {
+      await marcarEsperaSemTentativa(logsDe(ids), mensagem);
+    }
+
+    const falhados = recusados.length + adiados.length;
+    if (falhados > 0) {
+      const mensagem =
+        recusados[0]?.[1] ?? adiados[0]?.[1] ?? 'a nuvem recusou o lote da trilha';
+      logger.warn(`>>> [Auditoria] ${falhados} evento(s) ficaram na fila:`, mensagem);
+      return {
+        success: false,
+        enviados: desfecho.enviados.length,
+        falhados,
+        error: mensagem,
+      };
+    }
+
     return {
       success: true,
-      enviados: idsEnviados.length,
+      enviados: desfecho.enviados.length,
       falhados: 0,
       pendentes: await contarAuditoriaPendente()
     };

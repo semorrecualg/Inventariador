@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — uma falha do lote carimbava tentativa em todos os eventos da trilha
+
+- **O que era:** quando o lote era recusado, `enviarFilaAuditoria` carimbava
+  tentativa em todos os 200 eventos. Um evento mau levava os bons ao tecto de 5
+  tentativas e punha-os de lado ao mesmo tempo — os eventos bons saíam da fila
+  sem terem culpa.
+- **Agora:** a falha do lote não é falha de todos. O lote é dividido ao meio: o
+  lado que a nuvem aceita fica confirmado e o outro é dividido de novo, até
+  sobrar o evento que bloqueia. Só esse evento gasta tentativa e só ele chega ao
+  tecto de 5.
+- **Falha que atinge o lote inteiro** (rede em baixo, sessão expirada, coluna em
+  falta): os dois lados falham e todos os eventos ficam com `_syncNextAt`, sem
+  gastar tentativa. Nenhum evento bom fica de lado.
+- **Tecto de chamadas:** a procura do evento mau gasta no máximo
+  `MAXIMO_PEDIDOS_ISOLAMENTO` (30) chamadas por ciclo. O que não for provado
+  fica à espera, sem gastar tentativa.
+- Testes: `auditoriaNuvem` (falha repetida de um evento não põe os bons de
+  lado; falha de rede faz esperar sem gastar tentativa).
+
 ### Corrigido — um lote de 200 eventos maus bloqueava toda a fila da trilha
 
 - **O que era:** `enviarFilaAuditoria` lia 200 pendentes sem ordenação e sem

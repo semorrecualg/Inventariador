@@ -435,6 +435,65 @@ describe('fila da trilha — Base Oficial', () => {
     expect((await db.audit_logs.get('LOG_ZUMBIDO'))?._synced).toBe(0);
   });
 
+  it('uma falha repetida de um evento não põe os bons de lado', async () => {
+    // Só o evento mau é recusado. Antes, a falha do lote carimbava tentativa
+    // nos três eventos e, à 5.ª falha, punha os três de lado ao mesmo tempo.
+    upsertMock.mockImplementation(async (lote: Array<{ client_event_id: string }>) =>
+      lote.some((linha) => String(linha.client_event_id) === 'LOG_MAU')
+        ? {
+            error: {
+              code: '23514',
+              message: 'new row for relation "audit_logs" violates check constraint',
+            },
+          }
+        : { error: null }
+    );
+    await semear('LOG_MAU', { updated_at: '2026-11-23T08:00:00.000Z' });
+    await semear('LOG_BOM_1', { updated_at: '2026-11-23T09:00:00.000Z' });
+    await semear('LOG_BOM_2', { updated_at: '2026-11-23T10:00:00.000Z' });
+
+    for (let volta = 0; volta <= MAXIMO_TENTATIVAS_AUDITORIA; volta++) {
+      // A espera cresce a cada falha: o teste não espera 1 minuto entre ciclos.
+      await db.audit_logs.update('LOG_MAU', {
+        _syncNextAt: new Date(Date.now() - 1_000).toISOString(),
+      });
+      await enviarFilaAuditoria();
+    }
+
+    const mau = await db.audit_logs.get('LOG_MAU');
+    expect(mau?._synced).toBe(0);
+    expect(mau?._syncAttempts).toBe(MAXIMO_TENTATIVAS_AUDITORIA);
+    expect(mau?._syncPaused).toBe(1);
+
+    for (const id of ['LOG_BOM_1', 'LOG_BOM_2']) {
+      const bom = await db.audit_logs.get(id);
+      expect(bom?._synced).toBe(1);
+      expect(bom?._syncPaused).not.toBe(1);
+      expect(bom?._syncAttempts ?? 0).toBe(0);
+    }
+
+    expect(await contarAuditoriaDeLado()).toBe(1);
+    expect(await contarAuditoriaPendente()).toBe(0);
+  });
+
+  it('falha que atinge o lote inteiro faz esperar sem gastar tentativa', async () => {
+    // Sem evento culpado (rede em baixo), nenhum evento bom pode chegar ao tecto.
+    upsertMock.mockResolvedValue({ error: new Error('Failed to fetch') });
+    await semear('LOG_REDE_1', { updated_at: '2026-11-23T08:00:00.000Z' });
+    await semear('LOG_REDE_2', { updated_at: '2026-11-23T09:00:00.000Z' });
+
+    await expect(enviarFilaAuditoria()).resolves.toMatchObject({ success: false, falhados: 2 });
+
+    for (const id of ['LOG_REDE_1', 'LOG_REDE_2']) {
+      const linha = await db.audit_logs.get(id);
+      expect(linha?._synced).toBe(0);
+      expect(linha?._syncAttempts ?? 0).toBe(0);
+      expect(linha?._syncPaused).not.toBe(1);
+      expect(Date.parse(String(linha?._syncNextAt))).toBeGreaterThan(Date.now());
+    }
+    expect(await contarAuditoriaDeLado()).toBe(0);
+  });
+
   it('os eventos de lado voltam à fila quando o operador os devolve', async () => {
     await semear('LOG_VOLTA', {
       _syncAttempts: MAXIMO_TENTATIVAS_AUDITORIA,
