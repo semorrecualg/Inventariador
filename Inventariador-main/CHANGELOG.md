@@ -28,44 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Testes: `auditoriaNuvem` (coluna em falta, índice único ausente, motivo
   carimbado) — nada foi reaberto a `anon`.
 
-### Alterado — as quatro leituras por unidade do `sqliteService` descem aos índices
-
-- **O que era:** `getOperationalUnits` lia `db.local_assets.toArray()`;
-  `getOperationalUnitsWithStats` lia a tabela `local_assets` inteira e filtrava
-  o contrato em memória; `getOperationalStats` lia `db.ativos.toArray()` e a
-  `audit_logs` inteira para ordenar e cortar os 5 eventos; e
-  `countAtivosByTenant` trazia os dois espelhos inteiros para contar por filtro.
-  São leituras de arranque, de troca de unidade e de roteamento pós-login.
-- **Agora:**
-  - `getOperationalUnits` lê só as chaves distintas do índice `filial`
-    (`uniqueKeys`) e confirma cada uma com uma leitura pequena pelo mesmo
-    índice.
-  - `getOperationalUnitsWithStats` usa o helper único `linhasDoContrato`
-    (`src/services/leituraDoContrato.ts`), que desce pela chave primária
-    `[tenantid+primarykey]` (contrato + carga antiga sem contrato) em vez da
-    tabela inteira. Não há cópia privada no `sqliteService`.
-  - `getOperationalStats` conta com **um** cursor (`filter(...).each(...)`), sem
-    trazer registos. Os 5 eventos mantêm a ordem de antes (`localeCompare`
-    descendente no `id`): descem só as CHAVES pelo índice `id`
-    (`orderBy('id').primaryKeys()`), a ordenação faz-se nessas strings e só os 5
-    ids escolhidos são lidos (`bulkGet`). Uma leitura por
-    `orderBy('id').reverse().limit(5)` trocava a ordem do painel: o índice ordena
-    por code points e `localeCompare` não (por exemplo `LOG2` fica primeiro numa
-    e último na outra).
-  - `countAtivosByTenant` conta pela chave primária `[tenantid+primarykey]`.
-- **Sem perder linhas antigas:** a carga antiga sem contrato (`tenantid` vazio)
-  continua a entrar nas duas leituras por contrato. A linha com `tenantid` fora
-  do UPPER canónico continua a contar: enquanto o marcador da migração de casing
-  não existe, `countAtivosByTenant` percorre a tabela com um cursor e a mesma
-  comparação de antes; depois da migração, a faixa do índice vê todas as linhas.
-  Uma linha sem `filial` continua sem inventar unidade — nunca foi uma unidade
-  real e `getOperationalUnitsWithStats` já a excluía.
-- Nenhuma mudança de schema: só índices que já existiam. Testes:
-  `leiturasPorUnidade` (unidades vivas ordenadas, cópia sem contrato contada uma
-  vez, outro contrato fora, linha sem `filial` sem unidade inventada, números e
-  eventos iguais, contagem por contrato com e sem o marcador) e
-  `countAtivosByTenant` (sem alteração).
-
 ### Alterado — o contador de pendentes do envio também não traz as linhas
 
 - **O que era:** `getUnsyncedAssetsCount` lia
@@ -258,6 +220,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   estar corrigida). Os eventos de lado não contam como «por subir».
 - Testes: `auditoriaNuvem` (ordem por idade, espera a dobrar, tecto de
   tentativas, evento de lado que não bloqueia os seguintes, devolver à fila).
+
+### Alterado — as quatro leituras por unidade do `sqliteService` descem aos índices
+
+- **O que era:** `getOperationalUnits` lia `db.local_assets.toArray()`;
+  `getOperationalUnitsWithStats` lia a tabela `local_assets` inteira e filtrava
+  o contrato em memória; `getOperationalStats` lia `db.ativos.toArray()` e a
+  `audit_logs` inteira para ordenar e cortar os 5 eventos; e
+  `countAtivosByTenant` trazia os dois espelhos inteiros para contar por filtro.
+  São leituras de arranque, de troca de unidade e de roteamento pós-login.
+- **Agora:**
+  - `getOperationalUnits` lê só as chaves distintas do índice `filial`
+    (`uniqueKeys`) e confirma cada uma com uma leitura pequena pelo mesmo
+    índice.
+  - `getOperationalUnitsWithStats` usa o helper único `linhasDoContrato`
+    (`src/services/leituraDoContrato.ts`), que desce pela chave primária
+    `[tenantid+primarykey]` (contrato + carga antiga sem contrato) em vez da
+    tabela inteira. Não há cópia privada no `sqliteService`.
+  - `getOperationalStats` conta com **um** cursor (`filter(...).each(...)`), sem
+    trazer registos. Os 5 eventos mantêm a ordem de antes (`localeCompare`
+    descendente no `id`): descem só as CHAVES pelo índice `id`
+    (`orderBy('id').primaryKeys()`), a ordenação faz-se nessas strings e só os 5
+    ids escolhidos são lidos (`bulkGet`). Uma leitura por
+    `orderBy('id').reverse().limit(5)` trocava a ordem do painel: o índice ordena
+    por code points e `localeCompare` não (por exemplo `LOG2` fica primeiro numa
+    e último na outra).
+  - `countAtivosByTenant` conta pela chave primária `[tenantid+primarykey]`.
+- **Sem perder linhas antigas:** a carga antiga sem contrato (`tenantid` vazio)
+  continua a entrar nas duas leituras por contrato. A linha com `tenantid` fora
+  do UPPER canónico continua a contar: enquanto o marcador da migração de casing
+  não existe, `countAtivosByTenant` percorre a tabela com um cursor e a mesma
+  comparação de antes; depois da migração, a faixa do índice vê todas as linhas.
+  Uma linha sem `filial` continua sem inventar unidade — nunca foi uma unidade
+  real e `getOperationalUnitsWithStats` já a excluía.
+- Nenhuma mudança de schema: só índices que já existiam. Testes:
+  `leiturasPorUnidade` (unidades vivas ordenadas, cópia sem contrato contada uma
+  vez, outro contrato fora, linha sem `filial` sem unidade inventada, números e
+  eventos iguais, contagem por contrato com e sem o marcador) e
+  `countAtivosByTenant` (sem alteração).
 
 ### Corrigido — «Reenviar Locais Encontrados» repetia os mesmos ativos
 
