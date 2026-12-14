@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a lista da unidade lê um índice, com a regra canónica (schema v18)
+
+- **O que era:** o `App` lia as linhas do contrato (ou a tabela inteira) e
+  decidia a unidade em memória com `includes` nos dois sentidos e o `_unitid`.
+  Em 50 000 linhas, ler as linhas do contrato custava ~320 ms e o filtro vinha
+  depois; o ganho medido era 1,26x.
+- **Agora:** as duas tabelas de ativos guardam dois campos derivados — `_pUnid`
+  (a chave canónica da unidade, a mesma de `pertenceAUnidade`) e `_pCod` (os
+  dígitos iniciais dessa chave) — com um índice em cada. A leitura é UMA
+  consulta de igualdade pelo código (ou pela chave, quando não há código):
+  descem só as linhas da unidade. Fonte: `src/services/indiceDaUnidade.ts`.
+- **A regra é exata:** filial exata (maiúsculas, sem acentos, `_`/`-` como
+  espaço, espaços colapsados) ou o mesmo código de unidade. O `includes` e o
+  `_unitid` saem: não são a regra canónica e não cabem num índice.
+- **Medido no browser** (IndexedDB real, 50 000 linhas, mediana de 3):
+  `linhas da unidade 100000` 420,3 → 64,6 ms (**6,51x mais rápido**); segunda
+  execução 461,5 → 64,7 ms (7,14x). Os números das duas leituras foram iguais
+  nas seis linhas do benchmark.
+- **Sem perder linhas antigas:** a etapa de dados da v18 carimba as linhas que
+  já existiam nas duas tabelas, e os hooks `creating`/`updating` derivam os
+  campos em cada escrita (`add`, `put`, `bulkPut`, `update`, `modify`) —
+  inclusive num `put` que traga a linha SEM os derivados.
+- **O que NÃO mudou:** `getOperationalUnitsWithStats` e `getOperationalUnits`
+  ficam como estão. Perfilado no browser, a via por índice para as unidades
+  custa ~290–320 ms só para descobrir as chaves distintas, mais ~420 ms a
+  contar total/conferidos por unidade — mais do que os ~340–400 ms da leitura
+  atual. Não se envia uma regressão.
+- Testes: `indiceDaUnidade` (índice sem `toArray`, grafias canónicas, código,
+  hooks, migração idempotente) e a linha do benchmark com paridade de números.
+
 ### Adicionado — benchmark de leitura no browser, com IndexedDB real
 
 - **O que era:** a medição das leituras baratas corria só em `fake-indexeddb`

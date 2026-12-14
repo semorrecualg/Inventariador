@@ -150,7 +150,7 @@ import UnitConfigurator from './components/UnitConfigurator';
 import StressTestManager from './components/StressTestManager';
 
 import { sqliteService, db, DexieAsset } from './services/sqliteService';
-import { linhasDoContrato, type TabelaPorContrato } from './services/leituraDoContrato';
+import { linhasDaUnidade, type TabelaPorUnidade } from './services/indiceDaUnidade';
 import { auditService } from './services/auditService';
 import { telemetryService } from './services/telemetryService';
 import { motion } from 'motion/react';
@@ -2226,41 +2226,21 @@ useEffect(() => {
         return;
       }
       try {
-        const normalizedUnit = selectedUnit.toUpperCase().trim();
-        const unitCode = normalizedUnit.match(/^\d+/)?.[0];
-
-        // O contrato desce pela chave primária `[tenantid+primarykey]`, com as
-        // linhas sem contrato (carga antiga) e as linhas sem `filial`, que o
-        // índice `[tenantid+filial]` não via. O `toArray()` anterior trazia a
-        // tabela toda.
+        // A unidade desce pelo índice canónico da v18 (`_pUnid` + `_pCod`):
+        // só as linhas da unidade, com a regra de `pertenceAUnidade` — filial
+        // exata ou código. Antes vinham as linhas do contrato (ou a tabela
+        // toda) e o `includes` decidia em memória.
         const contractTenant = String(user?.tenantid || readSessionTenantId() || '').trim().toUpperCase();
-        const allAtivos = contractTenant
-          ? await linhasDoContrato(db.ativos as unknown as TabelaPorContrato<DexieAsset>, contractTenant)
-          : await db.ativos.toArray();
-        let filtered = allAtivos.filter(a => !normalizeFlag(a._is_deleted));
-
-        filtered = filtered.filter(a => {
-          const filialUpper = String(a.filial || '').toUpperCase().trim();
-          const unitIdUpper = String(a._unitid || '').toUpperCase().trim();
-
-          const matchUnit = filialUpper === normalizedUnit || unitIdUpper === normalizedUnit;
-          if (matchUnit) return true;
-
-          if (unitCode) {
-            const matchCode = filialUpper === unitCode || unitIdUpper === unitCode;
-            if (matchCode) return true;
-
-            const numCode = parseInt(unitCode, 10);
-            if (!isNaN(numCode) && parseInt(filialUpper, 10) === numCode) {
-              return true;
-            }
-          }
-
-          if (normalizedUnit.includes(filialUpper) && filialUpper !== '') return true;
-          if (filialUpper.includes(normalizedUnit) && normalizedUnit !== '') return true;
-
-          return false;
+        const linhasDaUnidadeAtual = await linhasDaUnidade(
+          db.ativos as unknown as TabelaPorUnidade<DexieAsset>,
+          selectedUnit
+        );
+        let filtered = linhasDaUnidadeAtual.filter(a => {
+          const tenant = String(a.tenantid || '').trim().toUpperCase();
+          return !contractTenant || !tenant || tenant === contractTenant;
         });
+
+        filtered = filtered.filter(a => !normalizeFlag(a._is_deleted));
 
         if (inventory.currentCampaignId) {
           filtered = filtered.filter(a => a.currentCampaignId === inventory.currentCampaignId);
@@ -2310,32 +2290,25 @@ useEffect(() => {
       }
       try {
         logger.info(`>>> [KARDEK] Buscando ativos via SQLite indexado para filial: "${currentUnit}", Campanha: "${inventory.currentCampaignId || 'Nenhuma'}"`);
-        const normalizedUnit = currentUnit.toUpperCase().trim();
-        const unitCode = normalizedUnit.match(/^\d+/)?.[0];
-
-        const currentAddr = sessionStorage.getItem('current_selected_address') || selectedAddress;
-
-        // CÓPIA POR CONTRATO: a mesma linha pode estar gravada com o contrato do
-        // perfil e com `tenantid` vazio (carga antiga); a chave local composta
-        // guarda as duas e a consulta mostrava o ativo duas vezes. Fica uma
-        // linha por `primarykey` (a do contrato ativo) e linhas de OUTRO
-        // contrato não aparecem. Nada é apagado da base.
         const contractTenant = String(user?.tenantid || readSessionTenantId() || '').trim().toUpperCase();
-        // A leitura desce pela chave primária `[tenantid+primarykey]`: contrato +
-        // linhas sem contrato (carga antiga) + linhas sem `filial`, que o índice
-        // por filial não via. Antes vinha a tabela `local_assets` toda.
-        const allAssets = contractTenant
-          ? await linhasDoContrato(db.local_assets as unknown as TabelaPorContrato<DexieAsset>, contractTenant)
-          : await db.local_assets.toArray();
+        // A leitura desce pelo índice canónico da v18 (`_pUnid` + `_pCod`): só
+        // as linhas da unidade. Antes vinham as linhas do contrato (ou a tabela
+        // `local_assets` toda) e a unidade era decidida em memória.
+        const linhasDaUnidadeAtual = await linhasDaUnidade(
+          db.local_assets as unknown as TabelaPorUnidade<DexieAsset>,
+          currentUnit
+        );
         const contractAssets = contractTenant
           ? uniqueAssetsForDisplay(
-              allAssets.filter(item => {
+              linhasDaUnidadeAtual.filter(item => {
                 const itemTenant = String(item.tenantid || '').trim().toUpperCase();
                 return !itemTenant || itemTenant === contractTenant;
               }),
               contractTenant
             )
-          : allAssets;
+          : linhasDaUnidadeAtual;
+
+        const currentAddr = sessionStorage.getItem('current_selected_address') || selectedAddress;
 
         const results = contractAssets.filter(item => {
           if (normalizeFlag(item._is_deleted)) return false;
@@ -2363,29 +2336,7 @@ useEffect(() => {
             }
           }
           
-          const unitIdVal = String(item._unitid || '').trim().toUpperCase();
-          const filialVal = String(item.filial || '').trim().toUpperCase();
-          
-          let matchesUnit = false;
-          if (unitIdVal === normalizedUnit || filialVal === normalizedUnit) {
-            matchesUnit = true;
-          } else if (unitCode && (unitIdVal === unitCode || filialVal === unitCode)) {
-            matchesUnit = true;
-          } else if (filialVal !== '' && (normalizedUnit.includes(filialVal) || filialVal.includes(normalizedUnit))) {
-            matchesUnit = true;
-          }
-          
-          if (!matchesUnit && unitCode) {
-            const numCode = parseInt(unitCode, 10);
-            if (!isNaN(numCode)) {
-              const filialNum = parseInt(filialVal, 10);
-              if (!isNaN(filialNum) && filialNum === numCode) {
-                matchesUnit = true;
-              }
-            }
-          }
-          
-          return matchesUnit;
+          return true;
         });
         
         // Passa pelo ponto ÚNICO de leitura (`toReactAsset`): antes este ecrã

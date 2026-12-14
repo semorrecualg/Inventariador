@@ -24,6 +24,7 @@ import {
   contarPainelPorIndice,
   type TabelaDeAtivos
 } from './painelAtivosPorIndice';
+import { registarIndiceDaUnidade, registarHooksDaUnidade } from './indiceDaUnidade';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -601,6 +602,11 @@ class InventoryDexieDatabase extends Dexie {
     // `toArray()`: passa a ser `count()` sobre chaves de índice. A etapa de dados
     // carimba os quatro derivados nas linhas antigas (ver painelAtivosPorIndice).
     registarIndiceDoPainel(this);
+    // v18 — índices da UNIDADE (`_pUnid` e `_pCod`) nas duas tabelas de ativos.
+    // A tela da unidade deixa de ler as linhas do contrato (ou a tabela) e
+    // filtrar em memória: desce só a unidade, pela regra canónica. A etapa de
+    // dados carimba as linhas antigas (ver indiceDaUnidade).
+    registarIndiceDaUnidade(this);
   }
 }
 
@@ -617,6 +623,10 @@ export const db = new InventoryDexieDatabase();
 // Cada escrita de `ativos` deriva os campos que a contagem do painel indexa.
 // Antes da primeira leitura, para nenhuma escrita ficar sem os derivados.
 registarHooksDoPainel(db.ativos as unknown as TabelaDeAtivos);
+// E cada escrita das duas tabelas deriva os campos da unidade (v18): uma linha
+// gravada sem eles não teria chave no índice e desaparecia da tela.
+registarHooksDaUnidade(db.ativos);
+registarHooksDaUnidade(db.local_assets);
 
 // Uma base com 8 versões e sem estes guardas fica à espera para sempre quando
 // outra aba segura a versão antiga (`blocked`) ou quando a versão muda noutra

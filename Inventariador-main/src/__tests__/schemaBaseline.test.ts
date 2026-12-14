@@ -37,6 +37,9 @@
 // `[_pFilial+_pVivo+_pConf+_pDiv]`) em `ativos`, com os quatro campos derivados
 // (`_pVivo`, `_pConf`, `_pDiv`, `_pFilial`) carimbados nas linhas antigas pela
 // etapa de dados. `local_assets` não muda: esta contagem só lê `ativos`.
+// v18 = índices da UNIDADE (`_pUnid`, `_pCod`) nas 2 tabelas de ativos, com os
+// dois campos derivados carimbados nas linhas antigas pela etapa de dados. A
+// tela da unidade deixou de ler as linhas do contrato e de filtrar em memória.
 // Referência congelada: docs/SCHEMA_BASELINE.md.
 // Qualquer evolução do schema exige nova version(n) no InventoryDexieDatabase,
 // atualização do doc E deste contrato.
@@ -71,13 +74,13 @@ function normalize(sig: string): string {
     .join(', ');
 }
 
-// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v17: chave primária
+// Baseline congelado (docs/SCHEMA_BASELINE.md §2) — schema v18: chave primária
 // composta `[tenantid+primarykey]` nas 2 tabelas de ativos; `primarykey` e
 // `etiqueta` (`[etiqueta+filial]`, `[etiqueta+_unitid]`) são índices. `assets`
 // saiu na v11 (A.3a.4; a v10 resgatou o que só lá existia).
 const BASELINE: Record<string, string> = {
-  local_assets: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced, etiqueta, [etiqueta+filial], [etiqueta+_unitid]',
-  ativos: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced, etiqueta, [etiqueta+filial], [etiqueta+_unitid], [_pVivo+_pConf+_pDiv], [_pFilial+_pVivo+_pConf+_pDiv]',
+  local_assets: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced, etiqueta, [etiqueta+filial], [etiqueta+_unitid], _pUnid, _pCod',
+  ativos: '[tenantid+primarykey], primarykey, [tenantid+filial], filial, _is_synced, etiqueta, [etiqueta+filial], [etiqueta+_unitid], [_pVivo+_pConf+_pDiv], [_pFilial+_pVivo+_pConf+_pDiv], _pUnid, _pCod',
   audit_logs: 'id, updated_at, _syncPaused, _synced, [_synced+updated_at]',
   campaigns: 'id, tenantid',
   SYSTEM_CONTEXT: 'key',
@@ -98,9 +101,9 @@ const LOADER_CONTRACT_21 = [
 ];
 
 describe('schemaBaseline — congelamento do InventoryLocalStore (Fase 0)', () => {
-  it('banco canônico `InventoryLocalStore` na versão de schema v17', () => {
+  it('banco canônico `InventoryLocalStore` na versão de schema v18', () => {
     expect(db.name).toBe('InventoryLocalStore');
-    expect(db.verno).toBe(17);
+    expect(db.verno).toBe(18);
   });
 
   it('conjunto exato de 10 tabelas (sem tabelas órfãs nem faltantes)', () => {
