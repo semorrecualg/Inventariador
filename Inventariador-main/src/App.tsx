@@ -150,6 +150,7 @@ import UnitConfigurator from './components/UnitConfigurator';
 import StressTestManager from './components/StressTestManager';
 
 import { sqliteService, db, DexieAsset } from './services/sqliteService';
+import { linhasDoContrato, type TabelaPorContrato } from './services/leituraDoContrato';
 import { auditService } from './services/auditService';
 import { telemetryService } from './services/telemetryService';
 import { motion } from 'motion/react';
@@ -2228,7 +2229,14 @@ useEffect(() => {
         const normalizedUnit = selectedUnit.toUpperCase().trim();
         const unitCode = normalizedUnit.match(/^\d+/)?.[0];
 
-        const allAtivos = await db.ativos.toArray();
+        // O contrato desce pela chave primária `[tenantid+primarykey]`, com as
+        // linhas sem contrato (carga antiga) e as linhas sem `filial`, que o
+        // índice `[tenantid+filial]` não via. O `toArray()` anterior trazia a
+        // tabela toda.
+        const contractTenant = String(user?.tenantid || readSessionTenantId() || '').trim().toUpperCase();
+        const allAtivos = contractTenant
+          ? await linhasDoContrato(db.ativos as unknown as TabelaPorContrato<DexieAsset>, contractTenant)
+          : await db.ativos.toArray();
         let filtered = allAtivos.filter(a => !normalizeFlag(a._is_deleted));
 
         filtered = filtered.filter(a => {
@@ -2307,13 +2315,18 @@ useEffect(() => {
 
         const currentAddr = sessionStorage.getItem('current_selected_address') || selectedAddress;
 
-        const allAssets = await db.local_assets.toArray();
         // CÓPIA POR CONTRATO: a mesma linha pode estar gravada com o contrato do
         // perfil e com `tenantid` vazio (carga antiga); a chave local composta
         // guarda as duas e a consulta mostrava o ativo duas vezes. Fica uma
         // linha por `primarykey` (a do contrato ativo) e linhas de OUTRO
         // contrato não aparecem. Nada é apagado da base.
         const contractTenant = String(user?.tenantid || readSessionTenantId() || '').trim().toUpperCase();
+        // A leitura desce pela chave primária `[tenantid+primarykey]`: contrato +
+        // linhas sem contrato (carga antiga) + linhas sem `filial`, que o índice
+        // por filial não via. Antes vinha a tabela `local_assets` toda.
+        const allAssets = contractTenant
+          ? await linhasDoContrato(db.local_assets as unknown as TabelaPorContrato<DexieAsset>, contractTenant)
+          : await db.local_assets.toArray();
         const contractAssets = contractTenant
           ? uniqueAssetsForDisplay(
               allAssets.filter(item => {

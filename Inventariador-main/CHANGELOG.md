@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — as pantalhas por unidade leem o contrato pelo índice
+
+- **O que era:** o `App` lia `db.ativos.toArray()` (contagem da unidade) e
+  `db.local_assets.toArray()` (lista da unidade) e filtrava o contrato em
+  memória; o painel master (`getMasterDashboardStats`) fazia o mesmo com
+  `db.ativos.toArray()`.
+- **Agora:** `linhasDoContrato` (`src/services/leituraDoContrato.ts`) desce pela
+  chave primária `[tenantid+primarykey]` em duas faixas — o contrato e as linhas
+  SEM contrato (`tenantid` vazio) — e devolve as linhas sem repetir a chave
+  `[tenantid+primarykey]`. Os predicados de unidade, campanha e endereço ficam
+  iguais.
+- **Corrigido antes do merge:** a primeira versão lia por `[tenantid+filial]` e
+  perdia a linha do contrato gravada **sem `filial`** — a Dexie não indexa uma
+  linha com a chave do índice incompleta, e o `toArray()` anterior mostrava-a.
+  A leitura passa a usar a chave primária, onde o contrato e a chave são os dois
+  lados da PK e nenhuma linha fica de fora. A faixa usa
+  `Dexie.minKey`/`Dexie.maxKey`, por isso a `primarykey` numérica também entra.
+  O custo é o mesmo: a faixa lê só as linhas do contrato.
+- **Sem perder linhas antigas:** a carga antiga gravada sem contrato continua a
+  entrar (`tenantid = ''`), tal como o filtro anterior a mostrava. O super admin
+  do painel continua a ler a tabela toda, porque a visão dele é de todos os
+  contratos. Nenhuma chave muda e nenhum dado é reescrito.
+- Testes: `leituraDoContrato` (contrato + carga antiga, outro contrato fora, sem
+  `toArray`, sem linhas repetidas) e `conferidoSitios` (o painel master mantém a
+  contagem).
+
 ### Alterado — o contador de pendentes do envio também não traz as linhas
 
 - **O que era:** `getUnsyncedAssetsCount` lia
