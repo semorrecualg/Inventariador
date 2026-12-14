@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o contador de pendentes do envio também não traz as linhas
+
+- **O que era:** `getUnsyncedAssetsCount` lia
+  `db.local_assets.where('_is_synced').equals(0).toArray()` e filtrava em
+  memória. Corre a cada 15 s e no fim de cada ciclo de sincronização, e cada
+  leitura trazia os pendentes inteiros (com fotos).
+- **Agora:** percorre o índice `_is_synced` uma vez e só soma. A comparação de
+  contrato e filial é a mesma (`filialMatchesSession`), e sem sessão conta o
+  aparelho todo, como antes.
+- **Sem perder linhas antigas:** o índice é o mesmo de antes; nenhuma linha que
+  o contador já via deixa de ser contada. Nenhuma mudança de schema.
+- Testes: `contadorPendentesFilial` (a contagem não chama `toArray`; os casos de
+  grafia da filial continuam iguais).
+
 ### Alterado — o selo de pendentes conta pelo índice, sem trazer as linhas
 
 - **O que era:** o `SyncBadge` lia `db.local_assets.where('_is_synced').equals(0)

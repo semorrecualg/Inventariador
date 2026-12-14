@@ -1725,25 +1725,33 @@ export const getUnsyncedAssetsCount = async (): Promise<number> => {
      const user = getUserFromLocalStorage();
      const rawTenant = user ? resolveTenantId(user) : null;
      const rawFilial = readActiveFilial();
-     
-     const unsynced = await db.local_assets.where('_is_synced').equals(0).toArray();
-     
-     if (user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial)) {
-       const tenantidClean = String(rawTenant).trim().toUpperCase();
-       // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
-       // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
-       // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
-       // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
-       // ciclo de envio a aceitar os mesmos registos.
-       const filtered = unsynced.filter(record => {
+     const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
+     const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+
+     // Percorre o índice `_is_synced` uma vez e só soma. Com `toArray()` cada
+     // leitura (15 s e fim de cada ciclo) trazia os pendentes inteiros, com as
+     // fotos, para a memória.
+     let total = 0;
+     await db.local_assets
+       .where('_is_synced')
+       .equals(0)
+       .each((linha) => {
+         if (!temSessao) {
+           total += 1;
+           return;
+         }
+         const record = linha as unknown as Record<string, unknown>;
+         // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+         // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+         // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
+         // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
+         // ciclo de envio a aceitar os mesmos registos.
          const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-         const isFilialMatch = filialMatchesSession(record.filial || record._unitid, String(rawFilial));
-         return isTenantMatch && isFilialMatch;
+         if (!isTenantMatch) return;
+         if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
+         total += 1;
        });
-       return filtered.length;
-     }
-     
-     return unsynced.length;
+     return total;
    } catch (e) {
      logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
      try {
