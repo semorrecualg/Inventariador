@@ -226,26 +226,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Testes: `auditoriaNuvem` (ordem por idade, espera a dobrar, tecto de
   tentativas, evento de lado que não bloqueia os seguintes, devolver à fila).
 
-### Corrigido — eventos da trilha de auditoria presos na fila e contagem em «tempo esgotado»
+### Alterado — as quatro leituras por unidade do `sqliteService` descem aos índices
 
-- **O que era:** a fila da trilha (`enviarFilaAuditoria`) fazia **uma** tentativa
-  por ciclo. Se o `audit_logs` da nuvem não tivesse uma coluna do payload
-  (`PGRST204`) ou o índice único de `client_event_id` (`42P10`), o mesmo erro
-  repetia-se a cada 60 s e os eventos nunca subiam — o cartão ficava em «N por
-  subir» para sempre. O envio dos ativos já se corrigia sozinho; a trilha não.
-- **Agora:** o lote adapta-se ao esquema real: a coluna em falta sai do lote e o
-  evento sobe com o resto; sem o índice único, o lote segue por `insert` (a
-  tabela é append-only). Outros erros (rede, `42501`) continuam carimbados.
-- **Tempo limite:** o envio da trilha passa de 8 s para 20 s, o mesmo porte do
-  envio dos ativos (`UPSERT_TIMEOUT_MS`, 15 s). A 8 s, num link de campo lento,
-  o lote era cortado a meio e dado como falhado.
-- **Contagem na nuvem:** o limite próprio passa a 20 s
-  (`TEMPO_LIMITE_CONTAGEM_MS`). Os 8 s do envio davam sempre «tempo esgotado ao
-  contar a trilha» e o cartão dizia «nuvem indisponível» sem haver erro.
-- **Motivo à vista:** o cartão «Registros de Auditoria (local)» mostra o motivo
-  carimbado na fila (`motivoDoBloqueioDaFila`), em vez de só o número por subir.
-- Testes: `auditoriaNuvem` (coluna em falta, índice único ausente, motivo
-  carimbado) — nada foi reaberto a `anon`.
+- **O que era:** `getOperationalUnits` lia `db.local_assets.toArray()`;
+  `getOperationalUnitsWithStats` lia a tabela `local_assets` inteira e filtrava
+  o contrato em memória; `getOperationalStats` lia `db.ativos.toArray()` e a
+  `audit_logs` inteira para ordenar e cortar os 5 eventos; e
+  `countAtivosByTenant` trazia os dois espelhos inteiros para contar por filtro.
+  São leituras de arranque, de troca de unidade e de roteamento pós-login.
+- **Agora:**
+  - `getOperationalUnits` lê só as chaves distintas do índice `filial`
+    (`uniqueKeys`) e confirma cada uma com uma leitura pequena pelo mesmo
+    índice.
+  - `getOperationalUnitsWithStats` usa o helper único `linhasDoContrato`
+    (`src/services/leituraDoContrato.ts`), que desce pela chave primária
+    `[tenantid+primarykey]` (contrato + carga antiga sem contrato) em vez da
+    tabela inteira. Não há cópia privada no `sqliteService`.
+  - `getOperationalStats` conta com **um** cursor (`filter(...).each(...)`), sem
+    trazer registos. Os 5 eventos mantêm a ordem de antes (`localeCompare`
+    descendente no `id`): descem só as CHAVES pelo índice `id`
+    (`orderBy('id').primaryKeys()`), a ordenação faz-se nessas strings e só os 5
+    ids escolhidos são lidos (`bulkGet`). Uma leitura por
+    `orderBy('id').reverse().limit(5)` trocava a ordem do painel: o índice ordena
+    por code points e `localeCompare` não (por exemplo `LOG2` fica primeiro numa
+    e último na outra).
+  - `countAtivosByTenant` conta pela chave primária `[tenantid+primarykey]`.
+- **Sem perder linhas antigas:** a carga antiga sem contrato (`tenantid` vazio)
+  continua a entrar nas duas leituras por contrato. A linha com `tenantid` fora
+  do UPPER canónico continua a contar: enquanto o marcador da migração de casing
+  não existe, `countAtivosByTenant` percorre a tabela com um cursor e a mesma
+  comparação de antes; depois da migração, a faixa do índice vê todas as linhas.
+  Uma linha sem `filial` continua sem inventar unidade — nunca foi uma unidade
+  real e `getOperationalUnitsWithStats` já a excluía.
+- Nenhuma mudança de schema: só índices que já existiam. Testes:
+  `leiturasPorUnidade` (unidades vivas ordenadas, cópia sem contrato contada uma
+  vez, outro contrato fora, linha sem `filial` sem unidade inventada, números e
+  eventos iguais, contagem por contrato com e sem o marcador) e
+  `countAtivosByTenant` (sem alteração).
 
 ### Corrigido — «Reenviar Locais Encontrados» repetia os mesmos ativos
 
