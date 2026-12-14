@@ -1,17 +1,18 @@
 // src/__tests__/leiturasPorUnidade.test.ts
 // ============================================================================
-// leiturasPorUnidade.test.ts — as quatro leituras por unidade do
-// `sqliteService` deixam de trazer a tabela inteira.
+// leiturasPorUnidade.test.ts — as leituras por unidade do `sqliteService`
+// deixam de trazer a tabela inteira.
 //
 // `getOperationalUnits` e `getOperationalUnitsWithStats` liam
-// `db.local_assets.toArray()`; `getOperationalStats` lia `db.ativos.toArray()` e
-// a `audit_logs` inteira; `countAtivosByTenant` lia os dois espelhos inteiros.
-// Agora descem pelos índices que já existem (`filial`, `[tenantid+primarykey]`,
-// `id`) e contam com cursores, sem `toArray()` da tabela.
+// `db.local_assets.toArray()` e `countAtivosByTenant` lia os dois espelhos
+// inteiros. Agora descem pelos índices que já existem (`filial`,
+// `[tenantid+primarykey]`). Em `getOperationalStats` a contagem mantém o
+// `toArray()` do espelho (o cursor `filter().each` media 5 a 6 vezes mais lento)
+// e só os eventos descem pelo índice `id` (chaves, sem os registos).
 //
-// A prova não é só «não chama `toArray`»: cada teste confirma o mesmo resultado
-// do filtro anterior, incluindo a carga antiga (linha sem contrato e linha sem
-// `filial`).
+// A prova não é só «não chama `toArray`» onde não deve: cada teste confirma o
+// mesmo resultado do filtro anterior, incluindo a carga antiga (linha sem
+// contrato e linha sem `filial`).
 // ============================================================================
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -116,7 +117,7 @@ describe('getOperationalUnitsWithStats — só as linhas do contrato', () => {
   });
 });
 
-describe('getOperationalStats — cursor para os números e índice para os eventos', () => {
+describe('getOperationalStats — leitura em bloco para os números e índice para os eventos', () => {
   beforeEach(async () => {
     await db.ativos.clear();
     await db.audit_logs.clear();
@@ -132,6 +133,7 @@ describe('getOperationalStats — cursor para os números e índice para os even
       ativo({ id: 'E', primarykey: 'E', filial: '010201 SNACKS PA', _conferido: 1 }),
     ]);
     const ativosToArray = vi.spyOn(db.ativos, 'toArray');
+    const cursorComFiltro = vi.spyOn(db.ativos, 'filter');
 
     const geral = await sqliteService.getOperationalStats();
     expect(geral).toMatchObject({
@@ -145,7 +147,10 @@ describe('getOperationalStats — cursor para os números e índice para os even
     const unidade = await sqliteService.getOperationalStats('010101 cicopal go');
     expect(unidade).toMatchObject({ totalAssets: 3, checkedAssets: 2, discrepancyCount: 1 });
 
-    expect(ativosToArray).not.toHaveBeenCalled();
+    // UMA leitura em bloco por chamada: o cursor com filtro que pagava uma
+    // chamada por registo já não é usado para contar.
+    expect(ativosToArray).toHaveBeenCalledTimes(2);
+    expect(cursorComFiltro).not.toHaveBeenCalled();
   });
 
   it('devolve os 5 eventos na ordem de antes (`localeCompare`), sem ler a trilha toda', async () => {
