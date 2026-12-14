@@ -915,21 +915,28 @@ export class SqliteService {
     recentLogs: Record<string, unknown>[];
   }> {
     try {
-      // UMA passagem de cursor para os três números: o `toArray()` anterior
-      // trazia a tabela `ativos` inteira (com as fotos e o histórico de cada
-      // linha) e só depois contava. O cursor entrega um registo de cada vez e
-      // a memória não cresce com a base.
+      // UMA leitura em bloco e UMA passagem para os três números.
+      //
+      // A tentativa anterior contava com um cursor (`filter(...).each`) para
+      // não trazer a tabela para a memória. A medição de
+      // `bench/leituraBarata.bench.ts` (50 000 linhas, mediana de 3) mostrou
+      // que o cursor paga uma chamada por registo e fica 5 a 6 vezes mais
+      // lento do que esta leitura em bloco: 2 800–3 100 ms contra 480–570 ms.
+      // O `toArray()` é a leitura que já existia aqui e continua a ser a mais
+      // barata; o que muda é a contagem, que passa a correr numa só passagem
+      // (antes eram três `filter` que criavam três arrays).
       const alvo = filial ? String(filial).toUpperCase() : '';
+      const assets = (await db.ativos.toArray()) as DexieAsset[];
       let totalAssets = 0;
       let checkedAssets = 0;
       let discrepancyCount = 0;
-      await db.ativos
-        .filter(a => a._is_deleted === 0 && (!alvo || String(a.filial).toUpperCase() === alvo))
-        .each(a => {
-          totalAssets += 1;
-          if (isConferido(a)) checkedAssets += 1;
-          if (a._is_divergent_baixa === 1) discrepancyCount += 1;
-        });
+      for (const a of assets) {
+        if (a._is_deleted !== 0) continue;
+        if (alvo && String(a.filial).toUpperCase() !== alvo) continue;
+        totalAssets += 1;
+        if (isConferido(a)) checkedAssets += 1;
+        if (a._is_divergent_baixa === 1) discrepancyCount += 1;
+      }
       const pendingAssets = totalAssets - checkedAssets;
 
       // Os 5 eventos mais recentes mantêm a ORDEM DE ANTES: `localeCompare`

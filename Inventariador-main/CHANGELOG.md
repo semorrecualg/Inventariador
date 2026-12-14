@@ -242,8 +242,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`src/services/leituraDoContrato.ts`), que desce pela chave primária
     `[tenantid+primarykey]` (contrato + carga antiga sem contrato) em vez da
     tabela inteira. Não há cópia privada no `sqliteService`.
-  - `getOperationalStats` conta com **um** cursor (`filter(...).each(...)`), sem
-    trazer registos. Os 5 eventos mantêm a ordem de antes (`localeCompare`
+  - `getOperationalStats` conta o espelho `ativos` com uma leitura em bloco
+    (`toArray`) e uma só passagem, e não com um cursor. A medição local
+    (`bench/leituraBarata.bench.ts`, 50 000 linhas) mostrou que o cursor
+    `filter(...).each(...)` paga uma chamada por registo e fica 5 a 6 vezes
+    mais lento do que a leitura em bloco. Os 5 eventos mantêm a ordem de antes (`localeCompare`
     descendente no `id`): descem só as CHAVES pelo índice `id`
     (`orderBy('id').primaryKeys()`), a ordenação faz-se nessas strings e só os 5
     ids escolhidos são lidos (`bulkGet`). Uma leitura por
@@ -263,6 +266,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vez, outro contrato fora, linha sem `filial` sem unidade inventada, números e
   eventos iguais, contagem por contrato com e sem o marcador) e
   `countAtivosByTenant` (sem alteração).
+
+### Corrigido — a contagem do painel deixa de pagar uma chamada por registo
+
+- **O que era:** a entrada anterior contava `getOperationalStats` com um cursor
+  (`filter(...).each(...)`) para não trazer o espelho `ativos` para a memória.
+  O benchmark local (50 000 linhas) mostrou o contrário do que se esperava:
+  o cursor paga uma chamada por registo e a leitura ficou **7,58x mais lenta**
+  do que o `toArray()` anterior (4 329 ms contra 571 ms).
+- **Agora:** a contagem volta ao `toArray()` do espelho e corre numa só passagem
+  (antes eram três `filter`, que criavam três arrays). A comparação de filial e
+  a regra de linha apagada são as de antes: mesmas linhas, mesmos números.
+  Os 5 eventos continuam a descer só como CHAVES pelo índice `id`
+  (`orderBy('id').primaryKeys()`) e só os 5 ids escolhidos são lidos: essa parte
+  não mudou e continua a poupar a trilha inteira.
+- Medição depois da troca (`bench/leituraBarata.bench.ts`):
+  `getOperationalStats()` fica igual ao `toArray()` de antes, dentro do ruído da
+  medição (as três variantes em bloco mediram 480–570 ms; o cursor 2 800–3 100
+  ms). Não há perda de linhas antigas nem mudança de ordem dos eventos.
+- Teste: `leiturasPorUnidade` confirma uma leitura em bloco por chamada, o
+  cursor com filtro fora da contagem, os mesmos números e a ordem dos eventos.
 
 ### Corrigido — «Reenviar Locais Encontrados» repetia os mesmos ativos
 

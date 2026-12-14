@@ -1,6 +1,7 @@
 /**
  * BENCHMARK LOCAL — leitura antiga (`toArray()` + filtro em memória) contra a
- * leitura nova (índice + cursor) nas funções que mudaram.
+ * leitura nova (índice para as unidades e para os eventos; leitura em bloco
+ * para a contagem do painel) nas funções que mudaram.
  *
  * Onde isto corre: `fake-indexeddb` dentro do Node. NÃO é um Android, nem o
  * WebView do aparelho: os milissegundos absolutos não são os do aparelho. O que
@@ -288,7 +289,7 @@ const medir = async <A, B>(
 
 const ms = (v: number) => `${v.toFixed(1)} ms`;
 
-describe('leitura barata — antiga (toArray + filtro) contra nova (índice + cursor)', () => {
+describe('leitura barata — antiga (toArray + filtro) contra nova (índice + leitura em bloco)', () => {
   beforeAll(async () => {
     await semear();
   }, 600_000);
