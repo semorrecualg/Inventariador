@@ -6,9 +6,10 @@
 // `getOperationalUnits` e `getOperationalUnitsWithStats` liam
 // `db.local_assets.toArray()` e `countAtivosByTenant` lia os dois espelhos
 // inteiros. Agora descem pelos índices que já existem (`filial`,
-// `[tenantid+primarykey]`). Em `getOperationalStats` a contagem mantém o
-// `toArray()` do espelho (o cursor `filter().each` media 5 a 6 vezes mais lento)
-// e só os eventos descem pelo índice `id` (chaves, sem os registos).
+// `[tenantid+primarykey]`). Em `getOperationalStats` a contagem passou a ler os
+// índices derivados da v17 (`[_pVivo+_pConf+_pDiv]` e
+// `[_pFilial+_pVivo+_pConf+_pDiv]`) e os eventos descem pelo índice `id`
+// (chaves, sem os registos).
 //
 // A prova não é só «não chama `toArray`» onde não deve: cada teste confirma o
 // mesmo resultado do filtro anterior, incluindo a carga antiga (linha sem
@@ -117,7 +118,7 @@ describe('getOperationalUnitsWithStats — só as linhas do contrato', () => {
   });
 });
 
-describe('getOperationalStats — leitura em bloco para os números e índice para os eventos', () => {
+describe('getOperationalStats — índice para os números e para os eventos', () => {
   beforeEach(async () => {
     await db.ativos.clear();
     await db.audit_logs.clear();
@@ -147,9 +148,9 @@ describe('getOperationalStats — leitura em bloco para os números e índice pa
     const unidade = await sqliteService.getOperationalStats('010101 cicopal go');
     expect(unidade).toMatchObject({ totalAssets: 3, checkedAssets: 2, discrepancyCount: 1 });
 
-    // UMA leitura em bloco por chamada: o cursor com filtro que pagava uma
-    // chamada por registo já não é usado para contar.
-    expect(ativosToArray).toHaveBeenCalledTimes(2);
+    // A contagem não lê a tabela nem paga uma chamada por registo: desce pelos
+    // índices derivados da v17.
+    expect(ativosToArray).not.toHaveBeenCalled();
     expect(cursorComFiltro).not.toHaveBeenCalled();
   });
 

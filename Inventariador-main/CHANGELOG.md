@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — a contagem do painel lê índices, não a tabela (schema v17)
+
+- **O que era:** `getOperationalStats` lia `db.ativos.toArray()` — a tabela
+  inteira, com todos os campos — e contava total, conferidos, pendentes e
+  divergentes em memória. Em 50 000 linhas: 523,9 ms.
+- **Agora:** a tabela `ativos` guarda quatro campos derivados (`_pVivo`,
+  `_pConf`, `_pDiv`, `_pFilial`) e dois índices compostos
+  (`[_pVivo+_pConf+_pDiv]` e `[_pFilial+_pVivo+_pConf+_pDiv]`). A contagem é
+  `count()` de intervalos de índice: nenhum registo é deserializado, por isso o
+  custo deixa de depender do tamanho da linha (foto, histórico, `_sourceRow`).
+  Fonte: `src/services/painelAtivosPorIndice.ts`.
+- **Medido** (`bench/leituraBarata.bench.ts`, 50 000 linhas, 30 000 eventos,
+  mediana de 3):
+  - `getOperationalStats()` 523,9 → 413,0 ms (**1,27x mais rápido**);
+  - `getOperationalStats('100000 CICOPAL GO')` 518,5 → 92,9 ms
+    (**5,58x mais rápido**).
+- **Sem perder linhas antigas:** uma linha fora do índice não é contada. A etapa
+  de dados da v17 carimba os derivados em todas as linhas antes da primeira
+  contagem, e os hooks `creating`/`updating` de `ativos` derivam em cada escrita
+  (`add`, `put`, `bulkPut`, `update`, `modify`) — inclusive num `put` que traga a
+  linha SEM os derivados. Os números são os de antes: `_is_deleted === 0`,
+  `isConferido`, `_is_divergent_baixa === 1` e a filial em UPPER, com as mesmas
+  grafias antigas (`1`, `true`, `'1'`, em falta, `AUDITOR_STATUS_CONFERENCIA`).
+- **A ordem dos 5 eventos não muda:** continuam a sair da trilha pelo índice
+  `id`, com o mesmo `localeCompare` descendente e `bulkGet` dos 5 ids.
+- Testes: `contagemPainelPorIndice` (17 linhas de todas as grafias, total e por
+  filial iguais ao laço anterior, migração idempotente, hooks em cada escrita) e
+  `leiturasPorUnidade` (a contagem deixa de chamar `toArray`).
+
 ### Alterado — as pantalhas por unidade leem o contrato pelo índice
 
 - **O que era:** o `App` lia `db.ativos.toArray()` (contagem da unidade) e

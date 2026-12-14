@@ -1,7 +1,7 @@
 /**
  * BENCHMARK LOCAL — leitura antiga (`toArray()` + filtro em memória) contra a
- * leitura nova (índice para as unidades e para os eventos; leitura em bloco
- * para a contagem do painel) nas funções que mudaram.
+ * leitura nova (índice para as unidades, para os eventos e para a contagem do
+ * painel, na v17) nas funções que mudaram.
  *
  * Onde isto corre: `fake-indexeddb` dentro do Node. NÃO é um Android, nem o
  * WebView do aparelho: os milissegundos absolutos não são os do aparelho. O que
@@ -336,6 +336,16 @@ describe('leitura barata — antiga (toArray + filtro) contra nova (índice + le
     expect(geral.resultadoNovo).toEqual(geral.resultadoAntigo);
     medidas.push(geral.medida);
 
+    // A mesma contagem com o filtro da unidade: a v17 tem índice com a filial
+    // à frente, para esta chamada também não ler a tabela.
+    const daUnidade = await medir(
+      'getOperationalStats(100000 CICOPAL GO)',
+      () => antigas.getOperationalStats('100000 CICOPAL GO'),
+      () => sqliteService.getOperationalStats('100000 CICOPAL GO')
+    );
+    expect(daUnidade.resultadoNovo).toEqual(daUnidade.resultadoAntigo);
+    medidas.push(daUnidade.medida);
+
     const contagem = await medir(
       'countAtivosByTenant(CICOPAL)',
       () => antigas.countAtivosByTenant('CICOPAL'),
@@ -383,6 +393,6 @@ describe('leitura barata — antiga (toArray + filtro) contra nova (índice + le
     );
     console.log('\n' + linhas.join('\n'));
 
-    expect(medidas).toHaveLength(5);
+    expect(medidas).toHaveLength(6);
   });
 });
