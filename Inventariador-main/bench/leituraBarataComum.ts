@@ -11,7 +11,7 @@
  * lados e usa só o `db` do app.
  */
 import { db, sqliteService, TENANT_CASE_MARKER, type DexieAsset } from '../src/services/sqliteService';
-import { linhasDoContrato, type TabelaPorContrato } from '../src/services/leituraDoContrato';
+import { linhasDaUnidade, type TabelaPorUnidade } from '../src/services/indiceDaUnidade';
 import { isConferido } from '../src/utils/conferencia';
 import {
   unitContextKey,
@@ -381,17 +381,16 @@ export const correrMedicoes = async (
     () => sqliteService.countAtivosByTenant('CICOPAL')
   );
 
+  // A leitura da tela (v18): desce só a unidade, pelo índice canónico
+  // `_pUnid`/`_pCod`. Antes desciam as linhas do contrato e o filtro corria em
+  // memória. A comparação é a canónica (`pertenceAUnidade`), por isso a lista
+  // de linhas é a mesma.
   const unidade = '100000 CICOPAL GO';
   await publicar(
     'linhas da unidade 100000',
     () => antigas.linhasDaUnidade(unidade),
     async () =>
-      (
-        await linhasDoContrato<DexieAsset>(
-          db.ativos as unknown as TabelaPorContrato<DexieAsset>,
-          'CICOPAL'
-        )
-      ).filter(a => String(a.filial || '').trim().toUpperCase() === unidade).length
+      (await linhasDaUnidade(db.ativos as unknown as TabelaPorUnidade<DexieAsset>, unidade)).length
   );
 
   return { tamanhos, medidas, conferencias, ordemDasUnidades };
