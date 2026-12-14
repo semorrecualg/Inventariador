@@ -251,6 +251,31 @@ export const gravarAuditoria = async (entrada: EntradaAuditoriaLocal): Promise<s
   return linha.id;
 };
 
+/**
+ * Contagem do selo de sincronização: ativos pendentes e pendentes com falha.
+ *
+ * Lê pelo índice `_is_synced` e percorre cada linha uma só vez, sem as guardar.
+ * O selo repete esta leitura a cada 5 s e o `toArray()` anterior trazia os
+ * registos inteiros (com fotos) para a memória. `_is_deleted` ausente conta
+ * como ativo vivo: é o que a contagem sempre fez (só o valor `1` apaga).
+ */
+export const contarPendentesDoAparelho = async (): Promise<{
+  pendentes: number;
+  falhas: number;
+}> => {
+  let pendentes = 0;
+  let falhas = 0;
+  await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .each((linha) => {
+      if (linha._is_deleted === 1) return;
+      pendentes += 1;
+      if (linha._syncFailAt) falhas += 1;
+    });
+  return { pendentes, falhas };
+};
+
 export interface DexieCampaign {
   id: string;
   name: string;

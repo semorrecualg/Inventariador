@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { db } from '../services/sqliteService';
+import { contarPendentesDoAparelho } from '../services/sqliteService';
 import { syncService, photoSyncManager } from '../services/syncService';
 import localforage from 'localforage';
 import { AlertTriangle, Cloud, CloudLightning, CloudOff, RefreshCw } from 'lucide-react';
@@ -25,11 +25,10 @@ export const SyncBadge: React.FC = () => {
       // Contar `ativos` subcontava: a confirmação pelo cartão grava `_is_synced`
       // em `local_assets` e em `ativos` só mexe no `_conferido`, pelo que o botão
       // ficava desactivado («Sincronizado») com trabalho por enviar na fila.
-      const pendentes = await db.local_assets.where('_is_synced').equals(0).filter(a => a._is_deleted !== 1).toArray();
-      const dataCount = pendentes.length;
-      // «Na fila» e «recusado pela nuvem» são estados diferentes: só o carimbo
-      // de falha (ver utils/syncFalha) pinta o botão de vermelho.
-      const falhas = pendentes.filter(a => !!a._syncFailAt).length;
+      // O contador lê pelo índice e percorre as linhas sem as trazer todas
+      // (antes um `toArray()` a cada 5 s). «Na fila» e «recusado pela nuvem»
+      // são estados diferentes: só o carimbo de falha pinta o botão de vermelho.
+      const { pendentes: dataCount, falhas } = await contarPendentesDoAparelho();
       
       // 2. Contador de fotos pendentes no IndexedDB
       const photoKeys = await photoQueueStore.keys();

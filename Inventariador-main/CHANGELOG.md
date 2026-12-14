@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o selo de pendentes conta pelo índice, sem trazer as linhas
+
+- **O que era:** o `SyncBadge` lia `db.local_assets.where('_is_synced').equals(0)
+  .filter(...).toArray()` a cada 5 s, o que trazia os registos pendentes
+  inteiros (com fotos) para a memória.
+- **Agora:** `contarPendentesDoAparelho` (`sqliteService`) percorre o índice
+  `_is_synced` uma vez e só soma — pendentes vivos e pendentes com falha de
+  envio. Não guarda nenhuma linha.
+- **Sem perder linhas antigas:** o filtro é o mesmo de antes. `_is_deleted`
+  ausente conta como ativo vivo; só o valor `1` apaga. O índice `_is_synced` já
+  existia desde a v1 e é o mesmo que a fila usa.
+- Testes: `syncBadgeCounter` (a contagem não chama `toArray` e a linha sem
+  `_is_deleted` conta).
+
 ### Alterado — a escolha do lote e o motivo da fila da trilha leem pelo índice
 
 - **O que era:** `enviarFilaAuditoria` escolhia o lote com
