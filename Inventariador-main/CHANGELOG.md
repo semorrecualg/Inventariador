@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — o registo do descarte de pendentes lê pela janela do índice
+
+- **O que era:** `auditDiscardedPending` (`syncService`) procurava o aviso
+  anterior com `db.audit_logs.filter(...).toArray()`, que abre a `audit_logs`
+  inteira — a tabela que cresce com cada ação de campo — em cada ciclo de 60 s
+  em que nenhum pendente casa com a sessão.
+- **Agora:** a leitura desce pelo índice `updated_at` (já existente desde a v1)
+  com a janela de 10 min que a regra já usava, e só depois filtra a ação e o
+  registo nas linhas devolvidas.
+- **Sem perder linhas antigas:** a linha fora da janela era descartada pelo
+  teste de 10 min antes de ser lida para decidir, por isso não bloqueia nem
+  antes nem agora. A linha gravada sem `updated_at` não entra no índice, mas o
+  teste lia `new Date('0')` (ano 2000) e também a descartava. O aviso continua a
+  nascer no máximo uma vez por janela.
+- Nenhuma mudança de schema. Testes: `syncPushQueue` (a leitura não chama
+  `filter` nem `toArray` da tabela; a linha dentro da janela trava, a de 11 min
+  atrás não trava e a sem `updated_at` também não).
+
 ### Alterado — o contador de pendentes do envio também não traz as linhas
 
 - **O que era:** `getUnsyncedAssetsCount` lia
