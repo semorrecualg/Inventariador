@@ -66,8 +66,9 @@ export async function getMasterDashboardStats(tenantid: string, userEmail?: stri
   const targetTenant = isSuperAdmin ? 'GBR_SUPER_ADMIN_CORINGA' : tenantid;
 
   try {
-    // O contrato desce pelo índice `[tenantid+filial]`; o super admin lê tudo,
-    // porque a visão dele é de todos os contratos.
+    // O contrato desce pela chave primária `[tenantid+primarykey]` (inclui as
+    // linhas sem `filial`); o super admin lê tudo, porque a visão dele é de
+    // todos os contratos.
     const tenantClean = String(tenantid || '').trim().toUpperCase();
     let assets: DexieAsset[] = isSuperAdmin || !tenantClean
       ? await db.ativos.toArray()

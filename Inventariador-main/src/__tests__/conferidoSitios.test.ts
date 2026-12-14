@@ -18,8 +18,8 @@ vi.mock('../services/sqliteService', () => ({
   db: {
     ativos: {
       toArray: toArrayMock,
-      // O painel desce pelo índice `[tenantid+filial]`; as faixas devolvem a
-      // lista semeada e o filtro de contrato faz o resto.
+      // O painel desce pela chave primária `[tenantid+primarykey]`; as faixas
+      // devolvem a lista semeada e o filtro de contrato faz o resto.
       where: () => ({ between: () => ({ toArray: toArrayMock }) })
     }
   }

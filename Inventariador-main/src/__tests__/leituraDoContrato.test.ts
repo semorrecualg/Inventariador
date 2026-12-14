@@ -4,9 +4,10 @@
 //
 // O `App` (contagem + lista da unidade) e o painel master liam
 // `db.ativos.toArray()` / `db.local_assets.toArray()` e filtravam o contrato em
-// memória. A leitura passa a descer pelo índice `[tenantid+filial]`, com duas
-// faixas: o contrato e as linhas SEM contrato (`tenantid` vazio), que são a
-// carga antiga. Nenhuma linha que o filtro antigo mostrava se perde.
+// memória. A leitura passa a descer pela chave primária `[tenantid+primarykey]`,
+// com duas faixas: o contrato e as linhas SEM contrato (`tenantid` vazio), que
+// são a carga antiga. Nenhuma linha que o filtro antigo mostrava se perde — nem
+// a linha gravada sem `filial`, que o índice `[tenantid+filial]` não indexa.
 // ============================================================================
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -27,7 +28,7 @@ const linha = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-describe('linhasDoContrato — índice [tenantid+filial], sem perder a carga antiga', () => {
+describe('linhasDoContrato — chave [tenantid+primarykey], sem perder a carga antiga', () => {
   beforeEach(async () => {
     await db.local_assets.clear();
     await db.ativos.clear();
@@ -47,6 +48,23 @@ describe('linhasDoContrato — índice [tenantid+filial], sem perder a carga ant
     const linhas = await linhasDoContrato(db.local_assets, 'cicopal');
 
     expect(linhas.map((l) => l.id).sort()).toEqual(['A', 'B', 'C', 'E']);
+  });
+
+  it('traz a linha do contrato gravada sem `filial`, que o índice por filial perdia', async () => {
+    await db.local_assets.bulkPut([
+      linha({ id: 'A', primarykey: 'A' }),
+      // Sem a chave `filial`: a Dexie não a indexa em `[tenantid+filial]`.
+      linha({ id: 'SEM-FILIAL', primarykey: 'SEM-FILIAL', filial: undefined }),
+      // Chave numérica: a faixa cobre-a, uma faixa de texto não.
+      linha({ id: 7, primarykey: 7 }),
+      // A carga antiga sem contrato e a de outro contrato continuam iguais.
+      linha({ id: 'C', primarykey: 'C', tenantid: '' }),
+      linha({ id: 'D', primarykey: 'D', tenantid: 'OUTRO', filial: undefined }),
+    ] as never[]);
+
+    const linhas = await linhasDoContrato(db.local_assets, 'CICOPAL');
+
+    expect(linhas.map((l) => String(l.id)).sort()).toEqual(['7', 'A', 'C', 'SEM-FILIAL']);
   });
 
   it('lê pelo índice, sem trazer a tabela inteira', async () => {
