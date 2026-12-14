@@ -15,7 +15,14 @@ import { fileURLToPath } from 'node:url';
 const { toArrayMock } = vi.hoisted(() => ({ toArrayMock: vi.fn() }));
 
 vi.mock('../services/sqliteService', () => ({
-  db: { ativos: { toArray: toArrayMock } }
+  db: {
+    ativos: {
+      toArray: toArrayMock,
+      // O painel desce pelo índice `[tenantid+filial]`; as faixas devolvem a
+      // lista semeada e o filtro de contrato faz o resto.
+      where: () => ({ between: () => ({ toArray: toArrayMock }) })
+    }
+  }
 }));
 
 import { getMasterDashboardStats } from '../services/dashboardService';

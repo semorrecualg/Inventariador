@@ -1,4 +1,5 @@
 import { db, DexieAsset } from './sqliteService';
+import { linhasDoContrato, type TabelaPorContrato } from './leituraDoContrato';
 import { isAdminEmail } from '../utils/authUtils';
 import { logger } from '../utils/logger';
 import { isConferido } from '../utils/conferencia';
@@ -65,13 +66,17 @@ export async function getMasterDashboardStats(tenantid: string, userEmail?: stri
   const targetTenant = isSuperAdmin ? 'GBR_SUPER_ADMIN_CORINGA' : tenantid;
 
   try {
-    let assets: DexieAsset[] = await db.ativos.toArray();
+    // O contrato desce pelo índice `[tenantid+filial]`; o super admin lê tudo,
+    // porque a visão dele é de todos os contratos.
+    const tenantClean = String(tenantid || '').trim().toUpperCase();
+    let assets: DexieAsset[] = isSuperAdmin || !tenantClean
+      ? await db.ativos.toArray()
+      : ((await linhasDoContrato(db.ativos as unknown as TabelaPorContrato<DexieAsset>, tenantClean)) as DexieAsset[]);
     // Filtro básico de não-deletados
     assets = assets.filter(a => a._is_deleted !== 1);
 
     // Se não for super admin, filtra estritamente por tenantid
     if (!isSuperAdmin) {
-      const tenantClean = String(tenantid).trim().toUpperCase();
       assets = assets.filter(a => {
         const tId = String(a.tenantid || a.tenantid || '').trim().toUpperCase();
         return tId === tenantClean;
