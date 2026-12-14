@@ -18,6 +18,12 @@ import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5Dr
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
 import { registarIndiceEstadoSyncDaTrilha, registarIndiceLoteDaTrilha } from './migrationTrilhaSync';
+import {
+  registarIndiceDoPainel,
+  registarHooksDoPainel,
+  contarPainelPorIndice,
+  type TabelaDeAtivos
+} from './painelAtivosPorIndice';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -590,6 +596,11 @@ class InventoryDexieDatabase extends Dexie {
     // v16 — índice composto `[_synced+updated_at]`: o lote da fila passa a ler os
     // pendentes já por idade, sem `filter` sobre a tabela. Só um índice novo.
     registarIndiceLoteDaTrilha(this);
+    // v17 — índices da CONTAGEM DO PAINEL (`[_pVivo+_pConf+_pDiv]` e
+    // `[_pFilial+_pVivo+_pConf+_pDiv]`). A contagem deixa de ler `ativos` com
+    // `toArray()`: passa a ser `count()` sobre chaves de índice. A etapa de dados
+    // carimba os quatro derivados nas linhas antigas (ver painelAtivosPorIndice).
+    registarIndiceDoPainel(this);
   }
 }
 
@@ -602,6 +613,10 @@ export const runMigrationV5DryRun = (): Promise<V5DryRunReport> =>
   runMigrationV5DryRunOn(db as unknown as V5Source);
 
 export const db = new InventoryDexieDatabase();
+
+// Cada escrita de `ativos` deriva os campos que a contagem do painel indexa.
+// Antes da primeira leitura, para nenhuma escrita ficar sem os derivados.
+registarHooksDoPainel(db.ativos as unknown as TabelaDeAtivos);
 
 // Uma base com 8 versões e sem estes guardas fica à espera para sempre quando
 // outra aba segura a versão antiga (`blocked`) ou quando a versão muda noutra
@@ -915,28 +930,23 @@ export class SqliteService {
     recentLogs: Record<string, unknown>[];
   }> {
     try {
-      // UMA leitura em bloco e UMA passagem para os três números.
+      // CONTAGEM POR ÍNDICE (v17): quatro `count()` sobre os índices derivados.
       //
-      // A tentativa anterior contava com um cursor (`filter(...).each`) para
-      // não trazer a tabela para a memória. A medição de
-      // `bench/leituraBarata.bench.ts` (50 000 linhas, mediana de 3) mostrou
-      // que o cursor paga uma chamada por registo e fica 5 a 6 vezes mais
-      // lento do que esta leitura em bloco: 2 800–3 100 ms contra 480–570 ms.
-      // O `toArray()` é a leitura que já existia aqui e continua a ser a mais
-      // barata; o que muda é a contagem, que passa a correr numa só passagem
-      // (antes eram três `filter` que criavam três arrays).
-      const alvo = filial ? String(filial).toUpperCase() : '';
-      const assets = (await db.ativos.toArray()) as DexieAsset[];
-      let totalAssets = 0;
-      let checkedAssets = 0;
-      let discrepancyCount = 0;
-      for (const a of assets) {
-        if (a._is_deleted !== 0) continue;
-        if (alvo && String(a.filial).toUpperCase() !== alvo) continue;
-        totalAssets += 1;
-        if (isConferido(a)) checkedAssets += 1;
-        if (a._is_divergent_baixa === 1) discrepancyCount += 1;
-      }
+      // O histórico desta leitura está no comentário do módulo
+      // `painelAtivosPorIndice`: o `toArray()` gastava ~579 ms em 50 000 linhas
+      // (medido em `bench/leituraBarata.bench.ts`) porque descia a tabela
+      // inteira; o cursor com `filter()` era pior. Aqui o motor percorre só as
+      // CHAVES de `[_pVivo+_pConf+_pDiv]` (ou do índice por filial) e nenhum
+      // registo é deserializado.
+      //
+      // Os números são os mesmos de antes: a decisão de cada linha é a mesma
+      // (`_is_deleted === 0`, `isConferido`, `_is_divergent_baixa === 1`, filial
+      // em UPPER), tomada uma vez na escrita e carimbada nas linhas antigas pela
+      // migração v17.
+      const { totalAssets, checkedAssets, discrepancyCount } = await contarPainelPorIndice(
+        db.ativos as unknown as TabelaDeAtivos,
+        filial
+      );
       const pendingAssets = totalAssets - checkedAssets;
 
       // Os 5 eventos mais recentes mantêm a ORDEM DE ANTES: `localeCompare`
