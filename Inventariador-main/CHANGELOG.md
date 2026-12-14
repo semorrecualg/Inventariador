@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — benchmark de leitura no browser, com IndexedDB real
+
+- **O que era:** a medição das leituras baratas corria só em `fake-indexeddb`
+  dentro do Node. Faltava saber se o ganho vinha do motor falso.
+- **Agora:** `bench/leituraBarataComum.ts` guarda os dados, as leituras antigas e
+  a comparação; `bench/leituraBarata.bench.ts` (Node) e `bench/browser/`
+  (Chromium com IndexedDB real, aberto com `npm run dev`) correm o mesmo banco de
+  dados. Instruções e números em `docs/BENCH_LEITURA_BROWSER.md`.
+- **Medido no browser** (50 000 linhas, 30 000 eventos, mediana de 3):
+  `getOperationalStats()` 541,8 → 368,5 ms (**1,47x**);
+  `getOperationalStats('100000 CICOPAL GO')` 558,1 → 105,9 ms (**5,27x**).
+  Os números das duas leituras foram iguais nas seis linhas.
+
 ### Alterado — a contagem do painel lê índices, não a tabela (schema v17)
 
 - **O que era:** `getOperationalStats` lia `db.ativos.toArray()` — a tabela
