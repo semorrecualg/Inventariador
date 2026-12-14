@@ -148,20 +148,30 @@ describe('getOperationalStats — cursor para os números e índice para os even
     expect(ativosToArray).not.toHaveBeenCalled();
   });
 
-  it('devolve os 5 eventos mais recentes pelo índice `id`, sem ler a trilha toda', async () => {
-    const logs = Array.from({ length: 8 }, (_, i) => ({
-      id: `log-${i}`,
-      acao: 'ACAO',
-      updated_at: new Date(2026, 0, 1, 0, i).toISOString(),
-    }));
-    await db.audit_logs.bulkPut(logs as never[]);
+  it('devolve os 5 eventos na ordem de antes (`localeCompare`), sem ler a trilha toda', async () => {
+    // Ids reais (`LOG_<hora>_<sufixo>`) e ids de teste (`log-1`): a ordem do
+    // índice `id` (code points) NÃO é a ordem do `localeCompare` anterior.
+    const ids = [
+      'LOG_1700000000000_AAAAAAA',
+      'LOG_1700000000000_ZZZZZZZ',
+      'LOG_1700000000009_BBBBBBB',
+      'log-1',
+      'LOG2',
+      'LOG_2',
+      'LOG_1700000000005_MMMMMMM',
+    ];
+    await db.audit_logs.bulkPut(
+      ids.map((id) => ({ id, acao: 'ACAO', updated_at: new Date(2026, 0, 1).toISOString() })) as never[]
+    );
     const logsToArray = vi.spyOn(db.audit_logs, 'toArray');
+
+    const esperado = [...ids].sort((a, b) => b.localeCompare(a)).slice(0, 5);
+    // Prova de que a ordem antiga e a do índice não são a mesma lista.
+    expect([...ids].sort().reverse().slice(0, 5)).not.toEqual(esperado);
 
     const stats = await sqliteService.getOperationalStats();
 
-    expect(stats.recentLogs.map((l) => l.id)).toEqual([
-      'log-7', 'log-6', 'log-5', 'log-4', 'log-3',
-    ]);
+    expect(stats.recentLogs.map((l) => l.id)).toEqual(esperado);
     expect(logsToArray).not.toHaveBeenCalled();
   });
 });

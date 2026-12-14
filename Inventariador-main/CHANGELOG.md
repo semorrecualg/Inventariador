@@ -19,12 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `getOperationalUnits` lê só as chaves distintas do índice `filial`
     (`uniqueKeys`) e confirma cada uma com uma leitura pequena pelo mesmo
     índice.
-  - `getOperationalUnitsWithStats` desce pela chave primária
+  - `getOperationalUnitsWithStats` usa o helper único `linhasDoContrato`
+    (`src/services/leituraDoContrato.ts`), que desce pela chave primária
     `[tenantid+primarykey]` (contrato + carga antiga sem contrato) em vez da
-    tabela inteira.
+    tabela inteira. Não há cópia privada no `sqliteService`.
   - `getOperationalStats` conta com **um** cursor (`filter(...).each(...)`), sem
-    trazer registos, e lê os 5 eventos mais recentes pelo índice `id`
-    (`orderBy('id').reverse().limit(5)`), em vez de ordenar a trilha toda.
+    trazer registos. Os 5 eventos mantêm a ordem de antes (`localeCompare`
+    descendente no `id`): descem só as CHAVES pelo índice `id`
+    (`orderBy('id').primaryKeys()`), a ordenação faz-se nessas strings e só os 5
+    ids escolhidos são lidos (`bulkGet`). Uma leitura por
+    `orderBy('id').reverse().limit(5)` trocava a ordem do painel: o índice ordena
+    por code points e `localeCompare` não (por exemplo `LOG2` fica primeiro numa
+    e último na outra).
   - `countAtivosByTenant` conta pela chave primária `[tenantid+primarykey]`.
 - **Sem perder linhas antigas:** a carga antiga sem contrato (`tenantid` vazio)
   continua a entrar nas duas leituras por contrato. A linha com `tenantid` fora

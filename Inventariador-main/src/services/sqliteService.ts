@@ -11,6 +11,7 @@ import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
+import { linhasDoContrato, type TabelaPorContrato } from './leituraDoContrato';
 import { serializarHistorico } from '../utils/historicoDoAtivo';
 import { listasDoEstado } from '../utils/estadoInventario';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
@@ -792,32 +793,6 @@ export class SqliteService {
   }
 
   /**
-   * Linhas de um contrato pela chave primária `[tenantid+primarykey]`.
-   *
-   * PORQUE NÃO `[tenantid+filial]`: uma linha gravada sem `filial` não tem
-   * chave nesse índice e a Dexie salta a linha — a leitura por filial
-   * escondia-a, e o `toArray()` anterior mostrava-a. A chave primária é
-   * completa por construção (contrato + chave são os dois lados da PK), por
-   * isso nenhuma linha fica de fora. Lê o contrato e a carga antiga sem
-   * contrato (`tenantid` vazio), como os filtros anteriores faziam. A faixa usa
-   * `Dexie.minKey`/`Dexie.maxKey`, que cobrem qualquer chave de `primarykey`.
-   */
-  private async linhasDoContrato(
-    tabela: 'local_assets' | 'ativos',
-    tenantid: string
-  ): Promise<DexieAsset[]> {
-    const linhas: DexieAsset[] = [];
-    for (const faixa of [tenantid, '']) {
-      const bloco = (await db[tabela]
-        .where('[tenantid+primarykey]')
-        .between([faixa, Dexie.minKey], [faixa, Dexie.maxKey])
-        .toArray()) as DexieAsset[];
-      linhas.push(...bloco);
-    }
-    return linhas;
-  }
-
-  /**
    * Unidades operacionais com pelo menos uma linha viva em `local_assets`.
    *
    * A leitura desce pelo índice `filial` só para as chaves distintas
@@ -868,7 +843,10 @@ export class SqliteService {
       // vinha a tabela `local_assets` inteira, com os outros contratos, e o
       // filtro de contrato corria em memória.
       const list = tenantScope
-        ? await this.linhasDoContrato('local_assets', tenantScope)
+        ? await linhasDoContrato(
+            db.local_assets as unknown as TabelaPorContrato<DexieAsset>,
+            tenantScope
+          )
         : await db.local_assets.toArray();
       // SRE ISOLAMENTO + CÓPIA POR CONTRATO: a MESMA linha pode existir com o
       // contrato do perfil e com `tenantid` vazio (carga antiga). As duas cópias
@@ -954,14 +932,21 @@ export class SqliteService {
         });
       const pendingAssets = totalAssets - checkedAssets;
 
-      // Os 5 eventos mais recentes saem já ordenados pelo índice da chave
-      // (`id`), do maior para o menor. Antes vinha a `audit_logs` inteira para
-      // a memória e era ordenada em JavaScript.
-      const recentLogs = (await db.audit_logs
-        .orderBy('id')
-        .reverse()
-        .limit(5)
-        .toArray()) as unknown as Record<string, unknown>[];
+      // Os 5 eventos mais recentes mantêm a ORDEM DE ANTES: `localeCompare`
+      // descendente no `id`. A ordem do índice `id` é a dos code points, e as
+      // duas não coincidem — em `localeCompare`, `LOG2` vem depois de
+      // `LOG_1700...`; no índice vem antes. Uma leitura pelo índice trocava a
+      // ordem do painel.
+      //
+      // O que fica barato é a leitura: descem só as CHAVES pelo índice `id`
+      // (sem os registos), a ordenação é feita nessas strings e só os 5 ids
+      // escolhidos são lidos. Antes vinha a `audit_logs` inteira para a
+      // memória.
+      const ids = (await db.audit_logs.orderBy('id').primaryKeys()) as string[];
+      const escolhidos = [...ids].sort((a, b) => b.localeCompare(a)).slice(0, 5);
+      const recentLogs = (
+        (await db.audit_logs.bulkGet(escolhidos)).filter(Boolean)
+      ) as unknown as Record<string, unknown>[];
 
       return {
         totalAssets,
