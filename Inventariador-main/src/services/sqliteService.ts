@@ -791,11 +791,58 @@ export class SqliteService {
     await db.unit_configs.bulkPut(mapped);
   }
 
+  /**
+   * Linhas de um contrato pela chave primária `[tenantid+primarykey]`.
+   *
+   * PORQUE NÃO `[tenantid+filial]`: uma linha gravada sem `filial` não tem
+   * chave nesse índice e a Dexie salta a linha — a leitura por filial
+   * escondia-a, e o `toArray()` anterior mostrava-a. A chave primária é
+   * completa por construção (contrato + chave são os dois lados da PK), por
+   * isso nenhuma linha fica de fora. Lê o contrato e a carga antiga sem
+   * contrato (`tenantid` vazio), como os filtros anteriores faziam. A faixa usa
+   * `Dexie.minKey`/`Dexie.maxKey`, que cobrem qualquer chave de `primarykey`.
+   */
+  private async linhasDoContrato(
+    tabela: 'local_assets' | 'ativos',
+    tenantid: string
+  ): Promise<DexieAsset[]> {
+    const linhas: DexieAsset[] = [];
+    for (const faixa of [tenantid, '']) {
+      const bloco = (await db[tabela]
+        .where('[tenantid+primarykey]')
+        .between([faixa, Dexie.minKey], [faixa, Dexie.maxKey])
+        .toArray()) as DexieAsset[];
+      linhas.push(...bloco);
+    }
+    return linhas;
+  }
+
+  /**
+   * Unidades operacionais com pelo menos uma linha viva em `local_assets`.
+   *
+   * A leitura desce pelo índice `filial` só para as chaves distintas
+   * (`uniqueKeys`) e confirma cada chave com uma leitura pequena pelo mesmo
+   * índice. O `toArray()` anterior trazia a tabela inteira para a memória.
+   *
+   * SEM PERDER LINHAS ANTIGAS: a unidade continua a nascer das linhas vivas
+   * (`_is_deleted === 0`), como antes. Uma linha sem `filial` não tem chave no
+   * índice e deixava de aparecer como a unidade de texto «undefined»; nunca foi
+   * uma unidade real — `getOperationalUnitsWithStats` já a excluía.
+   */
   public async getOperationalUnits(): Promise<string[]> {
     try {
-      const list = await db.local_assets.toArray();
-      const nonDeleted = list.filter(a => a._is_deleted === 0);
-      const filiais = Array.from(new Set(nonDeleted.map(a => String(a.filial)).filter(f => f && f.trim() !== '')));
+      const chaves = await db.local_assets.orderBy('filial').uniqueKeys();
+      const filiais: string[] = [];
+      for (const chave of chaves) {
+        const f = String(chave ?? '');
+        if (!f.trim()) continue;
+        const viva = await db.local_assets
+          .where('filial')
+          .equals(chave)
+          .filter(a => a._is_deleted === 0)
+          .first();
+        if (viva) filiais.push(f);
+      }
       return filiais.sort();
     } catch {
       return [];
@@ -816,8 +863,13 @@ export class SqliteService {
       if (tenantid) {
         logger.info(">>> [SqliteService] getOperationalUnitsWithStats requested for tenant:", tenantid);
       }
-      const list = await db.local_assets.toArray();
       const tenantScope = String(tenantid || '').trim().toUpperCase();
+      // Só descem as linhas do contrato (+ a carga antiga sem contrato). Antes
+      // vinha a tabela `local_assets` inteira, com os outros contratos, e o
+      // filtro de contrato corria em memória.
+      const list = tenantScope
+        ? await this.linhasDoContrato('local_assets', tenantScope)
+        : await db.local_assets.toArray();
       // SRE ISOLAMENTO + CÓPIA POR CONTRATO: a MESMA linha pode existir com o
       // contrato do perfil e com `tenantid` vazio (carga antiga). As duas cópias
       // convivem na chave composta e a contagem somava as duas no cartão da
@@ -885,20 +937,31 @@ export class SqliteService {
     recentLogs: Record<string, unknown>[];
   }> {
     try {
-      let assets = await db.ativos.toArray();
-      assets = assets.filter(a => a._is_deleted === 0);
-      if (filial) {
-        assets = assets.filter(a => String(a.filial).toUpperCase() === String(filial).toUpperCase());
-      }
-
-      const totalAssets = assets.length;
-      const checkedAssets = assets.filter(a => isConferido(a)).length;
+      // UMA passagem de cursor para os três números: o `toArray()` anterior
+      // trazia a tabela `ativos` inteira (com as fotos e o histórico de cada
+      // linha) e só depois contava. O cursor entrega um registo de cada vez e
+      // a memória não cresce com a base.
+      const alvo = filial ? String(filial).toUpperCase() : '';
+      let totalAssets = 0;
+      let checkedAssets = 0;
+      let discrepancyCount = 0;
+      await db.ativos
+        .filter(a => a._is_deleted === 0 && (!alvo || String(a.filial).toUpperCase() === alvo))
+        .each(a => {
+          totalAssets += 1;
+          if (isConferido(a)) checkedAssets += 1;
+          if (a._is_divergent_baixa === 1) discrepancyCount += 1;
+        });
       const pendingAssets = totalAssets - checkedAssets;
-      const discrepancyCount = assets.filter(a => a._is_divergent_baixa === 1).length;
 
-      const logs = await db.audit_logs.toArray();
-      logs.sort((a, b) => b.id.localeCompare(a.id));
-      const recentLogs = logs.slice(0, 5) as unknown as Record<string, unknown>[];
+      // Os 5 eventos mais recentes saem já ordenados pelo índice da chave
+      // (`id`), do maior para o menor. Antes vinha a `audit_logs` inteira para
+      // a memória e era ordenada em JavaScript.
+      const recentLogs = (await db.audit_logs
+        .orderBy('id')
+        .reverse()
+        .limit(5)
+        .toArray()) as unknown as Record<string, unknown>[];
 
       return {
         totalAssets,
@@ -1465,13 +1528,33 @@ export class SqliteService {
     const t = String(tenantid || '').trim().toUpperCase();
     if (!t) return await this.getAssetCount();
     try {
-      const [localAssets, ativos] = await Promise.all([
-        db.local_assets.toArray(),
-        db.ativos.toArray()
-      ]);
-      const countOf = (list: { tenantid?: unknown }[]) =>
-        list.filter(a => String(a.tenantid || '').trim().toUpperCase() === t).length;
-      return Math.max(countOf(localAssets as { tenantid?: unknown }[]), countOf(ativos as { tenantid?: unknown }[]));
+      // A contagem desce pela chave primária `[tenantid+primarykey]` e só soma
+      // — o `toArray()` anterior trazia os dois espelhos inteiros para contar
+      // por filtro em memória.
+      //
+      // SEM PERDER LINHAS ANTIGAS: até a migração de casing correr, uma linha
+      // pode ter `tenantid` em minúsculas e ficaria fora da faixa exacta; nesse
+      // caso (sem marcador) a contagem percorre a tabela com o mesmo cursor e a
+      // mesma comparação de antes. Quando o marcador existe, a migração já
+      // normalizou todas as linhas para UPPER e a faixa vê-as a todas.
+      const canonicalized = await db.SYSTEM_CONTEXT.get(TENANT_CASE_MARKER)
+        .then(Boolean)
+        .catch(() => false);
+      const contar = async (tabela: 'local_assets' | 'ativos'): Promise<number> => {
+        if (canonicalized) {
+          return await db[tabela]
+            .where('[tenantid+primarykey]')
+            .between([t, Dexie.minKey], [t, Dexie.maxKey])
+            .count();
+        }
+        let total = 0;
+        await db[tabela].each(a => {
+          if (String(a.tenantid || '').trim().toUpperCase() === t) total += 1;
+        });
+        return total;
+      };
+      const [localAssets, ativos] = await Promise.all([contar('local_assets'), contar('ativos')]);
+      return Math.max(localAssets, ativos);
     } catch {
       return 0;
     }
