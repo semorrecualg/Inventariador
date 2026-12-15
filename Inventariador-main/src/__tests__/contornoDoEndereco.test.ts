@@ -22,6 +22,7 @@ import {
   rotuloDoCanto,
   type CantoMarcado
 } from '../utils/contornoDoEndereco';
+import { aceitarPontosDoContorno } from '../utils/h3InventoryProcessor';
 
 const UNIDADE = '010101 CICOPAL GO';
 const ENDERECO = '550670 ADMINISTRATIVO - 1 ANDAR - SL ARQUIVO - CDC 20412';
@@ -238,6 +239,42 @@ describe('quem está dentro do contorno do endereço', () => {
     expect(procurarContornoDaUnidade(UNIDADE, ENDERECO)?.local_id).toBe(c.local_id);
     expect(procurarContornoDaUnidade('010102 OUTRA FILIAL', ENDERECO)).toBeNull();
     expect(contornoDoLocal('010102 OUTRA FILIAL', ENDERECO)).toBeNull();
+  });
+});
+
+describe('colcha H3 com contorno marcado à mão', () => {
+  const ponto = (id: string, enderecoId: string, lat: number, lng: number, accuracy: number) => ({
+    id,
+    enderecoId,
+    enderecoNome: enderecoId,
+    lat,
+    lng,
+    accuracy
+  });
+
+  it('o contorno vence o corte de 20 m: dentro entra com 65 m, fora sai com 5 m', () => {
+    const contorno = contornoDeCantos(ENDERECO, UNIDADE, RETANGULO);
+    if (!contorno) throw new Error('contorno de teste não fechou');
+    const contornos = new Map([[ENDERECO, contorno]]);
+    const todos = [
+      ponto('dentro', ENDERECO, -16.7052, -49.0911, 65),
+      ponto('fora', ENDERECO, -16.7056, -49.0911, 5)
+    ];
+    // O que passou o corte de precisão antigo: só o ponto fora (5 m).
+    const aceitosPorPrecisao = [todos[1]];
+
+    const aceitos = aceitarPontosDoContorno(aceitosPorPrecisao, todos, contornos);
+
+    expect(aceitos.map((p) => p.id)).toEqual(['dentro']);
+  });
+
+  it('sem contorno, o corte de 20 m continua a valer', () => {
+    const todos = [
+      ponto('boa', 'SEM-CONTORNO', -16.68, -49.25, 10),
+      ponto('ruim', 'SEM-CONTORNO', -16.68, -49.2495, 45)
+    ];
+    const aceitos = aceitarPontosDoContorno([todos[0]], todos, new Map());
+    expect(aceitos.map((p) => p.id)).toEqual(['boa']);
   });
 });
 

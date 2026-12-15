@@ -45,6 +45,7 @@ import {
   PRECISAO_MAXIMA_M,
   RESOLUCAO_PADRAO,
   avisoDeLeiturasForaDoLimite,
+  aceitarPontosDoContorno,
   filtrarPontosDoInventario,
   formatarAreaInventariada,
   processarInventarioH3,
@@ -940,20 +941,31 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return pontos;
   }, [resumoPorEndereco, selectedLocation]);
 
-  const inventarioH3 = useMemo(
-    () => processarInventarioH3(pontosDaColchaH3, { resolution: resolucaoH3 }),
-    [pontosDaColchaH3, resolucaoH3]
-  );
-
   /**
    * Os pontos que a colcha ACEITOU — a camada de pontos desenha estes, e não a
-   * lista crua: um ponto recusado por precisão não pode aparecer sozinho no
-   * mapa, senão o ecrã mostra um ativo que não conta para a área (e foi assim
-   * que duas leituras com erro grande ficaram a dezenas de metros do retalho).
+   * lista crua: um ponto recusado não pode aparecer sozinho no mapa, senão o
+   * ecrã mostra um ativo que não conta para a área (e foi assim que duas
+   * leituras com erro grande ficaram a dezenas de metros do retalho).
+   *
+   * Endereço com contorno marcado à mão: o desenho decide sozinho. O corte de
+   * 20 m não tira o ativo que está dentro do polígono, e o ativo fora do
+   * polígono sai mesmo que a precisão seja boa.
    */
   const pontosAceitosH3 = useMemo(
-    () => filtrarPontosDoInventario(pontosDaColchaH3).validos,
-    [pontosDaColchaH3]
+    () =>
+      aceitarPontosDoContorno(
+        filtrarPontosDoInventario(pontosDaColchaH3).validos,
+        pontosDaColchaH3,
+        contornosSalvos
+      ),
+    [pontosDaColchaH3, contornosSalvos]
+  );
+
+  // O pipeline H3 recebe os pontos JÁ aceites: assim o corte de 20 m não volta
+  // a descartar o ativo que o contorno marcou como dentro.
+  const inventarioH3 = useMemo(
+    () => processarInventarioH3(pontosAceitosH3, { resolution: resolucaoH3 }),
+    [pontosAceitosH3, resolucaoH3]
   );
 
   /** Qualidade do GPS da vista: mediana da precisão e leituras descartadas. */
@@ -1589,10 +1601,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       });
 
       // As leituras do laudo são as MESMAS que o ecrã desenha: `pontosAceitosH3`
-      // (já sem as leituras que a colcha recusou por precisão) e, quando o laudo
-      // é de um endereço só, recortadas a esse endereço. Antes vinha
-      // `resumoPorEndereco`, que ainda inclui as leituras acima de 20 m — o PDF
-      // mostrava calor e contava ativos que o mapa não tinha.
+      // (sem as leituras fora do contorno e, nos endereços sem contorno, sem as
+      // leituras acima de 20 m) e, quando o laudo é de um endereço só,
+      // recortadas a esse endereço. Antes vinha `resumoPorEndereco`, que ainda
+      // inclui leituras que o mapa não mostrava.
       const pontosDosAtivos: PontoDoMapa[] = recortado
         ? pontosAceitosH3.filter(ponto => ponto.enderecoNome === localDoLaudo)
         : pontosAceitosH3;
