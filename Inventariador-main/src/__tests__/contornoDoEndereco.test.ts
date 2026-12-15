@@ -322,8 +322,8 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('World_Imagery/MapServer/tile');
     expect(fonte).toContain("lerBaseDoMapa");
     expect(fonte).toContain("== 'ruas' ? 'ruas' : 'satelite'");
-    expect(fonte).toContain('aria-label="Mapa de satélite"');
-    expect(fonte).toContain('aria-label="Mapa de ruas"');
+    expect(fonte).toContain("'Mapa de satélite'");
+    expect(fonte).toContain("'Mapa de ruas'");
     // Roteiro com números e setas (ordem e direção).
     expect(fonte).toContain('RoteiroDeLeitura');
     expect(fonte).toContain('seta-do-roteiro');

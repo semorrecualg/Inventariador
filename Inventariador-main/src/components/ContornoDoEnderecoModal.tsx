@@ -86,6 +86,14 @@ const gravarBaseDoMapa = (base: BaseDoMapa): void => {
   }
 };
 
+const estiloDaBase = (base: BaseDoMapa): StyleSpecification | string =>
+  base === 'satelite' ? ESTILO_SATELITE : ESTILO_RUAS;
+
+const BASES_DO_MAPA: Array<{ base: BaseDoMapa; rotulo: string; aria: string; Icone: typeof Satellite }> = [
+  { base: 'satelite', rotulo: 'Satélite', aria: 'Mapa de satélite', Icone: Satellite },
+  { base: 'ruas', rotulo: 'Ruas', aria: 'Mapa de ruas', Icone: MapIcon }
+];
+
 /**
  * ROTEIRO DE LEITURA
  * ============================================================================
@@ -187,8 +195,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const [mapaPronto, setMapaPronto] = useState(false);
   const [versaoDoEstilo, setVersaoDoEstilo] = useState(0);
   const [baseMapa, setBaseMapa] = useState<BaseDoMapa>(lerBaseDoMapa);
-  const baseMapaRef = useRef<BaseDoMapa>(baseMapa);
-  const estiloAtualRef = useRef<BaseDoMapa>(baseMapa);
+  // Base que o mapa está a mostrar agora (para não repetir setStyle).
+  const baseAtualRef = useRef<BaseDoMapa>(baseMapa);
   const [cantos, setCantos] = useState<CantoMarcado[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [aLerGps, setALerGps] = useState(false);
@@ -260,7 +268,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     try {
       const mapa = new maplibregl.Map({
         container: caixaDoMapa.current,
-        style: baseMapaRef.current === 'satelite' ? ESTILO_SATELITE : ESTILO_RUAS,
+        style: estiloDaBase(baseAtualRef.current),
         center: CENTRO_INICIAL,
         zoom: 18,
         // Sem rotação nem duplo-toque: o mapa não pode girar nem saltar de
@@ -272,11 +280,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         attributionControl: { compact: true }
       });
 
-      try {
-        mapa.touchZoomRotate.disableRotation();
-      } catch {
-        /* rotação por toque já está desligada nas opções */
-      }
+      mapa.touchZoomRotate.disableRotation();
 
       mapa.on('error', (evento) => {
         logger.warn('>>> [CONTORNO] Erro não-fatal do MapLibre:', evento?.error?.message);
@@ -285,7 +289,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       mapa.on('load', () => {
         if (cancelado) return;
         mapaRef.current = mapa;
-        estiloAtualRef.current = baseMapaRef.current;
         setMapaPronto(true);
       });
 
@@ -340,12 +343,11 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
   // Troca a base do mapa: satélite (imagem real) ↔ ruas.
   useEffect(() => {
-    baseMapaRef.current = baseMapa;
     const mapa = mapaRef.current;
-    if (!mapaPronto || !mapa || estiloAtualRef.current === baseMapa) return;
-    estiloAtualRef.current = baseMapa;
+    if (!mapaPronto || !mapa || baseAtualRef.current === baseMapa) return;
+    baseAtualRef.current = baseMapa;
     try {
-      mapa.setStyle(baseMapa === 'satelite' ? ESTILO_SATELITE : ESTILO_RUAS);
+      mapa.setStyle(estiloDaBase(baseMapa));
     } catch (falha) {
       logger.warn('>>> [CONTORNO] Falha ao trocar a base do mapa:', falha);
     }
@@ -434,20 +436,29 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     });
   }, [cantos, mapaPronto, versaoDoEstilo]);
 
-  useEffect(() => {
-    return () => {
-      for (const marcador of marcadoresRef.current) marcador.remove();
-      marcadoresRef.current = [];
-    };
-  }, []);
-
   if (!aberto) return null;
 
   const contorno = contornoDeCantos(endereco, unidade, cantos);
   const cruzou = cantos.length >= MINIMO_DE_CANTOS && contorno === null;
   const prontoParaFechar = cantos.length >= 4 && contorno !== null;
-  const proximo = rotuloDoCanto(cantos.length);
   const ultimoGps = [...cantos].reverse().find((canto) => canto.origem === 'gps');
+  const cartao = cruzou
+    ? {
+        titulo: 'CANTOS CRUZADOS',
+        destaque: 'OS CANTOS CRUZAM AS PAREDES',
+        dica: 'Desfaça o último canto e marque na ordem do roteiro: 1 → 2 → 3 → 4.'
+      }
+    : prontoParaFechar
+      ? {
+          titulo: 'CONTORNO PRONTO',
+          destaque: 'TOQUE EM GRAVAR PARA FECHAR',
+          dica: 'Local com mais cantos? Continue na mesma direção. Senão, grave.'
+        }
+      : {
+          titulo: `CANTO ${cantos.length + 1}`,
+          destaque: rotuloDoCanto(cantos.length),
+          dica: 'Toque no mapa no canto físico, na ordem e direção do roteiro (1 → 2 → 3 → 4).'
+        };
 
   const gravar = async () => {
     if (!contorno) {
@@ -506,26 +517,14 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                 <RoteiroDeLeitura marcados={cantos.length} />
                 <div className="flex-1 min-w-0">
                   <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest">
-                    {cruzou
-                      ? 'CANTOS CRUZADOS'
-                      : prontoParaFechar
-                        ? 'CONTORNO PRONTO'
-                        : `CANTO ${cantos.length + 1}`}
+                    {cartao.titulo}
                   </p>
                   <p className="text-[11px] font-black text-ink uppercase tracking-wide mt-0.5">
-                    {cruzou
-                      ? 'OS CANTOS CRUZAM AS PAREDES'
-                      : prontoParaFechar
-                        ? 'TOQUE EM GRAVAR PARA FECHAR'
-                        : proximo}
+                    {cartao.destaque}
                   </p>
                   <p className="text-[9px] font-bold text-ink-muted uppercase leading-snug mt-1 flex items-start gap-1.5">
                     <MousePointerClick size={12} className="shrink-0 mt-0.5" />
-                    {cruzou
-                      ? 'Desfaça o último canto e marque na ordem do roteiro: 1 → 2 → 3 → 4.'
-                      : prontoParaFechar
-                        ? 'Local com mais cantos? Continue na mesma direção. Senão, grave.'
-                        : 'Toque no mapa no canto físico, na ordem e direção do roteiro (1 → 2 → 3 → 4).'}
+                    {cartao.dica}
                   </p>
                   {corrigir && (
                     <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug mt-1">
@@ -540,34 +539,21 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
           {/* Base do mapa: satélite (imagem real) ou ruas. */}
           <div className="absolute bottom-3 left-3 flex rounded-xl overflow-hidden border border-border shadow-lg bg-surface/95">
-            <button
-              type="button"
-              aria-label="Mapa de satélite"
-              aria-pressed={baseMapa === 'satelite'}
-              onClick={() => escolherBase('satelite')}
-              className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 active:scale-95 transition-all ${
-                baseMapa === 'satelite'
-                  ? 'bg-[#2563EB] text-white'
-                  : 'text-ink-muted bg-transparent'
-              }`}
-            >
-              <Satellite size={12} />
-              Satélite
-            </button>
-            <button
-              type="button"
-              aria-label="Mapa de ruas"
-              aria-pressed={baseMapa === 'ruas'}
-              onClick={() => escolherBase('ruas')}
-              className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 active:scale-95 transition-all ${
-                baseMapa === 'ruas'
-                  ? 'bg-[#2563EB] text-white'
-                  : 'text-ink-muted bg-transparent'
-              }`}
-            >
-              <MapIcon size={12} />
-              Ruas
-            </button>
+            {BASES_DO_MAPA.map(({ base, rotulo, aria, Icone }) => (
+              <button
+                key={base}
+                type="button"
+                aria-label={aria}
+                aria-pressed={baseMapa === base}
+                onClick={() => escolherBase(base)}
+                className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 active:scale-95 transition-all ${
+                  baseMapa === base ? 'bg-[#2563EB] text-white' : 'text-ink-muted bg-transparent'
+                }`}
+              >
+                <Icone size={12} />
+                {rotulo}
+              </button>
+            ))}
           </div>
         </div>
 
