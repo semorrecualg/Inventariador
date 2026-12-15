@@ -25,6 +25,7 @@ import {
   type TabelaDeAtivos
 } from './painelAtivosPorIndice';
 import { registarIndiceDaUnidade, registarHooksDaUnidade } from './indiceDaUnidade';
+import { registarSessaoDeSync, type DexieSessaoDeSync } from './syncSessionSchema';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -398,6 +399,11 @@ class InventoryDexieDatabase extends Dexie {
    * próprio ativo (`services/syncOutbox`).
    */
   sync_outbox!: Dexie.Table<DexieSyncOutbox, string>;
+  /**
+   * Recibo da sessão de sincronização (v19, F2): contagens, lotes e rejeições.
+   * Tabela nova; nenhuma tabela existente muda.
+   */
+  sync_sessions!: Dexie.Table<DexieSessaoDeSync, string>;
 
   constructor() {
     super('InventoryLocalStore');
@@ -607,6 +613,9 @@ class InventoryDexieDatabase extends Dexie {
     // filtrar em memória: desce só a unidade, pela regra canónica. A etapa de
     // dados carimba as linhas antigas (ver indiceDaUnidade).
     registarIndiceDaUnidade(this);
+    // v19 — RECIBO DA SESSÃO DE SINCRONIZAÇÃO (F2): tabela nova `sync_sessions`.
+    // Guarda os seis passos, as contagens, os lotes e as rejeições com motivo.
+    registarSessaoDeSync(this);
   }
 }
 

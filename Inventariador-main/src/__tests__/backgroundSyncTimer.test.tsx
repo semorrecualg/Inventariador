@@ -37,6 +37,14 @@ vi.mock('../services/syncService', () => ({
   getSyncQueueLength,
 }));
 
+vi.mock('../services/syncSessionService', () => ({
+  // O recibo não muda o envio: o teste do ciclo só quer o resultado de volta.
+  comReciboDeSync: (
+    _tenantid: string | null | undefined,
+    enviar: () => Promise<unknown>
+  ) => enviar(),
+}));
+
 vi.mock('@capacitor/app', () => ({
   App: { addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })) },
 }));

@@ -485,10 +485,32 @@ vazia, a fase seguinte não começa.
 
 ### Status
 
-- **F2 — em implementação** em `src/services/syncSessionService.ts` (a criar neste ramo).
+- **F2 — implementado** em `src/services/syncSessionService.ts`, com a tabela
+  `sync_sessions` no **schema v19** (`src/services/syncSessionSchema.ts`).
+  - Contrato de seis passos: `abrir → enviar → confirmar → puxar → aplicar →
+    recibo`. O estado local dos ativos só muda no passo 5, depois da
+    confirmação.
+  - Idempotência: cada lote leva uma chave estável (contrato + índice + chaves)
+    e um lote já enviado não volta à nuvem.
+  - Retomada: se a rede cair a meio, a sessão fica `ABERTA` com os lotes já
+    enviados e a chamada seguinte continua do lote que faltou.
+  - Recibo: `enviados = aceitos + rejeitados`, `faltantes = 0` ao fechar, hash
+    FNV-1a e uma linha no log de suporte. Cartão «Recibo da Sincronização» no
+    Gestor de Base.
+  - Retenção de 90 dias (`SYNC_SESSION_RETENTION_MS`), aplicada ao abrir sessão.
+- **O envio existente não mudou:** `comReciboDeSync` chama
+  `processDataSyncQueue` uma vez e grava o recibo do que ela devolveu (o ciclo
+  automático, o botão do gestor e o selo). O ciclo não lê a nuvem, por isso o
+  recibo marca «nuvem lida: não correu» e conta zero recebidos.
+- **Limite conhecido:** no ciclo automático o motivo da rejeição é a mensagem
+  que o envio devolve (um motivo por volta), não um motivo por ativo. A lista
+  por ativo vem pelo port do contrato (`PortaDeSync`), usado nos testes.
+- Prova: `src/__tests__/syncSessionService.test.ts` (F2.1 a F2.6 e a migração
+  v19).
 
 ## 11. Próximo passo
 
-F2 em curso (ver § 10). Depois dela: F0 (medir abertura, delta e push no celular
-usando o monitor SRE) e então F1 (projeção por eventos), que é a mudança mais
-profunda e pode entrar por baixo, sem trocar a tela do auditor.
+F2 fechada em código (ver § 10). Falta o aceite em aparelho real. Depois dela:
+F0 (medir abertura, delta e push no celular usando o monitor SRE) e então F1
+(projeção por eventos), que é a mudança mais profunda e pode entrar por baixo,
+sem trocar a tela do auditor.
