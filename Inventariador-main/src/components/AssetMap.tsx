@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import maplibregl from 'maplibre-gl';
 import * as turf from '@turf/turf';
 import { Asset, TransactionOrigin, DatabaseMode, type MapHeatmapMode } from '../types';
@@ -326,7 +326,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     const mapa = new Map<string, ContornoDoEndereco>();
     const locaisDosAtivos: string[] = [];
     sourceAssets.forEach((a) => {
-      if (!participaDoInventario(a)) return;
+      // Todos os endereços dos ativos entram, mesmo que o único ponto do
+      // ativo esteja acima de 150 m: o contorno desse endereço tem de ser
+      // encontrado antes de decidir se a leitura conta.
       const local = localDoAtivo(a);
       if (!locaisDosAtivos.includes(local)) locaisDosAtivos.push(local);
     });
@@ -342,6 +344,28 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     });
     return mapa;
   }, [sourceAssets, filial]);
+
+  /**
+   * PONTO DO ATIVO NO MAPA — o corte de 150 m não vale em endereço com
+   * contorno marcado à mão. Sem contorno, mantém-se a regra única de
+   * `mapPointOf` (sintético recusado e corte de 150 m aplicado).
+   */
+  const pontoDoMapa = useCallback(
+    (a: Asset) => {
+      if (contornosSalvos.has(localDoAtivo(a))) {
+        return mapPointOf(a, { limitarPrecisao: false });
+      }
+      return mapPointOf(a);
+    },
+    [contornosSalvos]
+  );
+
+  const temPontoNoMapa = useCallback((a: Asset) => pontoDoMapa(a) !== null, [pontoDoMapa]);
+
+  const participaComContorno = useCallback(
+    (a: Asset) => participaDoInventario(a) || temPontoNoMapa(a),
+    [temPontoNoMapa]
+  );
 
   // ── PERÍMETRO POR ENDEREÇO — derivação única ──────────────────────────────
   // O inventário é feito por ENDEREÇO: os ativos de um mesmo local partilham a
@@ -388,7 +412,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       semGps: 0
     });
     sourceAssets.forEach(a => {
-      if (!participaDoInventario(a)) return;
+      if (!participaComContorno(a)) return;
       const local = localDoAtivo(a);
       const atual = resumo.get(local) ?? vazio();
       const contorno = contornosSalvos.get(local) ?? null;
@@ -398,7 +422,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         atual.inventariadosDaOrigem += 1;
         // Com contorno marcado, o desenho decide sozinho: a leitura entra
         // mesmo acima do limite de descarte de 150 m.
-        const gps = mapPointOf(a, { limitarPrecisao: !contorno });
+        const gps = pontoDoMapa(a);
         if (gps) {
           const precisao = precisaoDoAtivo(a);
           const valor = valorDoAtivo(a);
@@ -433,7 +457,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       resumo.set(local, atual);
     });
     return resumo;
-  }, [sourceAssets, selectedOrigin, contornosSalvos]);
+  }, [sourceAssets, selectedOrigin, contornosSalvos, participaComContorno, pontoDoMapa]);
 
   // Endereço escolhido sem uma única leitura que desenhe perímetro. A escolha
   // NÃO é desfeita: antes a selecção voltava sozinha a «Todos os endereços»
@@ -528,7 +552,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const filteredAssets = useMemo(() => {
     // REGRA: o mapa de calor/área lê a população do inventário — conferidos e
     // ativos com GPS lido no campo (`participaDoInventario`).
-    let filtered = sourceAssets.filter(participaDoInventario);
+    let filtered = sourceAssets.filter(participaComContorno);
     
     // Filtragem de andar movida para o motor do mapa via ['get', 'id_andar']
     // Porém para cálculos de BI e grid aqui, ainda filtramos
@@ -542,12 +566,23 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     }
 
     return filtered;
-  }, [sourceAssets, selectedOrigin, selectedLocation, selectedFloor]);
+  }, [sourceAssets, selectedOrigin, selectedLocation, selectedFloor, participaComContorno]);
+
+  /** Ativos com ponto para o cartão «Ativos» das vistas globais. */
+  const ativosComPontoDaVista = useMemo(() => {
+    // Regra base (corte de 150 m) mais os ativos de endereço com contorno que
+    // esse corte deixava de fora.
+    const base = filteredAssets.filter(hasMapCoords);
+    const doContorno = filteredAssets.filter(
+      a => !base.includes(a) && participaComContorno(a) && temPontoNoMapa(a)
+    );
+    return [...base, ...doContorno];
+  }, [filteredAssets, participaComContorno, temPontoNoMapa]);
 
   const gridData = useMemo(() => {
     if (heatmapMode !== 'GRID' || filteredAssets.length === 0) return [];
 
-    const validAssets = filteredAssets.filter(hasMapCoords);
+    const validAssets = filteredAssets.filter(temPontoNoMapa);
     if (validAssets.length === 0) return [];
 
     // Otimização: Binning por coordenadas em vez de interseção de polígonos Turf (O(N) vs O(N*M))
@@ -556,7 +591,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     const bins: Record<string, { count: number, value: number, assets: Asset[], lat: number, lng: number }> = {};
 
     validAssets.forEach(a => {
-      const gps = mapPointOf(a) as { lat: number; lng: number };
+      const gps = pontoDoMapa(a) as { lat: number; lng: number };
       const latBin = Math.floor(gps.lat / cellSizeDegrees) * cellSizeDegrees;
       const lngBin = Math.floor(gps.lng / cellSizeDegrees) * cellSizeDegrees;
       const key = `${latBin.toFixed(6)}|${lngBin.toFixed(6)}`;
@@ -591,19 +626,25 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       value: bin.value,
       assets: bin.assets
     }));
-  }, [filteredAssets, heatmapMode]);
+  }, [filteredAssets, heatmapMode, pontoDoMapa, temPontoNoMapa]);
 
   const geojsonAssets = useMemo(() => {
     // GBR v25: a GPU filtra piso/origem/local, mas só sobre a população do mapa
     // (`participaDoInventario`), a mesma regra dos chips, do perímetro e do
     // resumo. Antes exigia `isConferido` e um inventário com GPS de campo mas
     // sem o carimbo de conferência desenhava uma mancha vazia.
-    const features = sourceAssets
+    const porRegraUnica = sourceAssets
       .filter(participaDoInventario)
-      .filter(hasMapCoords)
+      .filter(hasMapCoords);
+    // Endereço com contorno marcado à mão: o corte de 150 m não tira o ativo
+    // do mapa.
+    const doContorno = sourceAssets.filter(
+      a => !porRegraUnica.includes(a) && participaComContorno(a) && temPontoNoMapa(a)
+    );
+    const features = [...porRegraUnica, ...doContorno]
       .map(a => {
         const val = Number(a.vlraquisic) || 0;
-        const gps = mapPointOf(a) as { lat: number; lng: number };
+        const gps = pontoDoMapa(a) as { lat: number; lng: number };
         const lat = gps.lat;
         const lng = gps.lng;
         return {
@@ -625,13 +666,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       });
 
     return { type: 'FeatureCollection', features };
-  }, [sourceAssets]);
+  }, [sourceAssets, pontoDoMapa, temPontoNoMapa, participaComContorno]);
 
   // Perímetros de Auditoria (Turf.js) Otimizados via Reduce e Cache por Piso
   const geojsonArea = useMemo(() => {
     // Agrupamento Otimizado via Reduce (GBR v25 Pipeline)
     const groups = filteredAssets.reduce((acc, a) => {
-      const gps = mapPointOf(a);
+      const gps = pontoDoMapa(a);
       if (!gps) return acc;
       const loc = localDoAtivo(a);
       if (!acc[loc]) acc[loc] = { points: [], totalValue: 0 };
@@ -664,7 +705,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       .filter(f => f !== null);
 
     return { type: 'FeatureCollection', features: features as unknown as maplibregl.GeoJSONFeature[] };
-  }, [filteredAssets, selectedFloor]);
+  }, [filteredAssets, selectedFloor, pontoDoMapa]);
 
   // Chips do endereço: `comGps` é literalmente o número de pontos do perímetro.
   const enderecos = useMemo(
@@ -688,12 +729,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     let participantes = 0;
     let comPonto = 0;
     sourceAssets.forEach(a => {
-      if (!participaDoInventario(a)) return;
+      if (!participaComContorno(a)) return;
       participantes += 1;
-      if (mapPointOf(a)) comPonto += 1;
+      if (temPontoNoMapa(a)) comPonto += 1;
     });
     return { participantes, comPonto };
-  }, [sourceAssets]);
+  }, [sourceAssets, participaComContorno, temPontoNoMapa]);
 
   const semGpsNoInventario =
     leiturasNoInventario.participantes > 0 && leiturasNoInventario.comPonto === 0;
@@ -1374,7 +1415,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const locaisPorFilial = useMemo(() => {
     const filialDoLocal = new Map<string, string>();
     sourceAssets.forEach(a => {
-      if (!participaDoInventario(a)) return;
+      if (!participaComContorno(a)) return;
       const local = localDoAtivo(a);
       if (filialDoLocal.has(local)) return;
       const nome = String(a.filial || filial || '').trim();
@@ -1403,7 +1444,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         filial: grupo,
         locais: locais.sort((x, y) => y.comGps - x.comGps || x.local.localeCompare(y.local))
       }));
-  }, [sourceAssets, resumoPorEndereco, contornoPorLocal, filial]);
+  }, [sourceAssets, resumoPorEndereco, contornoPorLocal, filial, participaComContorno]);
 
   // Contagem REAL por origem entre os conferidos. Os números nas etiquetas
   // (200/400/600) eram códigos de movimento do ERP e liam-se como quantidade de
@@ -1411,12 +1452,12 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const origensContadas = useMemo(() => {
     const contagem = new Map<string, number>();
     sourceAssets.forEach(a => {
-      if (!participaDoInventario(a)) return;
+      if (!participaComContorno(a)) return;
       const chave = origemDoAtivo(a);
       contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
     });
     return contagem;
-  }, [sourceAssets]);
+  }, [sourceAssets, participaComContorno]);
 
   // Quantos ativos o mapa recebeu, quantos estão conferidos e quantos desses têm
   // ponto — o «0» do filtro sem esta linha não dizia se era falta de dados ou
@@ -1429,10 +1470,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const conferidosComGps = useMemo(() => {
     let total = 0;
     sourceAssets.forEach(a => {
-      if (participaDoInventario(a) && hasMapCoords(a)) total += 1;
+      if (participaComContorno(a) && temPontoNoMapa(a)) total += 1;
     });
     return total;
-  }, [sourceAssets]);
+  }, [sourceAssets, participaComContorno, temPontoNoMapa]);
 
   const originOptions = useMemo(() => {
     const total = totalConferidos;
@@ -1498,8 +1539,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
   const initialCenter = useMemo(() => {
     const pontos = sourceAssets
-      .filter(participaDoInventario)
-      .map(a => mapPointOf(a))
+      .filter(participaComContorno)
+      .map(a => pontoDoMapa(a))
       .filter(Boolean) as Array<{ lat: number; lng: number }>;
     const centro = centroDosPontos(pontos);
     if (centro) return [centro.lat, centro.lng] as [number, number];
@@ -1507,14 +1548,14 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       return [ancoraDaFilialDoContrato.lat, ancoraDaFilialDoContrato.lng] as [number, number];
     }
     return [-15.7939, -47.8828] as [number, number];
-  }, [sourceAssets, ancoraDaFilialDoContrato]);
+  }, [sourceAssets, ancoraDaFilialDoContrato, participaComContorno, pontoDoMapa]);
 
   /** Zoom de abertura: rua quando o centro é a âncora, cidade quando há leituras. */
   const initialZoom = useMemo(() => {
-    const pontos = sourceAssets.filter(participaDoInventario).map(a => mapPointOf(a)).filter(Boolean);
+    const pontos = sourceAssets.filter(participaComContorno).map(a => pontoDoMapa(a)).filter(Boolean);
     if (pontos.length > 0) return 15;
     return ancoraDaFilialDoContrato ? 16 : 4;
-  }, [sourceAssets, ancoraDaFilialDoContrato]);
+  }, [sourceAssets, ancoraDaFilialDoContrato, participaComContorno, pontoDoMapa]);
 
   /**
    * Laudo do endereço em PNG: perímetro + calor + resumo, para anexar ao
@@ -2462,7 +2503,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   <span className="text-xl font-bold text-white">
                     {heatmapMode === 'ADDRESS'
                       ? resumoDoPerimetro.ativosNoPerimetro
-                      : filteredAssets.filter(hasMapCoords).length}
+                      : ativosComPontoDaVista.length}
                   </span>
                 </div>
                 <div className="bg-slate-800/40 border border-slate-700 p-3 rounded-xl flex-[1.5] flex flex-col">

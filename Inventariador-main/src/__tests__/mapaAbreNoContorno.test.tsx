@@ -229,4 +229,38 @@ describe('mapa — a vista abre no contorno marcado à mão', () => {
     expect(texto).toContain('Dentro do contorno 1 de 2');
     expect(texto).toContain('1 fora do contorno');
   });
+
+  it('a leitura acima de 150 m no contorno conta como ponto: não aparece o aviso de «sem leituras GPS»', () => {
+    const ativo = {
+      id: 'alta-dentro',
+      primarykey: 'alta-dentro',
+      tenantid: 'TENANT1',
+      filial: UNIDADE,
+      _localMaster: LOCAL,
+      _conferido: true,
+      latitude: -16.7052,
+      longitude: -49.0911,
+      gps_lat: -16.7052,
+      gps_lng: -49.0911,
+      _gps_accuracy: 200,
+      _gps_source: 'sensor',
+      _gps_at: '2026-12-11T11:00:00.000Z'
+    } as unknown as Asset;
+
+    render(
+      <AssetMap
+        assets={[ativo]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    expect(screen.queryByText(/Sem leituras GPS neste inventário/i)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Informações do mapa'));
+    expect(document.body.textContent ?? '').toContain('Dentro do contorno 1 de 1');
+  });
 });
