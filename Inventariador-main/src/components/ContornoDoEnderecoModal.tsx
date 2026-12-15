@@ -1,12 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import maplibregl from 'maplibre-gl';
-import { Check, Crosshair, Loader2, MousePointerClick, RotateCcw, Undo2, X } from 'lucide-react';
+import maplibregl, { type StyleSpecification } from 'maplibre-gl';
+import {
+  Check,
+  Crosshair,
+  Loader2,
+  Map as MapIcon,
+  MousePointerClick,
+  RotateCcw,
+  Satellite,
+  Undo2,
+  X
+} from 'lucide-react';
 import { getCurrentLocation } from '../utils/gpsUtils';
 import { logger } from '../utils/logger';
 import {
   MINIMO_DE_CANTOS,
+  PRECISAO_MAXIMA_DO_CANTO_M,
   cantosUtilizaveis,
   contornoDeCantos,
+  precisaoDoCantoAceitavel,
   rotuloDoCanto,
   type CantoMarcado,
   type ContornoDoEndereco
@@ -27,23 +39,135 @@ interface ContornoDoEnderecoModalProps {
   onGravar: (contorno: ContornoDoEndereco) => void | Promise<void>;
 }
 
-/** Mapa limpo, sem token: o mesmo estilo público do cartão de calor. */
-const ESTILO_MAPA = 'https://tiles.openfreemap.org/styles/positron';
+type BaseDoMapa = 'satelite' | 'ruas';
+
+/** Mapa de ruas, sem token: o mesmo estilo público do cartão de calor. */
+const ESTILO_RUAS = 'https://tiles.openfreemap.org/styles/positron';
+
+/** Imagens reais da superfície (Esri World Imagery) — o auditor vê o telhado. */
+const ESTILO_SATELITE: StyleSpecification = {
+  version: 8,
+  sources: {
+    'esri-imagery': {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+      ],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Esri, Maxar, Earthstar Geographics'
+    }
+  },
+  layers: [{ id: 'esri-imagery', type: 'raster', source: 'esri-imagery' }]
+};
 
 /** Centro inicial: Goiânia, onde a operação da GBR KARDEK corre. */
 const CENTRO_INICIAL: [number, number] = [-49.2602, -16.6798];
 
-const FONTE_CANTOS = 'contorno-cantos-source';
 const FONTE_DESENHO = 'contorno-desenho-source';
+
+const CHAVE_BASE_DO_MAPA = 'gbr_contorno_basemapa_v1';
+
+const lerBaseDoMapa = (): BaseDoMapa => {
+  if (typeof window === 'undefined' || !window.localStorage) return 'satelite';
+  try {
+    return window.localStorage.getItem(CHAVE_BASE_DO_MAPA) === 'ruas' ? 'ruas' : 'satelite';
+  } catch {
+    return 'satelite';
+  }
+};
+
+const gravarBaseDoMapa = (base: BaseDoMapa): void => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(CHAVE_BASE_DO_MAPA, base);
+  } catch {
+    /* sem armazenamento a escolha vale só nesta sessão */
+  }
+};
+
+/**
+ * ROTEIRO DE LEITURA
+ * ============================================================================
+ * Mostra a ordem e a direção: começa na porta (1), segue para a direita (2),
+ * sobe para o fundo (3) e volta pela esquerda (4). As setas mostram o caminho
+ * e o número azul mostra o canto que falta marcar.
+ */
+const RoteiroDeLeitura: React.FC<{ marcados: number }> = ({ marcados }) => {
+  const cantos = [
+    { n: 1, x: 16, y: 80 },
+    { n: 2, x: 80, y: 80 },
+    { n: 3, x: 80, y: 16 },
+    { n: 4, x: 16, y: 16 }
+  ];
+  return (
+    <svg
+      viewBox="0 0 96 96"
+      className="w-[84px] h-[84px] shrink-0"
+      role="img"
+      aria-label="Roteiro de leitura: canto 1 porta, canto 2 parede da direita, canto 3 fundo à direita, canto 4 fundo à esquerda"
+    >
+      <defs>
+        <marker
+          id="seta-do-roteiro"
+          viewBox="0 0 10 10"
+          refX="8"
+          refY="5"
+          markerWidth="5"
+          markerHeight="5"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748B" />
+        </marker>
+      </defs>
+      {/* Setas no sentido do roteiro: 1 → 2 → 3 → 4 → 1. */}
+      <line x1="29" y1="80" x2="66" y2="80" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
+      <line x1="80" y1="67" x2="80" y2="30" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
+      <line x1="67" y1="16" x2="30" y2="16" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
+      <line x1="16" y1="29" x2="16" y2="66" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
+      {cantos.map((canto) => {
+        const feito = canto.n <= marcados;
+        const proximo = canto.n === marcados + 1;
+        const preenchimento = feito ? '#10B981' : proximo ? '#2563EB' : '#F1F5F9';
+        const corDoTexto = feito || proximo ? '#FFFFFF' : '#334155';
+        const corDaBorda = feito ? '#059669' : proximo ? '#1D4ED8' : '#94A3B8';
+        return (
+          <g key={canto.n}>
+            <circle
+              cx={canto.x}
+              cy={canto.y}
+              r="10.5"
+              fill={preenchimento}
+              stroke={corDaBorda}
+              strokeWidth="1.5"
+            />
+            <text
+              x={canto.x}
+              y={canto.y}
+              dy="0.35em"
+              textAnchor="middle"
+              fontSize="11"
+              fontWeight="800"
+              fill={corDoTexto}
+            >
+              {canto.n}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
 
 /**
  * MARCAR OS CANTOS DO ENDEREÇO
  * ============================================================================
  * O GPS dentro da sala não desenha paredes. Aqui o operador marca os cantos,
- * um a um, no mapa: cada toque grava a coordenada daquele canto. Quem prefere
- * o sensor pode usar «MARCAR COM GPS» parado no canto.
+ * um a um, no mapa, sobre a imagem de satélite: cada toque grava a coordenada
+ * daquele canto. Quem prefere o sensor pode usar «MARCAR COM GPS» parado no
+ * canto — mas a leitura só entra com precisão de até 25 m.
  *
- * O ecrã diz qual é o canto seguinte (porta, parede da direita, fundo…) e só
+ * O ecrã mostra o roteiro (1 porta → 2 direita → 3 fundo → 4 esquerda) e só
  * deixa gravar com 3 cantos que fechem área. A matemática vive em
  * `utils/contornoDoEndereco.ts`.
  */
@@ -58,7 +182,13 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 }) => {
   const caixaDoMapa = useRef<HTMLDivElement | null>(null);
   const mapaRef = useRef<maplibregl.Map | null>(null);
+  const marcadoresRef = useRef<maplibregl.Marker[]>([]);
+  const qtdCantosRef = useRef(0);
   const [mapaPronto, setMapaPronto] = useState(false);
+  const [versaoDoEstilo, setVersaoDoEstilo] = useState(0);
+  const [baseMapa, setBaseMapa] = useState<BaseDoMapa>(lerBaseDoMapa);
+  const baseMapaRef = useRef<BaseDoMapa>(baseMapa);
+  const estiloAtualRef = useRef<BaseDoMapa>(baseMapa);
   const [cantos, setCantos] = useState<CantoMarcado[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [aLerGps, setALerGps] = useState(false);
@@ -69,6 +199,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setCantos(contornoExistente?.cantos ?? []);
     setErro(null);
   }, [aberto, endereco, contornoExistente]);
+
+  useEffect(() => {
+    qtdCantosRef.current = cantos.length;
+  }, [cantos]);
 
   const adicionarCanto = useCallback((canto: CantoMarcado) => {
     setCantos((anteriores) => cantosUtilizaveis([...anteriores, canto]));
@@ -90,15 +224,24 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setALerGps(true);
     setErro(null);
     try {
-      const local = await getCurrentLocation(true);
+      const local = await getCurrentLocation(true, { permitirMemoria: false });
       if (!local) {
         setErro('Sem leitura de GPS. Marque o canto com um toque no mapa.');
+        return;
+      }
+      const precisao = Number(local.accuracy);
+      if (!precisaoDoCantoAceitavel(precisao)) {
+        setErro(
+          Number.isFinite(precisao)
+            ? `GPS com precisão de ${Math.round(precisao)} m. O canto precisa de até ${PRECISAO_MAXIMA_DO_CANTO_M} m. Aguarde o sinal ou toque no mapa.`
+            : `GPS sem precisão declarada. O canto precisa de até ${PRECISAO_MAXIMA_DO_CANTO_M} m. Aguarde o sinal ou toque no mapa.`
+        );
         return;
       }
       adicionarCanto({
         lat: Number(local.lat),
         lng: Number(local.lng),
-        accuracy: Number(local.accuracy),
+        accuracy: precisao,
         origem: 'gps',
         lidoEm: new Date().toISOString()
       });
@@ -117,10 +260,23 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     try {
       const mapa = new maplibregl.Map({
         container: caixaDoMapa.current,
-        style: ESTILO_MAPA,
+        style: baseMapaRef.current === 'satelite' ? ESTILO_SATELITE : ESTILO_RUAS,
         center: CENTRO_INICIAL,
-        zoom: 18
+        zoom: 18,
+        // Sem rotação nem duplo-toque: o mapa não pode girar nem saltar de
+        // zoom por causa de dois toques rápidos em cantos vizinhos.
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+        doubleClickZoom: false,
+        attributionControl: { compact: true }
       });
+
+      try {
+        mapa.touchZoomRotate.disableRotation();
+      } catch {
+        /* rotação por toque já está desligada nas opções */
+      }
 
       mapa.on('error', (evento) => {
         logger.warn('>>> [CONTORNO] Erro não-fatal do MapLibre:', evento?.error?.message);
@@ -129,7 +285,14 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       mapa.on('load', () => {
         if (cancelado) return;
         mapaRef.current = mapa;
+        estiloAtualRef.current = baseMapaRef.current;
         setMapaPronto(true);
+      });
+
+      // O estilo também recarrega quando o auditor troca satélite ↔ ruas:
+      // o desenho dos cantos é reposto depois de cada troca.
+      mapa.on('style.load', () => {
+        if (!cancelado) setVersaoDoEstilo((versao) => versao + 1);
       });
 
       // Toque no mapa = posição daquele canto do endereço.
@@ -143,9 +306,12 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       });
 
       // A vista abre onde o operador está, para ele reconhecer as paredes.
+      // Só recentra se ainda não há canto marcado: mover o mapa depois do
+      // primeiro toque deslocaria a referência visual do auditor.
       getCurrentLocation(false)
         .then((local) => {
           if (cancelado || !local || !mapa) return;
+          if (qtdCantosRef.current > 0) return;
           const lat = Number(local.lat);
           const lng = Number(local.lng);
           if (Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -162,6 +328,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
     return () => {
       cancelado = true;
+      for (const marcador of marcadoresRef.current) marcador.remove();
+      marcadoresRef.current = [];
       if (mapaRef.current) {
         mapaRef.current.remove();
         mapaRef.current = null;
@@ -170,7 +338,25 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     };
   }, [aberto, adicionarCanto]);
 
-  // Desenho: pontos numerados + linha/polígono entre os cantos marcados.
+  // Troca a base do mapa: satélite (imagem real) ↔ ruas.
+  useEffect(() => {
+    baseMapaRef.current = baseMapa;
+    const mapa = mapaRef.current;
+    if (!mapaPronto || !mapa || estiloAtualRef.current === baseMapa) return;
+    estiloAtualRef.current = baseMapa;
+    try {
+      mapa.setStyle(baseMapa === 'satelite' ? ESTILO_SATELITE : ESTILO_RUAS);
+    } catch (falha) {
+      logger.warn('>>> [CONTORNO] Falha ao trocar a base do mapa:', falha);
+    }
+  }, [baseMapa, mapaPronto]);
+
+  const escolherBase = (base: BaseDoMapa) => {
+    setBaseMapa(base);
+    gravarBaseDoMapa(base);
+  };
+
+  // Desenho: linha/polígono entre os cantos + número de cada canto.
   useEffect(() => {
     const mapa = mapaRef.current;
     if (!mapaPronto || !mapa) return;
@@ -197,27 +383,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             }
           : null;
 
-    const fonteDesenho = mapa.getSource(FONTE_DESENHO) as maplibregl.GeoJSONSource | undefined;
     const dadosDesenho = {
       type: 'FeatureCollection' as const,
       features: desenho ? [desenho] : []
     } as unknown as maplibregl.GeoJSONSourceSpecification['data'];
-    if (fonteDesenho) fonteDesenho.setData(dadosDesenho);
-    else mapa.addSource(FONTE_DESENHO, { type: 'geojson', data: dadosDesenho });
-
-    const dadosCantos = {
-      type: 'FeatureCollection' as const,
-      features: cantos.map((canto, indice) => ({
-        type: 'Feature' as const,
-        properties: { ordem: indice + 1 },
-        geometry: { type: 'Point' as const, coordinates: [canto.lng, canto.lat] }
-      }))
-    } as unknown as maplibregl.GeoJSONSourceSpecification['data'];
-    const fonteCantos = mapa.getSource(FONTE_CANTOS) as maplibregl.GeoJSONSource | undefined;
-    if (fonteCantos) fonteCantos.setData(dadosCantos);
-    else mapa.addSource(FONTE_CANTOS, { type: 'geojson', data: dadosCantos });
-
     try {
+      const fonteDesenho = mapa.getSource(FONTE_DESENHO) as maplibregl.GeoJSONSource | undefined;
+      if (fonteDesenho) fonteDesenho.setData(dadosDesenho);
+      else mapa.addSource(FONTE_DESENHO, { type: 'geojson', data: dadosDesenho });
+
       if (!mapa.getLayer('contorno-area')) {
         mapa.addLayer({
           id: 'contorno-area',
@@ -234,46 +408,51 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           paint: { 'line-color': '#2563EB', 'line-width': 3 }
         });
       }
-      if (!mapa.getLayer('contorno-ponto')) {
-        mapa.addLayer({
-          id: 'contorno-ponto',
-          type: 'circle',
-          source: FONTE_CANTOS,
-          paint: {
-            'circle-radius': 9,
-            'circle-color': '#2563EB',
-            'circle-stroke-color': '#FFFFFF',
-            'circle-stroke-width': 2
-          }
-        });
-      }
-      if (!mapa.getLayer('contorno-numero')) {
-        mapa.addLayer({
-          id: 'contorno-numero',
-          type: 'symbol',
-          source: FONTE_CANTOS,
-          layout: {
-            'text-field': ['to-string', ['get', 'ordem']] as unknown as maplibregl.ExpressionSpecification,
-            'text-size': 11,
-            'text-allow-overlap': true
-          },
-          paint: { 'text-color': '#FFFFFF' }
-        });
-      }
     } catch (falha) {
       logger.warn('>>> [CONTORNO] Falha ao desenhar os cantos:', falha);
     }
-  }, [cantos, mapaPronto]);
+
+    // Pontos numerados em HTML: não dependem das fontes do estilo (o satélite
+    // é só imagem) e ficam nítidos em qualquer base.
+    for (const marcador of marcadoresRef.current) marcador.remove();
+    marcadoresRef.current = [];
+    cantos.forEach((canto, indice) => {
+      try {
+        const elemento = document.createElement('div');
+        elemento.textContent = String(indice + 1);
+        elemento.style.cssText =
+          'width:22px;height:22px;border-radius:9999px;background:#2563EB;border:2px solid #FFFFFF;' +
+          'color:#FFFFFF;font:800 11px/18px system-ui,sans-serif;text-align:center;' +
+          'box-shadow:0 1px 4px rgba(0,0,0,0.45);pointer-events:none;';
+        const marcador = new maplibregl.Marker({ element: elemento, anchor: 'center' })
+          .setLngLat([canto.lng, canto.lat])
+          .addTo(mapa);
+        marcadoresRef.current.push(marcador);
+      } catch (falha) {
+        logger.warn('>>> [CONTORNO] Falha ao marcar o número do canto:', falha);
+      }
+    });
+  }, [cantos, mapaPronto, versaoDoEstilo]);
+
+  useEffect(() => {
+    return () => {
+      for (const marcador of marcadoresRef.current) marcador.remove();
+      marcadoresRef.current = [];
+    };
+  }, []);
 
   if (!aberto) return null;
 
-  const proximo = rotuloDoCanto(cantos.length);
   const contorno = contornoDeCantos(endereco, unidade, cantos);
+  const cruzou = cantos.length >= MINIMO_DE_CANTOS && contorno === null;
+  const prontoParaFechar = cantos.length >= 4 && contorno !== null;
+  const proximo = rotuloDoCanto(cantos.length);
+  const ultimoGps = [...cantos].reverse().find((canto) => canto.origem === 'gps');
 
   const gravar = async () => {
     if (!contorno) {
       setErro(
-        `Marque pelo menos ${MINIMO_DE_CANTOS} cantos, em ordem, sem cruzar paredes.`
+        `Marque pelo menos ${MINIMO_DE_CANTOS} cantos, na ordem do roteiro (1 → 2 → 3 → 4), sem cruzar paredes.`
       );
       return;
     }
@@ -323,30 +502,82 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
           <div className="pointer-events-none absolute top-3 left-3 right-3">
             <div className="bg-surface/95 border border-border rounded-2xl px-4 py-3 shadow-lg">
-              <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest">
-                Canto {cantos.length + 1}
-              </p>
-              <p className="text-[11px] font-black text-ink uppercase tracking-wide mt-0.5">
-                {proximo}
-              </p>
-              <p className="text-[9px] font-bold text-ink-muted uppercase leading-snug mt-1 flex items-center gap-1.5">
-                <MousePointerClick size={12} className="shrink-0" />
-                Toque no mapa em cima do canto. Siga os ponteiros do relógio.
-              </p>
-              {corrigir && (
-                <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug mt-1">
-                  Contorno atual no mapa. Use «Recomeçar» para marcar tudo de novo;
-                  o desenho gravado substitui o antigo.
-                </p>
-              )}
+              <div className="flex items-start gap-3">
+                <RoteiroDeLeitura marcados={cantos.length} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest">
+                    {cruzou
+                      ? 'CANTOS CRUZADOS'
+                      : prontoParaFechar
+                        ? 'CONTORNO PRONTO'
+                        : `CANTO ${cantos.length + 1}`}
+                  </p>
+                  <p className="text-[11px] font-black text-ink uppercase tracking-wide mt-0.5">
+                    {cruzou
+                      ? 'OS CANTOS CRUZAM AS PAREDES'
+                      : prontoParaFechar
+                        ? 'TOQUE EM GRAVAR PARA FECHAR'
+                        : proximo}
+                  </p>
+                  <p className="text-[9px] font-bold text-ink-muted uppercase leading-snug mt-1 flex items-start gap-1.5">
+                    <MousePointerClick size={12} className="shrink-0 mt-0.5" />
+                    {cruzou
+                      ? 'Desfaça o último canto e marque na ordem do roteiro: 1 → 2 → 3 → 4.'
+                      : prontoParaFechar
+                        ? 'Local com mais cantos? Continue na mesma direção. Senão, grave.'
+                        : 'Toque no mapa no canto físico, na ordem e direção do roteiro (1 → 2 → 3 → 4).'}
+                  </p>
+                  {corrigir && (
+                    <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug mt-1">
+                      Contorno atual no mapa. Use «Recomeçar» para marcar tudo de novo;
+                      o desenho gravado substitui o antigo.
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
+          </div>
+
+          {/* Base do mapa: satélite (imagem real) ou ruas. */}
+          <div className="absolute bottom-3 left-3 flex rounded-xl overflow-hidden border border-border shadow-lg bg-surface/95">
+            <button
+              type="button"
+              aria-label="Mapa de satélite"
+              aria-pressed={baseMapa === 'satelite'}
+              onClick={() => escolherBase('satelite')}
+              className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 active:scale-95 transition-all ${
+                baseMapa === 'satelite'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-ink-muted bg-transparent'
+              }`}
+            >
+              <Satellite size={12} />
+              Satélite
+            </button>
+            <button
+              type="button"
+              aria-label="Mapa de ruas"
+              aria-pressed={baseMapa === 'ruas'}
+              onClick={() => escolherBase('ruas')}
+              className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 active:scale-95 transition-all ${
+                baseMapa === 'ruas'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-ink-muted bg-transparent'
+              }`}
+            >
+              <MapIcon size={12} />
+              Ruas
+            </button>
           </div>
         </div>
 
         <div className="shrink-0 bg-surface border-t border-border px-4 pt-3 pb-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-[9px] font-mono font-bold text-ink-muted uppercase">
+          <div className="flex items-center gap-2 text-[9px] font-mono font-bold text-ink-muted uppercase flex-wrap">
             <span>{cantos.length} canto(s) marcado(s)</span>
             {contorno && <span className="text-emerald-600">{contorno.areaM2} m²</span>}
+            {ultimoGps?.accuracy !== undefined && (
+              <span>GPS ±{Math.round(Number(ultimoGps.accuracy))} m</span>
+            )}
           </div>
 
           {erro && (

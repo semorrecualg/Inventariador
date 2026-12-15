@@ -28,6 +28,22 @@ export const MINIMO_DE_CANTOS = 3;
 /** Dois toques a menos disto são o mesmo canto (m). */
 export const DISTANCIA_MINIMA_ENTRE_CANTOS_M = 0.2;
 
+/**
+ * Toque a menos disto do primeiro canto (com 3 ou mais já marcados) fecha o
+ * anel em vez de criar outro canto em cima da porta.
+ */
+export const DISTANCIA_DE_FECHO_M = 1;
+
+/**
+ * Precisão máxima da leitura de GPS para marcar um canto (m).
+ *
+ * Dentro de um armazém o GPS erra dezenas de metros. Um canto lido com erro
+ * maior do que uma porta desloca a parede inteira e o desenho deixa de bater
+ * com o local. Acima deste limite o canto não é aceite: o auditor espera o
+ * sinal melhorar ou marca o canto no mapa (satélite).
+ */
+export const PRECISAO_MAXIMA_DO_CANTO_M = 25;
+
 /** Chave do armazenamento local dos contornos. */
 export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
 
@@ -64,6 +80,14 @@ const cantoValido = (canto: CantoMarcado): boolean =>
   Math.abs(canto.lng) <= 180 &&
   !(canto.lat === 0 && canto.lng === 0);
 
+/** Leitura de GPS aceitável para um canto: precisão finita e até 25 m. */
+export const precisaoDoCantoAceitavel = (
+  accuracy: number | null | undefined
+): boolean => {
+  const valor = Number(accuracy);
+  return Number.isFinite(valor) && valor > 0 && valor <= PRECISAO_MAXIMA_DO_CANTO_M;
+};
+
 /** Texto de comparação: sem acento, maiúsculas, só letras e números. */
 export const normalizarTexto = (valor: string): string =>
   String(valor ?? '')
@@ -96,6 +120,14 @@ export const cantosUtilizaveis = (cantos: CantoMarcado[]): CantoMarcado[] => {
     if (!cantoValido(canto)) continue;
     const anterior = uteis[uteis.length - 1];
     if (anterior && distanciaM(anterior, canto) < DISTANCIA_MINIMA_ENTRE_CANTOS_M) continue;
+    // Voltar ao primeiro canto fecha o anel: não cria um canto repetido em cima
+    // da porta (era o que deixava o desenho com dois pontos sobrepostos).
+    if (
+      uteis.length >= MINIMO_DE_CANTOS &&
+      distanciaM(uteis[0], canto) < DISTANCIA_DE_FECHO_M
+    ) {
+      continue;
+    }
     uteis.push(canto);
   }
   // Voltar ao primeiro canto é fechar o desenho, não marcar um canto novo.
@@ -364,6 +396,6 @@ export const rotuloDoCanto = (indice: number): string => {
   if (indice === 1) return 'PAREDE DA DIREITA';
   if (indice === 2) return 'FUNDO À DIREITA';
   if (indice === 3) return 'FUNDO À ESQUERDA';
-  if (indice === 4) return 'PAREDE DA ESQUERDA';
+  // Mais do que 4 cantos só aparece em locais irregulares: o nome é genérico.
   return `CANTO ${indice + 1}`;
 };

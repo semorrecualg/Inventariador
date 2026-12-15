@@ -357,6 +357,26 @@ passa unidade ativa e conhecidas).
   aceitam o ativo dentro do polígono mesmo com precisão acima de 150 m / 20 m.
   A âncora/geocerca da filial não é substituída pelo contorno.
 
+### 3.12 Marcar os cantos do endereço (satélite, roteiro e GPS)
+
+- **Base de satélite por omissão**: o ecrã de mapear contorno abre com imagens
+  reais (Esri World Imagery) para o auditor ver o telhado e tocar no canto
+  físico. O botão «Ruas» troca para o estilo limpo; a escolha fica guardada no
+  aparelho (`gbr_contorno_basemapa_v1`). A troca de base repõe o desenho.
+- **Roteiro de leitura**: o cartão mostra o quadro com os cantos numerados e
+  setas na ordem `1 porta → 2 parede da direita → 3 fundo à direita → 4 fundo
+  à esquerda → 1`. Depois de 4 cantos válidos o ecrã diz «CONTORNO PRONTO» e
+  pede para gravar; locais irregulares continuam a aceitar mais cantos.
+- **Fecho do anel**: tocar a menos de 1 m do primeiro canto (com 3 ou mais
+  marcados) fecha o desenho e não cria um ponto sobreposto na porta.
+- **Mapa estável**: sem rotação, sem duplo-toque de zoom e sem recentrar depois
+  do primeiro canto — o mapa não pode deslocar a referência visual do auditor.
+- **Canto lido com GPS**: só entra leitura fresca (`forceRefresh`, sem memória)
+  com precisão de até 25 m (`PRECISAO_MAXIMA_DO_CANTO_M`). Acima disso o ecrã
+  mostra a precisão lida e pede para aguardar o sinal ou tocar no mapa.
+- **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
+  pede para desfazer o último canto e seguir o roteiro.
+
 ---
 
 ## 4. Regras para novas rotinas (obrigatórias)

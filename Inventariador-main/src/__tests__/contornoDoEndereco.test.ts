@@ -4,6 +4,8 @@
 // que o operador marca. Este teste fixa a geometria, a recusa de desenhos que
 // não fecham área e a gravação local que o mapa lê.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   CHAVE_DOS_CONTORNOS,
   MINIMO_DE_CANTOS,
@@ -17,6 +19,7 @@ import {
   gravarContorno,
   localIdDoEndereco,
   pontoDentroDoContorno,
+  precisaoDoCantoAceitavel,
   procurarContorno,
   procurarContornoDaUnidade,
   rotuloDoCanto,
@@ -282,6 +285,48 @@ describe('orientação dos cantos', () => {
   it('diz qual é o canto a marcar a seguir', () => {
     expect(rotuloDoCanto(0)).toBe('PORTA / ENTRADA');
     expect(rotuloDoCanto(2)).toContain('FUNDO');
+    expect(rotuloDoCanto(4)).toBe('CANTO 5');
     expect(rotuloDoCanto(9)).toBe('CANTO 10');
+  });
+
+  it('voltar ao primeiro canto fecha o anel e não duplica o ponto sobre a porta', () => {
+    // Quinto toque a 0,4 m da porta: fecha o contorno em vez de criar canto 5.
+    const comFecho = [...RETANGULO, canto(-16.705104, -49.0912)];
+    const contorno = contornoDeCantos(ENDERECO, UNIDADE, comFecho);
+    expect(contorno?.cantos).toHaveLength(4);
+    // O quadrado continua com a área certa (não vira um traço torcido).
+    expect(contorno?.areaM2).toBeGreaterThan(600);
+  });
+});
+
+describe('precisão do canto lido com GPS', () => {
+  it('aceita leitura fresca até 25 m e recusa acima disso ou sem precisão', () => {
+    expect(precisaoDoCantoAceitavel(8)).toBe(true);
+    expect(precisaoDoCantoAceitavel(25)).toBe(true);
+    expect(precisaoDoCantoAceitavel(25.1)).toBe(false);
+    expect(precisaoDoCantoAceitavel(60)).toBe(false);
+    expect(precisaoDoCantoAceitavel(0)).toBe(false);
+    expect(precisaoDoCantoAceitavel(Number.NaN)).toBe(false);
+    expect(precisaoDoCantoAceitavel(undefined)).toBe(false);
+    expect(precisaoDoCantoAceitavel(null)).toBe(false);
+  });
+});
+
+describe('ecrã de mapear contorno', () => {
+  it('abre no satélite, mostra o roteiro e deixa trocar a base do mapa', () => {
+    const fonte = readFileSync(
+      resolve(process.cwd(), 'src/components/ContornoDoEnderecoModal.tsx'),
+      'utf8'
+    );
+    // Imagem real (Esri) por omissão e botão para trocar para ruas.
+    expect(fonte).toContain('World_Imagery/MapServer/tile');
+    expect(fonte).toContain("lerBaseDoMapa");
+    expect(fonte).toContain("== 'ruas' ? 'ruas' : 'satelite'");
+    expect(fonte).toContain('aria-label="Mapa de satélite"');
+    expect(fonte).toContain('aria-label="Mapa de ruas"');
+    // Roteiro com números e setas (ordem e direção).
+    expect(fonte).toContain('RoteiroDeLeitura');
+    expect(fonte).toContain('seta-do-roteiro');
+    expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
   });
 });
