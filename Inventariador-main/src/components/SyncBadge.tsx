@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { contarPendentesDoAparelho } from '../services/sqliteService';
 import { syncService, photoSyncManager } from '../services/syncService';
+import { comReciboDeSync } from '../services/syncSessionService';
 import localforage from 'localforage';
 import { AlertTriangle, Cloud, CloudLightning, CloudOff, RefreshCw } from 'lucide-react';
 import { logger } from '../utils/logger';
@@ -70,7 +71,7 @@ export const SyncBadge: React.FC = () => {
     setIsSyncing(true);
     try {
       // Dispara as duas filas sequencialmente em background
-      await syncService.processDataSyncQueue();
+      await comReciboDeSync(null, () => syncService.processDataSyncQueue());
       await photoSyncManager.processPhotoSyncQueue();
       await checkCounters();
     } catch (err) {

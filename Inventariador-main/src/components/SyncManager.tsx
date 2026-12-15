@@ -17,6 +17,7 @@ import {
 import BackButton from './BackButton';
 import { SyncQueueItem } from '../types';
 import { getPendingSyncItems, processSyncQueue, removeItemFromQueue, clearSyncQueue, getUnsyncedAssetsCount, processDataSyncQueue, reenviarLocaisEncontrados, reenviarAreasGravadas, contarAreasGravadasNoAparelho, recuperarLocaisEncontradosDoHistorico, listarAtivosForaDoReenvio, diagnosticarFiliaisPendentes, type DiagnosticoDosPendentes } from '../services/syncService';
+import { comReciboDeSync } from '../services/syncSessionService';
 import { feedbackDoEnvioManual, type FeedbackEnvioManual } from '../utils/resultadoEnvioManual';
 import {
   feedbackDoReenvioDeLocais,
@@ -113,7 +114,8 @@ const SyncManager: React.FC<SyncManagerProps> = ({
     try {
       // Ativos primeiro (é deles que sai o resultado mostrado); depois a fila
       // de fotos e a trilha de auditoria.
-      const resultado = await processDataSyncQueue();
+      // O envio manual também deixa recibo (F2); o envio em si não muda.
+      const resultado = await comReciboDeSync(null, () => processDataSyncQueue());
       await processSyncQueue();
       await loadItems();
       // A contagem lida depois é a que sobra de verdade: o botão passa a dizer

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — recibo da sessão de sincronização (F2, schema v19)
+
+- **O que era:** a F2 estava descrita na visão (`docs/VISAO_MALHA_AUDITORIA_CAMPO.md`)
+  como «em implementação», mas `src/services/syncSessionService.ts` não existia.
+  O envio não deixava prova do que subiu: só o selo «N por enviar».
+- **Agora:** tabela `sync_sessions` no **schema v19**. O serviço cumpre o
+  contrato de seis passos — abrir → enviar → confirmar → puxar → aplicar →
+  recibo. O estado local dos ativos só muda no passo 5, depois da confirmação.
+  Cada lote leva uma chave estável e um lote já enviado não volta à nuvem. Se a
+  rede cair, a sessão fica aberta e a chamada seguinte retoma do lote que
+  faltou. O recibo fecha com `enviados = aceitos + rejeitados`, `faltantes = 0`
+  e um hash; cada rejeição leva motivo. Retenção de 90 dias
+  (`SYNC_SESSION_RETENTION_MS`).
+- **O envio não mudou:** `comReciboDeSync` chama `processDataSyncQueue` uma vez
+  e grava o recibo do que ela devolveu. O ciclo automático, o botão do Gestor
+  e o selo usam-no sem alterar o envio.
+- **Visível:** cartão «Recibo da Sincronização» no Gestor de Base, com as
+  contagens, o hash, as rejeições com motivo e as sessões anteriores.
+- **Limite:** no ciclo automático o motivo da rejeição é a mensagem do envio
+  (um por volta); a lista por ativo vem pelo port do contrato.
+- Testes: `src/__tests__/syncSessionService.test.ts` (seis passos, idempotência,
+  corte no lote 3 de 10, recibo, rejeição, retenção e migração v19).
+
 ### Alterado — a lista da unidade lê um índice, com a regra canónica (schema v18)
 
 - **O que era:** o `App` lia as linhas do contrato (ou a tabela inteira) e

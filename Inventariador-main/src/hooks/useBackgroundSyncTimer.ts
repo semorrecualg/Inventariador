@@ -7,6 +7,7 @@ import {
   getSyncQueueLength
 } from '../services/syncService';
 import { isSyncLockStuck } from '../services/syncQueueGuards';
+import { comReciboDeSync } from '../services/syncSessionService';
 import { shouldRunBackgroundSync } from '../utils/backgroundSync';
 import { logger } from '../utils/logger';
 
@@ -73,8 +74,9 @@ export const useBackgroundSyncTimer = (
       logger.info('>>> [Background Sync] Iniciando ciclo automático de atualização...');
 
       try {
-        // 1. Processa primeiro o lote de metadados de ativos (Até 200 registros por loop)
-        const dataResult = await syncService.processDataSyncQueue();
+        // 1. Processa primeiro o lote de metadados de ativos (Até 200 registros por loop).
+        // A sessão F2 só grava o recibo do que este envio devolver: o envio não muda.
+        const dataResult = await comReciboDeSync(user?.tenantid, () => syncService.processDataSyncQueue());
 
         // 2. Na sequência, processa sequencialmente as imagens pendentes da fila
         const photoResult = await photoSyncManager.processPhotoSyncQueue();
