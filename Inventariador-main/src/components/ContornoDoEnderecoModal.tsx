@@ -537,8 +537,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             </div>
           </div>
 
-          {/* Base do mapa: satélite (imagem real) ou ruas. */}
-          <div className="absolute bottom-3 left-3 flex rounded-xl overflow-hidden border border-border shadow-lg bg-surface/95">
+          {/* Base do mapa: satélite (imagem real) ou ruas. Fica acima da
+              atribuição (canto inferior direito) para não se sobreporem. */}
+          <div className="absolute bottom-10 left-3 flex rounded-xl overflow-hidden border border-border shadow-lg bg-surface/95">
             {BASES_DO_MAPA.map(({ base, rotulo, aria, Icone }) => (
               <button
                 key={base}
