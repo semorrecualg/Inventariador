@@ -499,14 +499,23 @@ vazia, a fase seguinte não começa.
     Gestor de Base.
   - Retenção de 90 dias (`SYNC_SESSION_RETENTION_MS`), aplicada ao abrir sessão.
 - **O envio existente não mudou:** `comReciboDeSync` chama
-  `processDataSyncQueue` uma vez e grava o recibo do que ela devolveu (o ciclo
-  automático, o botão do gestor e o selo). O ciclo não lê a nuvem, por isso o
-  recibo marca «nuvem lida: não correu» e conta zero recebidos.
-- **Limite conhecido:** no ciclo automático o motivo da rejeição é a mensagem
-  que o envio devolve (um motivo por volta), não um motivo por ativo. A lista
-  por ativo vem pelo port do contrato (`PortaDeSync`), usado nos testes.
+  `processDataSyncQueue` uma vez, pela porta real do contrato
+  (`src/services/syncSessionPort.ts`, `criarPortaDeSyncDoCiclo`), e grava o
+  recibo do que ela devolveu (o ciclo automático, o botão do gestor e o selo).
+- **Nuvem lida:** a porta lê da nuvem, só por contagem (`countCloudAssetsSince`,
+  `head: true`), as linhas do contrato com `updated_at` posterior ao checkpoint
+  do último pull (ou o total do contrato quando não há checkpoint). O recibo
+  mostra «nuvem lida: sim (N)». Em BASE LOCAL, sem rede, sem sessão da nuvem ou
+  com blindagem não lê: mantém «nuvem lida: não correu neste ciclo» e zero
+  recebidos.
+- **Rejeição por ativo:** a porta lê os carimbos que o próprio envio deixou nos
+  ativos (`_syncFailAt`/`_syncFailReason`) e monta uma rejeição por ativo, com
+  o motivo. Quando o ativo falhado não tem carimbo, o recibo usa a mensagem do
+  envio. A contagem de rejeitados continua a ser a do envio (`failedCount`).
 - Prova: `src/__tests__/syncSessionService.test.ts` (F2.1 a F2.6 e a migração
-  v19).
+  v19), `src/__tests__/syncSessionPort.test.ts` (porta real no ciclo, motivo
+  por ativo, recebidos, sem nuvem, falha do envio) e
+  `src/__tests__/reciboNuvemContagem.test.ts` (contagem da nuvem).
 
 ## 11. Próximo passo
 

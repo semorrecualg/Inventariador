@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — recibo lê a nuvem e o motivo de rejeição por ativo (F2)
+
+- **O que era:** no ciclo automático o recibo marcava sempre «nuvem lida: não
+  correu neste ciclo», com zero recebidos, e a rejeição era uma mensagem única
+  do envio (um motivo por volta), não um motivo por ativo. A porta do contrato
+  (`PortaDeSync`) só existia nos testes.
+- **Agora:** `comReciboDeSync` usa a porta real do contrato
+  (`src/services/syncSessionPort.ts`). O envio existente continua igual: é
+  chamado uma vez e o resultado é o mesmo. A porta lê os carimbos que o próprio
+  envio deixou nos ativos (`_syncFailAt`/`_syncFailReason`) e monta uma
+  rejeição por ativo, com o motivo. Para os recebidos, lê da nuvem só por
+  contagem (`countCloudAssetsSince`, `head: true`): linhas do contrato com
+  `updated_at` posterior ao checkpoint do último pull, ou o total do contrato
+  quando não há checkpoint. Em BASE LOCAL, sem rede, sem sessão da nuvem ou com
+  blindagem não lê: mantém «nuvem lida: não correu neste ciclo» e zero
+  recebidos. O passo «aplicar» da porta não altera o estado local.
+- Testes: `src/__tests__/syncSessionPort.test.ts` e
+  `src/__tests__/reciboNuvemContagem.test.ts`.
+
 ### Adicionado — recibo da sessão de sincronização (F2, schema v19)
 
 - **O que era:** a F2 estava descrita na visão (`docs/VISAO_MALHA_AUDITORIA_CAMPO.md`)

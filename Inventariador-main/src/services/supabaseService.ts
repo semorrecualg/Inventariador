@@ -2231,6 +2231,37 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
 };
 
 /**
+ * RECIBO F2 — o que a nuvem tem para receber, em contagem.
+ *
+ * Leitura só (`head: true`, `count: exact`) das linhas do contrato com
+ * `updated_at > since` (o checkpoint do último pull). Sem `since`, conta o
+ * contrato inteiro. Devolve `null` quando não há cliente, contrato ou quando a
+ * leitura falha — o recibo marca «nuvem não lida» em vez de inventar zero.
+ */
+export const countCloudAssetsSince = async (
+  tenantid: string,
+  since?: string
+): Promise<number | null> => {
+  if (!supabase) return null;
+  const tenant = String(tenantid || '').trim().toUpperCase();
+  if (!tenant) return null;
+  try {
+    let query = supabase
+      .from('assets')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenantid', tenant);
+    const desde = String(since ?? '').trim();
+    if (desde) query = query.gt('updated_at', desde);
+    const { count, error } = await query;
+    if (error || typeof count !== 'number') return null;
+    return count;
+  } catch (err) {
+    logger.warn('>>> [Supabase] Contagem do recibo indisponível (nuvem não lida):', err);
+    return null;
+  }
+};
+
+/**
  * REGRA DE OURO (inventariador mobile): baixa a base do tenant da Nuvem para o
  * banco local do dispositivo — paginado (1000/lote), opcionalmente filtrado
  * pelas filiais/unidades operacionais atribuídas ao usuário.

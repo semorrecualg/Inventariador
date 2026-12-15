@@ -19,11 +19,14 @@
  *  · retenção de 90 dias (`SYNC_SESSION_RETENTION_MS`) ao abrir sessão.
  *
  * LIGAÇÃO AO CICLO AUTOMÁTICO: `comReciboDeSync` chama a função de envio que
- * o app já usa (`processDataSyncQueue`) SEM a alterar e grava o recibo do que
- * ela devolveu. O envio existente fica com o mesmo comportamento.
+ * o app já usa (`processDataSyncQueue`) SEM a alterar, pela PORTA REAL do
+ * contrato (`criarPortaDeSyncDoCiclo`). A porta devolve o motivo de rejeição
+ * por ativo e lê da nuvem (só contagem) os recebidos. O envio existente fica
+ * com o mesmo comportamento.
  */
 import { db } from './sqliteService';
 import { logger } from '../utils/logger';
+import { criarPortaDeSyncDoCiclo, type PortaDeSyncDoCiclo } from './syncSessionPort';
 import type {
   DexieSessaoDeSync,
   LoteDaSessao,
@@ -49,6 +52,8 @@ export interface RespostaDoEnvio {
 export interface RespostaDaLeitura {
   recebidas: number;
   linhas?: unknown[];
+  /** `false` quando o ciclo não conseguiu ler a nuvem (BASE LOCAL, sem rede ou sem sessão). */
+  lida?: boolean;
 }
 
 /** Funções de rede e de gravação injetadas (produção ou teste). */
@@ -238,6 +243,11 @@ export const puxarDaSessao = async (
     throw new Error(`A sessão ${sessaoId} está no passo ${sessao.passo}; não aceita leitura.`);
   }
   const leitura = await porta.puxar();
+  if (leitura.lida === false) {
+    // Sem nuvem a ler: o recibo não inventa «recebidos» e mantém o passo para
+    // o aplicar continuar (o recibo fecha com «nuvem lida: não correu»).
+    return { sessao, linhas: [] };
+  }
   const atualizada = await gravarSessao({
     ...sessao,
     puxou: true,
@@ -358,17 +368,25 @@ const tenantidDaSessaoAtual = (): string => {
   }
 };
 
+export interface OpcoesDoReciboDoCiclo {
+  /** Porta real do contrato já montada (testes). */
+  porta?: PortaDeSyncDoCiclo;
+}
+
 /**
  * Grava o recibo de uma volta do envio existente, sem o alterar.
  *
- * Chama `enviar()` exatamente uma vez (a função que o ciclo/manual já chamava)
- * e devolve o mesmo resultado. As contagens vêm desse resultado. O ciclo não
- * lê a nuvem, por isso o recibo marca `puxou: false` e `recebidos: 0`.
+ * Chama o envio exatamente uma vez pela PORTA REAL do contrato
+ * (`criarPortaDeSyncDoCiclo`) e devolve o mesmo resultado. As contagens vêm
+ * desse resultado; a porta acrescenta uma rejeição por ativo com motivo (dos
+ * carimbos que o envio deixou) e lê da nuvem os recebidos. Sem nuvem a ler,
+ * `puxou` fica `false` e `recebidos` fica 0.
  * Uma falha ao gravar o recibo nunca parte o envio.
  */
 export const comReciboDeSync = async <T extends ResultadoDoEnvioDoCiclo>(
   tenantid: string | null | undefined,
-  enviar: () => Promise<T>
+  enviar: () => Promise<T>,
+  opcoes: OpcoesDoReciboDoCiclo = {}
 ): Promise<T> => {
   const contrato = (tenantid ?? '').trim().toUpperCase() || tenantidDaSessaoAtual();
   let sessao: DexieSessaoDeSync | null = null;
@@ -378,9 +396,14 @@ export const comReciboDeSync = async <T extends ResultadoDoEnvioDoCiclo>(
     logger.warn('>>> [Sync Session] Sem recibo nesta volta (não abriu a sessão):', erro);
   }
 
+  const porta: PortaDeSyncDoCiclo =
+    opcoes.porta ?? criarPortaDeSyncDoCiclo({ tenantid: contrato, enviar });
+
   let resultado: T;
+  let resposta: RespostaDoEnvio;
   try {
-    resultado = await enviar();
+    resposta = await porta.enviar([]);
+    resultado = porta.resultado as T;
   } catch (erro) {
     if (sessao) {
       try {
@@ -394,17 +417,12 @@ export const comReciboDeSync = async <T extends ResultadoDoEnvioDoCiclo>(
   if (!sessao) return resultado;
 
   try {
-    const aceitos = Math.max(0, Number(resultado.processedCount) || 0);
-    const rejeitados = Math.max(0, Number(resultado.failedCount) || 0);
-    const rejeicoes: RejeicaoDaSessao[] = rejeitados > 0 || resultado.success === false
-      ? [{ chave: 'lote', motivo: resultado.error || 'o envio não confirmou estes registos' }]
-      : [];
     const lote: LoteDaSessao = {
       chave: `ciclo-${sessao.id}`,
       chaves: [],
-      aceitos,
-      rejeitados,
-      rejeicoes,
+      aceitos: resposta.aceitos,
+      rejeitados: resposta.rejeitados,
+      rejeicoes: resposta.rejeicoes ?? [],
       estado: 'ENVIADO',
     };
     await gravarSessao({
@@ -413,12 +431,12 @@ export const comReciboDeSync = async <T extends ResultadoDoEnvioDoCiclo>(
       erro: resultado.success === false ? (resultado.error || 'o envio não confirmou') : null,
     });
     await confirmarDaSessao(sessao.id);
-    const portaSemOperacao: PortaDeSync = {
-      enviar: async () => ({ confirmado: true, aceitos: 0, rejeitados: 0 }),
-      puxar: async () => ({ recebidas: 0 }),
-      aplicar: async () => undefined,
-    };
-    await aplicarDaSessao(sessao.id, portaSemOperacao, []);
+    // Passo 4 — puxar: a porta real lê da nuvem (só contagem). Sem nuvem a ler
+    // devolve `lida: false` e o passo fica CONFIRMADA («não correu neste ciclo»).
+    const leitura = await puxarDaSessao(sessao.id, porta);
+    // Passo 5 — aplicar: a porta real não mexe no estado local (o envio já
+    // aplicou as suas marcas).
+    await aplicarDaSessao(sessao.id, porta, leitura.linhas);
     await fecharReciboDaSessao(sessao.id);
   } catch (erro) {
     logger.warn('>>> [Sync Session] Recibo não gravado (o envio já correu):', erro);
