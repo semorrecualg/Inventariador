@@ -13,9 +13,12 @@ import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
 import {
   areaDoContornoM2,
+  contornoDoLocal,
   contornoParaFeature,
   contornosDaUnidade,
-  procurarContorno
+  normalizarTexto,
+  pontoDentroDoContorno,
+  type ContornoDoEndereco
 } from '../utils/contornoDoEndereco';
 import { normalizeKey } from '../utils/schema';
 import {
@@ -311,6 +314,34 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     [filial]
   );
 
+  /**
+   * CONTORNOS MARCADOS À MÃO — a autoridade do endereço.
+   *
+   * Lê o desenho por unidade + endereço (chave exata) e pelo nome normalizado
+   * dentro da mesma filial, para o endereço do ativo com outra grafia receber
+   * o contorno certo. Contorno só com desenho (sem ativos) também entra.
+   */
+  const contornosSalvos = useMemo(() => {
+    const mapa = new Map<string, ContornoDoEndereco>();
+    const locaisDosAtivos: string[] = [];
+    sourceAssets.forEach((a) => {
+      if (!participaDoInventario(a)) return;
+      const local = localDoAtivo(a);
+      if (!locaisDosAtivos.includes(local)) locaisDosAtivos.push(local);
+    });
+    const unidade = filial ?? '';
+    locaisDosAtivos.forEach((local) => {
+      const contorno = contornoDoLocal(unidade, local);
+      if (contorno) mapa.set(local, contorno);
+    });
+    contornosDaUnidade(unidade).forEach((contorno) => {
+      const nomeNormalizado = normalizarTexto(contorno.nome);
+      const local = locaisDosAtivos.find((l) => normalizarTexto(l) === nomeNormalizado) ?? contorno.nome;
+      if (!mapa.has(local)) mapa.set(local, contorno);
+    });
+    return mapa;
+  }, [sourceAssets, filial]);
+
   // ── PERÍMETRO POR ENDEREÇO — derivação única ──────────────────────────────
   // O inventário é feito por ENDEREÇO: os ativos de um mesmo local partilham a
   // posição GPS lida no campo, e é essa nuvem que define a pegada do local.
@@ -326,26 +357,44 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       string,
       {
         inventariados: number;
+        /** Inventariados que passam o filtro de origem activo. */
+        inventariadosDaOrigem: number;
         valorNoPerimetro: number;
         pontos: PontoDoMapa[];
         /** Pontos que a colcha aceita (precisão até `PRECISAO_MAXIMA_M`). */
         pontosNoRetalho: PontoDoMapa[];
         valorNoRetalho: number;
+        /** O endereço tem contorno marcado à mão: é ele que decide dentro/fora. */
+        temContorno: boolean;
+        /** Ativos com GPS dentro do contorno (ou dentro do erro declarado). */
+        dentroDoContorno: number;
+        /** Ativos com GPS fora do contorno. */
+        foraDoContorno: number;
+        /** Ativos do endereço sem leitura de GPS válida. */
+        semGps: number;
       }
     >();
     const vazio = () => ({
       inventariados: 0,
+      inventariadosDaOrigem: 0,
       valorNoPerimetro: 0,
       pontos: [] as PontoDoMapa[],
       pontosNoRetalho: [] as PontoDoMapa[],
-      valorNoRetalho: 0
+      valorNoRetalho: 0,
+      temContorno: false,
+      dentroDoContorno: 0,
+      foraDoContorno: 0,
+      semGps: 0
     });
     sourceAssets.forEach(a => {
       if (!participaDoInventario(a)) return;
       const local = localDoAtivo(a);
       const atual = resumo.get(local) ?? vazio();
+      const contorno = contornosSalvos.get(local) ?? null;
+      atual.temContorno = Boolean(contorno);
       atual.inventariados += 1;
       if (selectedOrigin === 'ALL' || origemDoAtivo(a) === selectedOrigin) {
+        atual.inventariadosDaOrigem += 1;
         const gps = mapPointOf(a);
         if (gps) {
           const precisao = precisaoDoAtivo(a);
@@ -358,18 +407,30 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           };
           atual.pontos.push(ponto);
           atual.valorNoPerimetro += valor;
-          // A leitura que a colcha recusa também não entra no perímetro, na
-          // colcha de retalhos nem no laudo: uma só população para o ecrã e o PDF.
-          if (precisao === undefined || precisao <= PRECISAO_MAXIMA_M) {
+          if (contorno) {
+            // O contorno é a autoridade: o ativo inventariado no endereço conta
+            // no perímetro quando o ponto cai dentro do desenho (ou dentro do
+            // erro declarado), mesmo que a precisão passe dos 20 m da colcha.
+            if (pontoDentroDoContorno(contorno, { lat: gps.lat, lng: gps.lng, accuracy: precisao })) {
+              atual.dentroDoContorno += 1;
+              atual.pontosNoRetalho.push(ponto);
+              atual.valorNoRetalho += valor;
+            } else {
+              atual.foraDoContorno += 1;
+            }
+          } else if (precisao === undefined || precisao <= PRECISAO_MAXIMA_M) {
+            // Sem contorno, mantém-se o limite de precisão na colcha de retalhos.
             atual.pontosNoRetalho.push(ponto);
             atual.valorNoRetalho += valor;
           }
+        } else if (contorno) {
+          atual.semGps += 1;
         }
       }
       resumo.set(local, atual);
     });
     return resumo;
-  }, [sourceAssets, selectedOrigin]);
+  }, [sourceAssets, selectedOrigin, contornosSalvos]);
 
   // Endereço escolhido sem uma única leitura que desenhe perímetro. A escolha
   // NÃO é desfeita: antes a selecção voltava sozinha a «Todos os endereços»
@@ -657,21 +718,13 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         areaM2: number;
       }
     >();
-    const guardar = (local: string) => {
-      if (!local || mapa.has(local)) return;
-      const contorno = procurarContorno(local);
+    contornosSalvos.forEach((contorno, local) => {
       const poligono = contornoParaFeature(contorno);
       if (!poligono) return;
       mapa.set(local, { poligono, areaM2: areaDoContornoM2(contorno) });
-    };
-    resumoPorEndereco.forEach((_dados, local) => guardar(local));
-    // Endereço que só tem o desenho à mão (sem uma única leitura) também entra:
-    // é o desenho que manda na vista, no enquadramento e na colcha. Antes a
-    // lista saía só de `resumoPorEndereco`, por isso o contorno de um endereço
-    // sem leituras nunca chegava ao mapa.
-    contornosDaUnidade(filial ?? '').forEach((contorno) => guardar(contorno.nome));
+    });
     return mapa;
-  }, [resumoPorEndereco, filial]);
+  }, [contornosSalvos]);
 
   /**
    * ÁREAS DA VISTA — o desenho real de cada localidade.
@@ -772,7 +825,10 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         properties: {
           location: local,
           area: fechado?.areaM2 ?? areaDoPerimetroM2(poligono),
-          count: pontos.length,
+          // Com contorno marcado, quem está no perímetro é quem está dentro do
+          // desenho (classificado ponto a ponto), e não a contagem de pontos
+          // que passam o filtro de precisão de 20 m.
+          count: dados?.temContorno ? dados.dentroDoContorno : pontos.length,
           value: dados?.valorNoRetalho ?? 0
         }
       } as unknown as maplibregl.GeoJSONFeature);
@@ -797,6 +853,24 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     return { area, ativosNoPerimetro, inventariados, valor, enderecos: geojsonPerimetro.features.length };
   }, [geojsonPerimetro, resumoPorEndereco]);
 
+  /** Classificação dos ativos da vista contra o contorno marcado à mão. */
+  const contornoDaVista = useMemo(() => {
+    let temContorno = false;
+    let dentro = 0;
+    let fora = 0;
+    let semGps = 0;
+    let inventariadosDaOrigem = 0;
+    resumoPorEndereco.forEach((dados, local) => {
+      if (selectedLocation !== 'ALL' && local !== selectedLocation) return;
+      if (dados.temContorno) temContorno = true;
+      dentro += dados.dentroDoContorno;
+      fora += dados.foraDoContorno;
+      semGps += dados.semGps;
+      inventariadosDaOrigem += dados.inventariadosDaOrigem;
+    });
+    return { temContorno, dentro, fora, semGps, inventariadosDaOrigem };
+  }, [resumoPorEndereco, selectedLocation]);
+
   // ── COLCHA DE RETALHOS — um retalho por localidade ───────────────────────
   // Cada perímetro é um retalho com identidade própria (cor estável) e os três
   // números que o tornam útil: área, contagem e valor. Sai da MESMA derivação
@@ -819,11 +893,11 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         inventariados: dados?.inventariados ?? itens,
         valor: Number(atributos.value) || 0,
         // Contorno marcado à mão é medido, não estimado, mesmo com poucas leituras.
-        estimado: itens < 3 && !procurarContorno(local)
+        estimado: itens < 3 && !contornoPorLocal.has(local)
       });
     });
     return lista.sort((a, b) => b.area - a.area || a.local.localeCompare(b.local));
-  }, [geojsonPerimetro, resumoPorEndereco]);
+  }, [geojsonPerimetro, resumoPorEndereco, contornoPorLocal]);
 
   const retalhoPorLocal = useMemo(
     () => new Map(retalhos.map(retalho => [retalho.local, retalho])),
@@ -1712,24 +1786,42 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
         }
       }
 
+      // Com contorno marcado à mão, a contagem de «fora» sai da classificação
+      // ponto-no-polígono (com a folga do erro declarado), não da diferença
+      // contra o filtro de precisão de 20 m.
       const foraDoPerimetro = doEndereco
-        ? Math.max(0, doEndereco.inventariados - resumo.ativosNoPerimetro)
+        ? doEndereco.temContorno
+          ? doEndereco.foraDoContorno
+          : Math.max(0, doEndereco.inventariadosDaOrigem - resumo.ativosNoPerimetro)
         : 0;
+      let rodapeDoLaudo: string;
+      if (doEndereco?.temContorno) {
+        const partes: string[] = [];
+        if (foraDoPerimetro > 0) partes.push(`${foraDoPerimetro} com GPS fora do contorno`);
+        if (doEndereco.semGps > 0) partes.push(`${doEndereco.semGps} sem GPS`);
+        rodapeDoLaudo =
+          partes.length === 0
+            ? 'Todos os inventariados do endereço estão dentro do contorno marcado.'
+            : `${partes.join(' e ')} de ${doEndereco.inventariadosDaOrigem} inventariado(s); os restantes estão dentro do contorno.`;
+      } else {
+        rodapeDoLaudo =
+          foraDoPerimetro > 0
+            ? `${foraDoPerimetro} conferido(s) deste endereço ficaram fora do perímetro (sem GPS, precisão acima de ${PRECISAO_MAXIMA_M} m ou excluídos pelos filtros activos).`
+            : 'Todos os conferidos do endereço entram no perímetro com os filtros activos.';
+      }
       ctx.fillStyle = '#64748B';
       ctx.font = '500 15px system-ui, -apple-system, sans-serif';
       ctx.fillText(
         truncarNoCanvas(
           ctx,
-          'Colcha: um retalho por endereço (nuvem convexa + folga de 10 m; círculo de 12 m com menos de 3 leituras, marcado ≈). Calor = densidade dos ativos inventariados.',
+          'Colcha: contorno marcado à mão (ou nuvem convexa + folga; círculo com menos de 3 leituras, marcado ≈). Calor = densidade dos ativos inventariados.',
           LAUDO.largura - LAUDO.margem * 2
         ),
         LAUDO.margem,
         LAUDO.altura - 58
       );
       ctx.fillText(
-        foraDoPerimetro > 0
-          ? `${foraDoPerimetro} conferido(s) deste endereço ficaram fora do perímetro (sem GPS, precisão acima de ${PRECISAO_MAXIMA_M} m ou excluídos pelos filtros activos).`
-          : 'Todos os conferidos do endereço entram no perímetro com os filtros activos.',
+        truncarNoCanvas(ctx, rodapeDoLaudo, LAUDO.largura - LAUDO.margem * 2),
         LAUDO.margem,
         LAUDO.altura - 32
       );
@@ -2131,7 +2223,7 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       )}
 
       {/* Contorno marcado à mão não é «sem leitura»: o desenho existe e é desenhado. */}
-      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsNoInventario && !procurarContorno(selectedLocation) && (
+      {heatmapMode === 'ADDRESS' && enderecoEscolhidoSemLeitura && !semGpsNoInventario && !contornoPorLocal.has(selectedLocation) && (
         <div className="absolute bottom-96 left-0 right-0 z-[1001] px-5 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-amber-400/30 bg-[#1E293B]/95 backdrop-blur-md px-4 py-3 shadow-2xl">
             <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">
@@ -2405,11 +2497,29 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                         : `±${qualidadeDoGpsDaVista.precisaoMedianaM} m`}
                     </span>
                   </span>
-                  {qualidadeDoGpsDaVista.descartadas > 0 && (
+                  {qualidadeDoGpsDaVista.descartadas > 0 && !contornoDaVista.temContorno && (
                     <span className="text-amber-300">
                       {qualidadeDoGpsDaVista.descartadas}{' '}
                       {qualidadeDoGpsDaVista.descartadas === 1 ? 'leitura' : 'leituras'} acima de 20 m
                     </span>
+                  )}
+                </div>
+              )}
+
+              {heatmapMode === 'ADDRESS' && contornoDaVista.temContorno && (
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-2 px-1 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                  <span>
+                    Dentro do contorno{' '}
+                    <span className="text-white">{contornoDaVista.dentro}</span> de{' '}
+                    {contornoDaVista.inventariadosDaOrigem}
+                  </span>
+                  {contornoDaVista.fora > 0 && (
+                    <span className="text-amber-300">
+                      {contornoDaVista.fora} fora do contorno
+                    </span>
+                  )}
+                  {contornoDaVista.semGps > 0 && (
+                    <span className="text-amber-300">{contornoDaVista.semGps} sem GPS</span>
                   )}
                 </div>
               )}

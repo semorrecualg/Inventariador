@@ -21,6 +21,7 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
+import { GPS_ACCURACY } from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
@@ -173,6 +174,128 @@ export const contornoParaFeature = (
 /** Área desenhada em m² (0 sem contorno). */
 export const areaDoContornoM2 = (contorno: ContornoDoEndereco | null | undefined): number =>
   Number.isFinite(Number(contorno?.areaM2)) ? Number(contorno?.areaM2) : 0;
+
+// ----------------------------------------------------------------------------
+// Quem está DENTRO do contorno
+// ----------------------------------------------------------------------------
+
+/** Precisão declarada da leitura (m); 0 quando não declarada. */
+const precisaoEmMetros = (valor: unknown): number => {
+  const numero = Number(valor);
+  return Number.isFinite(numero) && numero > 0 ? numero : 0;
+};
+
+/** Maior erro declarado dos cantos marcados com GPS (m). Canto no mapa = 0. */
+export const precisaoDosCantosM = (contorno: ContornoDoEndereco | null | undefined): number => {
+  let maior = 0;
+  for (const canto of contorno?.cantos ?? []) {
+    if (canto.origem !== 'gps') continue;
+    maior = Math.max(maior, precisaoEmMetros(canto.accuracy));
+  }
+  return maior;
+};
+
+/**
+ * Folga da borda para um ponto com a precisão declarada (m): erro da leitura
+ * mais erro dos cantos marcados com GPS, limitada ao maior erro que o mapa
+ * aceita (`GPS_ACCURACY.DISCARD`). Uma leitura dentro desta distância da
+ * parede ainda é compatível com o ativo estar lá dentro.
+ */
+export const folgaDaBordaM = (
+  contorno: ContornoDoEndereco | null | undefined,
+  accuracy: unknown
+): number =>
+  Math.min(GPS_ACCURACY.DISCARD, precisaoEmMetros(accuracy) + precisaoDosCantosM(contorno));
+
+const pontoValido = (lat: number, lng: number): boolean =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lng) <= 180 &&
+  !(lat === 0 && lng === 0);
+
+export interface PontoClassificavel {
+  lat: number;
+  lng: number;
+  accuracy?: number | null;
+}
+
+/**
+ * REGRA ÚNICA DO CONTORNO: um ativo está DENTRO quando o seu ponto cai no
+ * polígono desenhado pelo auditor ou fica à distância do erro declarado da
+ * borda. Sem contorno válido não há dentro nem fora (`false`).
+ */
+export const pontoDentroDoContorno = (
+  contorno: ContornoDoEndereco | null | undefined,
+  ponto: PontoClassificavel | null | undefined
+): boolean => {
+  if (!ponto) return false;
+  const lat = Number(ponto.lat);
+  const lng = Number(ponto.lng);
+  if (!pontoValido(lat, lng)) return false;
+  const poligono = contornoParaFeature(contorno);
+  if (!poligono) return false;
+  const alvo = turf.point([lng, lat]);
+  if (turf.booleanPointInPolygon(alvo, poligono)) return true;
+  const folga = folgaDaBordaM(contorno, ponto.accuracy);
+  if (folga <= 0) return false;
+  try {
+    return turf.pointToPolygonDistance(alvo, poligono, { units: 'meters' }) <= folga;
+  } catch {
+    return false;
+  }
+};
+
+export interface ContagemNoContorno {
+  total: number;
+  /** Ativos com GPS dentro do contorno (ou dentro do erro declarado). */
+  dentro: number;
+  /** Ativos com GPS fora do contorno. */
+  fora: number;
+  /** Ativos sem leitura de GPS válida do endereço. */
+  semGps: number;
+}
+
+/** Conta os ativos inventariados dentro e fora do contorno; sem GPS à parte. */
+export const contarAtivosNoContorno = (
+  contorno: ContornoDoEndereco | null | undefined,
+  pontos: Array<PontoClassificavel | null | undefined>
+): ContagemNoContorno => {
+  const contagem: ContagemNoContorno = { total: 0, dentro: 0, fora: 0, semGps: 0 };
+  for (const ponto of pontos) {
+    contagem.total += 1;
+    if (!ponto || !pontoValido(Number(ponto.lat), Number(ponto.lng))) {
+      contagem.semGps += 1;
+      continue;
+    }
+    if (pontoDentroDoContorno(contorno, ponto)) contagem.dentro += 1;
+    else contagem.fora += 1;
+  }
+  return contagem;
+};
+
+/**
+ * Contorno do endereço na unidade: primeiro pela chave exata (unidade +
+ * endereço) e depois pelo nome normalizado, sem trocar de filial.
+ */
+export const procurarContornoDaUnidade = (
+  unidade: string,
+  endereco: string
+): ContornoDoEndereco | null => {
+  const alvo = normalizarTexto(endereco);
+  if (!alvo) return null;
+  const unidadeAlvo = normalizarTexto(unidade);
+  const todos = lerContornos();
+  for (const contorno of Object.values(todos)) {
+    if (normalizarTexto(contorno.nome) !== alvo) continue;
+    if (!unidadeAlvo || normalizarTexto(contorno.unidade) === unidadeAlvo) return contorno;
+  }
+  return null;
+};
+
+/** Contorno do local: chave exata primeiro, nome normalizado da unidade depois. */
+export const contornoDoLocal = (unidade: string, endereco: string): ContornoDoEndereco | null =>
+  carregarContorno(unidade, endereco) ?? procurarContornoDaUnidade(unidade, endereco);
 
 /** Lê o registo completo do armazenamento local, sem rebentar com lixo. */
 export const lerContornos = (): Record<string, ContornoDoEndereco> => {

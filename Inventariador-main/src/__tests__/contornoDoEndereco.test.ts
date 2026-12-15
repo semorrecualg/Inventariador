@@ -11,10 +11,15 @@ import {
   areaDoContornoM2,
   carregarContorno,
   contornoDeCantos,
+  contornoDoLocal,
   contornoParaFeature,
+  contarAtivosNoContorno,
+  folgaDaBordaM,
   gravarContorno,
   localIdDoEndereco,
+  pontoDentroDoContorno,
   procurarContorno,
+  procurarContornoDaUnidade,
   rotuloDoCanto,
   type CantoMarcado
 } from '../utils/contornoDoEndereco';
@@ -178,6 +183,61 @@ describe('gravação local do contorno', () => {
   it('lixo no armazenamento local não rebenta a leitura', () => {
     window.localStorage.setItem(CHAVE_DOS_CONTORNOS, '{{{');
     expect(carregarContorno(UNIDADE, ENDERECO)).toBeNull();
+  });
+});
+
+describe('quem está dentro do contorno do endereço', () => {
+  const contorno = () => contornoDeCantos(ENDERECO, UNIDADE, RETANGULO);
+
+  it('o ponto dentro do desenho está dentro; o ponto longe está fora', () => {
+    const c = contorno();
+    expect(c).not.toBeNull();
+    // Dentro do retângulo (~21 m × ~33 m).
+    expect(pontoDentroDoContorno(c, { lat: -16.7052, lng: -49.0911, accuracy: 5 })).toBe(true);
+    // ~22 m a sul da parede do fundo, com precisão de 5 m.
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(false);
+  });
+
+  it('a leitura dentro do próprio erro declarado conta como dentro', () => {
+    const c = contorno();
+    // O mesmo ponto a ~22 m da parede, agora com erro declarado de 30 m.
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 30 })).toBe(true);
+  });
+
+  it('o erro dos cantos marcados com GPS entra na folga da borda', () => {
+    const comCantosGps = RETANGULO.map((c) => ({ ...c, origem: 'gps' as const, accuracy: 20 }));
+    const c = contornoDeCantos(ENDERECO, UNIDADE, comCantosGps);
+    expect(c).not.toBeNull();
+    // 5 m da leitura + 20 m do canto = 25 m de folga: o ponto a ~22 m entra.
+    expect(folgaDaBordaM(c, 5)).toBe(25);
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(true);
+  });
+
+  it('sem contorno válido ou sem GPS não se afirma «dentro»', () => {
+    expect(pontoDentroDoContorno(null, { lat: -16.7052, lng: -49.0911 })).toBe(false);
+    expect(pontoDentroDoContorno(contorno(), null)).toBe(false);
+    expect(pontoDentroDoContorno(contorno(), { lat: 0, lng: 0 })).toBe(false);
+  });
+
+  it('conta os ativos do endereço: dentro, fora e sem GPS em separado', () => {
+    const contagem = contarAtivosNoContorno(contorno(), [
+      { lat: -16.7052, lng: -49.0911, accuracy: 8 },
+      { lat: -16.7053, lng: -49.09115, accuracy: 65 },
+      { lat: -16.7056, lng: -49.0911, accuracy: 5 },
+      null
+    ]);
+    expect(contagem).toEqual({ total: 4, dentro: 2, fora: 1, semGps: 1 });
+  });
+
+  it('encontra o contorno pela unidade e pelo nome normalizado, sem trocar de filial', () => {
+    const c = contorno();
+    if (!c) throw new Error('contorno de teste não fechou');
+    gravarContorno(UNIDADE, ENDERECO, c);
+
+    expect(contornoDoLocal(UNIDADE, ENDERECO.toLowerCase())?.local_id).toBe(c.local_id);
+    expect(procurarContornoDaUnidade(UNIDADE, ENDERECO)?.local_id).toBe(c.local_id);
+    expect(procurarContornoDaUnidade('010102 OUTRA FILIAL', ENDERECO)).toBeNull();
+    expect(contornoDoLocal('010102 OUTRA FILIAL', ENDERECO)).toBeNull();
   });
 });
 
