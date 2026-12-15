@@ -1740,7 +1740,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
                 </div>
               ))}
             </div>
-            <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider break-all">
+            <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider break-words">
               {new Date(ultimaSessao.abertaEm).toLocaleString('pt-BR')} · contrato {ultimaSessao.tenantid || '—'} · hash {ultimaSessao.hash || '—'}
               {' · '}nuvem lida: {ultimaSessao.puxou ? `sim (${ultimaSessao.recebidos})` : 'não correu neste ciclo'}
               {' · '}faltantes: {ultimaSessao.faltantes}
