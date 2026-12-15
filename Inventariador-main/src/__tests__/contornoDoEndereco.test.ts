@@ -14,7 +14,6 @@ import {
   contornoDoLocal,
   contornoParaFeature,
   contarAtivosNoContorno,
-  folgaDaBordaM,
   gravarContorno,
   localIdDoEndereco,
   pontoDentroDoContorno,
@@ -198,19 +197,20 @@ describe('quem está dentro do contorno do endereço', () => {
     expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(false);
   });
 
-  it('a leitura dentro do próprio erro declarado conta como dentro', () => {
+  it('a precisão declarada não muda a classe: ponto fora continua fora', () => {
     const c = contorno();
     // O mesmo ponto a ~22 m da parede, agora com erro declarado de 30 m.
-    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 30 })).toBe(true);
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 30 })).toBe(false);
   });
 
-  it('o erro dos cantos marcados com GPS entra na folga da borda', () => {
+  it('o erro dos cantos marcados com GPS não alarga o desenho', () => {
     const comCantosGps = RETANGULO.map((c) => ({ ...c, origem: 'gps' as const, accuracy: 20 }));
     const c = contornoDeCantos(ENDERECO, UNIDADE, comCantosGps);
     expect(c).not.toBeNull();
-    // 5 m da leitura + 20 m do canto = 25 m de folga: o ponto a ~22 m entra.
-    expect(folgaDaBordaM(c, 5)).toBe(25);
-    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(true);
+    // Cantos com 20 m de erro e leitura com 5 m: o ponto a ~22 m continua fora.
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(false);
+    // Ponto dentro do desenho conta como dentro, mesmo com precisão enorme.
+    expect(pontoDentroDoContorno(c, { lat: -16.7052, lng: -49.0911, accuracy: 500 })).toBe(true);
   });
 
   it('sem contorno válido ou sem GPS não se afirma «dentro»', () => {

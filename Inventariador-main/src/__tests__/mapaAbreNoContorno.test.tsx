@@ -188,4 +188,45 @@ describe('mapa — a vista abre no contorno marcado à mão', () => {
     expect(texto).toContain('1 fora do contorno');
     expect(texto).not.toContain('leituras acima de 20 m');
   });
+
+  it('o contorno decide mesmo acima de 150 m: leitura alta não vira «sem GPS»', () => {
+    const ativo = (id: string, lat: number, lng: number, accuracy: number): Asset =>
+      ({
+        id,
+        primarykey: id,
+        tenantid: 'TENANT1',
+        filial: UNIDADE,
+        _localMaster: LOCAL,
+        _conferido: true,
+        latitude: lat,
+        longitude: lng,
+        gps_lat: lat,
+        gps_lng: lng,
+        _gps_accuracy: accuracy,
+        _gps_source: 'sensor',
+        _gps_at: '2026-12-11T11:00:00.000Z'
+      }) as unknown as Asset;
+
+    render(
+      <AssetMap
+        assets={[
+          // Dentro do desenho, com precisão acima do limite de descarte.
+          ativo('dentro-acima-150', -16.7052, -49.0911, 200),
+          // ~22 m a sul da parede do fundo, também com precisão acima de 150 m.
+          ativo('fora-acima-150', -16.7056, -49.0911, 200)
+        ]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    fireEvent.click(screen.getByLabelText('Informações do mapa'));
+    const texto = document.body.textContent ?? '';
+    expect(texto).toContain('Dentro do contorno 1 de 2');
+    expect(texto).toContain('1 fora do contorno');
+  });
 });

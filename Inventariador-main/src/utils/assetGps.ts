@@ -179,17 +179,25 @@ export const reporPontoMaisRecente = (
  * estar em `latitude`/`longitude` ou na grafia da nuvem (`gps_lat`/`gps_lng`);
  * ambos passam por `assetGpsPair`.
  *
+ * `limitarPrecisao: false` desliga só o corte dos 150 m. O endereço com
+ * contorno marcado usa-o: o polígono do auditor decide dentro/fora, e a
+ * precisão declarada da leitura não tira o ativo do endereço.
+ *
  * @see docs/GPS_ANCORA_E_MAPA_DE_CALOR.md §2 (item 8) e §3.3
  */
-export const mapPointOf = (asset: unknown): AssetGpsPair | null => {
+export const mapPointOf = (
+  asset: unknown,
+  opcoes: { limitarPrecisao?: boolean } = {}
+): AssetGpsPair | null => {
   const ponto = assetGpsPair(asset);
   if (!ponto) return null;
   const row = asset as Record<string, unknown>;
 
   if (String(row._gps_source ?? '').trim().toLowerCase() === 'synthetic') return null;
 
+  const limitarPrecisao = opcoes.limitarPrecisao !== false;
   const precisao = row._gps_accuracy;
-  if (precisao !== null && precisao !== undefined && precisao !== '') {
+  if (limitarPrecisao && precisao !== null && precisao !== undefined && precisao !== '') {
     const acc = Number(precisao);
     // Precisão declarada e utilizável: acima do limite é ruído de rede.
     if (Number.isFinite(acc) && acc > GPS_ACCURACY.DISCARD) return null;

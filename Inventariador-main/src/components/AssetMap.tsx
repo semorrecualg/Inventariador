@@ -395,7 +395,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       atual.inventariados += 1;
       if (selectedOrigin === 'ALL' || origemDoAtivo(a) === selectedOrigin) {
         atual.inventariadosDaOrigem += 1;
-        const gps = mapPointOf(a);
+        // Com contorno marcado, o desenho decide sozinho: a leitura entra
+        // mesmo acima do limite de descarte de 150 m.
+        const gps = mapPointOf(a, { limitarPrecisao: !contorno });
         if (gps) {
           const precisao = precisaoDoAtivo(a);
           const valor = valorDoAtivo(a);
@@ -409,9 +411,9 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
           atual.valorNoPerimetro += valor;
           if (contorno) {
             // O contorno é a autoridade: o ativo inventariado no endereço conta
-            // no perímetro quando o ponto cai dentro do desenho (ou dentro do
-            // erro declarado), mesmo que a precisão passe dos 20 m da colcha.
-            if (pontoDentroDoContorno(contorno, { lat: gps.lat, lng: gps.lng, accuracy: precisao })) {
+            // no perímetro quando o ponto cai dentro do desenho. A precisão
+            // declarada (acima de 20 m ou de 150 m) não muda a classe.
+            if (pontoDentroDoContorno(contorno, { lat: gps.lat, lng: gps.lng })) {
               atual.dentroDoContorno += 1;
               atual.pontosNoRetalho.push(ponto);
               atual.valorNoRetalho += valor;
@@ -1787,8 +1789,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
       }
 
       // Com contorno marcado à mão, a contagem de «fora» sai da classificação
-      // ponto-no-polígono (com a folga do erro declarado), não da diferença
-      // contra o filtro de precisão de 20 m.
+      // ponto-no-polígono (sem folga de precisão), não da diferença contra o
+      // filtro de precisão de 20 m.
       const foraDoPerimetro = doEndereco
         ? doEndereco.temContorno
           ? doEndereco.foraDoContorno

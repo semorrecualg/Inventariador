@@ -21,7 +21,6 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
-import { GPS_ACCURACY } from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
@@ -179,34 +178,6 @@ export const areaDoContornoM2 = (contorno: ContornoDoEndereco | null | undefined
 // Quem está DENTRO do contorno
 // ----------------------------------------------------------------------------
 
-/** Precisão declarada da leitura (m); 0 quando não declarada. */
-const precisaoEmMetros = (valor: unknown): number => {
-  const numero = Number(valor);
-  return Number.isFinite(numero) && numero > 0 ? numero : 0;
-};
-
-/** Maior erro declarado dos cantos marcados com GPS (m). Canto no mapa = 0. */
-export const precisaoDosCantosM = (contorno: ContornoDoEndereco | null | undefined): number => {
-  let maior = 0;
-  for (const canto of contorno?.cantos ?? []) {
-    if (canto.origem !== 'gps') continue;
-    maior = Math.max(maior, precisaoEmMetros(canto.accuracy));
-  }
-  return maior;
-};
-
-/**
- * Folga da borda para um ponto com a precisão declarada (m): erro da leitura
- * mais erro dos cantos marcados com GPS, limitada ao maior erro que o mapa
- * aceita (`GPS_ACCURACY.DISCARD`). Uma leitura dentro desta distância da
- * parede ainda é compatível com o ativo estar lá dentro.
- */
-export const folgaDaBordaM = (
-  contorno: ContornoDoEndereco | null | undefined,
-  accuracy: unknown
-): number =>
-  Math.min(GPS_ACCURACY.DISCARD, precisaoEmMetros(accuracy) + precisaoDosCantosM(contorno));
-
 const pontoValido = (lat: number, lng: number): boolean =>
   Number.isFinite(lat) &&
   Number.isFinite(lng) &&
@@ -217,13 +188,15 @@ const pontoValido = (lat: number, lng: number): boolean =>
 export interface PontoClassificavel {
   lat: number;
   lng: number;
+  /** Precisão declarada da leitura; não entra na decisão. */
   accuracy?: number | null;
 }
 
 /**
- * REGRA ÚNICA DO CONTORNO: um ativo está DENTRO quando o seu ponto cai no
- * polígono desenhado pelo auditor ou fica à distância do erro declarado da
- * borda. Sem contorno válido não há dentro nem fora (`false`).
+ * REGRA ÚNICA DO CONTORNO: o polígono desenhado pelo auditor decide sozinho.
+ * O ativo está DENTRO quando o seu ponto cai no polígono. A precisão declarada
+ * da leitura e o erro dos cantos não mudam a classe: dentro é dentro, fora é
+ * fora. Sem contorno válido não há dentro nem fora (`false`).
  */
 export const pontoDentroDoContorno = (
   contorno: ContornoDoEndereco | null | undefined,
@@ -235,15 +208,7 @@ export const pontoDentroDoContorno = (
   if (!pontoValido(lat, lng)) return false;
   const poligono = contornoParaFeature(contorno);
   if (!poligono) return false;
-  const alvo = turf.point([lng, lat]);
-  if (turf.booleanPointInPolygon(alvo, poligono)) return true;
-  const folga = folgaDaBordaM(contorno, ponto.accuracy);
-  if (folga <= 0) return false;
-  try {
-    return turf.pointToPolygonDistance(alvo, poligono, { units: 'meters' }) <= folga;
-  } catch {
-    return false;
-  }
+  return turf.booleanPointInPolygon(turf.point([lng, lat]), poligono);
 };
 
 export interface ContagemNoContorno {
