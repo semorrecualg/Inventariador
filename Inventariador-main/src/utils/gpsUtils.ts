@@ -201,7 +201,7 @@ export async function getCurrentDeviceLocation(
       // Configura um timeout imperativo interno para a Promise para nunca deixar pendurada
       const timer = setTimeout(() => {
         reject(new Error("Timeout síncrono na obtenção do GPS"));
-      }, 6000);
+      }, 8000);
 
       try {
         navigator.geolocation.getCurrentPosition(
@@ -214,9 +214,11 @@ export async function getCurrentDeviceLocation(
             reject(err);
           },
           {
-            enableHighAccuracy: false, // Menos agressivo em termos de segurança
-            timeout: 5000,
-            maximumAge: 60000,
+            // A guarda de conformidade precisa da melhor posição: alta
+            // precisão e sem posição em cache.
+            enableHighAccuracy: true,
+            timeout: 7000,
+            maximumAge: 0,
           }
         );
       } catch (err) {
@@ -225,10 +227,19 @@ export async function getCurrentDeviceLocation(
       }
     });
 
+    // Passa pela porta única do contrato de GPS: leitura inválida ou acima de
+    // 150 m não decide perímetro (antes um fix de 900 m virava "fora" ou
+    // deixava a guarda presa em «Verificando»).
+    const fix = toGpsFix(position.coords);
+    if (!fix || !isPreciseFix(fix, GPS_ACCURACY.DISCARD)) {
+      logger.warn('>>> [GPS] Leitura do aparelho descartada na guarda (imprecisa ou inválida).');
+      return null;
+    }
+
     return {
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-      accuracy: position.coords.accuracy,
+      latitude: fix.lat,
+      longitude: fix.lng,
+      accuracy: fix.accuracy,
       isBypassed: false,
       source: 'native',
     };
@@ -420,7 +431,14 @@ export const stopAutonomousTracking = async () => {
  * deixava a conferência sem GPS num aparelho cujo sensor nunca chega aos 50 m.
  * Acima de 150 m é ruído de célula e continua a ser recusado.
  */
-export const getCurrentLocation = async (forceRefresh = false): Promise<GpsLocation | null> => {
+export const getCurrentLocation = async (
+  forceRefresh = false,
+  opcoes: { permitirMemoria?: boolean } = {}
+): Promise<GpsLocation | null> => {
+  // Posição antiga guardada no módulo (cache de 30 s ou última leitura do
+  // rastreio). A âncora pede `permitirMemoria: false`: só vale leitura fresca.
+  const permitirMemoria = opcoes.permitirMemoria !== false;
+  const memoria = (): GpsLocation | null => (permitirMemoria ? lastLocation : null);
   const now = Date.now();
   
   // Retorna cache se for recente (30 segundos) e não for forçado
@@ -453,7 +471,7 @@ export const getCurrentLocation = async (forceRefresh = false): Promise<GpsLocat
     try {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         logger.info('>>> [GPS] Geolocalização não suportada ou indisponível.');
-        resolve(lastLocation);
+        resolve(memoria());
         return;
       }
 
@@ -466,19 +484,26 @@ export const getCurrentLocation = async (forceRefresh = false): Promise<GpsLocat
             lastTimestamp = Date.now();
             resolve(newLoc);
           } else {
-            resolve(lastLocation);
+            resolve(memoria());
           }
         },
         (err) => {
           // Captura silenciosa de erros de permissão ou política
           logger.warn('>>> [GPS] Fallback Web Geolocation erro (silenciado):', err.message);
-          resolve(lastLocation);
+          resolve(memoria());
         },
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: forceRefresh ? 0 : 60000 }
+        {
+          // Leitura fresca (ativo, canto do contorno, âncora) pede alta
+          // precisão: a posição de rede é grosseira e cairia longe no mapa.
+          // O cache do sistema só é aceite fora da leitura fresca.
+          enableHighAccuracy: forceRefresh,
+          timeout: forceRefresh ? 10000 : 5000,
+          maximumAge: forceRefresh ? 0 : 60000
+        }
       );
     } catch (e) {
       logger.warn('>>> [GPS] Geolocation Web API lançou exceção (silenciada):', e);
-      resolve(lastLocation);
+      resolve(memoria());
     }
   });
 };

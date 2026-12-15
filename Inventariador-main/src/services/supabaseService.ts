@@ -4951,6 +4951,11 @@ const buildUnitConfigDataPayload = (config: UnitConfig, tenantid: string, unitId
   // Proveniência da âncora (sensor | manual): viaja no JSONB `inventory_config.data`,
   // sem depender de coluna nova na tabela da nuvem.
   source: config.source,
+  // Precisão do sensor quando a âncora veio do aparelho (metros). Também só no
+  // JSONB: o aparelho que lê a âncora passa a ver a qualidade do fix.
+  ...(Number.isFinite(Number(config.accuracy)) && Number(config.accuracy) > 0
+    ? { accuracy: Number(config.accuracy) }
+    : {}),
   updated_by: String(config.updated_by || 'system'),
   updated_at: new Date().toISOString(),
   // Flags de política viajam no cache local (e no data do inventory_config):

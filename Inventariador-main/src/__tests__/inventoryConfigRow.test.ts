@@ -61,6 +61,15 @@ describe('mapInventoryConfigRow — linha da nuvem só vira config se tiver ânc
     expect(cfg?.filial).toBe('010105 CICOPAL PA');
   });
 
+  it('preserva a precisão da âncora vinda do sensor', () => {
+    const cfg = mapInventoryConfigRow({
+      tenantid: 'CICOPAL',
+      filial: '010101 CICOPAL GO',
+      data: { lat: -16.68, lng: -49.25, source: 'sensor', accuracy: 12 }
+    });
+    expect(cfg?.accuracy).toBe(12);
+  });
+
   it('usa o tenant de fallback quando o payload não traz tenantid', () => {
     const cfg = mapInventoryConfigRow({ filial: 'MATRIZ', data: { lat: -16.7, lng: -49.1 } }, 'CICOPAL');
     expect(cfg?.tenantid).toBe('CICOPAL');

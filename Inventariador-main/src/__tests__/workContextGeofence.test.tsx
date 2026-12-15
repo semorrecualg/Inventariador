@@ -125,6 +125,14 @@ describe('CONTRATO DE TRABALHO · geocerca lê as linhas cruas de unit_configs',
     expect(geofence().className).toContain('text-amber-600');
   });
 
+  it('sem sinal de GPS não afirma que está dentro do perímetro', async () => {
+    posicionar(null);
+    renderSelector();
+
+    await waitFor(() => expect(geofence().textContent).toBe('SEM SINAL GPS'));
+    expect(geofence().className).toContain('text-amber-600');
+  });
+
   it('sem âncora gravada (lat/lng a zero) não inventa perímetro', async () => {
     unitConfigsToArray.mockResolvedValue([
       { filial: FILIAL, tenantid: TENANT, lat: 0, lng: 0, radius_meters: 500 }

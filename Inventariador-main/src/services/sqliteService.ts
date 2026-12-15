@@ -318,6 +318,8 @@ export interface DexieUnitConfig {
   updated_at?: string;
   /** Proveniência da âncora: `manual` = pino no mapa, não é leitura de sensor. */
   source?: AnchorSource | null;
+  /** Precisão declarada do sensor no momento da âncora (m). */
+  accuracy?: number;
 }
 
 export interface DexieCampaignSnapshot {
@@ -821,6 +823,8 @@ export class SqliteService {
       is_active: cfg.is_active !== false ? 1 : 0,
       // Proveniência da âncora (sensor | manual) preservada no espelho físico.
       source: cfg.source === 'sensor' ? 'sensor' : cfg.source === 'manual' ? 'manual' : undefined,
+      // Precisão do sensor preservada no espelho físico (só quando válida).
+      accuracy: Number.isFinite(Number(cfg.accuracy)) && Number(cfg.accuracy) > 0 ? Number(cfg.accuracy) : undefined,
       updated_at: String(cfg.updated_at || '')
     }));
     await db.unit_configs.bulkPut(mapped);

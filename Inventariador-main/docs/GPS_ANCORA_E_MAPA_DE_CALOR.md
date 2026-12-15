@@ -335,6 +335,28 @@ passa unidade ativa e conhecidas).
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
 
+### 3.11 Qualidade do posicionamento (FILIAL, ENDEREÇOS, ATIVOS)
+
+- **Leitura fresca no navegador**: com `forceRefresh` (ativo, canto do contorno,
+  âncora) o pedido web usa `enableHighAccuracy: true` e `maximumAge: 0`. Sem
+  `forceRefresh` mantém-se a leitura de rede, para poupar bateria.
+- **Âncora da filial** (`UnitConfigurator`): «Minha Posição» usa
+  `getCurrentLocation(true, { permitirMemoria: false })` — só aceita leitura
+  nova e válida, nunca a posição antiga em memória. A precisão do sensor é
+  guardada em `UnitConfig.accuracy`, no JSON local e em
+  `inventory_config.data` (JSONB, sem coluna nova); `unit_configs` continua a
+  ser a linha canónica da âncora. Acima de 50 m o ecrã avisa «precisão baixa».
+- **Geocerca da filial**: a guarda exige `hasRealAnchor` e uma leitura fiável
+  (`≤ 150 m`), validada por `gpsCore`; leitura imprecisa não decide perímetro.
+  O cartão do contrato mostra «SEM SINAL GPS» quando não há leitura — já não
+  afirma «DENTRO DO PERÍMETRO» sem posição.
+- **Ativos**: a captura por conferência usa leitura fresca de alta precisão e
+  grava o trio `_gps_accuracy`, `_gps_source`, `_gps_at`; a atualização em lote
+  passou a gravar também `_gps_accuracy`.
+- **Endereços**: o contorno marcado decide dentro/fora; o mapa e a colcha H3
+  aceitam o ativo dentro do polígono mesmo com precisão acima de 150 m / 20 m.
+  A âncora/geocerca da filial não é substituída pelo contorno.
+
 ---
 
 ## 4. Regras para novas rotinas (obrigatórias)
