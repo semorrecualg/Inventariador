@@ -25,6 +25,8 @@ import { fetchUnitConfigs, saveUnitConfig } from '../services/supabaseService';
 import { logger } from '../utils/logger';
 import { canonicalRole } from '../utils/roles';
 import { findUnitConfigForUnit, mergeUnitConfigIntoList } from '../utils/gpsAnchors';
+import { getCurrentLocation } from '../utils/gpsUtils';
+import { GPS_ACCURACY } from '../utils/gpsCore';
 
 interface UnitConfiguratorProps {
   user: User;
@@ -218,7 +220,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   // Solução para Stale Closure bugs (Captura os estados mais recentes nos listeners assíncronos do mapa)
   const selectedUnitRef = useRef<string | null>(null);
   const currentConfigRef = useRef<Partial<UnitConfig>>({});
-  const mapClickRef = useRef<(lat: number, lng: number, source?: AnchorSource) => void>(() => {});
+  const mapClickRef = useRef<(lat: number, lng: number, source?: AnchorSource, accuracy?: number) => void>(() => {});
   // Proveniência da âncora exibida. Clique/arraste no mapa é posicionamento
   // manual; só a leitura bem-sucedida do hardware marca 'sensor'.
   const anchorSourceRef = useRef<AnchorSource>('manual');
@@ -262,14 +264,18 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
 
   useEffect(() => {
     // Handler de clique no mapa: atualiza coordenadas; marcador/círculo reagem via estado
-    mapClickRef.current = (lat: number, lng: number, source: AnchorSource = 'manual') => {
+    mapClickRef.current = (lat: number, lng: number, source: AnchorSource = 'manual', accuracy?: number) => {
       const activeUnit = selectedUnitRef.current;
       if (!activeUnit) {
         setMessage({ text: 'SELECIONE UMA OPERACIONAL NO PAINEL INFERIOR ANTES DE MARCAR O MAPA.', type: 'error' });
         return;
       }
       anchorSourceRef.current = source;
-      setCurrentConfig(prev => ({ ...prev, lat, lng }));
+      // Pino manual não tem precisão de sensor: a precisão só acompanha uma
+      // leitura real do aparelho.
+      const acc = Number(accuracy);
+      const precisao = source === 'sensor' && Number.isFinite(acc) && acc > 0 ? acc : undefined;
+      setCurrentConfig(prev => ({ ...prev, lat, lng, accuracy: precisao }));
       sessionStorage.setItem(`kardek_temp_gps_lat_${activeUnit}`, String(lat));
       sessionStorage.setItem(`kardek_temp_gps_lng_${activeUnit}`, String(lng));
     };
@@ -399,7 +405,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLngLat();
           anchorSourceRef.current = 'manual';
-          setCurrentConfig(prev => ({ ...prev, lat, lng }));
+          setCurrentConfig(prev => ({ ...prev, lat, lng, accuracy: undefined }));
           const activeUnit = selectedUnitRef.current;
           if (activeUnit) {
             sessionStorage.setItem(`kardek_temp_gps_lat_${activeUnit}`, String(lat));
@@ -470,21 +476,29 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
    */
   const handleUseMyPosition = async () => {
     try {
-      // Tenta invocar a API de geolocalização do Capacitor (pode lançar em Desktop por política)
-      const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
-      if (!pos || !pos.coords) throw new Error('Estrutura de coordenadas ausente');
-
-      // Validação estrita: o hardware pode retornar objeto incompleto/null em ambientes sem GPS
-      const rawLat = Number(pos.coords.latitude);
-      const rawLng = Number(pos.coords.longitude);
-      if (isNaN(rawLat) || isNaN(rawLng)) throw new Error('Coordenadas inválidas retornadas pelo hardware');
+      // Leitura nova do sensor, com alta precisão e sem posição antiga da
+      // memória: a âncora merece o melhor fix que o aparelho consegue dar.
+      const fix = await getCurrentLocation(true, { permitirMemoria: false });
+      if (!fix) throw new Error('Sem leitura de GPS do dispositivo');
 
       // Guarda Defensiva final (belt-and-suspenders) — sanitiza antes de tocar o motor
-      const { lat, lng } = safeLatLngPair({ lat: rawLat, lng: rawLng });
-      setCurrentConfig(prev => ({ ...prev, lat, lng }));
+      const { lat, lng } = safeLatLngPair({ lat: fix.lat, lng: fix.lng });
+      const rawAccuracy = Number(fix.accuracy);
+      const precisao = Number.isFinite(rawAccuracy) && rawAccuracy > 0 ? Math.round(rawAccuracy) : undefined;
+      setCurrentConfig(prev => ({ ...prev, lat, lng, accuracy: precisao }));
       flyTo(lat, lng, 16);
-      setMessage({ text: 'POSIÇÃO FIXADA PELO HARDWARE DO DISPOSITIVO!', type: 'success' });
-      mapClickRef.current(lat, lng, 'sensor');
+      if (precisao !== undefined && precisao > GPS_ACCURACY.COLLECT) {
+        setMessage({
+          text: `POSIÇÃO FIXADA COM PRECISÃO BAIXA (±${precisao} m). REPITA EM LOCAL ABERTO OU AJUSTE O PINO NO MAPA.`,
+          type: 'error'
+        });
+      } else {
+        setMessage({
+          text: `POSIÇÃO FIXADA PELO HARDWARE DO DISPOSITIVO!${precisao !== undefined ? ` (±${precisao} m)` : ''}`,
+          type: 'success'
+        });
+      }
+      mapClickRef.current(lat, lng, 'sensor', precisao);
     } catch (err) {
       // Sem leitura de hardware NÃO há âncora: a câmera vai para o centro visual
       // do país e o operador marca a posição no mapa. Antes este catch aplicava
@@ -520,7 +534,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
     const { lat: safeLat, lng: safeLng } = safeLatLngPair({ lat: newLat, lng: newLng });
 
     anchorSourceRef.current = 'manual';
-    setCurrentConfig(prev => ({ ...prev, lat: safeLat, lng: safeLng }));
+    setCurrentConfig(prev => ({ ...prev, lat: safeLat, lng: safeLng, accuracy: undefined }));
   };
 
   useEffect(() => {
@@ -899,7 +913,12 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         maximumAge: 0
       });
       if (pos && pos.coords) {
-        physicalPosition = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const acc = Number(pos.coords.accuracy);
+        // Leitura sem precisão declarada ou acima de 150 m não serve de prova
+        // para bloquear o pino: a validação de geocerca só corre com fix fiável.
+        if (Number.isFinite(acc) && acc > 0 && acc <= GPS_ACCURACY.DISCARD) {
+          physicalPosition = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        }
       }
     } catch (e) {
       logger.warn('>>> [GPS] Sem leitura real de hardware; validação de geocerca ignorada (âncora posicionada manualmente).', e);
@@ -942,6 +961,9 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
       radius_meters: Number(l_radius),
       is_active: true,
       source: anchorSourceRef.current,
+      ...(anchorSourceRef.current === 'sensor' && Number(currentConfig.accuracy) > 0
+        ? { accuracy: Number(currentConfig.accuracy) }
+        : {}),
       updated_by: user?.email || 'auditor',
       updated_at: new Date().toISOString()
     };

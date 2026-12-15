@@ -4,6 +4,8 @@
 // que o operador marca. Este teste fixa a geometria, a recusa de desenhos que
 // não fecham área e a gravação local que o mapa lê.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   CHAVE_DOS_CONTORNOS,
   MINIMO_DE_CANTOS,
@@ -11,13 +13,19 @@ import {
   areaDoContornoM2,
   carregarContorno,
   contornoDeCantos,
+  contornoDoLocal,
   contornoParaFeature,
+  contarAtivosNoContorno,
   gravarContorno,
   localIdDoEndereco,
+  pontoDentroDoContorno,
+  precisaoDoCantoAceitavel,
   procurarContorno,
+  procurarContornoDaUnidade,
   rotuloDoCanto,
   type CantoMarcado
 } from '../utils/contornoDoEndereco';
+import { aceitarPontosDoContorno } from '../utils/h3InventoryProcessor';
 
 const UNIDADE = '010101 CICOPAL GO';
 const ENDERECO = '550670 ADMINISTRATIVO - 1 ANDAR - SL ARQUIVO - CDC 20412';
@@ -181,10 +189,144 @@ describe('gravação local do contorno', () => {
   });
 });
 
+describe('quem está dentro do contorno do endereço', () => {
+  const contorno = () => contornoDeCantos(ENDERECO, UNIDADE, RETANGULO);
+
+  it('o ponto dentro do desenho está dentro; o ponto longe está fora', () => {
+    const c = contorno();
+    expect(c).not.toBeNull();
+    // Dentro do retângulo (~21 m × ~33 m).
+    expect(pontoDentroDoContorno(c, { lat: -16.7052, lng: -49.0911, accuracy: 5 })).toBe(true);
+    // ~22 m a sul da parede do fundo, com precisão de 5 m.
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(false);
+  });
+
+  it('a precisão declarada não muda a classe: ponto fora continua fora', () => {
+    const c = contorno();
+    // O mesmo ponto a ~22 m da parede, agora com erro declarado de 30 m.
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 30 })).toBe(false);
+  });
+
+  it('o erro dos cantos marcados com GPS não alarga o desenho', () => {
+    const comCantosGps = RETANGULO.map((c) => ({ ...c, origem: 'gps' as const, accuracy: 20 }));
+    const c = contornoDeCantos(ENDERECO, UNIDADE, comCantosGps);
+    expect(c).not.toBeNull();
+    // Cantos com 20 m de erro e leitura com 5 m: o ponto a ~22 m continua fora.
+    expect(pontoDentroDoContorno(c, { lat: -16.7056, lng: -49.0911, accuracy: 5 })).toBe(false);
+    // Ponto dentro do desenho conta como dentro, mesmo com precisão enorme.
+    expect(pontoDentroDoContorno(c, { lat: -16.7052, lng: -49.0911, accuracy: 500 })).toBe(true);
+  });
+
+  it('sem contorno válido ou sem GPS não se afirma «dentro»', () => {
+    expect(pontoDentroDoContorno(null, { lat: -16.7052, lng: -49.0911 })).toBe(false);
+    expect(pontoDentroDoContorno(contorno(), null)).toBe(false);
+    expect(pontoDentroDoContorno(contorno(), { lat: 0, lng: 0 })).toBe(false);
+  });
+
+  it('conta os ativos do endereço: dentro, fora e sem GPS em separado', () => {
+    const contagem = contarAtivosNoContorno(contorno(), [
+      { lat: -16.7052, lng: -49.0911, accuracy: 8 },
+      { lat: -16.7053, lng: -49.09115, accuracy: 65 },
+      { lat: -16.7056, lng: -49.0911, accuracy: 5 },
+      null
+    ]);
+    expect(contagem).toEqual({ total: 4, dentro: 2, fora: 1, semGps: 1 });
+  });
+
+  it('encontra o contorno pela unidade e pelo nome normalizado, sem trocar de filial', () => {
+    const c = contorno();
+    if (!c) throw new Error('contorno de teste não fechou');
+    gravarContorno(UNIDADE, ENDERECO, c);
+
+    expect(contornoDoLocal(UNIDADE, ENDERECO.toLowerCase())?.local_id).toBe(c.local_id);
+    expect(procurarContornoDaUnidade(UNIDADE, ENDERECO)?.local_id).toBe(c.local_id);
+    expect(procurarContornoDaUnidade('010102 OUTRA FILIAL', ENDERECO)).toBeNull();
+    expect(contornoDoLocal('010102 OUTRA FILIAL', ENDERECO)).toBeNull();
+  });
+});
+
+describe('colcha H3 com contorno marcado à mão', () => {
+  const ponto = (id: string, enderecoId: string, lat: number, lng: number, accuracy: number) => ({
+    id,
+    enderecoId,
+    enderecoNome: enderecoId,
+    lat,
+    lng,
+    accuracy
+  });
+
+  it('o contorno vence o corte de 20 m: dentro entra com 65 m, fora sai com 5 m', () => {
+    const contorno = contornoDeCantos(ENDERECO, UNIDADE, RETANGULO);
+    if (!contorno) throw new Error('contorno de teste não fechou');
+    const contornos = new Map([[ENDERECO, contorno]]);
+    const todos = [
+      ponto('dentro', ENDERECO, -16.7052, -49.0911, 65),
+      ponto('fora', ENDERECO, -16.7056, -49.0911, 5)
+    ];
+    // O que passou o corte de precisão antigo: só o ponto fora (5 m).
+    const aceitosPorPrecisao = [todos[1]];
+
+    const aceitos = aceitarPontosDoContorno(aceitosPorPrecisao, todos, contornos);
+
+    expect(aceitos.map((p) => p.id)).toEqual(['dentro']);
+  });
+
+  it('sem contorno, o corte de 20 m continua a valer', () => {
+    const todos = [
+      ponto('boa', 'SEM-CONTORNO', -16.68, -49.25, 10),
+      ponto('ruim', 'SEM-CONTORNO', -16.68, -49.2495, 45)
+    ];
+    const aceitos = aceitarPontosDoContorno([todos[0]], todos, new Map());
+    expect(aceitos.map((p) => p.id)).toEqual(['boa']);
+  });
+});
+
 describe('orientação dos cantos', () => {
   it('diz qual é o canto a marcar a seguir', () => {
     expect(rotuloDoCanto(0)).toBe('PORTA / ENTRADA');
     expect(rotuloDoCanto(2)).toContain('FUNDO');
+    expect(rotuloDoCanto(4)).toBe('CANTO 5');
     expect(rotuloDoCanto(9)).toBe('CANTO 10');
+  });
+
+  it('voltar ao primeiro canto fecha o anel e não duplica o ponto sobre a porta', () => {
+    // Quinto toque a 0,4 m da porta: fecha o contorno em vez de criar canto 5.
+    const comFecho = [...RETANGULO, canto(-16.705104, -49.0912)];
+    const contorno = contornoDeCantos(ENDERECO, UNIDADE, comFecho);
+    expect(contorno?.cantos).toHaveLength(4);
+    // O quadrado continua com a área certa (não vira um traço torcido).
+    expect(contorno?.areaM2).toBeGreaterThan(600);
+  });
+});
+
+describe('precisão do canto lido com GPS', () => {
+  it('aceita leitura fresca até 25 m e recusa acima disso ou sem precisão', () => {
+    expect(precisaoDoCantoAceitavel(8)).toBe(true);
+    expect(precisaoDoCantoAceitavel(25)).toBe(true);
+    expect(precisaoDoCantoAceitavel(25.1)).toBe(false);
+    expect(precisaoDoCantoAceitavel(60)).toBe(false);
+    expect(precisaoDoCantoAceitavel(0)).toBe(false);
+    expect(precisaoDoCantoAceitavel(Number.NaN)).toBe(false);
+    expect(precisaoDoCantoAceitavel(undefined)).toBe(false);
+    expect(precisaoDoCantoAceitavel(null)).toBe(false);
+  });
+});
+
+describe('ecrã de mapear contorno', () => {
+  it('abre no satélite, mostra o roteiro e deixa trocar a base do mapa', () => {
+    const fonte = readFileSync(
+      resolve(process.cwd(), 'src/components/ContornoDoEnderecoModal.tsx'),
+      'utf8'
+    );
+    // Imagem real (Esri) por omissão e botão para trocar para ruas.
+    expect(fonte).toContain('World_Imagery/MapServer/tile');
+    expect(fonte).toContain("lerBaseDoMapa");
+    expect(fonte).toContain("== 'ruas' ? 'ruas' : 'satelite'");
+    expect(fonte).toContain("'Mapa de satélite'");
+    expect(fonte).toContain("'Mapa de ruas'");
+    // Roteiro com números e setas (ordem e direção).
+    expect(fonte).toContain('RoteiroDeLeitura');
+    expect(fonte).toContain('seta-do-roteiro');
+    expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
   });
 });

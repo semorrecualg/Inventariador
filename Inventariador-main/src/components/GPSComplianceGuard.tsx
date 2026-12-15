@@ -5,6 +5,7 @@ import { UnitConfig } from '../types';
 import { isAdminEmail } from '../utils/authUtils';
 import { canonicalRole } from '../utils/roles';
 import { getCurrentDeviceLocation } from '../utils/gpsUtils';
+import { hasRealAnchor } from '../utils/gpsAnchors';
 import { DecisorDePerimetro } from '../utils/gpsPerimeter';
 import { logger } from '../utils/logger';
 
@@ -94,7 +95,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
     }
 
     // Se estiver fora do modo de campo ou se não houver configuração de coordenada de âncora, assume liberação rápida
-    if (!isFieldMode || !unitConfig || !unitConfig.lat || !unitConfig.lng) {
+    if (!isFieldMode || !unitConfig || !hasRealAnchor(unitConfig.lat, unitConfig.lng)) {
       setStatus('granted');
       onGpsStatusChangeRef.current?.(true);
       return;
@@ -298,7 +299,7 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
         alert('Acesso negado: Essa funcionalidade de contingência é limitada a Administradores e Gestores.');
         return;
       }
-      if (unitConfig && unitConfig.lat && unitConfig.lng) {
+      if (unitConfig && hasRealAnchor(unitConfig.lat, unitConfig.lng)) {
         logger.info('[GBR] Ativando coordenadas estimadas/failsafe para fins de conformidade operacional.');
         setStatus('bypassed');
         setUserLocation({ lat: Number(unitConfig.lat), lng: Number(unitConfig.lng) });

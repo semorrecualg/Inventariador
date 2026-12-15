@@ -11,7 +11,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import * as turf from '@turf/turf';
 import { DatabaseMode } from '../types';
 
@@ -56,6 +56,7 @@ vi.mock('../utils/logger', () => ({
 }));
 
 import AssetMap from '../components/AssetMap';
+import type { Asset } from '../types';
 import { CHAVE_DOS_CONTORNOS, contornoDeCantos } from '../utils/contornoDoEndereco';
 
 const UNIDADE = '010101 CICOPAL GO';
@@ -143,5 +144,123 @@ describe('mapa — a vista abre no contorno marcado à mão', () => {
     const cartao = screen.getByTestId('card-resumo-area');
     expect(cartao.textContent).toContain(LOCAL);
     expect(cartao.textContent).toContain(`${Math.round(turf.area(CONTORNO)).toLocaleString('pt-BR')} m²`);
+  });
+
+  it('todo ativo inventariado dentro do contorno conta no perímetro, mesmo com precisão acima de 20 m', () => {
+    const ativo = (id: string, lat: number, lng: number, accuracy: number): Asset =>
+      ({
+        id,
+        primarykey: id,
+        tenantid: 'TENANT1',
+        filial: UNIDADE,
+        _localMaster: LOCAL,
+        _conferido: true,
+        latitude: lat,
+        longitude: lng,
+        gps_lat: lat,
+        gps_lng: lng,
+        _gps_accuracy: accuracy,
+        _gps_source: 'sensor',
+        _gps_at: '2026-12-11T11:00:00.000Z'
+      }) as unknown as Asset;
+
+    render(
+      <AssetMap
+        assets={[
+          ativo('bom', -16.7052, -49.0911, 8),
+          ativo('impreciso-dentro', -16.7053, -49.09115, 65),
+          // ~22 m a sul da parede do fundo, com precisão de 5 m: está fora.
+          ativo('fora', -16.7056, -49.0911, 5)
+        ]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    fireEvent.click(screen.getByLabelText('Informações do mapa'));
+    const texto = document.body.textContent ?? '';
+    // Os dois ativos dentro do desenho (incluindo o de 65 m) contam no perímetro.
+    expect(texto).toContain('Dentro do contorno 2 de 3');
+    expect(texto).toContain('1 fora do contorno');
+    expect(texto).not.toContain('leituras acima de 20 m');
+  });
+
+  it('o contorno decide mesmo acima de 150 m: leitura alta não vira «sem GPS»', () => {
+    const ativo = (id: string, lat: number, lng: number, accuracy: number): Asset =>
+      ({
+        id,
+        primarykey: id,
+        tenantid: 'TENANT1',
+        filial: UNIDADE,
+        _localMaster: LOCAL,
+        _conferido: true,
+        latitude: lat,
+        longitude: lng,
+        gps_lat: lat,
+        gps_lng: lng,
+        _gps_accuracy: accuracy,
+        _gps_source: 'sensor',
+        _gps_at: '2026-12-11T11:00:00.000Z'
+      }) as unknown as Asset;
+
+    render(
+      <AssetMap
+        assets={[
+          // Dentro do desenho, com precisão acima do limite de descarte.
+          ativo('dentro-acima-150', -16.7052, -49.0911, 200),
+          // ~22 m a sul da parede do fundo, também com precisão acima de 150 m.
+          ativo('fora-acima-150', -16.7056, -49.0911, 200)
+        ]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    fireEvent.click(screen.getByLabelText('Informações do mapa'));
+    const texto = document.body.textContent ?? '';
+    expect(texto).toContain('Dentro do contorno 1 de 2');
+    expect(texto).toContain('1 fora do contorno');
+  });
+
+  it('a leitura acima de 150 m no contorno conta como ponto: não aparece o aviso de «sem leituras GPS»', () => {
+    const ativo = {
+      id: 'alta-dentro',
+      primarykey: 'alta-dentro',
+      tenantid: 'TENANT1',
+      filial: UNIDADE,
+      _localMaster: LOCAL,
+      _conferido: true,
+      latitude: -16.7052,
+      longitude: -49.0911,
+      gps_lat: -16.7052,
+      gps_lng: -49.0911,
+      _gps_accuracy: 200,
+      _gps_source: 'sensor',
+      _gps_at: '2026-12-11T11:00:00.000Z'
+    } as unknown as Asset;
+
+    render(
+      <AssetMap
+        assets={[ativo]}
+        onBack={vi.fn()}
+        databaseMode={DatabaseMode.SUPABASE}
+        initialMode="ADDRESS"
+        initialLocation={LOCAL}
+        tenantid="TENANT1"
+        filial={UNIDADE}
+      />
+    );
+
+    expect(screen.queryByText(/Sem leituras GPS neste inventário/i)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Informações do mapa'));
+    expect(document.body.textContent ?? '').toContain('Dentro do contorno 1 de 1');
   });
 });

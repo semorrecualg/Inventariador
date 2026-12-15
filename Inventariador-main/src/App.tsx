@@ -6834,10 +6834,14 @@ useEffect(() => {
     // GPS do ativo. O merge abaixo só escreve latitude/longitude quando existe
     // fix — coordenada vazia continua vazia, e a que já existia não é apagada.
     let gpsCoords: { lat: number; lng: number } | null = null;
+    let gpsAccuracy: number | null = null;
     try {
       const metrics = await telemetryService.getDeviceMetrics();
       if (metrics.battery > 5) {
-        gpsCoords = persistableAssetGps(await getCurrentLocation());
+        const fix = await getCurrentLocation();
+        gpsCoords = persistableAssetGps(fix);
+        const acc = Number(fix?.accuracy);
+        gpsAccuracy = Number.isFinite(acc) && acc > 0 ? acc : null;
       } else {
         logger.warn('>>> [GPS Lote] Bloqueio crítico de GPS por bateria de', metrics.battery, '% ou inferior!');
       }
@@ -6856,7 +6860,8 @@ useEffect(() => {
             ? {
                 latitude: gpsCoords.lat,
                 longitude: gpsCoords.lng,
-                // `persistableAssetGps` devolve só o par; a leitura é do sensor.
+                // O trio de qualidade viaja sempre junto do ponto (§4.3 do doc de GPS).
+                _gps_accuracy: gpsAccuracy,
                 _gps_source: 'sensor',
                 _gps_at: new Date().toISOString(),
               }

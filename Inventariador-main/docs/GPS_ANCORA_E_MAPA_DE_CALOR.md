@@ -335,6 +335,48 @@ passa unidade ativa e conhecidas).
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
 
+### 3.11 Qualidade do posicionamento (FILIAL, ENDEREÇOS, ATIVOS)
+
+- **Leitura fresca no navegador**: com `forceRefresh` (ativo, canto do contorno,
+  âncora) o pedido web usa `enableHighAccuracy: true` e `maximumAge: 0`. Sem
+  `forceRefresh` mantém-se a leitura de rede, para poupar bateria.
+- **Âncora da filial** (`UnitConfigurator`): «Minha Posição» usa
+  `getCurrentLocation(true, { permitirMemoria: false })` — só aceita leitura
+  nova e válida, nunca a posição antiga em memória. A precisão do sensor é
+  guardada em `UnitConfig.accuracy`, no JSON local e em
+  `inventory_config.data` (JSONB, sem coluna nova); `unit_configs` continua a
+  ser a linha canónica da âncora. Acima de 50 m o ecrã avisa «precisão baixa».
+- **Geocerca da filial**: a guarda exige `hasRealAnchor` e uma leitura fiável
+  (`≤ 150 m`), validada por `gpsCore`; leitura imprecisa não decide perímetro.
+  O cartão do contrato mostra «SEM SINAL GPS» quando não há leitura — já não
+  afirma «DENTRO DO PERÍMETRO» sem posição.
+- **Ativos**: a captura por conferência usa leitura fresca de alta precisão e
+  grava o trio `_gps_accuracy`, `_gps_source`, `_gps_at`; a atualização em lote
+  passou a gravar também `_gps_accuracy`.
+- **Endereços**: o contorno marcado decide dentro/fora; o mapa e a colcha H3
+  aceitam o ativo dentro do polígono mesmo com precisão acima de 150 m / 20 m.
+  A âncora/geocerca da filial não é substituída pelo contorno.
+
+### 3.12 Marcar os cantos do endereço (satélite, roteiro e GPS)
+
+- **Base de satélite por omissão**: o ecrã de mapear contorno abre com imagens
+  reais (Esri World Imagery) para o auditor ver o telhado e tocar no canto
+  físico. O botão «Ruas» troca para o estilo limpo; a escolha fica guardada no
+  aparelho (`gbr_contorno_basemapa_v1`). A troca de base repõe o desenho.
+- **Roteiro de leitura**: o cartão mostra o quadro com os cantos numerados e
+  setas na ordem `1 porta → 2 parede da direita → 3 fundo à direita → 4 fundo
+  à esquerda → 1`. Depois de 4 cantos válidos o ecrã diz «CONTORNO PRONTO» e
+  pede para gravar; locais irregulares continuam a aceitar mais cantos.
+- **Fecho do anel**: tocar a menos de 1 m do primeiro canto (com 3 ou mais
+  marcados) fecha o desenho e não cria um ponto sobreposto na porta.
+- **Mapa estável**: sem rotação, sem duplo-toque de zoom e sem recentrar depois
+  do primeiro canto — o mapa não pode deslocar a referência visual do auditor.
+- **Canto lido com GPS**: só entra leitura fresca (`forceRefresh`, sem memória)
+  com precisão de até 25 m (`PRECISAO_MAXIMA_DO_CANTO_M`). Acima disso o ecrã
+  mostra a precisão lida e pede para aguardar o sinal ou tocar no mapa.
+- **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
+  pede para desfazer o último canto e seguir o roteiro.
+
 ---
 
 ## 4. Regras para novas rotinas (obrigatórias)

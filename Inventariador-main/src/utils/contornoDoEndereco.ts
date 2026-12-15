@@ -28,6 +28,22 @@ export const MINIMO_DE_CANTOS = 3;
 /** Dois toques a menos disto são o mesmo canto (m). */
 export const DISTANCIA_MINIMA_ENTRE_CANTOS_M = 0.2;
 
+/**
+ * Toque a menos disto do primeiro canto (com 3 ou mais já marcados) fecha o
+ * anel em vez de criar outro canto em cima da porta.
+ */
+export const DISTANCIA_DE_FECHO_M = 1;
+
+/**
+ * Precisão máxima da leitura de GPS para marcar um canto (m).
+ *
+ * Dentro de um armazém o GPS erra dezenas de metros. Um canto lido com erro
+ * maior do que uma porta desloca a parede inteira e o desenho deixa de bater
+ * com o local. Acima deste limite o canto não é aceite: o auditor espera o
+ * sinal melhorar ou marca o canto no mapa (satélite).
+ */
+export const PRECISAO_MAXIMA_DO_CANTO_M = 25;
+
 /** Chave do armazenamento local dos contornos. */
 export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
 
@@ -64,6 +80,14 @@ const cantoValido = (canto: CantoMarcado): boolean =>
   Math.abs(canto.lng) <= 180 &&
   !(canto.lat === 0 && canto.lng === 0);
 
+/** Leitura de GPS aceitável para um canto: precisão finita e até 25 m. */
+export const precisaoDoCantoAceitavel = (
+  accuracy: number | null | undefined
+): boolean => {
+  const valor = Number(accuracy);
+  return Number.isFinite(valor) && valor > 0 && valor <= PRECISAO_MAXIMA_DO_CANTO_M;
+};
+
 /** Texto de comparação: sem acento, maiúsculas, só letras e números. */
 export const normalizarTexto = (valor: string): string =>
   String(valor ?? '')
@@ -96,6 +120,14 @@ export const cantosUtilizaveis = (cantos: CantoMarcado[]): CantoMarcado[] => {
     if (!cantoValido(canto)) continue;
     const anterior = uteis[uteis.length - 1];
     if (anterior && distanciaM(anterior, canto) < DISTANCIA_MINIMA_ENTRE_CANTOS_M) continue;
+    // Voltar ao primeiro canto fecha o anel: não cria um canto repetido em cima
+    // da porta (era o que deixava o desenho com dois pontos sobrepostos).
+    if (
+      uteis.length >= MINIMO_DE_CANTOS &&
+      distanciaM(uteis[0], canto) < DISTANCIA_DE_FECHO_M
+    ) {
+      continue;
+    }
     uteis.push(canto);
   }
   // Voltar ao primeiro canto é fechar o desenho, não marcar um canto novo.
@@ -173,6 +205,94 @@ export const contornoParaFeature = (
 /** Área desenhada em m² (0 sem contorno). */
 export const areaDoContornoM2 = (contorno: ContornoDoEndereco | null | undefined): number =>
   Number.isFinite(Number(contorno?.areaM2)) ? Number(contorno?.areaM2) : 0;
+
+// ----------------------------------------------------------------------------
+// Quem está DENTRO do contorno
+// ----------------------------------------------------------------------------
+
+const pontoValido = (lat: number, lng: number): boolean =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lng) <= 180 &&
+  !(lat === 0 && lng === 0);
+
+export interface PontoClassificavel {
+  lat: number;
+  lng: number;
+  /** Precisão declarada da leitura; não entra na decisão. */
+  accuracy?: number | null;
+}
+
+/**
+ * REGRA ÚNICA DO CONTORNO: o polígono desenhado pelo auditor decide sozinho.
+ * O ativo está DENTRO quando o seu ponto cai no polígono. A precisão declarada
+ * da leitura e o erro dos cantos não mudam a classe: dentro é dentro, fora é
+ * fora. Sem contorno válido não há dentro nem fora (`false`).
+ */
+export const pontoDentroDoContorno = (
+  contorno: ContornoDoEndereco | null | undefined,
+  ponto: PontoClassificavel | null | undefined
+): boolean => {
+  if (!ponto) return false;
+  const lat = Number(ponto.lat);
+  const lng = Number(ponto.lng);
+  if (!pontoValido(lat, lng)) return false;
+  const poligono = contornoParaFeature(contorno);
+  if (!poligono) return false;
+  return turf.booleanPointInPolygon(turf.point([lng, lat]), poligono);
+};
+
+export interface ContagemNoContorno {
+  total: number;
+  /** Ativos com GPS dentro do contorno (ou dentro do erro declarado). */
+  dentro: number;
+  /** Ativos com GPS fora do contorno. */
+  fora: number;
+  /** Ativos sem leitura de GPS válida do endereço. */
+  semGps: number;
+}
+
+/** Conta os ativos inventariados dentro e fora do contorno; sem GPS à parte. */
+export const contarAtivosNoContorno = (
+  contorno: ContornoDoEndereco | null | undefined,
+  pontos: Array<PontoClassificavel | null | undefined>
+): ContagemNoContorno => {
+  const contagem: ContagemNoContorno = { total: 0, dentro: 0, fora: 0, semGps: 0 };
+  for (const ponto of pontos) {
+    contagem.total += 1;
+    if (!ponto || !pontoValido(Number(ponto.lat), Number(ponto.lng))) {
+      contagem.semGps += 1;
+      continue;
+    }
+    if (pontoDentroDoContorno(contorno, ponto)) contagem.dentro += 1;
+    else contagem.fora += 1;
+  }
+  return contagem;
+};
+
+/**
+ * Contorno do endereço na unidade: primeiro pela chave exata (unidade +
+ * endereço) e depois pelo nome normalizado, sem trocar de filial.
+ */
+export const procurarContornoDaUnidade = (
+  unidade: string,
+  endereco: string
+): ContornoDoEndereco | null => {
+  const alvo = normalizarTexto(endereco);
+  if (!alvo) return null;
+  const unidadeAlvo = normalizarTexto(unidade);
+  const todos = lerContornos();
+  for (const contorno of Object.values(todos)) {
+    if (normalizarTexto(contorno.nome) !== alvo) continue;
+    if (!unidadeAlvo || normalizarTexto(contorno.unidade) === unidadeAlvo) return contorno;
+  }
+  return null;
+};
+
+/** Contorno do local: chave exata primeiro, nome normalizado da unidade depois. */
+export const contornoDoLocal = (unidade: string, endereco: string): ContornoDoEndereco | null =>
+  carregarContorno(unidade, endereco) ?? procurarContornoDaUnidade(unidade, endereco);
 
 /** Lê o registo completo do armazenamento local, sem rebentar com lixo. */
 export const lerContornos = (): Record<string, ContornoDoEndereco> => {
@@ -276,6 +396,6 @@ export const rotuloDoCanto = (indice: number): string => {
   if (indice === 1) return 'PAREDE DA DIREITA';
   if (indice === 2) return 'FUNDO À DIREITA';
   if (indice === 3) return 'FUNDO À ESQUERDA';
-  if (indice === 4) return 'PAREDE DA ESQUERDA';
+  // Mais do que 4 cantos só aparece em locais irregulares: o nome é genérico.
   return `CANTO ${indice + 1}`;
 };

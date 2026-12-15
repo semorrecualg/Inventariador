@@ -55,6 +55,7 @@ import {
   type UnitReleaseMap
 } from '../utils/unitRelease';
 import { listContracts, type ContractSummary } from '../utils/tenantCatalog';
+import { hasRealAnchor } from '../utils/gpsAnchors';
 
 interface WorkContextSelectorProps {
   user: User;
@@ -354,14 +355,14 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
         return unitId === key || unitId.replace(/_/g, ' ') === key.replace(/_/g, ' ');
       }) || null;
     // Sem âncora gravada não há perímetro a medir.
-    if (!config || !config.lat || !config.lng) return null;
+    if (!config || !hasRealAnchor(config.lat, config.lng)) return null;
 
     const allowedRadius = Number(config.radius_meters || 500);
     const isBypass =
       isAdminEmail(user.email || '') || ['ADMIN', 'MASTER'].includes(canonicalRole(user.role));
     if (isBypass) return { hasGps: true, message: 'PERÍMETRO LIBERADO (ADMIN)', isInside: true };
     if (!deviceCoords) {
-      return { hasGps: true, message: 'DENTRO DO PERÍMETRO (Ponto Zero de Calibração)', isInside: true };
+      return { hasGps: true, message: 'SEM SINAL GPS', isInside: false };
     }
     try {
       const distanceM =
