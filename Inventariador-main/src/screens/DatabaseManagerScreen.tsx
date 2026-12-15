@@ -1753,7 +1753,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             {ultimaSessao.rejeicoes.length > 0 && (
               <ul className="mt-2 space-y-1">
                 {ultimaSessao.rejeicoes.map((rejeicao, indice) => (
-                  <li key={`${rejeicao.chave}-${indice}`} className="text-[8px] font-mono text-rose-200 break-all">
+                  <li key={`${rejeicao.chave}-${indice}`} className="text-[8px] font-mono text-rose-200 break-words">
                     {rejeicao.chave}: {rejeicao.motivo}
                   </li>
                 ))}
