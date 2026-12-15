@@ -1740,7 +1740,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
                 </div>
               ))}
             </div>
-            <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider break-all">
+            <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider break-words">
               {new Date(ultimaSessao.abertaEm).toLocaleString('pt-BR')} · contrato {ultimaSessao.tenantid || '—'} · hash {ultimaSessao.hash || '—'}
               {' · '}nuvem lida: {ultimaSessao.puxou ? `sim (${ultimaSessao.recebidos})` : 'não correu neste ciclo'}
               {' · '}faltantes: {ultimaSessao.faltantes}
@@ -1753,7 +1753,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             {ultimaSessao.rejeicoes.length > 0 && (
               <ul className="mt-2 space-y-1">
                 {ultimaSessao.rejeicoes.map((rejeicao, indice) => (
-                  <li key={`${rejeicao.chave}-${indice}`} className="text-[8px] font-mono text-rose-200 break-all">
+                  <li key={`${rejeicao.chave}-${indice}`} className="text-[8px] font-mono text-rose-200 break-words">
                     {rejeicao.chave}: {rejeicao.motivo}
                   </li>
                 ))}
@@ -1762,7 +1762,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             {sessoesDeSync.length > 1 && (
               <div className="mt-2 pt-2 border-t border-slate-800/60 space-y-0.5">
                 {sessoesDeSync.slice(1).map((sessao) => (
-                  <div key={sessao.id} className="text-[8px] font-mono text-ink-muted uppercase tracking-wider break-all">
+                  <div key={sessao.id} className="text-[8px] font-mono text-ink-muted uppercase tracking-wider break-words">
                     {new Date(sessao.abertaEm).toLocaleString('pt-BR')} · {sessao.passo} · enviados {sessao.enviados} · aceitos {sessao.aceitos} · rejeitados {sessao.rejeitados}
                   </div>
                 ))}
