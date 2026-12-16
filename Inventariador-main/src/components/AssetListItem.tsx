@@ -20,7 +20,6 @@ import {
   ExternalLink,
   ArrowDown,
   MapPin,
-  X,
   RefreshCw,
   Loader2
 } from 'lucide-react';
@@ -444,30 +443,13 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             className="w-full max-w-sm rounded-2xl border border-border bg-surface p-4 text-ink shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-2 flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest text-ink-muted">Estado de envio</p>
-                <p className={`mt-0.5 text-sm font-extrabold uppercase ${TOM_SELO[estadoEnvio.tom].texto}`}>
-                  {estadoEnvio.rotulo}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetalheEnvioAberto(false)}
-                aria-label="Fechar detalhe do envio"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-main text-ink-muted active:scale-90"
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <p className="break-words text-[12px] font-semibold leading-snug text-ink">
+            <p className="text-[10px] font-black uppercase tracking-widest text-ink-muted">Estado de envio</p>
+            <p className={`mt-0.5 text-sm font-extrabold uppercase ${TOM_SELO[estadoEnvio.tom].texto}`}>
+              {estadoEnvio.rotulo}
+            </p>
+            <p className="mt-2 break-words text-[12px] font-semibold leading-snug text-ink">
               {estadoEnvio.detalhe || 'Este ativo já está igual à Base Oficial.'}
             </p>
-            {estadoEnvio.detalhe && (
-              <p className="mt-2 break-words text-[10px] font-bold uppercase tracking-wide text-ink-muted">
-                Etiqueta {formatEtiqueta(asset.etiqueta)}
-              </p>
-            )}
             {resultadoEnvio && (
               <p
                 data-testid="resultado-envio-agora"

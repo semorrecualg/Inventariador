@@ -77,6 +77,19 @@ describe('enviarAtivoAgora — tentar enviar um ativo agora', () => {
     await expect(db.local_assets.where('primarykey').equals('PK-1').first()).resolves.toMatchObject({ _is_synced: 1 });
   });
 
+  it('só envia o ativo escolhido: os outros pendentes ficam como estavam', async () => {
+    await db.local_assets.put({ ...PENDENTE } as never);
+    await db.local_assets.put({ ...PENDENTE, id: 'PK-2', primarykey: 'PK-2', etiqueta: '000421' } as never);
+
+    const resultado = await enviarAtivoAgora('PK-1');
+
+    expect(resultado).toMatchObject({ sincronizado: true });
+    expect(ctx.upsert).toHaveBeenCalledTimes(1);
+    expect(ctx.upsert.mock.calls[0][0]).toMatchObject({ primarykey: 'PK-1' });
+    await expect(db.local_assets.where('primarykey').equals('PK-1').first()).resolves.toMatchObject({ _is_synced: 1 });
+    await expect(db.local_assets.where('primarykey').equals('PK-2').first()).resolves.toMatchObject({ _is_synced: 0 });
+  });
+
   it('um ativo já igual à nuvem não é reenviado', async () => {
     await db.local_assets.put({ ...PENDENTE, _is_synced: 1 } as never);
 
