@@ -1,5 +1,6 @@
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Asset, TagInventario } from '../types';
 import { resolvePersistedTag, getTagMetadata } from '../services/tagService';
 import { formatMonthYearBR, formatEtiqueta, formatDateBR, formatCurrency } from '../utils/formatUtils';
@@ -18,7 +19,9 @@ import {
   AlertCircle,
   ExternalLink,
   ArrowDown,
-  MapPin
+  MapPin,
+  RefreshCw,
+  Loader2
 } from 'lucide-react';
 
 interface AssetListItemProps {
@@ -34,6 +37,8 @@ interface AssetListItemProps {
   mostrarGps?: boolean;
   /** Aba CONFERIDOS: botão de câmara para acrescentar foto ao ativo. */
   onAddPhoto?: (asset: Asset) => void;
+  /** Tenta enviar este ativo agora; devolve o que aconteceu para o cartão mostrar. */
+  onEnviarAgora?: (asset: Asset) => Promise<{ sincronizado: boolean; mensagem: string }>;
 }
 
 /**
@@ -65,11 +70,11 @@ type EstadoEnvio = {
 };
 
 /** Cor do selo de estado de envio (a mesma família usada no resto do cartão). */
-const TOM_SELO: Record<EstadoEnvio['tom'], { caixa: string; ponto: string }> = {
-  success: { caixa: 'bg-success/10 border-success/25 text-success', ponto: 'bg-success' },
-  accent: { caixa: 'bg-accent/10 border-accent/25 text-accent', ponto: 'bg-accent' },
-  warning: { caixa: 'bg-warning/10 border-warning/25 text-warning', ponto: 'bg-warning' },
-  danger: { caixa: 'bg-danger/10 border-danger/30 text-danger', ponto: 'bg-danger' },
+const TOM_SELO: Record<EstadoEnvio['tom'], { caixa: string; ponto: string; texto: string }> = {
+  success: { caixa: 'bg-success/10 border-success/25 text-success', ponto: 'bg-success', texto: 'text-success' },
+  accent: { caixa: 'bg-accent/10 border-accent/25 text-accent', ponto: 'bg-accent', texto: 'text-accent' },
+  warning: { caixa: 'bg-warning/10 border-warning/25 text-warning', ponto: 'bg-warning', texto: 'text-warning' },
+  danger: { caixa: 'bg-danger/10 border-danger/30 text-danger', ponto: 'bg-danger', texto: 'text-danger' },
 };
 
 const formatReadingTime = (isoStr?: string) => {
@@ -94,8 +99,12 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   extraAction,
   onShowQr,
   mostrarGps,
-  onAddPhoto
+  onAddPhoto,
+  onEnviarAgora
 }) => {
+  const [detalheEnvioAberto, setDetalheEnvioAberto] = useState(false);
+  const [aEnviarAgora, setAEnviarAgora] = useState(false);
+  const [resultadoEnvio, setResultadoEnvio] = useState<{ sincronizado: boolean; mensagem: string } | null>(null);
   const statusUpper = String(asset.status || '').toUpperCase();
   
   const isBaixado = useMemo(() => {
@@ -192,6 +201,28 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   const isAdopted = visualStatus === TagInventario.ADOTADO || visualStatus === TagInventario.RE_ADOTADO;
   const isAdotadoExterno = visualStatus === TagInventario.ADOTADO_EXTERNO;
 
+  const abrirDetalheEnvio = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setResultadoEnvio(null);
+    setDetalheEnvioAberto(true);
+  };
+
+  const tentarEnviarAgora = async () => {
+    if (!onEnviarAgora || aEnviarAgora) return;
+    setAEnviarAgora(true);
+    setResultadoEnvio(null);
+    try {
+      setResultadoEnvio(await onEnviarAgora(asset));
+    } catch (erro) {
+      setResultadoEnvio({
+        sincronizado: false,
+        mensagem: erro instanceof Error ? erro.message : 'O envio falhou.'
+      });
+    } finally {
+      setAEnviarAgora(false);
+    }
+  };
+
   return (
     <div 
       className={`mb-2.5 p-3.5 pl-4 bg-surface rounded-2xl border border-border relative overflow-hidden transition-all active:scale-[0.99] shadow-[0_2px_8px_rgba(0,0,0,0.04)] ${asset.subreg ? 'ml-5' : ''} ${isAdotadoExterno ? 'ring-2 ring-amber-400 shadow-lg' : ''}`} 
@@ -253,23 +284,27 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
 
           {/* ESTADO DE ENVIO — a linha inteira do cartão, para o motivo e a
-              idade se lerem completos em vez de cortarem com «…». */}
+              idade se lerem completos em vez de cortarem com «…». É um botão:
+              o toque abre o motivo completo e o «tentar enviar agora». */}
           {estadoEnvio && (
-            <div
+            <button
+              type="button"
               data-testid={estadoEnvio.testId}
+              onClick={abrirDetalheEnvio}
+              aria-label={`Estado de envio: ${estadoEnvio.rotulo}${estadoEnvio.detalhe ? ` — ${estadoEnvio.detalhe}` : ''}. Toque para ver o detalhe.`}
               title={[estadoEnvio.rotulo, estadoEnvio.detalhe].filter(Boolean).join(' · ')}
-              className={`mb-1.5 flex items-start gap-1.5 rounded-lg border px-2 py-1 leading-tight ${TOM_SELO[estadoEnvio.tom].caixa} ${estadoEnvio.pulso ? 'animate-pulse' : ''}`}
+              className={`mb-1.5 flex w-full items-start gap-1.5 rounded-lg border px-2 py-1 text-left leading-tight active:scale-[0.99] ${TOM_SELO[estadoEnvio.tom].caixa} ${estadoEnvio.pulso ? 'animate-pulse' : ''}`}
             >
               <span className={`mt-[3px] h-1.5 w-1.5 shrink-0 rounded-full ${TOM_SELO[estadoEnvio.tom].ponto}`} />
-              <p className="min-w-0 break-words text-[9px] font-bold uppercase tracking-tight">
+              <span className="min-w-0 break-words text-[9px] font-bold uppercase tracking-tight">
                 {estadoEnvio.rotulo}
                 {estadoEnvio.detalhe && (
                   <span className="ml-1 font-semibold normal-case tracking-normal opacity-80">
                     {estadoEnvio.detalhe}
                   </span>
                 )}
-              </p>
-            </div>
+              </span>
+            </button>
           )}
 
           {isBaixado && (
@@ -395,6 +430,59 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
         </div>
 
       </div>
+
+      {detalheEnvioAberto && estadoEnvio && createPortal(
+        <div
+          className="fixed inset-0 z-[10001] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm animate-fadeIn"
+          onClick={(e) => { e.stopPropagation(); setDetalheEnvioAberto(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Estado de envio do ativo ${formatEtiqueta(asset.etiqueta)}`}
+            className="w-full max-w-sm rounded-2xl border border-border bg-surface p-4 text-ink shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-ink-muted">Estado de envio</p>
+            <p className={`mt-0.5 text-sm font-extrabold uppercase ${TOM_SELO[estadoEnvio.tom].texto}`}>
+              {estadoEnvio.rotulo}
+            </p>
+            <p className="mt-2 break-words text-[12px] font-semibold leading-snug text-ink">
+              {estadoEnvio.detalhe || 'Este ativo já está igual à Base Oficial.'}
+            </p>
+            {resultadoEnvio && (
+              <p
+                data-testid="resultado-envio-agora"
+                role="status"
+                className={`mt-3 break-words rounded-lg border px-2 py-1.5 text-[11px] font-bold leading-snug ${resultadoEnvio.sincronizado ? 'border-success/30 bg-success/10 text-success' : 'border-danger/30 bg-danger/10 text-danger'}`}
+              >
+                {resultadoEnvio.mensagem}
+              </p>
+            )}
+            <div className="mt-4 flex flex-col gap-2">
+              {onEnviarAgora && estadoEnvio.tom !== 'success' && (
+                <button
+                  type="button"
+                  onClick={tentarEnviarAgora}
+                  disabled={aEnviarAgora}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 py-3 text-[11px] font-black uppercase tracking-widest text-white shadow-md shadow-accent/25 transition-all active:scale-[0.98] disabled:opacity-60"
+                >
+                  {aEnviarAgora ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                  {aEnviarAgora ? 'A enviar…' : 'Tentar enviar agora'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetalheEnvioAberto(false)}
+                className="w-full rounded-xl border border-border bg-bg-main px-3 py-2.5 text-[11px] font-black uppercase tracking-widest text-ink-muted active:scale-[0.98]"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

@@ -94,6 +94,7 @@ interface AssetCardProps {
   onShowQr?: (asset: Asset) => void;
   mostrarGps?: boolean;
   onAddPhoto?: (asset: Asset) => void;
+  onEnviarAgora?: (asset: Asset) => Promise<{ sincronizado: boolean; mensagem: string }>;
 }
 
 const normalizeKeyFast = (s: string | null | undefined) => {
@@ -134,7 +135,7 @@ const belongsToUnit = (a: Asset, activeFilial: string): boolean => {
 };
 
 const AssetCard = React.memo(({ 
-  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr, mostrarGps, onAddPhoto
+  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr, mostrarGps, onAddPhoto, onEnviarAgora
 }: AssetCardProps) => {
   return (
     <AssetListItem 
@@ -147,6 +148,7 @@ const AssetCard = React.memo(({
       onShowQr={onShowQr}
       mostrarGps={mostrarGps}
       onAddPhoto={onAddPhoto}
+      onEnviarAgora={onEnviarAgora}
     />
   );
 });
@@ -154,7 +156,7 @@ const AssetCard = React.memo(({
 AssetCard.displayName = 'AssetCard';
 
 import { getAllLocalPhotoIds, saveLocalPhoto } from '../services/photoService';
-import { addToSyncQueue } from '../services/syncService';
+import { addToSyncQueue, enviarAtivoAgora } from '../services/syncService';
 import { compressImage } from '../utils/imageUtils';
 import { getDatabaseMode } from '../services/supabaseService';
 import { logger } from '../utils/logger';
@@ -184,6 +186,8 @@ interface InventoryProps {
   clearInventorySearchValue: () => void;
   batterySaver: boolean;
   onSyncFromCloud: () => Promise<void>;
+  /** Recarrega a lista depois de um ativo subir para a Base Oficial. */
+  onAssetSynced?: () => void;
   user: User | null;
   currentCampaignId?: string;
   /** Campos escolhidos em PAINEL DE CONTROLE → Configurar QR Code. */
@@ -214,6 +218,7 @@ const Inventory: React.FC<InventoryProps> = ({
   inventorySearchValue, 
   clearInventorySearchValue, 
   batterySaver,
+  onAssetSynced,
   user,
   currentCampaignId,
   qrCodeFields = ['ETIQUETA']
@@ -520,6 +525,15 @@ const Inventory: React.FC<InventoryProps> = ({
     photoTargetRef.current = asset;
     photoInputRef.current?.click();
   }, []);
+
+  // ENVIAR ESTE ATIVO AGORA: o selo do cartão abre o motivo e este botão corre
+  // a fila normal para o registo escolhido. Quando sobe, a lista é recarregada
+  // para o cartão mostrar o estado novo.
+  const handleEnviarAgora = useCallback(async (asset: Asset) => {
+    const resultado = await enviarAtivoAgora(String(asset.primarykey || asset.id || ''));
+    if (resultado.sincronizado) onAssetSynced?.();
+    return resultado;
+  }, [onAssetSynced]);
 
   const handleCardPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2635,6 +2649,7 @@ const Inventory: React.FC<InventoryProps> = ({
                     onShowQr={activeFilter === 'checked' ? (a) => setQrModalAsset(a) : undefined}
                     mostrarGps={activeFilter === 'checked'}
                     onAddPhoto={activeFilter === 'checked' ? handleCardAddPhoto : undefined}
+                    onEnviarAgora={handleEnviarAgora}
                   />
                 </div>
               )}
