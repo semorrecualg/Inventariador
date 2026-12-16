@@ -132,6 +132,11 @@ describe('gpsCore — média de leituras', () => {
       leitura(-16.7, -49.1, 60),
       leitura(-16.7, -49.1, 80)
     ])).toBeNull();
+    // Limite próprio do canto do contorno: 20 m fica fora quando o limite é 15 m.
+    expect(mediaDeLeiturasGps([
+      leitura(-16.7, -49.1, 8),
+      leitura(-16.7, -49.1, 20)
+    ], { precisaoMaximaM: 15, minimo: 2 })).toBeNull();
   });
 
   it('descarta leitura sintética, inválida ou sem precisão', () => {

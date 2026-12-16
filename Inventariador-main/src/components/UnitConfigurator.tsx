@@ -1352,9 +1352,13 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
               >
                 Precisão GPS ±{Math.round(Number(currentConfig.accuracy))} m
               </span>
-            ) : (
+            ) : currentConfig.lat !== undefined && currentConfig.lng !== undefined ? (
               <span className="text-[8px] font-black uppercase tracking-widest text-ink-muted">
                 Sem precisão GPS · pino manual
+              </span>
+            ) : (
+              <span className="text-[8px] font-black uppercase tracking-widest text-ink-muted">
+                Sem leitura GPS
               </span>
             )}
           </div>
