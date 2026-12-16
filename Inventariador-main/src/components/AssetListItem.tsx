@@ -36,17 +36,40 @@ interface AssetListItemProps {
   onAddPhoto?: (asset: Asset) => void;
 }
 
-/** Campo da base do cartão: rótulo pequeno em cima e o valor numa linha. */
-const CardField: React.FC<{ label: string; value?: string | number | null }> = ({ label, value }) => {
+/**
+ * Campo da base do cartão: rótulo pequeno em cima e o valor numa só linha.
+ * Os cinco campos partilham uma linha; o valor corta com «…» e o `title` mostra
+ * o texto completo ao toque longo.
+ */
+const CardField: React.FC<{ label: string; value?: string | number | null; grow?: boolean }> = ({ label, value, grow }) => {
   const texto = String(value ?? '').trim();
   return (
-    <div className="min-w-0">
-      <div className="truncate text-[8px] font-bold uppercase tracking-wider text-ink-muted">{label}</div>
-      <div className="line-clamp-2 break-words text-[10px] font-bold leading-tight text-ink" title={texto || undefined}>
+    <div className={grow ? 'min-w-0 flex-1' : 'min-w-0 shrink-0'}>
+      <div className="truncate text-[7px] font-bold uppercase tracking-wide text-ink-muted">{label}</div>
+      <div
+        className={`text-[9px] font-bold leading-tight text-ink ${grow ? 'truncate' : 'whitespace-nowrap'}`}
+        title={texto || undefined}
+      >
         {texto || '—'}
       </div>
     </div>
   );
+};
+
+type EstadoEnvio = {
+  testId?: string;
+  tom: 'success' | 'accent' | 'warning' | 'danger';
+  rotulo: string;
+  detalhe?: string;
+  pulso: boolean;
+};
+
+/** Cor do selo de estado de envio (a mesma família usada no resto do cartão). */
+const TOM_SELO: Record<EstadoEnvio['tom'], { caixa: string; ponto: string }> = {
+  success: { caixa: 'bg-success/10 border-success/25 text-success', ponto: 'bg-success' },
+  accent: { caixa: 'bg-accent/10 border-accent/25 text-accent', ponto: 'bg-accent' },
+  warning: { caixa: 'bg-warning/10 border-warning/25 text-warning', ponto: 'bg-warning' },
+  danger: { caixa: 'bg-danger/10 border-danger/30 text-danger', ponto: 'bg-danger' },
 };
 
 const formatReadingTime = (isoStr?: string) => {
@@ -129,6 +152,42 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
     Boolean(pendencia) && !baseLocal && (falhaDeSessao || (!falha && sessaoAusente));
   const idadeDaEspera = falha?.idade ?? pendencia?.idade ?? null;
 
+  // UM selo só, no topo, à esquerda da TAG: o estado de envio que pisca não
+  // ocupa uma linha própria nem deixa um vazio entre a ETIQUETA e a TAG.
+  const estadoEnvio: EstadoEnvio | null = esperaDeSessao
+    ? {
+        testId: 'badge-espera-sessao',
+        tom: 'accent',
+        rotulo: MENSAGEM_ESPERA_SESSAO.split(' — ')[0],
+        detalhe: `entre com e-mail e senha${idadeDaEspera ? ` · ${idadeDaEspera}` : ''}`,
+        pulso: false
+      }
+    : baseLocal && (falha || pendencia)
+      ? {
+          testId: 'badge-base-local',
+          tom: 'warning',
+          rotulo: 'Por subir',
+          detalhe: 'BASE LOCAL — a nuvem não é consultada',
+          pulso: false
+        }
+      : falha
+        ? {
+            tom: 'danger',
+            rotulo: 'Falha de envio',
+            detalhe: `${falha.motivo}${falha.idade ? ` · ${falha.idade}` : ''}`,
+            pulso: true
+          }
+        : pendencia
+          ? {
+              tom: 'warning',
+              rotulo: 'Pendente Nuvem',
+              detalhe: `${pendencia.motivo}${pendencia.idade ? ` · ${pendencia.idade}` : ''}`,
+              pulso: true
+            }
+          : seloSync === 'sincronizado'
+            ? { tom: 'success', rotulo: 'Sincronizado', pulso: false }
+            : null;
+
   const isAdopted = visualStatus === TagInventario.ADOTADO || visualStatus === TagInventario.RE_ADOTADO;
   const isAdotadoExterno = visualStatus === TagInventario.ADOTADO_EXTERNO;
 
@@ -143,7 +202,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
       <div>
         <div className="min-w-0">
           {/* Topo: badge/TAG à esquerda, ações rápidas (QR) à direita */}
-          <div className="flex items-start justify-between gap-2 mb-1.5">
+          <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <div className="flex items-center gap-2 min-w-0">
               <div className="bg-bg-main border border-border px-1.5 py-0.5 rounded-[4px] shrink-0">
                 <span className="text-[9px] font-extrabold text-ink-muted uppercase tracking-wider">ETIQUETA</span>
@@ -156,11 +215,31 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               </h3>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="ml-auto flex items-center gap-1.5">
+              {/* ESTADO DE ENVIO — imediatamente à esquerda da TAG (PENDENTE). */}
+              {estadoEnvio && (
+                <span
+                  data-testid={estadoEnvio.testId}
+                  title={[estadoEnvio.rotulo, estadoEnvio.detalhe].filter(Boolean).join(' · ')}
+                  className={`flex min-w-0 max-w-[6rem] items-center gap-1 rounded-full border px-1.5 py-1 leading-none ${TOM_SELO[estadoEnvio.tom].caixa} ${estadoEnvio.pulso ? 'animate-pulse' : ''}`}
+                >
+                  <span className={`h-1 w-1 shrink-0 rounded-full ${TOM_SELO[estadoEnvio.tom].ponto}`} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[8px] font-bold uppercase tracking-tight">
+                      {estadoEnvio.rotulo}
+                    </span>
+                    {estadoEnvio.detalhe && (
+                      <span className="block truncate text-[7px] font-semibold tracking-normal opacity-80">
+                        {estadoEnvio.detalhe}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              )}
               {/* TAG DE AUDITORIA — Regra de Ouro da conferência física */}
-              <div className={`flex items-center gap-1 px-2 py-1 rounded-full border shadow-sm ${meta.color.badge}`}>
-                <StatusIcon size={11} />
-                <span className={`text-[9px] font-black uppercase tracking-wide ${meta.color.text}`}>
+              <div className={`flex items-center gap-1 rounded-full border px-1.5 py-1 shadow-sm ${meta.color.badge}`}>
+                <StatusIcon size={10} />
+                <span className={`text-[8px] font-black uppercase tracking-wide ${meta.color.text}`}>
                   {meta.label}
                 </span>
               </div>
@@ -277,58 +356,6 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
                 GPS {pontoGps.lat.toFixed(6)}, {pontoGps.lng.toFixed(6)}
               </span>
             )}
-            {seloSync === 'sincronizado' && (
-              <span className="text-[9px] font-bold text-success uppercase tracking-tight bg-success/10 border border-success/25 px-1.5 py-0.5 rounded-md flex items-center gap-1">
-                <span className="w-1 h-1 bg-success rounded-full"></span>
-                Sincronizado
-              </span>
-            )}
-            {/* `pendencia` só existe quando o selo está pendente: uma condição, não duas.
-                Com recusa da nuvem o cartão mostra a falha, não o motivo genérico. */}
-            {esperaDeSessao && (
-              <span
-                data-testid="badge-espera-sessao"
-                className="max-w-full text-[9px] font-bold text-accent uppercase tracking-tight bg-accent/10 border border-accent/25 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
-              >
-                <span className="w-1 h-1 shrink-0 bg-accent rounded-full" />
-                {MENSAGEM_ESPERA_SESSAO.split(' — ')[0]}
-                <span className="min-w-0 break-words text-accent/80 normal-case tracking-normal font-semibold">
-                  · entre com e-mail e senha{idadeDaEspera ? ` · ${idadeDaEspera}` : ''}
-                </span>
-              </span>
-            )}
-            {baseLocal && (falha || pendencia) && (
-              <span
-                data-testid="badge-base-local"
-                className="max-w-full text-[9px] font-bold text-warning uppercase tracking-tight bg-warning/10 border border-warning/30 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1"
-              >
-                <span className="w-1 h-1 shrink-0 bg-warning rounded-full" />
-                Por subir
-                <span className="min-w-0 break-words text-warning/80 normal-case tracking-normal font-semibold">
-                  · BASE LOCAL — a nuvem não é consultada
-                </span>
-              </span>
-            )}
-            {falha && !esperaDeSessao && !baseLocal && (
-              <span className="max-w-full text-[9px] font-bold text-danger uppercase tracking-tight bg-danger/10 border border-danger/30 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
-                <AlertTriangle size={10} className="shrink-0" />
-                Falha de envio
-                <span className="min-w-0 break-words text-danger/80 normal-case tracking-normal font-semibold">
-                  · {falha.motivo}
-                  {falha.idade ? ` · ${falha.idade}` : ''}
-                </span>
-              </span>
-            )}
-            {pendencia && !falha && !esperaDeSessao && !baseLocal && (
-              <span className="max-w-full text-[9px] font-bold text-warning uppercase tracking-tight bg-warning/10 border border-warning/25 px-1.5 py-0.5 rounded-md flex flex-wrap items-center gap-1 animate-pulse">
-                <span className="w-1 h-1 shrink-0 bg-warning rounded-full animate-ping"></span>
-                Pendente Nuvem
-                <span className="min-w-0 break-words text-warning/80 normal-case tracking-normal font-semibold">
-                  · {pendencia.motivo}
-                  {pendencia.idade ? ` · ${pendencia.idade}` : ''}
-                </span>
-              </span>
-            )}
             {asset._dataLeitura && !isAdopted && (
               <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
                 {formatReadingTime(asset._dataLeitura)}
@@ -343,21 +370,21 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
         </div>
 
-        {/* BASE DO CARTÃO: estado de envio e os campos do bem — REG, SUBREG,
-            FORNECEDOR, AQUISIÇÃO e VALOR, como no cartão de campo. */}
+        {/* BASE DO CARTÃO: estado de envio e os cinco campos do bem — REG,
+            SUBREG, FORNECEDOR, AQUISIÇÃO e VALOR — numa só linha, por esta ordem. */}
         <div className="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5">
           <div
             aria-hidden="true"
-            className={`w-8 h-8 shrink-0 rounded-lg border flex items-center justify-center ${seloSync === 'sincronizado' ? 'bg-success/10 border-success/30 text-success' : 'bg-bg-main border-border text-ink-muted'}`}
+            className={`w-7 h-7 shrink-0 rounded-lg border flex items-center justify-center ${seloSync === 'sincronizado' ? 'bg-success/10 border-success/30 text-success' : 'bg-bg-main border-border text-ink-muted'}`}
           >
             {seloSync === 'sincronizado'
-              ? <Check size={14} strokeWidth={3} />
-              : <ArrowDown size={14} strokeWidth={2.5} />}
+              ? <Check size={13} strokeWidth={3} />
+              : <ArrowDown size={13} strokeWidth={2.5} />}
           </div>
-          <div className="grid min-w-0 flex-1 grid-cols-3 gap-x-2 gap-y-1.5">
+          <div className="flex min-w-0 flex-1 items-start justify-between gap-1.5">
             <CardField label="REG." value={asset.registro} />
             <CardField label="SUBREG." value={asset.subreg} />
-            <CardField label="FORNECEDOR" value={asset.nomefornecedor} />
+            <CardField label="FORNECEDOR" value={asset.nomefornecedor} grow />
             <CardField label="AQUISIÇÃO" value={asset.dataaqusic ? formatDateBR(asset.dataaqusic) : ''} />
             <CardField label="VALOR" value={formatCurrency(valorDeAquisicao(asset))} />
           </div>
