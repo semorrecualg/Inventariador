@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { Asset, TagInventario } from '../types';
 import { resolvePersistedTag, getTagMetadata } from '../services/tagService';
 import { formatMonthYearBR, formatEtiqueta } from '../utils/formatUtils';
+import { assetGpsPair } from '../utils/assetGps';
 import { isConferido } from '../utils/conferencia';
 import { syncBadgeState, syncPendingInfo } from '../utils/syncBadge';
 import { syncFailureInfo } from '../utils/syncFalha';
@@ -29,6 +30,10 @@ interface AssetListItemProps {
   hasLocalPhoto?: boolean;
   extraAction?: React.ReactNode;
   onShowQr?: (asset: Asset) => void;
+  /** Aba CONFERIDOS: mostra as coordenadas lidas ou já registadas no ativo. */
+  mostrarGps?: boolean;
+  /** Aba CONFERIDOS: botão de câmara para acrescentar foto ao ativo. */
+  onAddPhoto?: (asset: Asset) => void;
 }
 
 const formatReadingTime = (isoStr?: string) => {
@@ -51,7 +56,9 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   onMakeDecision,
   hasLocalPhoto,
   extraAction,
-  onShowQr
+  onShowQr,
+  mostrarGps,
+  onAddPhoto
 }) => {
   const statusUpper = String(asset.status || '').toUpperCase();
   
@@ -70,6 +77,9 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   const meta = getTagMetadata(visualStatus);
   const StatusIcon = meta.icon;
   const conferido = isConferido(asset);
+  // Par lido no campo (`latitude`/`longitude`) ou já registado na nuvem
+  // (`gps_lat`/`gps_lng`): a mesma leitura válida da ponte `assetGpsPair`.
+  const pontoGps = mostrarGps ? assetGpsPair(asset) : null;
 
   const fullDescription = [
     asset.qt || '1',
@@ -138,6 +148,17 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {onAddPhoto && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); onAddPhoto(asset); }}
+                  aria-label={`Adicionar foto ao ativo ${formatEtiqueta(asset.etiqueta)}`}
+                  title="Adicionar foto"
+                  className="w-8 h-8 flex items-center justify-center bg-bg-main border border-border text-slate-400 rounded-lg shadow-sm active:scale-90 hover:text-accent hover:border-accent/40 transition-colors"
+                  id={`photo-btn-${asset.id}`}
+                >
+                  <Camera size={14} />
+                </button>
+              )}
               {onShowQr && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onShowQr(asset); }}
@@ -219,6 +240,16 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1">
             {/* Só o trabalho do auditor tem selo: ativo da base que veio da
                 nuvem e nunca foi conferido fica sem nada (ver utils/syncBadge). */}
+            {pontoGps && (
+              <span
+                data-testid="gps-coordenadas"
+                title="Coordenadas GPS lidas ou registadas no ativo"
+                className="text-[9px] font-bold tracking-tight px-1.5 py-0.5 rounded-md flex items-center gap-1 border text-ink-muted bg-bg-main border-border font-mono"
+              >
+                <MapPin size={9} />
+                GPS {pontoGps.lat.toFixed(6)}, {pontoGps.lng.toFixed(6)}
+              </span>
+            )}
             {seloSync === 'sincronizado' && (
               <span className="text-[9px] font-bold text-success uppercase tracking-tight bg-success/10 border border-success/25 px-1.5 py-0.5 rounded-md flex items-center gap-1">
                 <span className="w-1 h-1 bg-success rounded-full"></span>
