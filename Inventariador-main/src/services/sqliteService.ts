@@ -8,6 +8,7 @@ import { NORMALIZE_ON_UPGRADE } from '../utils/normalize';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
+import { preservarValorDeAquisicaoLocal, valorDeAquisicao } from '../utils/valorAquisicao';
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
@@ -1223,7 +1224,7 @@ export class SqliteService {
       databaixa: asset.databaixa !== undefined && asset.databaixa !== null ? String(asset.databaixa) : null,
       contacontabil: asset.contacontabil !== undefined && asset.contacontabil !== null ? String(asset.contacontabil) : null,
       centrodecusto: asset.centrodecusto !== undefined && asset.centrodecusto !== null ? String(asset.centrodecusto) : null,
-      vlraquisic: Number(asset.vlraquisic ?? 0),
+      vlraquisic: valorDeAquisicao(asset),
       sn1_recno: asset.sn1_recno !== undefined && asset.sn1_recno !== null ? Number(asset.sn1_recno) : null,
       sn3_recno: asset.sn3_recno !== undefined && asset.sn3_recno !== null ? Number(asset.sn3_recno) : null,
       _is_synced: markSynced ? 1 : (Number(asset._is_synced) === 1 ? 1 : 0),
@@ -1306,6 +1307,33 @@ export class SqliteService {
     return mapped;
   }
 
+  /**
+   * O PULL NÃO APAGA A PROVA DA PLANILHA NEM O VALOR DO APARELHO.
+   *
+   * A nuvem não guarda `_sourceRow` e pode ainda ter `vlraquisic = 0`. Antes do
+   * `bulkPut`, a linha existente do mesmo contrato devolve, pela regra única
+   * (`preservarValorDeAquisicaoLocal`), a prova literal e o valor que a linha
+   * que desceu não traz.
+   */
+  private async preservarDadosDaLinhaLocal(mapped: DexieAsset[]): Promise<DexieAsset[]> {
+    const chaves = Array.from(new Set(mapped.map(a => String(a.primarykey || '')).filter(Boolean)));
+    if (chaves.length === 0) return mapped;
+    const existentes = await db.ativos.where('primarykey').anyOf(chaves).toArray();
+    if (existentes.length === 0) return mapped;
+    const porChave = new Map(
+      existentes.map(r => [`${String(r.tenantid || '').trim().toUpperCase()}|${String(r.primarykey || '')}`, r])
+    );
+    return mapped.map((linha) => {
+      const local = porChave.get(`${String(linha.tenantid || '').trim().toUpperCase()}|${String(linha.primarykey || '')}`);
+      const preservado = preservarValorDeAquisicaoLocal(
+        linha as unknown as Record<string, unknown>,
+        local as unknown as Record<string, unknown> | undefined
+      );
+      if (Object.keys(preservado).length === 0) return linha;
+      return { ...linha, ...preservado } as DexieAsset;
+    });
+  }
+
   public async bulkInsertAssetsOfflineFirst(
     assets: Record<string, unknown>[],
     onProgress?: (processed: number, total: number) => void,
@@ -1326,8 +1354,8 @@ export class SqliteService {
         for (let i = 0; i < total; i += CHUNK_SIZE) {
           const chunk = assets.slice(i, i + CHUNK_SIZE);
           
-          const mappedChunk: DexieAsset[] = chunk.map(asset =>
-            this.mapAssetToDexie(asset, !!options?.markSynced)
+          const mappedChunk: DexieAsset[] = await this.preservarDadosDaLinhaLocal(
+            chunk.map(asset => this.mapAssetToDexie(asset, !!options?.markSynced))
           );
 
           // SRE ISOLAMENTO (local): nunca sobrescrever registros de OUTRO contrato
@@ -1849,7 +1877,9 @@ export class SqliteService {
    */
   public async persistAssetsBatch(assets: Record<string, unknown>[]): Promise<number> {
     if (assets.length === 0) return 0;
-    const mapped = assets.map(asset => this.mapAssetToDexie(asset, false));
+    const mapped = await this.preservarDadosDaLinhaLocal(
+      assets.map(asset => this.mapAssetToDexie(asset, false))
+    );
     const safe = await this.filterCrossTenantWrites(mapped);
     await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       await db.ativos.bulkPut(safe);

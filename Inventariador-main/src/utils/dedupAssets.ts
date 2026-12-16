@@ -209,8 +209,10 @@ export interface ResumoRepetidos {
   mesmaChave: number;
   /** Grupos com primarykeys DIFERENTES (registos distintos ou importação repetida). */
   chavesDiferentes: number;
-  /** Até `maxExemplos` grupos, para o dono reconhecer a etiqueta no aparelho. */
-  exemplos: GrupoRepetido[];
+  /** Até `maxExemplos` grupos de mesma primarykey, para o dono reconhecer a cópia. */
+  exemplosMesmaChave: GrupoRepetido[];
+  /** Até `maxExemplos` grupos com primarykeys diferentes (bens distintos com a mesma etiqueta). */
+  exemplosChavesDiferentes: GrupoRepetido[];
 }
 
 /**
@@ -251,11 +253,15 @@ export function summarizeDuplicateAssetKeys<T extends AtivoDeEcra>(
   });
   grupos.sort((a, b) => b.linhas - a.linhas || a.identidade.localeCompare(b.identidade));
 
+  const mesmaChave = grupos.filter((grupo) => grupo.mesmaChave);
+  const chavesDiferentes = grupos.filter((grupo) => !grupo.mesmaChave);
+
   return {
     grupos: grupos.length,
-    mesmaChave: grupos.filter((grupo) => grupo.mesmaChave).length,
-    chavesDiferentes: grupos.filter((grupo) => !grupo.mesmaChave).length,
-    exemplos: grupos.slice(0, maxExemplos)
+    mesmaChave: mesmaChave.length,
+    chavesDiferentes: chavesDiferentes.length,
+    exemplosMesmaChave: mesmaChave.slice(0, maxExemplos),
+    exemplosChavesDiferentes: chavesDiferentes.slice(0, maxExemplos)
   };
 }
 

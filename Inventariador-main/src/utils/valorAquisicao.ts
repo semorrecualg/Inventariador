@@ -66,3 +66,39 @@ export const valorDeAquisicao = (asset: unknown): number => {
   }
   return 0;
 };
+
+/**
+ * O PULL NÃO ZERA O VALOR NEM APAGA A PROVA DA PLANILHA.
+ *
+ * A nuvem não guarda `_sourceRow` e pode ainda ter `vlraquisic = 0` (carga
+ * antiga feita antes de o cabeçalho ser lido sem caixa). Quando a linha da
+ * nuvem não traz valor, fica o valor que o aparelho tem (coluna numérica ou
+ * texto literal) e a linha literal continua no registo. O registo repõe-se na
+ * fila pelo helper de pendência (`preservarPendenciaLocal`) para o valor subir
+ * na próxima sincronização, sem inventar data de alteração.
+ */
+import { preservarPendenciaLocal } from './pendencia';
+
+export const preservarValorDeAquisicaoLocal = (
+  nuvem: Record<string, unknown>,
+  local?: Record<string, unknown> | null
+): Partial<Record<string, unknown>> => {
+  if (!local) return {};
+  const preservado: Record<string, unknown> = {};
+
+  const linhaLocal = local._sourceRow;
+  const linhaNuvem = nuvem._sourceRow;
+  if (linhaLocal && typeof linhaLocal === 'object' && !(linhaNuvem && typeof linhaNuvem === 'object')) {
+    preservado._sourceRow = linhaLocal;
+  }
+
+  if (valorDeAquisicao(nuvem) <= 0) {
+    const doLocal = valorDeAquisicao(local);
+    if (doLocal > 0) {
+      preservado.vlraquisic = doLocal;
+      Object.assign(preservado, preservarPendenciaLocal(local));
+    }
+  }
+
+  return preservado;
+};

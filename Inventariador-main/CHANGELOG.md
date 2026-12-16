@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
+
+- O botão «Ver ativos que ficam de fora», no Gestor de Sincronização, abria o
+  painel numa zona cortada por `overflow-hidden`: o conteúdo já ocupava o ecrã
+  todo e a lista ficava abaixo do que se via.
+- As ações e a fila passam a rolar dentro da área principal; ao abrir, o painel
+  é levado à vista e o botão muda para «Ocultar ativos que ficam de fora».
+- Teste: `ativosForaDoReenvio.test.ts`.
+
+### Corrigido — o diagnóstico de acesso só chama «repetido» à mesma primarykey
+
+- O «Ativos repetidos» passa a contar apenas os grupos com a mesma `primarykey`
+  (cópia por contrato). Um grupo com a mesma etiqueta e `primarykey` diferente
+  são bens distintos: aparece na linha «Etiquetas partilhadas por bens
+  distintos», com os respetivos exemplos.
+- `summarizeDuplicateAssetKeys` separa os exemplos em `exemplosMesmaChave` e
+  `exemplosChavesDiferentes`; o diagnóstico usa cada lista na sua linha.
+- Testes: `accessDiagnostics.test.ts` e `dedupAssets.test.ts`.
+
+### Corrigido — o valor de aquisição não volta a zero no envio nem no pull
+
+- A fila de envio (`syncService`), o envio em massa (`supabaseService`) e a
+  reconciliação automática (`ativoJaNaNuvem`) leem o valor pela regra única
+  (`valorDeAquisicao`): quando a coluna numérica está a zero, sobe o texto
+  literal da planilha (`_sourceRow.vlraquisic`).
+- O pull deixa de apagar a prova literal da planilha e o valor que só o
+  aparelho tem: o merge (`mergeDeltaPull` e pull completo) e a gravação nos
+  espelhos (`sqliteService`) preservam `_sourceRow` e repõem `vlraquisic`,
+  mantendo o registo pendente para o valor subir.
+- O evento em tempo real (`mesclarEventoDeAtivo`) usa a mesma regra
+  (`preservarValorDeAquisicaoLocal`): a linha da nuvem a zero não apaga
+  `_sourceRow` nem o valor.
+- Testes: `valorAquisicaoNaNuvem.test.ts` e o caso do envio em
+  `syncPushQueue.test.ts`.
+
 ### Alterado — recibo lê a nuvem e o motivo de rejeição por ativo (F2)
 
 - **O que era:** no ciclo automático o recibo marcava sempre «nuvem lida: não
