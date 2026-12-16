@@ -618,7 +618,7 @@ describe('fila da trilha — Base Oficial', () => {
     expect(upsertMock).toHaveBeenCalledTimes(3);
     expect((upsertMock.mock.calls[1][0] as unknown[]).length).toBe(LOTE_AUDITORIA);
     expect(await contarAuditoriaPendente()).toBe(0);
-  });
+  }, 120_000);
 
   it('para no prazo do ciclo e deixa o lote que não começou intacto', async () => {
     const t0 = Date.now();
@@ -658,7 +658,7 @@ describe('fila da trilha — Base Oficial', () => {
       expect(linha._syncAttempts ?? 0).toBe(0);
       expect(linha._syncNextAt ?? null).toBeNull();
     }
-  });
+  }, 120_000);
 
   it('os eventos de lado voltam à fila quando o operador os devolve', async () => {
     await semear('LOG_VOLTA', {

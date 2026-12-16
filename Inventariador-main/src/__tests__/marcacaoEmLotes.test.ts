@@ -94,7 +94,7 @@ describe('marcarPendentesEmLotes — escreve em lotes, com progresso', () => {
   beforeEach(async () => {
     await db.open();
     await db.local_assets.clear();
-  }, 30000);
+  }, 120_000);
 
   it('as linhas vão em lotes de 500, cada lote avisa o progresso', async () => {
     // 601 chega para provar dois lotes; 12 mil tornariam o teste lento.
@@ -134,14 +134,14 @@ describe('marcarPendentesEmLotes — escreve em lotes, com progresso', () => {
     const pendentes = await db.local_assets.filter((l) => Number(l._is_synced) === 0).toArray();
     expect(pendentes).toHaveLength(601);
     expect(pendentes.every((l) => String(l.areaId) === 'SALA 1')).toBe(true);
-  }, 30000);
+  }, 120_000);
 
   it('lista vazia não escreve nada nem avisa progresso', async () => {
     const progressos: ProgressoDaMarcacao[] = [];
     const marcadas = await marcarPendentesEmLotes([], (progresso) => progressos.push(progresso));
     expect(marcadas).toEqual([]);
     expect(progressos).toEqual([]);
-  }, 30000);
+  }, 120_000);
 
   it('os locais encontrados usam a mesma escrita: local intacto no disco', async () => {
     await db.local_assets.bulkPut(
@@ -171,7 +171,7 @@ describe('marcarPendentesEmLotes — escreve em lotes, com progresso', () => {
     expect(pendentes).toHaveLength(3);
     // O lote mantém a linha inteira: o local onde foi encontrado não se perde.
     expect(pendentes.every((l) => String(l._localMaster) === 'CORREDOR A')).toBe(true);
-  }, 30000);
+  }, 120_000);
 });
 
 describe('ligação ao serviço e ao botão', () => {

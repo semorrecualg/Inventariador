@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — testes lentos deixam de falhar por tempo em paralelo
+
+- Com muitos workers, o jsdom e o fake-indexeddb ficam lentos e três testes
+  estouravam o tempo limite mesmo a passar isolados.
+- O Vitest passa a usar 30 s por omissão (teste e hook). Os dois testes de
+  lotes de `auditoriaNuvem.test.ts` e os de `marcacaoEmLotes.test.ts` pedem
+  120 s; `bootLogin.test.tsx` pede 90 s no teste e 20 s em cada espera.
+- Nenhuma asserção mudou.
+
 ### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
 
 - O botão «Ver ativos que ficam de fora», no Gestor de Sincronização, abria o
