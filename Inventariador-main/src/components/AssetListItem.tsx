@@ -152,8 +152,9 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
     Boolean(pendencia) && !baseLocal && (falhaDeSessao || (!falha && sessaoAusente));
   const idadeDaEspera = falha?.idade ?? pendencia?.idade ?? null;
 
-  // UM selo só, no topo, à esquerda da TAG: o estado de envio que pisca não
-  // ocupa uma linha própria nem deixa um vazio entre a ETIQUETA e a TAG.
+  // UM selo só, com linha própria a seguir ao topo: motivo e idade não cabem
+  // ao lado da TAG nos 390 px do aparelho e cortavam com «…». A TAG fica
+  // encostada à ETIQUETA (sem vazio) e o selo lê-se inteiro na linha de baixo.
   const estadoEnvio: EstadoEnvio | null = esperaDeSessao
     ? {
         testId: 'badge-espera-sessao',
@@ -215,34 +216,16 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               </h3>
             </div>
 
-            <div className="ml-auto flex items-center gap-1.5">
-              {/* ESTADO DE ENVIO — imediatamente à esquerda da TAG (PENDENTE). */}
-              {estadoEnvio && (
-                <span
-                  data-testid={estadoEnvio.testId}
-                  title={[estadoEnvio.rotulo, estadoEnvio.detalhe].filter(Boolean).join(' · ')}
-                  className={`flex min-w-0 max-w-[6rem] items-center gap-1 rounded-full border px-1.5 py-1 leading-none ${TOM_SELO[estadoEnvio.tom].caixa} ${estadoEnvio.pulso ? 'animate-pulse' : ''}`}
-                >
-                  <span className={`h-1 w-1 shrink-0 rounded-full ${TOM_SELO[estadoEnvio.tom].ponto}`} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-[8px] font-bold uppercase tracking-tight">
-                      {estadoEnvio.rotulo}
-                    </span>
-                    {estadoEnvio.detalhe && (
-                      <span className="block truncate text-[7px] font-semibold tracking-normal opacity-80">
-                        {estadoEnvio.detalhe}
-                      </span>
-                    )}
-                  </span>
-                </span>
-              )}
-              {/* TAG DE AUDITORIA — Regra de Ouro da conferência física */}
-              <div className={`flex items-center gap-1 rounded-full border px-1.5 py-1 shadow-sm ${meta.color.badge}`}>
-                <StatusIcon size={10} />
-                <span className={`text-[8px] font-black uppercase tracking-wide ${meta.color.text}`}>
-                  {meta.label}
-                </span>
-              </div>
+            {/* TAG DE AUDITORIA — Regra de Ouro da conferência física. Fica
+                logo a seguir à etiqueta, sem `ml-auto`: nada de vazio no topo. */}
+            <div className={`flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-1 shadow-sm ${meta.color.badge}`}>
+              <StatusIcon size={10} />
+              <span className={`text-[8px] font-black uppercase tracking-wide ${meta.color.text}`}>
+                {meta.label}
+              </span>
+            </div>
+            {(onAddPhoto || onShowQr || extraAction) && (
+              <div className="ml-auto flex items-center gap-1.5">
               {onAddPhoto && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onAddPhoto(asset); }}
@@ -265,8 +248,29 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
                 </button>
               )}
               {extraAction}
-            </div>
+              </div>
+            )}
           </div>
+
+          {/* ESTADO DE ENVIO — a linha inteira do cartão, para o motivo e a
+              idade se lerem completos em vez de cortarem com «…». */}
+          {estadoEnvio && (
+            <div
+              data-testid={estadoEnvio.testId}
+              title={[estadoEnvio.rotulo, estadoEnvio.detalhe].filter(Boolean).join(' · ')}
+              className={`mb-1.5 flex items-start gap-1.5 rounded-lg border px-2 py-1 leading-tight ${TOM_SELO[estadoEnvio.tom].caixa} ${estadoEnvio.pulso ? 'animate-pulse' : ''}`}
+            >
+              <span className={`mt-[3px] h-1.5 w-1.5 shrink-0 rounded-full ${TOM_SELO[estadoEnvio.tom].ponto}`} />
+              <p className="min-w-0 break-words text-[9px] font-bold uppercase tracking-tight">
+                {estadoEnvio.rotulo}
+                {estadoEnvio.detalhe && (
+                  <span className="ml-1 font-semibold normal-case tracking-normal opacity-80">
+                    {estadoEnvio.detalhe}
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
 
           {isBaixado && (
             <div className="mb-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-danger/10 border border-danger/30">
