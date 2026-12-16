@@ -91,7 +91,9 @@ interface AssetCardProps {
   onMakeDecision: (id: string, decision: 'YES' | 'NO') => void;
   selectedUnit: string | null;
   hasLocalPhoto?: boolean;
-  onShowQr: (asset: Asset) => void;
+  onShowQr?: (asset: Asset) => void;
+  mostrarGps?: boolean;
+  onAddPhoto?: (asset: Asset) => void;
 }
 
 const normalizeKeyFast = (s: string | null | undefined) => {
@@ -132,7 +134,7 @@ const belongsToUnit = (a: Asset, activeFilial: string): boolean => {
 };
 
 const AssetCard = React.memo(({ 
-  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr
+  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr, mostrarGps, onAddPhoto
 }: AssetCardProps) => {
   return (
     <AssetListItem 
@@ -143,13 +145,18 @@ const AssetCard = React.memo(({
       selectedUnit={selectedUnit}
       hasLocalPhoto={hasLocalPhoto}
       onShowQr={onShowQr}
+      mostrarGps={mostrarGps}
+      onAddPhoto={onAddPhoto}
     />
   );
 });
 
 AssetCard.displayName = 'AssetCard';
 
-import { getAllLocalPhotoIds } from '../services/photoService';
+import { getAllLocalPhotoIds, saveLocalPhoto } from '../services/photoService';
+import { addToSyncQueue } from '../services/syncService';
+import { compressImage } from '../utils/imageUtils';
+import { getDatabaseMode } from '../services/supabaseService';
 import { logger } from '../utils/logger';
 
 interface InventoryProps {
@@ -502,6 +509,53 @@ const Inventory: React.FC<InventoryProps> = ({
     window.addEventListener('gbr_photo_synced', handlePhotoUpdate);
     return () => window.removeEventListener('gbr_photo_synced', handlePhotoUpdate);
   }, []);
+
+  // FOTO PELO CARTÃO (aba CONFERIDOS): o inventariador escolhe o item e a
+  // câmara abre já para esse ativo. O ficheiro segue o mesmo caminho da ficha:
+  // comprime, guarda no aparelho e entra na fila de envio para a nuvem.
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoTargetRef = useRef<Asset | null>(null);
+
+  const handleCardAddPhoto = useCallback((asset: Asset) => {
+    photoTargetRef.current = asset;
+    photoInputRef.current?.click();
+  }, []);
+
+  const handleCardPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const asset = photoTargetRef.current;
+    photoTargetRef.current = null;
+    if (!file || !asset) return;
+
+    try {
+      const compressed = await compressImage(file);
+      await saveLocalPhoto(String(asset.id), compressed);
+      if (!String(getDatabaseMode()).startsWith('INTERNAL')) {
+        await addToSyncQueue(
+          String(asset.id),
+          compressed,
+          String(asset.tenantid || user?.tenantid || '')
+        );
+      }
+      setLocalPhotoIds((prev) => {
+        const next = new Set(prev);
+        next.add(String(asset.id));
+        return next;
+      });
+      setSreNotification({
+        type: 'success',
+        message: `Foto adicionada ao ativo ${formatEtiqueta(asset.etiqueta)}`,
+        subText: 'Guardada no aparelho. Sobe para a nuvem quando houver rede.'
+      });
+    } catch (err) {
+      logger.error('>>> [Inventory] Falha ao adicionar foto ao ativo:', err);
+      setSreNotification({
+        type: 'error',
+        message: 'Não foi possível adicionar a foto.'
+      });
+    }
+  };
   const [isManualEntryOpen, setIsManualEntryOpen] = useState(false);
   const [isSavingManualEntry, setIsSavingManualEntry] = useState(false);
   const [isListening, setIsListening] = useState<string | null>(null);
@@ -2306,6 +2360,15 @@ const Inventory: React.FC<InventoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="Escolher foto do ativo"
+        className="hidden"
+        onChange={handleCardPhotoUpload}
+      />
       {/* A confirmação vive DENTRO do leitor enquanto ele está aberto
           (`scanConfirmation`): aqui só aparece quando o scanner está fechado. */}
       {sreNotification && !isScannerOpen && (
@@ -2569,7 +2632,9 @@ const Inventory: React.FC<InventoryProps> = ({
                     onMakeDecision={handleMakeDecision} 
                     selectedUnit={selectedUnit} 
                     hasLocalPhoto={localPhotoIds.has(String(asset.id))}
-                    onShowQr={(a) => setQrModalAsset(a)}
+                    onShowQr={activeFilter === 'checked' ? (a) => setQrModalAsset(a) : undefined}
+                    mostrarGps={activeFilter === 'checked'}
+                    onAddPhoto={activeFilter === 'checked' ? handleCardAddPhoto : undefined}
                   />
                 </div>
               )}
