@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { 
   Cloud, 
@@ -73,6 +73,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
   const [erroFora, setErroFora] = useState<string | null>(null);
   const [diagnostico, setDiagnostico] = useState<DiagnosticoDosPendentes | null>(null);
   const [painelDiagnosticoAberto, setPainelDiagnosticoAberto] = useState(false);
+  const painelForaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -91,6 +92,14 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       window.removeEventListener('gbr_photo_synced', handleSynced);
     };
   }, []);
+
+  useEffect(() => {
+    if (!painelForaAberto) return;
+    const temporizador = window.setTimeout(() => {
+      painelForaRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    }, 50);
+    return () => window.clearTimeout(temporizador);
+  }, [painelForaAberto]);
 
   const loadItems = async () => {
     setLoading(true);
@@ -376,6 +385,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
         </div>
       </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
       {/* Stats & Actions */}
       <div className="p-4 bg-surface border-b border-border space-y-4">
         {/* Field Mode Toggle */}
@@ -599,14 +609,14 @@ const SyncManager: React.FC<SyncManagerProps> = ({
             className="w-full py-3 bg-bg-main border border-border text-ink rounded-2xl font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all"
           >
             <AlertCircle size={14} />
-            <span>Ver ativos que ficam de fora</span>
+            <span>{painelForaAberto ? 'Ocultar ativos que ficam de fora' : 'Ver ativos que ficam de fora'}</span>
           </button>
           <p className="text-[8px] font-bold text-ink-muted uppercase tracking-widest leading-relaxed">
             Lê a base deste aparelho (funciona em Base Local) e mostra a chave e o motivo de cada ativo que o reenvio não leva.
           </p>
 
           {painelForaAberto && (
-            <div id="sync-ativos-fora" className="bg-bg-main border border-border rounded-2xl p-3 space-y-3">
+            <div ref={painelForaRef} id="sync-ativos-fora" className="bg-bg-main border border-border rounded-2xl p-3 space-y-3">
               {carregandoFora ? (
                 <div className="flex items-center justify-center gap-2 py-4 text-ink-muted">
                   <Loader2 size={14} className="animate-spin" />
@@ -675,7 +685,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
       </div>
 
       {/* Queue List */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 no-scrollbar pb-24">
+      <div className="p-4 space-y-3 pb-24">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 space-y-4">
             <Loader2 className="w-10 h-10 animate-spin text-ink-muted" />
@@ -743,6 +753,7 @@ const SyncManager: React.FC<SyncManagerProps> = ({
             </motion.div>
           ))
         )}
+      </div>
       </div>
 
       {/* Info Footer */}
