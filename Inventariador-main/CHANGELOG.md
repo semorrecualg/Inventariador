@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o valor de aquisição não volta a zero no envio nem no pull
+
+- A fila de envio (`syncService`), o envio em massa (`supabaseService`) e a
+  reconciliação automática (`ativoJaNaNuvem`) leem o valor pela regra única
+  (`valorDeAquisicao`): quando a coluna numérica está a zero, sobe o texto
+  literal da planilha (`_sourceRow.vlraquisic`).
+- O pull deixa de apagar a prova literal da planilha e o valor que só o
+  aparelho tem: o merge (`mergeDeltaPull` e pull completo) e a gravação nos
+  espelhos (`sqliteService`) preservam `_sourceRow` e repõem `vlraquisic`,
+  mantendo o registo pendente para o valor subir.
+- Testes: `valorAquisicaoNaNuvem.test.ts` e o caso do envio em
+  `syncPushQueue.test.ts`.
+
 ### Alterado — recibo lê a nuvem e o motivo de rejeição por ativo (F2)
 
 - **O que era:** no ciclo automático o recibo marcava sempre «nuvem lida: não
