@@ -10,11 +10,14 @@
 // ============================================================================
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { db, sqliteService } from '../services/sqliteService';
 import type { DexieAsset } from '../services/sqliteService';
 import { ativoJaNaNuvem, projecaoDoEnvio } from '../utils/ativoJaNaNuvem';
 import { preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
 import { mergeDeltaPull } from '../utils/mergeDeltaPull';
+import { mesclarLinhaDoPull } from '../utils/mergePullCompleto';
 import type { Asset } from '../types';
 
 const TENANT = 'CICOPAL';
@@ -99,6 +102,40 @@ describe('mergeDeltaPull — a linha da nuvem a zero não apaga o valor do apare
     expect((assets[0] as unknown as Record<string, unknown>)._sourceRow).toEqual({ vlraquisic: '6542.64' });
     expect(decisaoLocal).toHaveLength(1);
     expect(Number(decisaoLocal[0]._is_synced)).toBe(0);
+  });
+});
+
+describe('pull completo (App.tsx) e delta — a mesma linha dá o mesmo resultado', () => {
+  it('nuvem a zero com prova local pendente: os dois caminhos coincidem', () => {
+    const localPendente = local() as unknown as Asset;
+    const nuvemZero = nuvem() as unknown as Asset;
+
+    const completo = mesclarLinhaDoPull(nuvemZero, localPendente);
+    const delta = mergeDeltaPull({ prevAssets: [localPendente], cloudAssets: [nuvemZero], dirtyIds: [] });
+
+    expect(completo.decisaoLocal).toBe(true);
+    expect(completo.registo.vlraquisic).toBe(6542.64);
+    expect(delta.assets[0]).toEqual(completo.registo);
+    expect(delta.decisaoLocal).toEqual([completo.registo]);
+  });
+
+  it('sem pendência local os dois caminhos também coincidem', () => {
+    const localSincronizado = local({ _is_synced: 1 }) as unknown as Asset;
+    const nuvemZero = nuvem() as unknown as Asset;
+
+    const completo = mesclarLinhaDoPull(nuvemZero, localSincronizado);
+    const delta = mergeDeltaPull({ prevAssets: [localSincronizado], cloudAssets: [nuvemZero], dirtyIds: [] });
+
+    expect(delta.assets[0]).toEqual(completo.registo);
+    expect(delta.decisaoLocal).toEqual([completo.registo]);
+  });
+
+  it('o delta chama preservarValorDeAquisicaoLocal em vez de copiar a regra', () => {
+    const delta = readFileSync(join(process.cwd(), 'src', 'utils', 'mergeDeltaPull.ts'), 'utf8');
+    expect(delta).toContain('preservarValorDeAquisicaoLocal(');
+    expect(delta).not.toContain('_sourceRow =');
+    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    expect(app).toContain('mesclarLinhaDoPull(cloudAsset, local)');
   });
 });
 

@@ -20,7 +20,7 @@ import {
   summarizeDuplicateAssetKeys,
   uniqueAssetsForDisplay
 } from './utils/dedupAssets';
-import { marcarAlteracaoLocal, preservarPendenciaLocal, mesclarComExclusao, devePreservarPendencia } from './utils/pendencia';
+import { marcarAlteracaoLocal, mesclarComExclusao } from './utils/pendencia';
 import { mesclarConflitoPorCampo } from './utils/mergePorCampo';
 import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
 import { isSystemLocked } from './utils/systemLock';
@@ -32,7 +32,6 @@ import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
 import { listasDoEstado } from './utils/estadoInventario';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
-import { preservarGpsMaisRecente } from './utils/assetGps';
 import {
   AVISO_AREA_NAO_SUBIU,
   EVENTO_AREA_NAO_SINCRONIZOU,
@@ -40,9 +39,10 @@ import {
   limparAvisoAreaNaNuvem
 } from './utils/avisoAreaNaNuvem';
 import { comTecto, TempoEsgotadoError } from './utils/comTecto';
-import { valorDeAquisicao, preservarValorDeAquisicaoLocal } from './utils/valorAquisicao';
+import { valorDeAquisicao } from './utils/valorAquisicao';
 import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
+import { mesclarLinhaDoPull } from './utils/mergePullCompleto';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
 import { ADMIN_SEED_VERIFIER, createPasswordVerifier, stripUserSecrets } from './utils/passwordHash';
 import { writeAppUsersCache } from './utils/appUsersCache';
@@ -3206,16 +3206,8 @@ useEffect(() => {
             // GPS: a linha da nuvem pode trazer um ponto mais antigo do que a
             // leitura de campo deste aparelho (envio anterior, outro aparelho).
             // O ponto local mais recente repõe-se por cima, nas duas grafias.
-            const gpsDaqui = preservarGpsMaisRecente(local, cloudAsset) as Record<string, unknown>;
-            const valorDaqui = preservarValorDeAquisicaoLocal(
-              cloudAsset as unknown as Record<string, unknown>,
-              local as unknown as Record<string, unknown> | undefined
-            );
-            const base = { ...cloudAsset, ...gpsDaqui, ...valorDaqui };
-            const merged = devePreservarPendencia(cloudAsset, local)
-              ? { ...base, ...preservarPendenciaLocal(local, cloudAsset) }
-              : base;
-            if (Object.keys(gpsDaqui).length > 0 || Object.keys(valorDaqui).length > 0 || merged !== base) decisaoLocal.push(merged as Asset);
+            const { registo: merged, decisaoLocal: precisaDeRegravar } = mesclarLinhaDoPull(cloudAsset, local);
+            if (precisaDeRegravar) decisaoLocal.push(merged);
             return merged;
           });
           const dirtyIds = Array.from(dirtyAssetsRef.current);

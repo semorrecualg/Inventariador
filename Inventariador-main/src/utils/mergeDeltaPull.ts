@@ -1,6 +1,6 @@
 import type { Asset } from '../types';
 import { preservarGpsMaisRecente } from './assetGps';
-import { valorDeAquisicao } from './valorAquisicao';
+import { preservarValorDeAquisicaoLocal } from './valorAquisicao';
 import { mesclarConflitoPorCampo } from './mergePorCampo';
 
 /**
@@ -60,20 +60,12 @@ export const mergeDeltaPull = ({
     // ponto quando é mais recente que a leitura local.
     const gpsDaqui = preservarGpsMaisRecente(local, daNuvem) as Record<string, unknown>;
     // A nuvem não guarda `_sourceRow` e pode ter o valor a zero: o que só este
-    // aparelho tem (prova da planilha e valor) não se perde no delta.
-    const valorDaqui: Record<string, unknown> = {};
-    const localReg = local as unknown as Record<string, unknown>;
-    const nuvemReg = daNuvem as unknown as Record<string, unknown>;
-    if (localReg._sourceRow && typeof localReg._sourceRow === 'object' && !(nuvemReg._sourceRow && typeof nuvemReg._sourceRow === 'object')) {
-      valorDaqui._sourceRow = localReg._sourceRow;
-    }
-    if (valorDeAquisicao(nuvemReg) <= 0) {
-      const doLocal = valorDeAquisicao(localReg);
-      if (doLocal > 0) {
-        valorDaqui.vlraquisic = doLocal;
-        valorDaqui._is_synced = 0;
-      }
-    }
+    // aparelho tem (prova da planilha e valor) não se perde no delta. A regra
+    // é a mesma do pull completo (`preservarValorDeAquisicaoLocal`).
+    const valorDaqui = preservarValorDeAquisicaoLocal(
+      daNuvem as unknown as Record<string, unknown>,
+      local as unknown as Record<string, unknown>
+    );
     const merged = { ...daNuvem, ...gpsDaqui, ...valorDaqui } as Asset;
     byId.set(String(daNuvem.id), merged);
     if (Object.keys(gpsDaqui).length > 0 || Object.keys(valorDaqui).length > 0) decisaoLocal.push(merged);

@@ -165,10 +165,12 @@ describe('pull — a conferência do aparelho sobrevive à linha da nuvem', () =
 
 describe('pull — a conferência não é decidida por omissão', () => {
   it('o merge passa a linha da nuvem à decisão da conferência', () => {
-    const fonte = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const completo = readFileSync(join(process.cwd(), 'src', 'utils', 'mergePullCompleto.ts'), 'utf8');
 
-    expect(fonte).toContain('preservarPendenciaLocal(local, cloudAsset)');
-    expect(fonte).not.toContain('preservarPendenciaLocal(local._lastUpdated');
+    expect(completo).toContain('preservarPendenciaLocal(local, cloudAsset)');
+    expect(completo).not.toContain('preservarPendenciaLocal(local._lastUpdated');
+    expect(app).toContain('mesclarLinhaDoPull(cloudAsset, local)');
   });
 
   it('a regra da conferência vive num só sítio', () => {
