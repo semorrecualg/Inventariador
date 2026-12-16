@@ -17,6 +17,7 @@ import { hasRealAnchor } from '../utils/gpsAnchors';
 import { lerAncorasPendentes, registarAncoraPendente, removerAncoraPendente } from '../utils/ancoraPendente';
 import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
 import { areaDaNuvem, assetAreaColumns, assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
@@ -1887,11 +1888,7 @@ export const syncAssetsToCloud = async (
         contacontabil: (cleanAsset.contacontabil || cleanAsset.conta_contabil || '').trim(),
         primarykey: assetPrimaryKey,
         centrodecusto: (cleanAsset.centrodecusto || '').trim(),
-        vlraquisic: (() => {
-          const rawVal = cleanAsset.vlraquisic !== undefined ? cleanAsset.vlraquisic : 0;
-          const parsed = Number(rawVal);
-          return isNaN(parsed) ? 0 : parsed;
-        })(),
+        vlraquisic: valorDeAquisicao(cleanAsset),
         sn1_recno: (() => {
           const val = cleanAsset.sn1_recno;
           if (val === undefined || val === null) return null;
