@@ -207,11 +207,25 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             </div>
           )}
           
-          {/* TÍTULO: ocupa toda a largura. O botão de confirmar fica na base,
-              grande, onde o polegar chega. */}
-          <p className="mb-2 text-sm font-extrabold text-ink uppercase leading-snug line-clamp-2">
-            {fullDescription}
-          </p>
+          {/* TÍTULO À ESQUERDA, CONFIRMAR À DIREITA: o botão é grande (duas
+              linhas de texto de altura) e fica no canto direito, como no cartão
+              de campo. */}
+          <div className="mb-2 flex items-stretch gap-2">
+            <p className="min-w-0 flex-1 self-center text-sm font-extrabold text-ink uppercase leading-snug line-clamp-2">
+              {fullDescription}
+            </p>
+            {onMakeDecision && !conferido && (
+              <button
+                onClick={handleConfirm}
+                aria-label={`Confirmar ativo ${formatEtiqueta(asset.etiqueta)} no inventário`}
+                title="Confirmar este ativo no inventário"
+                className="shrink-0 w-28 min-h-[62px] px-2 rounded-xl bg-accent text-white flex items-center justify-center gap-1.5 shadow-md shadow-accent/25 active:scale-[0.98] hover:bg-accent/90 transition-all"
+              >
+                <Check size={16} strokeWidth={3.5} />
+                <span className="text-[10px] font-black uppercase tracking-wider leading-none">Confirmar</span>
+              </button>
+            )}
+          </div>
           
           {isAdopted && (
             <div className="mb-2 bg-accent/10 border border-accent/30 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
@@ -349,19 +363,6 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
         </div>
 
-        {/* CONFIRMAR GRANDE: a barra usa toda a largura e a altura livre da base
-            do cartão — o alvo de toque fica no fundo, ao alcance do polegar. */}
-        {onMakeDecision && !conferido && (
-          <button
-            onClick={handleConfirm}
-            aria-label={`Confirmar ativo ${formatEtiqueta(asset.etiqueta)} no inventário`}
-            title="Confirmar este ativo no inventário"
-            className="mt-2.5 w-full h-12 rounded-xl bg-accent text-white flex items-center justify-center gap-2 shadow-md shadow-accent/25 active:scale-[0.98] hover:bg-accent/90 transition-all"
-          >
-            <Check size={18} strokeWidth={3.5} />
-            <span className="text-sm font-black uppercase tracking-widest leading-none">Confirmar</span>
-          </button>
-        )}
       </div>
     </div>
   );
