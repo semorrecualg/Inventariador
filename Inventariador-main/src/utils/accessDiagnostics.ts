@@ -8,23 +8,19 @@
  * nenhum lado?»).
  */
 
-import type { ChavesDistintas } from './dedupAssets';
+import type { ChavesDistintas, ResumoRepetidos } from './dedupAssets';
 import { ehChaveDeSessaoSupabase } from './sessaoNuvem';
 
 /** De onde vêm as filiais que o CONTRATO está a mostrar. */
 export type FiliaisOrigem = 'base local' | 'lista da nuvem' | 'cache' | 'nenhuma';
 
 /**
- * Ativos repetidos no aparelho: grupos com a mesma filial + etiqueta. A divisão
- * «mesma primarykey × primarykeys diferentes» é a pergunta que decide se a
- * segunda linha é uma cópia por contrato ou outro registo com a mesma etiqueta.
+ * Ativos repetidos no aparelho: grupos com a mesma filial + etiqueta. Só é
+ * «repetido» o grupo com a mesma primarykey (cópia por contrato). Grupo com
+ * primarykeys diferentes são bens distintos que partilham a etiqueta e vão
+ * para uma linha própria.
  */
-export interface AtivosRepetidos {
-  grupos: number;
-  mesmaChave: number;
-  chavesDiferentes: number;
-  exemplos?: Array<{ identidade: string; linhas: number; chaves: string[] }>;
-}
+export type AtivosRepetidos = ResumoRepetidos;
 
 export interface AccessDiagnosticInput {
   /** Contrato resolvido (tenantid); vazio quando o perfil não fixa um. */
@@ -123,6 +119,9 @@ export function buildAccessDiagnostic(input: AccessDiagnosticInput): AccessDiagn
   const contrato = String(input.contrato || '').trim().toUpperCase() || 'SEM CONTRATO';
   const hora = formatHoraDaConsulta(input.nomesConsultadosEm);
   const minutos = minutosDesde(input.nomesConsultadosEm, input.agora ?? Date.now());
+  const repetidos = input.ativosRepetidos;
+  const mesmaChave = repetidos?.mesmaChave ?? 0;
+  const chavesDiferentes = repetidos?.chavesDiferentes ?? 0;
 
   const linhas: AccessDiagnosticLine[] = [
     { rotulo: 'Contrato', valor: contrato },
@@ -167,17 +166,26 @@ export function buildAccessDiagnostic(input: AccessDiagnosticInput): AccessDiagn
           }
         ]
       : []),
-    ...(input.ativosRepetidos && input.ativosRepetidos.grupos > 0
+    ...(mesmaChave > 0
       ? [
           {
             rotulo: 'Ativos repetidos',
-            valor:
-              `${input.ativosRepetidos.grupos} grupo(s) · mesma primarykey: ` +
-              `${input.ativosRepetidos.mesmaChave} · primarykeys diferentes: ` +
-              `${input.ativosRepetidos.chavesDiferentes}`
+            valor: `${mesmaChave} grupo(s) · mesma primarykey`
           },
-          ...(input.ativosRepetidos.exemplos || []).slice(0, 3).map((exemplo) => ({
+          ...(repetidos?.exemplosMesmaChave || []).slice(0, 3).map((exemplo) => ({
             rotulo: `Repetido · ${exemplo.identidade}`,
+            valor: `${exemplo.linhas} linha(s) · ${exemplo.chaves.join(', ')}`
+          }))
+        ]
+      : []),
+    ...(chavesDiferentes > 0
+      ? [
+          {
+            rotulo: 'Etiquetas partilhadas por bens distintos',
+            valor: `${chavesDiferentes} grupo(s) · primarykeys diferentes`
+          },
+          ...(repetidos?.exemplosChavesDiferentes || []).slice(0, 3).map((exemplo) => ({
+            rotulo: `Etiqueta partilhada · ${exemplo.identidade}`,
             valor: `${exemplo.linhas} linha(s) · ${exemplo.chaves.join(', ')}`
           }))
         ]
