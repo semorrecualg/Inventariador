@@ -25,7 +25,7 @@ import { fetchUnitConfigs, saveUnitConfig } from '../services/supabaseService';
 import { logger } from '../utils/logger';
 import { canonicalRole } from '../utils/roles';
 import { findUnitConfigForUnit, mergeUnitConfigIntoList } from '../utils/gpsAnchors';
-import { getCurrentLocation } from '../utils/gpsUtils';
+import { getAveragedLocation } from '../utils/gpsUtils';
 import { GPS_ACCURACY } from '../utils/gpsCore';
 
 interface UnitConfiguratorProps {
@@ -205,6 +205,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [aLerGps, setALerGps] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -475,11 +476,18 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
    * quebrar a esteira reativa do MapLibre nem ativar o ErrorBoundary.
    */
   const handleUseMyPosition = async () => {
+    if (aLerGps) return;
+    setALerGps(true);
     try {
-      // Leitura nova do sensor, com alta precisão e sem posição antiga da
-      // memória: a âncora merece o melhor fix que o aparelho consegue dar.
-      const fix = await getCurrentLocation(true, { permitirMemoria: false });
-      if (!fix) throw new Error('Sem leitura de GPS do dispositivo');
+      // Média de 3 leituras novas do sensor, sem posição antiga da memória.
+      // Leituras acima de 50 m são recusadas: a âncora merece o melhor fix.
+      const fix = await getAveragedLocation({
+        leituras: 3,
+        minimoDeLeituras: 2,
+        precisaoMaximaM: GPS_ACCURACY.COLLECT,
+        timeoutMs: 4000
+      });
+      if (!fix) throw new Error('Sem leitura de GPS precisa');
 
       // Guarda Defensiva final (belt-and-suspenders) — sanitiza antes de tocar o motor
       const { lat, lng } = safeLatLngPair({ lat: fix.lat, lng: fix.lng });
@@ -494,18 +502,22 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         });
       } else {
         setMessage({
-          text: `POSIÇÃO FIXADA PELO HARDWARE DO DISPOSITIVO!${precisao !== undefined ? ` (±${precisao} m)` : ''}`,
+          text: `POSIÇÃO FIXADA COM ${fix.leituras} LEITURAS MÉDIAS!${precisao !== undefined ? ` (±${precisao} m)` : ''}`,
           type: 'success'
         });
       }
       mapClickRef.current(lat, lng, 'sensor', precisao);
     } catch (err) {
-      // Sem leitura de hardware NÃO há âncora: a câmera vai para o centro visual
-      // do país e o operador marca a posição no mapa. Antes este catch aplicava
-      // Brasília como âncora no primeiro clique em "MINHA POSIÇÃO" no desktop.
-      logger.warn('>>> [GPS Fallback] Hardware inacessível ou permissão negada no Desktop. Sem âncora aplicada:', err);
+      // Sem leitura precisa NÃO há âncora: a câmera vai para o centro visual
+      // do país e o operador marca a posição no mapa.
+      logger.warn('>>> [GPS Fallback] Sem leitura precisa. Sem âncora aplicada:', err);
       flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
-      setMessage({ text: 'SEM LEITURA DE GPS. TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.', type: 'error' });
+      setMessage({
+        text: `SEM LEITURA GPS PRECISA (MÉDIA DE 3 LEITURAS, ATÉ ${GPS_ACCURACY.COLLECT} m). REPITA EM LOCAL ABERTO OU TOQUE NO MAPA.`,
+        type: 'error'
+      });
+    } finally {
+      setALerGps(false);
     }
   };
 
@@ -1234,10 +1246,11 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         {/* Minha Posição (hardware GPS) */}
         <button
           onClick={handleUseMyPosition}
-          className="w-12 h-12 rounded-2xl shadow-2xl flex flex-col items-center justify-center transition-all active:scale-90 border pointer-events-auto bg-[#0F172A]/95 text-blue-400 border-slate-800 hover:bg-blue-600 hover:text-white"
-          title="Fixar pela posição real do dispositivo"
+          disabled={aLerGps}
+          className="w-12 h-12 rounded-2xl shadow-2xl flex flex-col items-center justify-center transition-all active:scale-90 border pointer-events-auto bg-[#0F172A]/95 text-blue-400 border-slate-800 hover:bg-blue-600 hover:text-white disabled:opacity-50"
+          title="Fixar pela posição real do dispositivo (média de 3 leituras)"
         >
-          <Navigation size={18} />
+          {aLerGps ? <Loader2 size={18} className="animate-spin" /> : <Navigation size={18} />}
         </button>
 
         {/* Geofence Radius +/- controls */}
@@ -1325,6 +1338,25 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
             <span className="text-[11px] font-mono font-bold text-slate-200 tracking-tight leading-none">
               {currentConfig.lng !== undefined ? Number(currentConfig.lng).toFixed(6) : 'AGUARDANDO GPS'}
             </span>
+          </div>
+          <div className="col-span-2 text-center -mt-0.5">
+            {aLerGps ? (
+              <span className="text-[8px] font-black uppercase tracking-widest text-blue-400">
+                A ler GPS · média de 3 leituras…
+              </span>
+            ) : Number(currentConfig.accuracy) > 0 ? (
+              <span
+                className={`text-[8px] font-black uppercase tracking-widest ${
+                  Number(currentConfig.accuracy) > GPS_ACCURACY.COLLECT ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              >
+                Precisão GPS ±{Math.round(Number(currentConfig.accuracy))} m
+              </span>
+            ) : (
+              <span className="text-[8px] font-black uppercase tracking-widest text-ink-muted">
+                Sem precisão GPS · pino manual
+              </span>
+            )}
           </div>
         </div>
 

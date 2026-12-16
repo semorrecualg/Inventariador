@@ -90,7 +90,7 @@ import Labeling from './components/Labeling';
 import GPSComplianceGuard from './components/GPSComplianceGuard';
 import Signature from './components/Signature';
 import localforage from 'localforage';
-import { deveRastrearGpsContinuo, getCurrentLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { deveRastrearGpsContinuo, getAveragedLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
 import AddressSelector from './components/AddressSelector';
 const Dashboard = React.lazy(() => import('./components/Dashboard'));
 import UserManagement from './components/UserManagement';
@@ -6391,7 +6391,7 @@ useEffect(() => {
         // `forceRefresh` = true: cada ativo conferido leva uma leitura nova do
         // sensor. Sem isto valia a memória de 30 s e vários ativos seguidos
         // ficavam com a coordenada do primeiro toque.
-        loc = await getCurrentLocation(true).catch(e => {
+        loc = await getAveragedLocation().catch(e => {
           logger.warn('>>> [GPS] Falha na captura; registro segue sem coordenada:', e);
           return null;
         });
@@ -6838,7 +6838,7 @@ useEffect(() => {
     try {
       const metrics = await telemetryService.getDeviceMetrics();
       if (metrics.battery > 5) {
-        const fix = await getCurrentLocation();
+        const fix = await getAveragedLocation();
         gpsCoords = persistableAssetGps(fix);
         const acc = Number(fix?.accuracy);
         gpsAccuracy = Number.isFinite(acc) && acc > 0 ? acc : null;

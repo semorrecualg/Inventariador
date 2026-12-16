@@ -340,22 +340,30 @@ passa unidade ativa e conhecidas).
 - **Leitura fresca no navegador**: com `forceRefresh` (ativo, canto do contorno,
   âncora) o pedido web usa `enableHighAccuracy: true` e `maximumAge: 0`. Sem
   `forceRefresh` mantém-se a leitura de rede, para poupar bateria.
-- **Âncora da filial** (`UnitConfigurator`): «Minha Posição» usa
-  `getCurrentLocation(true, { permitirMemoria: false })` — só aceita leitura
-  nova e válida, nunca a posição antiga em memória. A precisão do sensor é
-  guardada em `UnitConfig.accuracy`, no JSON local e em
-  `inventory_config.data` (JSONB, sem coluna nova); `unit_configs` continua a
-  ser a linha canónica da âncora. Acima de 50 m o ecrã avisa «precisão baixa».
+- **Média de leituras** (`getAveragedLocation` + `mediaDeLeiturasGps`): FILIAL,
+  ENDEREÇOS e ATIVOS pedem 3 leituras frescas (sem memória nem cache), recusam
+  cada leitura acima de 50 m e exigem pelo menos 2 leituras boas. A posição é a
+  média das leituras aceitas e a precisão gravada é conservadora: o maior valor
+  entre o erro combinado e a dispersão das leituras. Sem leituras boas suficientes
+  o resultado é `null` — nunca há posição inventada.
+- **Âncora da filial** (`UnitConfigurator`): «Minha Posição» usa a média de 3
+  leituras, sem posição antiga em memória. A precisão do sensor é guardada em
+  `UnitConfig.accuracy`, no JSON local e em `inventory_config.data` (JSONB, sem
+  coluna nova); `unit_configs` continua a ser a linha canónica da âncora. O ecrã
+  mostra «Precisão GPS ±N m» no painel inferior e avisa quando a precisão passa
+  de 50 m.
 - **Geocerca da filial**: a guarda exige `hasRealAnchor` e uma leitura fiável
   (`≤ 150 m`), validada por `gpsCore`; leitura imprecisa não decide perímetro.
   O cartão do contrato mostra «SEM SINAL GPS» quando não há leitura — já não
   afirma «DENTRO DO PERÍMETRO» sem posição.
-- **Ativos**: a captura por conferência usa leitura fresca de alta precisão e
-  grava o trio `_gps_accuracy`, `_gps_source`, `_gps_at`; a atualização em lote
-  passou a gravar também `_gps_accuracy`.
-- **Endereços**: o contorno marcado decide dentro/fora; o mapa e a colcha H3
-  aceitam o ativo dentro do polígono mesmo com precisão acima de 150 m / 20 m.
-  A âncora/geocerca da filial não é substituída pelo contorno.
+- **Ativos**: a captura por conferência e o lote usam a média de leituras e
+  gravam o trio `_gps_accuracy`, `_gps_source`, `_gps_at`. O cartão do ativo na
+  lista mostra «GPS ±N m» com a precisão guardada.
+- **Endereços**: «Marcar com GPS» no contorno usa a média de 3 leituras com
+  precisão até 25 m por leitura; o rodapé mostra «GPS ±N m» do último canto lido.
+  O contorno marcado decide dentro/fora; o mapa e a colcha H3 aceitam o ativo
+  dentro do polígono mesmo com precisão acima de 150 m / 20 m. A âncora/geocerca
+  da filial não é substituída pelo contorno.
 
 ### 3.12 Marcar os cantos do endereço (satélite, roteiro e GPS)
 
@@ -381,8 +389,10 @@ passa unidade ativa e conhecidas).
 
 ## 4. Regras para novas rotinas (obrigatórias)
 
-1. **Nunca** gere coordenada com `Math.random()`, média de coordenadas, nem
-   "âncora + desvio". Sem leitura, o resultado é `null` e a UI mostra *sem sinal*.
+1. **Nunca** gere coordenada com `Math.random()`, "âncora + desvio" nem média de
+   pontos sem leitura. A média só é permitida sobre leituras reais do sensor
+   (`getAveragedLocation`), com recusa das leituras fracas. Sem leitura, o
+   resultado é `null` e a UI mostra *sem sinal*.
 2. Valide com `isValidCoordinate` / `hasMapCoords` **antes** de gravar, plotar ou
    agregar.
 3. Grave sempre o trio `_gps_accuracy`, `_gps_source`, `_gps_at` junto das

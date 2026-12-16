@@ -70,6 +70,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   const meta = getTagMetadata(visualStatus);
   const StatusIcon = meta.icon;
   const conferido = isConferido(asset);
+  const precisaoGps = Number((asset as unknown as Record<string, unknown>)._gps_accuracy);
+  const temPrecisaoGps = Number.isFinite(precisaoGps) && precisaoGps > 0;
 
   const fullDescription = [
     asset.qt || '1',
@@ -219,6 +221,18 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1">
             {/* Só o trabalho do auditor tem selo: ativo da base que veio da
                 nuvem e nunca foi conferido fica sem nada (ver utils/syncBadge). */}
+            {temPrecisaoGps && (
+              <span
+                className={`text-[9px] font-bold uppercase tracking-tight px-1.5 py-0.5 rounded-md flex items-center gap-1 border ${
+                  precisaoGps > 50
+                    ? 'text-warning bg-warning/10 border-warning/30'
+                    : 'text-ink-muted bg-bg-main border-border'
+                }`}
+              >
+                <MapPin size={9} />
+                GPS ±{Math.round(precisaoGps)} m
+              </span>
+            )}
             {seloSync === 'sincronizado' && (
               <span className="text-[9px] font-bold text-success uppercase tracking-tight bg-success/10 border border-success/25 px-1.5 py-0.5 rounded-md flex items-center gap-1">
                 <span className="w-1 h-1 bg-success rounded-full"></span>
