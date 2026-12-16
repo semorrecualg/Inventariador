@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
+
+- O botão «Ver ativos que ficam de fora», no Gestor de Sincronização, abria o
+  painel numa zona cortada por `overflow-hidden`: o conteúdo já ocupava o ecrã
+  todo e a lista ficava abaixo do que se via.
+- As ações e a fila passam a rolar dentro da área principal; ao abrir, o painel
+  é levado à vista e o botão muda para «Ocultar ativos que ficam de fora».
+- Teste: `ativosForaDoReenvio.test.ts`.
+
 ### Corrigido — o diagnóstico de acesso só chama «repetido» à mesma primarykey
 
 - O «Ativos repetidos» passa a contar apenas os grupos com a mesma `primarykey`
