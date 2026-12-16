@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o diagnóstico de acesso só chama «repetido» à mesma primarykey
+
+- O «Ativos repetidos» passa a contar apenas os grupos com a mesma `primarykey`
+  (cópia por contrato). Um grupo com a mesma etiqueta e `primarykey` diferente
+  são bens distintos: aparece na linha «Etiquetas partilhadas por bens
+  distintos», com os respetivos exemplos.
+- `summarizeDuplicateAssetKeys` separa os exemplos em `exemplosMesmaChave` e
+  `exemplosChavesDiferentes`; o diagnóstico usa cada lista na sua linha.
+- Testes: `accessDiagnostics.test.ts` e `dedupAssets.test.ts`.
+
 ### Corrigido — o valor de aquisição não volta a zero no envio nem no pull
 
 - A fila de envio (`syncService`), o envio em massa (`supabaseService`) e a
