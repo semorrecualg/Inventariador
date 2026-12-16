@@ -74,8 +74,11 @@ export const valorDeAquisicao = (asset: unknown): number => {
  * antiga feita antes de o cabeçalho ser lido sem caixa). Quando a linha da
  * nuvem não traz valor, fica o valor que o aparelho tem (coluna numérica ou
  * texto literal) e a linha literal continua no registo. O registo repõe-se na
- * fila (`_is_synced: 0`) para o valor subir na próxima sincronização.
+ * fila pelo helper de pendência (`preservarPendenciaLocal`) para o valor subir
+ * na próxima sincronização, sem inventar data de alteração.
  */
+import { preservarPendenciaLocal } from './pendencia';
+
 export const preservarValorDeAquisicaoLocal = (
   nuvem: Record<string, unknown>,
   local?: Record<string, unknown> | null
@@ -93,7 +96,7 @@ export const preservarValorDeAquisicaoLocal = (
     const doLocal = valorDeAquisicao(local);
     if (doLocal > 0) {
       preservado.vlraquisic = doLocal;
-      preservado._is_synced = 0;
+      Object.assign(preservado, preservarPendenciaLocal(local));
     }
   }
 
