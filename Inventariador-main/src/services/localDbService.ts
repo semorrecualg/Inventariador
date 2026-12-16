@@ -6,6 +6,7 @@ import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { pickAssetAddress } from '../utils/assetAddress';
 import { reporPontoMaisRecente } from '../utils/assetGps';
 import { preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
+import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { isConferido, type MarcaDeConferencia } from '../utils/conferencia';
 import { normalizeFlag } from '../utils/normalize';
 import { normalizeKey } from '../utils/schema';
@@ -300,7 +301,11 @@ export const localDb = {
     _mutationBuffer: [] as { asset: Asset; userId?: string }[],
     
     put: async (asset: Asset, userId?: string) => {
-      localDb.assets._mutationBuffer.push({ asset, userId });
+      // A edição local em buffer já nasce pendente de nuvem, pela regra única
+      // (`marcarAlteracaoLocal`): o registo guardado no buffer deixa de dizer
+      // «sincronizado» logo no `put`, antes do flush e do envio.
+      const pendente = { ...asset, ...marcarAlteracaoLocal() } as Asset;
+      localDb.assets._mutationBuffer.push({ asset: pendente, userId });
       handleDemoAuditIncrement();
       
       if (localDb.assets._mutationBuffer.length >= 10) {

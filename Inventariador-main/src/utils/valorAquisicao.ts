@@ -11,15 +11,8 @@
  * canónica, grafia UPPER e, por fim, o texto literal da linha importada.
  */
 
-/** Converte o valor de aquisição em número; `null` quando não há número. */
-export const parseValorAquisicao = (raw: unknown): number | null => {
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-
-  const texto = String(raw).trim();
-  if (!texto) return null;
-
-  const limpo = texto.replace(/[R$\s]/gi, '');
+/** Converte um texto já sem moeda/espaços em número; `null` quando não é número. */
+const normalizarNumero = (limpo: string): number | null => {
   if (!/^[+-]?[\d.,]+$/.test(limpo)) return null;
 
   const temVirgula = limpo.includes(',');
@@ -32,7 +25,10 @@ export const parseValorAquisicao = (raw: unknown): number | null => {
       ? limpo.replace(/\./g, '').replace(',', '.')
       : limpo.replace(/,/g, '');
   } else if (temVirgula) {
-    normalizado = limpo.replace(',', '.');
+    // `1,234,567` (vírgulas só em grupos de três) é milhar, como `1.234.567`.
+    normalizado = /^[+-]?\d{1,3}(,\d{3})+$/.test(limpo)
+      ? limpo.replace(/,/g, '')
+      : limpo.replace(',', '.');
   } else if (/^[+-]?\d{1,3}(\.\d{3})+$/.test(limpo)) {
     // `1.234` no padrão da planilha é mil duzentos e trinta e quatro.
     normalizado = limpo.replace(/\./g, '');
@@ -42,6 +38,28 @@ export const parseValorAquisicao = (raw: unknown): number | null => {
 
   const valor = Number.parseFloat(normalizado);
   return Number.isFinite(valor) ? valor : null;
+};
+
+/**
+ * Converte o valor de aquisição em número; `null` quando não há número.
+ * Aceita qualquer texto numérico da planilha: `1.234,56`, `R$ 1.234,56`,
+ * `1234.56`, `1234,56`, `1.234`, `1,234.56`, `1 234,56` ou o número dentro de
+ * texto (`Valor: R$ 1.234,56`, `1.234,56/unid`).
+ */
+export const parseValorAquisicao = (raw: unknown): number | null => {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+
+  const texto = String(raw).trim();
+  if (!texto) return null;
+
+  const direto = normalizarNumero(texto.replace(/[R$\s]/gi, ''));
+  if (direto !== null) return direto;
+
+  // Célula com texto à volta: o primeiro trecho numérico é o valor. Sem
+  // número nenhum (`abc`, `---`), não se inventa valor.
+  const trecho = texto.match(/[+-]?\d+(?:[.,]\d+)*/);
+  return trecho ? normalizarNumero(trecho[0]) : null;
 };
 
 /**
@@ -87,11 +105,12 @@ export const preservarValorDeAquisicaoLocal = (
 ): Partial<Record<string, unknown>> => {
   const preservado: Record<string, unknown> = {};
 
-  // A própria linha pode trazer o valor em texto (`_sourceRow` ou a grafia
-  // UPPER) com a coluna numérica a zero: fecha o número antes de gravar.
+  // A própria linha pode trazer o valor em texto (coluna `vlraquisic` em texto,
+  // `_sourceRow` ou grafia UPPER) com a coluna numérica a zero ou em texto:
+  // fecha o número antes de gravar, para qualquer texto numérico da planilha.
   const valorDaNuvem = valorDeAquisicao(nuvem);
-  const valorDaColuna = parseValorAquisicao(nuvem.vlraquisic ?? nuvem.VLRAQUISIC);
-  if (valorDaNuvem > 0 && (valorDaColuna === null || valorDaColuna <= 0)) {
+  const colunaCrua = nuvem.vlraquisic ?? nuvem.VLRAQUISIC;
+  if (valorDaNuvem > 0 && (typeof colunaCrua !== 'number' || colunaCrua !== valorDaNuvem)) {
     preservado.vlraquisic = valorDaNuvem;
   }
 

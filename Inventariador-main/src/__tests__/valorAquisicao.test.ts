@@ -9,6 +9,15 @@ describe('parseValorAquisicao — leitura do valor de aquisição', () => {
     expect(parseValorAquisicao('1234,56')).toBeCloseTo(1234.56, 2);
     expect(parseValorAquisicao('1234.56')).toBeCloseTo(1234.56, 2);
     expect(parseValorAquisicao('1.234')).toBe(1234);
+    expect(parseValorAquisicao('1,234.56')).toBeCloseTo(1234.56, 2);
+    expect(parseValorAquisicao('R$ 1.234')).toBe(1234);
+    expect(parseValorAquisicao('1 234,56')).toBeCloseTo(1234.56, 2);
+    expect(parseValorAquisicao('1,234,567')).toBe(1234567);
+  });
+
+  it('lê o número dentro de texto numérico da planilha', () => {
+    expect(parseValorAquisicao('Valor: R$ 1.234,56')).toBeCloseTo(1234.56, 2);
+    expect(parseValorAquisicao('1.234,56/unid')).toBeCloseTo(1234.56, 2);
   });
 
   it('não inventa número para célula vazia ou inválida', () => {

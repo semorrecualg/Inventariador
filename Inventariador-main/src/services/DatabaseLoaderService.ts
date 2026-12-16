@@ -176,9 +176,10 @@ const sourceRowLiteral = (row: Record<string, unknown>): Record<string, string> 
 };
 
 /**
- * Valor de aquisição para a coluna numérica. Aceita número, `1.234,56`,
- * `R$ 1.234,56` e `1234.56`. O texto original fica em `_sourceRow.vlraquisic`;
- * aqui só se evita gravar `0` para um valor que a planilha trazia.
+ * Valor de aquisição para a coluna numérica. Usa a regra única
+ * (`parseValorAquisicao`): qualquer texto numérico da planilha vira número. O
+ * texto original fica em `_sourceRow.vlraquisic`; aqui só se evita gravar `0`
+ * para um valor que a planilha trazia.
  */
 const parseAssetValue = (raw: unknown): { value: number; invalid: boolean } => {
   if (raw === null || raw === undefined || raw === '') return { value: 0, invalid: false };
@@ -688,35 +689,12 @@ export class DatabaseLoaderService {
           const sn1RecnoVal = normalizeNumeric(sn1RecnoRaw);
           const sn3RecnoVal = normalizeNumeric(sn3RecnoRaw);
 
-          // HIGIENIZAÇÃO CONTÁBIL EXIGIDA PELO LAUDO SRE: Higienização de Valor de Aquisição
-          let vlrAquisicSanitizado = 0;
-          let precisaLogarErro = false;
-          const valorOriginalRaw = getRowValue(row, 'vlraquisic');
-
-          if (valorOriginalRaw !== undefined && valorOriginalRaw !== null) {
-            if (typeof valorOriginalRaw === 'number') {
-              if (isNaN(valorOriginalRaw)) {
-                vlrAquisicSanitizado = 0;
-                precisaLogarErro = true;
-              } else {
-                vlrAquisicSanitizado = valorOriginalRaw;
-              }
-            } else {
-              const cleanStr = String(valorOriginalRaw).replace(/[R$\s]/gi, '');
-              if (cleanStr.includes(',') && cleanStr.includes('.')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/\./g, '').replace(/,/g, '.'));
-              } else if (cleanStr.includes(',')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/,/g, '.'));
-              } else {
-                vlrAquisicSanitizado = parseFloat(cleanStr);
-              }
-
-              if (isNaN(vlrAquisicSanitizado)) {
-                vlrAquisicSanitizado = 0;
-                precisaLogarErro = true;
-              }
-            }
-          }
+          // HIGIENIZAÇÃO CONTÁBIL EXIGIDA PELO LAUDO SRE: regra única de
+          // leitura do valor (`utils/valorAquisicao`), a mesma da ficha e das
+          // outras vias. Qualquer texto numérico da planilha (`1.234,56`,
+          // `R$ 1.234,56`, `1.234`, `1,234.56`, `1 234,56`) vira o número.
+          const valorOriginalRaw = getRowValue(row, 'vlraquisic', 'vlraquisicao', 'valor');
+          const { value: vlrAquisicSanitizado, invalid: precisaLogarErro } = parseAssetValue(valorOriginalRaw);
 
           if (precisaLogarErro) {
             correctionsToLog.push({ id: finalId, originalValue: valorOriginalRaw });
@@ -993,30 +971,10 @@ export class DatabaseLoaderService {
           const sn1RecnoVal = normalizeNumeric(sn1RecnoRaw);
           const sn3RecnoVal = normalizeNumeric(sn3RecnoRaw);
 
-          // Higienização de Valor de Aquisição
-          let vlrAquisicSanitizado = 0;
-          let precisaLogarErro = false;
-          const valorOriginalRaw = getRowValue(row, 'vlraquisic');
-
-          if (valorOriginalRaw !== undefined && valorOriginalRaw !== null) {
-            if (typeof valorOriginalRaw === 'number') {
-              vlrAquisicSanitizado = isNaN(valorOriginalRaw) ? 0 : valorOriginalRaw;
-              if (isNaN(valorOriginalRaw)) precisaLogarErro = true;
-            } else {
-              const cleanStr = String(valorOriginalRaw).replace(/[R$\s]/gi, '');
-              if (cleanStr.includes(',') && cleanStr.includes('.')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/\./g, '').replace(/,/g, '.'));
-              } else if (cleanStr.includes(',')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/,/g, '.'));
-              } else {
-                vlrAquisicSanitizado = parseFloat(cleanStr);
-              }
-              if (isNaN(vlrAquisicSanitizado)) {
-                vlrAquisicSanitizado = 0;
-                precisaLogarErro = true;
-              }
-            }
-          }
+          // Higienização de Valor de Aquisição pela regra única: qualquer
+          // texto numérico da planilha vira o número (mesma leitura da ficha).
+          const valorOriginalRaw = getRowValue(row, 'vlraquisic', 'vlraquisicao', 'valor');
+          const { value: vlrAquisicSanitizado, invalid: precisaLogarErro } = parseAssetValue(valorOriginalRaw);
 
           if (precisaLogarErro) {
             correctionsToLog.push({ id: finalId, originalValue: valorOriginalRaw });

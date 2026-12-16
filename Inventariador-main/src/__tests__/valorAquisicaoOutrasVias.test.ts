@@ -129,6 +129,27 @@ describe('importação (DatabaseLoaderService) — planilha sem valor não zera 
     const linha = (await db.ativos.where('primarykey').equals('PK-NOVO').first()) as DexieAsset;
     expect(linha.vlraquisic).toBe(0);
   });
+
+  it('a importação grava o número de qualquer texto numérico da planilha', async () => {
+    await DatabaseLoaderService.injetarDadosEmLotes([
+      { tenantid: TENANT, filial: 'UNIT1', primarykey: 'PK-TXT-1', etiqueta: 'ETQ-T1', vlraquisic: 'R$ 1.234,56' },
+      { tenantid: TENANT, filial: 'UNIT1', primarykey: 'PK-TXT-2', etiqueta: 'ETQ-T2', vlraquisic: 'Valor: 1.234,56/unid' }
+    ]);
+    expect((await db.ativos.where('primarykey').equals('PK-TXT-1').first())?.vlraquisic).toBeCloseTo(1234.56, 2);
+    expect((await db.ativos.where('primarykey').equals('PK-TXT-2').first())?.vlraquisic).toBeCloseTo(1234.56, 2);
+
+    await new DatabaseLoaderService().processExcelFile(planilha('1.234'), TENANT, 'UNIT1', () => {});
+    expect((await guardado()).vlraquisic).toBe(1234);
+
+    await new DatabaseLoaderService().importExcelBulkData(planilha('1,234.56'), TENANT, 'UNIT1', () => {});
+    expect((await guardado()).vlraquisic).toBeCloseTo(1234.56, 2);
+  });
+
+  it('a importação não duplica a regra de leitura do valor', () => {
+    const fonte = readFileSync(join(process.cwd(), 'src', 'services', 'DatabaseLoaderService.ts'), 'utf8');
+    expect(fonte).toContain('parseAssetValue(');
+    expect(fonte).not.toContain("replace(/,/g, '.')");
+  });
 });
 
 describe('evento em tempo real — o INSERT de ativo desconhecido usa o helper', () => {
@@ -153,6 +174,19 @@ describe('evento em tempo real — o INSERT de ativo desconhecido usa o helper',
     const decisao = mesclarEventoDeAtivo(undefined, nuvem, false);
 
     expect(decisao.registo).toBe(nuvem);
+  });
+
+  it('a linha da nuvem com a coluna em texto numérico fica com o número', () => {
+    const nuvem = {
+      id: 'UUID-NUVEM',
+      tenantid: TENANT,
+      primarykey: PK,
+      vlraquisic: '1.234,56'
+    } as unknown as Asset;
+
+    const decisao = mesclarEventoDeAtivo(undefined, nuvem, false);
+
+    expect(decisao.registo.vlraquisic).toBeCloseTo(1234.56, 2);
   });
 
   it('o registo local é encontrado pelo par contrato + primarykey quando o id não bate', () => {
@@ -196,6 +230,29 @@ describe('edições locais — editar um ativo sem valor não o põe a zero', ()
     const linha = await guardado();
     expect(linha.vlraquisic).toBe(VALOR);
     expect(linha.descricaodoativo).toBe('EDITADO');
+    expect(Number(linha._is_synced)).toBe(0);
+  });
+
+  it('o put no buffer já marca pendência de nuvem antes do flush', async () => {
+    await semear();
+
+    await localDb.assets.put(
+      base({
+        descricaodoativo: 'SÓ DESCRIÇÃO',
+        _is_synced: 1,
+        _lastUpdated: '2026-01-01T00:00:00.000Z'
+      }) as unknown as Asset
+    );
+
+    const emBuffer = localDb.assets._mutationBuffer[localDb.assets._mutationBuffer.length - 1]
+      ?.asset as unknown as Record<string, unknown>;
+    expect(Number(emBuffer._is_synced)).toBe(0);
+    expect(typeof emBuffer._lastUpdated).toBe('string');
+    expect(emBuffer._lastUpdated).not.toBe('2026-01-01T00:00:00.000Z');
+
+    await localDb.assets.flush();
+    const linha = await guardado();
+    expect(linha.descricaodoativo).toBe('SÓ DESCRIÇÃO');
     expect(Number(linha._is_synced)).toBe(0);
   });
 

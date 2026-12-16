@@ -10,16 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Corrigido — valor de aquisição preservado na importação, no tempo real e nas edições locais
 
 - A carga da planilha (`DatabaseLoaderService`, três vias) passa a gravar com
-  `preservarValorDeAquisicaoLocal`: uma linha com a coluna `vlraquisic` vazia
-  ou a zero não apaga o valor que o aparelho já tem no mesmo ativo.
+  `preservarValorDeAquisicaoLocal` e a ler o valor pela regra única
+  (`parseValorAquisicao`), sem cópia local do parser: qualquer texto numérico
+  da planilha (`1.234,56`, `R$ 1.234,56`, `1.234`, `1,234.56`, `1 234,56` ou
+  número dentro de texto) vira o número. Uma linha com a coluna `vlraquisic`
+  vazia ou a zero não apaga o valor que o aparelho já tem no mesmo ativo; uma
+  coluna em texto numérico fica fechada como número.
 - O evento em tempo real passa pela mesma regra também no INSERT de um ativo
   que o estado ainda não tem. O registo local é procurado pelo `id` e, quando
   não bate, pelo par contrato + `primarykey`; o valor e a prova literal da
   planilha ficam.
 - As edições locais (`App.tsx`, na edição e no lote, e o buffer de escrita do
   `localDbService`) aplicam a mesma regra: editar um ativo sem valor não o põe
-  a zero.
-- Testes: `valorAquisicaoOutrasVias.test.ts`.
+  a zero. O `put` no buffer já marca a pendência de nuvem
+  (`marcarAlteracaoLocal`) antes do `flush`.
+- Testes: `valorAquisicaoOutrasVias.test.ts` e `valorAquisicao.test.ts`.
 
 ### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
 
