@@ -21,7 +21,7 @@ const ativo = {
   nomefornecedor: 'Samsung Brasil',
   notafiscal: '',
   endereco: 'SALA ARQUIVO',
-  registro: '',
+  registro: '000000786',
   subreg: '0001',
   databaixa: '',
   contacontabil: '',
@@ -35,9 +35,11 @@ const ativo = {
 } as unknown as Asset;
 
 describe('AssetListItem — campos do cartão', () => {
-  it('mostra SUBREG, FORNECEDOR, AQUISIÇÃO e VALOR', () => {
+  it('mostra REG, SUBREG, FORNECEDOR, AQUISIÇÃO e VALOR', () => {
     render(<AssetListItem asset={ativo} onMakeDecision={() => {}} />);
 
+    expect(screen.getByText('REG.')).toBeTruthy();
+    expect(screen.getByText('000000786')).toBeTruthy();
     expect(screen.getByText('SUBREG.')).toBeTruthy();
     expect(screen.getByText('0001')).toBeTruthy();
     expect(screen.getByText('FORNECEDOR')).toBeTruthy();

@@ -207,24 +207,11 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             </div>
           )}
           
-          {/* TÍTULO E CONFIRMAÇÃO NA MESMA LINHA: o texto ocupa o espaço que
-              resta e o botão fica à direita, como no cartão de campo. */}
-          <div className="mb-2 flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 text-sm font-extrabold text-ink uppercase leading-snug line-clamp-2">
-              {fullDescription}
-            </p>
-            {onMakeDecision && !conferido && (
-              <button
-                onClick={handleConfirm}
-                aria-label={`Confirmar ativo ${formatEtiqueta(asset.etiqueta)} no inventário`}
-                title="Confirmar este ativo no inventário"
-                className="shrink-0 px-2.5 py-2.5 rounded-xl bg-accent text-white flex items-center justify-center gap-1 shadow-md shadow-accent/25 active:scale-[0.98] hover:bg-accent/90 transition-all"
-              >
-                <Check size={14} strokeWidth={3.5} />
-                <span className="text-[9px] font-black uppercase tracking-wider leading-none">Confirmar</span>
-              </button>
-            )}
-          </div>
+          {/* TÍTULO: ocupa toda a largura. O botão de confirmar fica na base,
+              grande, onde o polegar chega. */}
+          <p className="mb-2 text-sm font-extrabold text-ink uppercase leading-snug line-clamp-2">
+            {fullDescription}
+          </p>
           
           {isAdopted && (
             <div className="mb-2 bg-accent/10 border border-accent/30 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
@@ -328,14 +315,6 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
                 </span>
               </span>
             )}
-            {/* REGISTRO e SUBREG são complementares: o segundo identifica o
-                sub-registro do mesmo registro e lê-se indentado, como um nível
-                abaixo dele. */}
-            {asset.registro && (
-              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
-                REG: {asset.registro}
-              </span>
-            )}
             {asset._dataLeitura && !isAdopted && (
               <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
                 {formatReadingTime(asset._dataLeitura)}
@@ -350,7 +329,7 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
         </div>
 
-        {/* BASE DO CARTÃO: estado de envio e os campos do bem — SUBREG,
+        {/* BASE DO CARTÃO: estado de envio e os campos do bem — REG, SUBREG,
             FORNECEDOR, AQUISIÇÃO e VALOR, como no cartão de campo. */}
         <div className="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5">
           <div
@@ -361,13 +340,28 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               ? <Check size={14} strokeWidth={3} />
               : <ArrowDown size={14} strokeWidth={2.5} />}
           </div>
-          <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5">
+          <div className="grid min-w-0 flex-1 grid-cols-3 gap-x-2 gap-y-1.5">
+            <CardField label="REG." value={asset.registro} />
             <CardField label="SUBREG." value={asset.subreg} />
             <CardField label="FORNECEDOR" value={asset.nomefornecedor} />
             <CardField label="AQUISIÇÃO" value={asset.dataaqusic ? formatDateBR(asset.dataaqusic) : ''} />
             <CardField label="VALOR" value={formatCurrency(valorDeAquisicao(asset))} />
           </div>
         </div>
+
+        {/* CONFIRMAR GRANDE: a barra usa toda a largura e a altura livre da base
+            do cartão — o alvo de toque fica no fundo, ao alcance do polegar. */}
+        {onMakeDecision && !conferido && (
+          <button
+            onClick={handleConfirm}
+            aria-label={`Confirmar ativo ${formatEtiqueta(asset.etiqueta)} no inventário`}
+            title="Confirmar este ativo no inventário"
+            className="mt-2.5 w-full h-12 rounded-xl bg-accent text-white flex items-center justify-center gap-2 shadow-md shadow-accent/25 active:scale-[0.98] hover:bg-accent/90 transition-all"
+          >
+            <Check size={18} strokeWidth={3.5} />
+            <span className="text-sm font-black uppercase tracking-widest leading-none">Confirmar</span>
+          </button>
+        )}
       </div>
     </div>
   );
