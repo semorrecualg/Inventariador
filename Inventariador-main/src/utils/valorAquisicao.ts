@@ -75,7 +75,9 @@ export const valorDeAquisicao = (asset: unknown): number => {
  * nuvem não traz valor, fica o valor que o aparelho tem (coluna numérica ou
  * texto literal) e a linha literal continua no registo. O registo repõe-se na
  * fila pelo helper de pendência (`preservarPendenciaLocal`) para o valor subir
- * na próxima sincronização, sem inventar data de alteração.
+ * na próxima sincronização, sem inventar data de alteração. Quando a coluna
+ * numérica da própria linha está a zero e o texto literal traz o número, é
+ * esse número que se grava.
  */
 import { preservarPendenciaLocal } from './pendencia';
 
@@ -83,8 +85,17 @@ export const preservarValorDeAquisicaoLocal = (
   nuvem: Record<string, unknown>,
   local?: Record<string, unknown> | null
 ): Partial<Record<string, unknown>> => {
-  if (!local) return {};
   const preservado: Record<string, unknown> = {};
+
+  // A própria linha pode trazer o valor em texto (`_sourceRow` ou a grafia
+  // UPPER) com a coluna numérica a zero: fecha o número antes de gravar.
+  const valorDaNuvem = valorDeAquisicao(nuvem);
+  const valorDaColuna = parseValorAquisicao(nuvem.vlraquisic ?? nuvem.VLRAQUISIC);
+  if (valorDaNuvem > 0 && (valorDaColuna === null || valorDaColuna <= 0)) {
+    preservado.vlraquisic = valorDaNuvem;
+  }
+
+  if (!local) return preservado;
 
   const linhaLocal = local._sourceRow;
   const linhaNuvem = nuvem._sourceRow;
@@ -92,11 +103,16 @@ export const preservarValorDeAquisicaoLocal = (
     preservado._sourceRow = linhaLocal;
   }
 
-  if (valorDeAquisicao(nuvem) <= 0) {
+  if (valorDaNuvem <= 0) {
     const doLocal = valorDeAquisicao(local);
     if (doLocal > 0) {
       preservado.vlraquisic = doLocal;
-      Object.assign(preservado, preservarPendenciaLocal(local));
+      const pendencia = preservarPendenciaLocal(local);
+      // Um toque novo (edição/carga) já traz a sua data: não se troca por uma
+      // data antiga que o registo local tivesse.
+      const carimboNovo = nuvem._lastUpdated;
+      if (typeof carimboNovo === 'string' && carimboNovo.trim()) pendencia._lastUpdated = carimboNovo;
+      Object.assign(preservado, pendencia);
     }
   }
 

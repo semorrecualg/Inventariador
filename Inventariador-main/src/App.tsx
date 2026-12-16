@@ -22,7 +22,7 @@ import {
 } from './utils/dedupAssets';
 import { marcarAlteracaoLocal, mesclarComExclusao } from './utils/pendencia';
 import { mesclarConflitoPorCampo } from './utils/mergePorCampo';
-import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
+import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, indiceDoAtivoLocal, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
 import { isSystemLocked } from './utils/systemLock';
 import { useBackgroundSyncTimer, EVENTO_CICLO_SEM_PENDENTES } from './hooks/useBackgroundSyncTimer';
 import { ehSessaoDeAparelho } from './utils/sessaoNuvem';
@@ -39,7 +39,7 @@ import {
   limparAvisoAreaNaNuvem
 } from './utils/avisoAreaNaNuvem';
 import { comTecto, TempoEsgotadoError } from './utils/comTecto';
-import { valorDeAquisicao } from './utils/valorAquisicao';
+import { preservarValorDeAquisicaoLocal, valorDeAquisicao } from './utils/valorAquisicao';
 import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { mesclarLinhaDoPull } from './utils/mergePullCompleto';
@@ -3627,37 +3627,35 @@ useEffect(() => {
         let updatedAssets = [...prev.assets];
         let hasChanges = false;
         
-        if (eventType === 'INSERT') {
-          if (!updatedAssets.find(a => String(a.id) === String(nuvem.id))) {
-            updatedAssets.push(nuvem);
-            hasChanges = true;
+        if (eventType === 'INSERT' || eventType === 'UPDATE') {
+          // O mesmo caminho para INSERT e UPDATE, com o ativo conhecido ou não:
+          // o id da nuvem pode não ser o id local, por isso o registo procura-se
+          // pelo id e depois pelo par contrato + primarykey. O valor de
+          // aquisição e a prova da planilha que só este aparelho tem não se
+          // perdem no evento (regra única `mesclarEventoDeAtivo`).
+          const index = indiceDoAtivoLocal(updatedAssets, nuvem);
+          const local = index !== -1 ? updatedAssets[index] : undefined;
+          const decisao = mesclarEventoDeAtivo(
+            local,
+            nuvem,
+            local
+              ? ativoTemPendencia(
+                  local as unknown as Record<string, unknown>,
+                  dirtyAssetsRef.current.has(String(local.id))
+                )
+              : false
+          );
+          if (decisao.conflitos.length > 0) {
+            logger.warn(`>>> [Sync] Conflito por campo em tempo real no ativo ${nuvem.etiqueta || nuvem.id}: ${decisao.conflitos.join(', ')}.`);
           }
-        } else if (eventType === 'UPDATE') {
-          const index = updatedAssets.findIndex(a => String(a.id) === String(nuvem.id));
           if (index !== -1) {
-            // CONFLITO POR CAMPO NO PRÓPRIO EVENTO (H1 · Fase 4): antes um ativo
-            // pendente neste aparelho era descartado por inteiro («o pull
-            // seguinte resolve»). Agora a conferência e o ponto de GPS decidem-se
-            // por tempo e o resto do registo continua a ser deste aparelho — os
-            // eventos que chegam com a pendência são os que mais interessam.
-            const decisao = mesclarEventoDeAtivo(
-              updatedAssets[index],
-              nuvem,
-              ativoTemPendencia(
-                updatedAssets[index] as unknown as Record<string, unknown>,
-                dirtyAssetsRef.current.has(String(nuvem.id))
-              )
-            );
-            if (decisao.conflitos.length > 0) {
-              logger.warn(`>>> [Sync] Conflito por campo em tempo real no ativo ${nuvem.etiqueta || nuvem.id}: ${decisao.conflitos.join(', ')}.`);
-            }
             if (decisao.alterou) {
               updatedAssets[index] = decisao.registo;
               hasChanges = true;
             }
           } else {
-            // Se o item não existe localmente mas foi atualizado na nuvem, adicionamos
-            updatedAssets.push(nuvem);
+            // Se o item não existe localmente mas chegou da nuvem, adicionamos
+            updatedAssets.push(decisao.registo);
             hasChanges = true;
           }
         } else if (eventType === 'DELETE') {
@@ -6151,7 +6149,19 @@ useEffect(() => {
           ? inventoryLocation.toUpperCase().trim() 
           : (updatedAsset.endereco || "").toString().toUpperCase().trim());
     
+    const index = inventory.assets.findIndex(a => String(a.id) === String(updatedAsset.id));
+    const existingAsset = index !== -1 ? inventory.assets[index] : null;
     const updates = { ...updatedAsset } as Asset;
+    // A EDIÇÃO LOCAL NÃO ZERA O VALOR DE AQUISIÇÃO: quando o registo editado
+    // chega sem valor, fica o que o aparelho já tem (regra única do pull, do
+    // tempo real e da carga).
+    Object.assign(
+      updates,
+      preservarValorDeAquisicaoLocal(
+        updatedAsset as unknown as Record<string, unknown>,
+        existingAsset as unknown as Record<string, unknown> | undefined
+      )
+    );
     // Se vier com _conferido explicitamente definido, respeitamos (para permitir desmarcar no bumerangue)
     if (updates._conferido === undefined) {
       Object.assign(updates, marcarConferido(updates._dataLeitura));
@@ -6184,7 +6194,6 @@ useEffect(() => {
     }
     
     // Log de Auditoria
-    const index = inventory.assets.findIndex(a => String(a.id) === String(updatedAsset.id));
     const historyEntry: AuditLogEntry = {
       timestamp: new Date().toISOString(),
       user: user?.name || user?.username || user?.email || 'SISTEMA',
@@ -6196,7 +6205,6 @@ useEffect(() => {
     updates._history = [...(updates._history || []), historyEntry];
     
     const alteredFields = new Set<string>(updates._camposAlterados || []);
-    const existingAsset = index !== -1 ? inventory.assets[index] : null;
     const originalValues = { ...(existingAsset?._valoresOriginais || {}) };
 
     // ORIGEM DO INVENTÁRIO: a tela que conferiu o item, carimbada só na
@@ -6866,6 +6874,15 @@ useEffect(() => {
           // ativo já tinha em vez de o apagar com `undefined`.
           _origemTransacao: origin ?? a._origemTransacao
         };
+        // Edição local em lote também não zera o valor de aquisição: quando o
+        // patch não traz valor, fica o que o aparelho já tem.
+        Object.assign(
+          updates,
+          preservarValorDeAquisicaoLocal(
+            updates as unknown as Record<string, unknown>,
+            a as unknown as Record<string, unknown>
+          )
+        );
         
         // Garantir que tenant e unit estão definidos de forma dinâmica
         if (!updates.tenantid) {

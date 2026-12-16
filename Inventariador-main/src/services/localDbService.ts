@@ -5,6 +5,7 @@ import { createPasswordVerifier, stripUserSecrets, verifyUserPassword } from '..
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { pickAssetAddress } from '../utils/assetAddress';
 import { reporPontoMaisRecente } from '../utils/assetGps';
+import { preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
 import { isConferido, type MarcaDeConferencia } from '../utils/conferencia';
 import { normalizeFlag } from '../utils/normalize';
 import { normalizeKey } from '../utils/schema';
@@ -337,6 +338,15 @@ export const localDb = {
           }
           const linha = { ...atual, ...snapshot } as unknown as Record<string, unknown>;
           Object.assign(linha, reporPontoMaisRecente(atual, snapshot));
+          // A edição local não zera o valor de aquisição: quando o registo
+          // editado chega sem valor, fica o que o aparelho já tem (regra única).
+          Object.assign(
+            linha,
+            preservarValorDeAquisicaoLocal(
+              snapshot as unknown as Record<string, unknown>,
+              atual as unknown as Record<string, unknown>
+            )
+          );
           dexieAssets.push(linha as unknown as DexieAsset);
         }
         await db.ativos.bulkPut(dexieAssets);
@@ -436,6 +446,13 @@ export const localDb = {
             ...mappedChanges,
             tenantid: String((mappedChanges.tenantid ?? existing.tenantid) || '').trim().toUpperCase()
           };
+          Object.assign(
+            updated,
+            preservarValorDeAquisicaoLocal(
+              updated as Record<string, unknown>,
+              existing as unknown as Record<string, unknown>
+            )
+          );
           await db.ativos.put(updated);
           await db.local_assets.put(updated);
         }

@@ -12,7 +12,7 @@ import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { createAssetIdentityAllocator, newImportBatchId, sourcePrimarykeyOf, type AssetIdentityCandidate } from '../utils/assetIdentity';
 import { reconcileImport, ImportReconciliationError, type LoadedAssetRef } from '../utils/importReconciliation';
 import { reportRecnoCollisions } from './recnoGuardService';
-import { parseValorAquisicao } from '../utils/valorAquisicao';
+import { parseValorAquisicao, preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
 
 export interface AtivoPlanilha {
   tag?: string | number;
@@ -361,6 +361,35 @@ export class DatabaseLoaderService {
     if (!report.ok) throw new ImportReconciliationError(report);
   }
 
+  /**
+   * A IMPORTAÇÃO NÃO ZERA O VALOR DE AQUISIÇÃO QUE O APARELHO JÁ TEM.
+   *
+   * Uma linha com a coluna `vlraquisic` vazia (ou zero) e a mesma chave de
+   * origem substituía o registo inteiro no `bulkPut` e levava o valor a zero.
+   * Antes de gravar, cada linha do lote passa pela regra única
+   * (`preservarValorDeAquisicaoLocal`): quando a linha nova não traz valor,
+   * fica o valor e a prova literal que só o aparelho tem. Uma planilha com o
+   * valor preenchido substitui, como sempre.
+   */
+  private static async preservarValorLocalNoLote(lote: DexieAsset[]): Promise<DexieAsset[]> {
+    const chaves = Array.from(new Set(lote.map((linha) => String(linha.primarykey || '')).filter(Boolean)));
+    if (chaves.length === 0) return lote;
+    const existentes = await db.ativos.where('primarykey').anyOf(chaves).toArray();
+    if (existentes.length === 0) return lote;
+    const porChave = new Map(
+      existentes.map((row) => [`${String(row.tenantid || '').trim().toUpperCase()}|${String(row.primarykey || '')}`, row])
+    );
+    return lote.map((linha) => {
+      const local = porChave.get(`${String(linha.tenantid || '').trim().toUpperCase()}|${String(linha.primarykey || '')}`);
+      const preservado = preservarValorDeAquisicaoLocal(
+        linha as unknown as Record<string, unknown>,
+        local as unknown as Record<string, unknown> | undefined
+      );
+      if (Object.keys(preservado).length === 0) return linha;
+      return { ...linha, ...preservado } as DexieAsset;
+    });
+  }
+
   static async extrairDadosDaPlanilha(file: Blob): Promise<unknown[]> {
     const reader = new FileReader();
     const dataBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
@@ -504,8 +533,9 @@ export class DatabaseLoaderService {
 
       // Transação ACID atômica por bloco para mitigar Race Conditions
       await db.transaction('rw', [db.ativos, db.local_assets], async () => {
-        await db.ativos.bulkPut(loteHigienizado);
-        await db.local_assets.bulkPut(loteHigienizado);
+        const lotePreservado = await DatabaseLoaderService.preservarValorLocalNoLote(loteHigienizado);
+        await db.ativos.bulkPut(lotePreservado);
+        await db.local_assets.bulkPut(lotePreservado);
       });
 
       registrosProcessados += loteHigienizado.length;
@@ -761,8 +791,9 @@ export class DatabaseLoaderService {
               }
             }
 
-            await db.local_assets.bulkPut(assetsToInsert);
-            await db.ativos.bulkPut(assetsToInsert);
+            const lotePreservado = await DatabaseLoaderService.preservarValorLocalNoLote(assetsToInsert);
+            await db.local_assets.bulkPut(lotePreservado);
+            await db.ativos.bulkPut(lotePreservado);
 
             // Grava logs de correção se houverem
             for (const corr of correctionsToLog) {
@@ -1060,8 +1091,9 @@ export class DatabaseLoaderService {
               }
             }
 
-            await db.local_assets.bulkPut(assetsToInsert);
-            await db.ativos.bulkPut(assetsToInsert);
+            const lotePreservado = await DatabaseLoaderService.preservarValorLocalNoLote(assetsToInsert);
+            await db.local_assets.bulkPut(lotePreservado);
+            await db.ativos.bulkPut(lotePreservado);
 
             // Gravação dos logs de correção
             for (const corr of correctionsToLog) {

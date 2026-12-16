@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — valor de aquisição preservado na importação, no tempo real e nas edições locais
+
+- A carga da planilha (`DatabaseLoaderService`, três vias) passa a gravar com
+  `preservarValorDeAquisicaoLocal`: uma linha com a coluna `vlraquisic` vazia
+  ou a zero não apaga o valor que o aparelho já tem no mesmo ativo.
+- O evento em tempo real passa pela mesma regra também no INSERT de um ativo
+  que o estado ainda não tem. O registo local é procurado pelo `id` e, quando
+  não bate, pelo par contrato + `primarykey`; o valor e a prova literal da
+  planilha ficam.
+- As edições locais (`App.tsx`, na edição e no lote, e o buffer de escrita do
+  `localDbService`) aplicam a mesma regra: editar um ativo sem valor não o põe
+  a zero.
+- Testes: `valorAquisicaoOutrasVias.test.ts`.
+
 ### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
 
 - O botão «Ver ativos que ficam de fora», no Gestor de Sincronização, abria o
