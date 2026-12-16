@@ -2,7 +2,8 @@
 import React, { useMemo } from 'react';
 import { Asset, TagInventario } from '../types';
 import { resolvePersistedTag, getTagMetadata } from '../services/tagService';
-import { formatMonthYearBR, formatEtiqueta } from '../utils/formatUtils';
+import { formatMonthYearBR, formatEtiqueta, formatDateBR, formatCurrency } from '../utils/formatUtils';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { assetGpsPair } from '../utils/assetGps';
 import { isConferido } from '../utils/conferencia';
 import { syncBadgeState, syncPendingInfo } from '../utils/syncBadge';
@@ -17,7 +18,6 @@ import {
   AlertCircle,
   ExternalLink,
   ArrowDown,
-  CornerDownRight,
   MapPin
 } from 'lucide-react';
 
@@ -35,6 +35,19 @@ interface AssetListItemProps {
   /** Aba CONFERIDOS: botão de câmara para acrescentar foto ao ativo. */
   onAddPhoto?: (asset: Asset) => void;
 }
+
+/** Campo da base do cartão: rótulo pequeno em cima e o valor numa linha. */
+const CardField: React.FC<{ label: string; value?: string | number | null }> = ({ label, value }) => {
+  const texto = String(value ?? '').trim();
+  return (
+    <div className="min-w-0">
+      <div className="truncate text-[8px] font-bold uppercase tracking-wider text-ink-muted">{label}</div>
+      <div className="line-clamp-2 break-words text-[10px] font-bold leading-tight text-ink" title={texto || undefined}>
+        {texto || '—'}
+      </div>
+    </div>
+  );
+};
 
 const formatReadingTime = (isoStr?: string) => {
   if (!isoStr) return '';
@@ -131,23 +144,26 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
         <div className="min-w-0">
           {/* Topo: badge/TAG à esquerda, ações rápidas (QR) à direita */}
           <div className="flex items-start justify-between gap-2 mb-1.5">
-            <div className="flex items-center flex-wrap gap-2 min-w-0">
-              <div className="bg-bg-main border border-border px-1.5 py-0.5 rounded-[4px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="bg-bg-main border border-border px-1.5 py-0.5 rounded-[4px] shrink-0">
                 <span className="text-[9px] font-extrabold text-ink-muted uppercase tracking-wider">ETIQUETA</span>
               </div>
               {(asset._photoUrl || hasLocalPhoto) && (
-                <Camera size={12} className="text-accent" />
+                <Camera size={12} className="text-accent shrink-0" />
               )}
+              <h3 className="min-w-0 truncate text-base font-extrabold text-ink font-mono tracking-tight">
+                {formatEtiqueta(asset.etiqueta)}
+              </h3>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
               {/* TAG DE AUDITORIA — Regra de Ouro da conferência física */}
-              <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-sm ${meta.color.badge}`}>
-                <StatusIcon size={12} />
-                <span className={`text-[10px] font-black uppercase tracking-wide ${meta.color.text}`}>
+              <div className={`flex items-center gap-1 px-2 py-1 rounded-full border shadow-sm ${meta.color.badge}`}>
+                <StatusIcon size={11} />
+                <span className={`text-[9px] font-black uppercase tracking-wide ${meta.color.text}`}>
                   {meta.label}
                 </span>
               </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
               {onAddPhoto && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onAddPhoto(asset); }}
@@ -191,14 +207,24 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             </div>
           )}
           
-          <h3 className="text-xl font-extrabold text-ink font-mono tracking-tight mb-1 truncate">
-            {formatEtiqueta(asset.etiqueta)}
-          </h3>
-
-          {/* Texto a toda a largura: sem coluna lateral a espremer o conteúdo */}
-          <p className="text-sm font-medium text-ink-muted leading-snug line-clamp-2 mb-1.5">
-            {fullDescription}
-          </p>
+          {/* TÍTULO E CONFIRMAÇÃO NA MESMA LINHA: o texto ocupa o espaço que
+              resta e o botão fica à direita, como no cartão de campo. */}
+          <div className="mb-2 flex items-start justify-between gap-2">
+            <p className="min-w-0 flex-1 text-sm font-extrabold text-ink uppercase leading-snug line-clamp-2">
+              {fullDescription}
+            </p>
+            {onMakeDecision && !conferido && (
+              <button
+                onClick={handleConfirm}
+                aria-label={`Confirmar ativo ${formatEtiqueta(asset.etiqueta)} no inventário`}
+                title="Confirmar este ativo no inventário"
+                className="shrink-0 px-2.5 py-2.5 rounded-xl bg-accent text-white flex items-center justify-center gap-1 shadow-md shadow-accent/25 active:scale-[0.98] hover:bg-accent/90 transition-all"
+              >
+                <Check size={14} strokeWidth={3.5} />
+                <span className="text-[9px] font-black uppercase tracking-wider leading-none">Confirmar</span>
+              </button>
+            )}
+          </div>
           
           {isAdopted && (
             <div className="mb-2 bg-accent/10 border border-accent/30 rounded-xl p-2.5 space-y-2 animate-fadeIn shadow-sm">
@@ -305,15 +331,9 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
             {/* REGISTRO e SUBREG são complementares: o segundo identifica o
                 sub-registro do mesmo registro e lê-se indentado, como um nível
                 abaixo dele. */}
-            {(asset.registro || asset.subreg) && (
-              <span className="flex items-center gap-1 text-[10px] font-bold text-ink-muted uppercase tracking-tight">
-                {asset.registro && <span>REG: {asset.registro}</span>}
-                {asset.subreg && (
-                  <span className="flex items-center gap-0.5 pl-1 border-l border-border">
-                    <CornerDownRight size={10} className="shrink-0" />
-                    SUBREG: {asset.subreg}
-                  </span>
-                )}
+            {asset.registro && (
+              <span className="text-[10px] font-bold text-ink-muted uppercase tracking-tight">
+                REG: {asset.registro}
               </span>
             )}
             {asset._dataLeitura && !isAdopted && (
@@ -330,38 +350,24 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
           </div>
         </div>
 
-        {/* Confirmação em barra na base do card: liberta a largura do texto e
-            baixa a altura (antes era um botão redondo na coluna da direita). */}
-        {onMakeDecision ? (
-          conferido ? (
-            <div
-              aria-label={`${meta.label} — ativo já processado`}
-              title={meta.label}
-              className={`mt-2.5 w-full h-9 rounded-xl flex items-center justify-center gap-2 shadow-sm ring-1 ring-inset ring-slate-900/5 ${meta.color.softBg} ${meta.color.icon}`}
-            >
-              <Check size={15} strokeWidth={4} />
-              <span className="text-[10px] font-black uppercase tracking-widest">{meta.label}</span>
-            </div>
-          ) : (
-            <button
-              onClick={handleConfirm}
-              aria-label={`Confirmar ativo ${formatEtiqueta(asset.etiqueta)} no inventário`}
-              title="Confirmar este ativo no inventário"
-              className="mt-2.5 w-full h-11 rounded-xl bg-accent text-white flex items-center justify-center gap-2 shadow-md shadow-accent/25 active:scale-[0.98] hover:bg-accent/90 transition-all"
-            >
-              <Check size={16} strokeWidth={3.5} />
-              <span className="text-[11px] font-black uppercase tracking-widest leading-none">Confirmar</span>
-            </button>
-          )
-        ) : conferido ? (
+        {/* BASE DO CARTÃO: estado de envio e os campos do bem — SUBREG,
+            FORNECEDOR, AQUISIÇÃO e VALOR, como no cartão de campo. */}
+        <div className="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5">
           <div
-            aria-label={`${meta.label} — ativo já processado`}
-            className={`mt-2.5 w-full h-9 rounded-xl flex items-center justify-center gap-2 shadow-sm ring-1 ring-inset ring-slate-900/5 ${meta.color.softBg} ${meta.color.icon}`}
+            aria-hidden="true"
+            className={`w-8 h-8 shrink-0 rounded-lg border flex items-center justify-center ${seloSync === 'sincronizado' ? 'bg-success/10 border-success/30 text-success' : 'bg-bg-main border-border text-ink-muted'}`}
           >
-            <Check size={15} strokeWidth={4} />
-            <span className="text-[10px] font-black uppercase tracking-widest">{meta.label}</span>
+            {seloSync === 'sincronizado'
+              ? <Check size={14} strokeWidth={3} />
+              : <ArrowDown size={14} strokeWidth={2.5} />}
           </div>
-        ) : null}
+          <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5">
+            <CardField label="SUBREG." value={asset.subreg} />
+            <CardField label="FORNECEDOR" value={asset.nomefornecedor} />
+            <CardField label="AQUISIÇÃO" value={asset.dataaqusic ? formatDateBR(asset.dataaqusic) : ''} />
+            <CardField label="VALOR" value={formatCurrency(valorDeAquisicao(asset))} />
+          </div>
+        </div>
       </div>
     </div>
   );
