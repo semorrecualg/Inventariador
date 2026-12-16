@@ -8,7 +8,7 @@ import { NORMALIZE_ON_UPGRADE } from '../utils/normalize';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
-import { valorDeAquisicao } from '../utils/valorAquisicao';
+import { preservarValorDeAquisicaoLocal, valorDeAquisicao } from '../utils/valorAquisicao';
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
@@ -1311,8 +1311,9 @@ export class SqliteService {
    * O PULL NÃO APAGA A PROVA DA PLANILHA NEM O VALOR DO APARELHO.
    *
    * A nuvem não guarda `_sourceRow` e pode ainda ter `vlraquisic = 0`. Antes do
-   * `bulkPut`, a linha existente do mesmo contrato devolve a prova literal e o
-   * valor que a linha que desceu não traz.
+   * `bulkPut`, a linha existente do mesmo contrato devolve, pela regra única
+   * (`preservarValorDeAquisicaoLocal`), a prova literal e o valor que a linha
+   * que desceu não traz.
    */
   private async preservarDadosDaLinhaLocal(mapped: DexieAsset[]): Promise<DexieAsset[]> {
     const chaves = Array.from(new Set(mapped.map(a => String(a.primarykey || '')).filter(Boolean)));
@@ -1323,12 +1324,13 @@ export class SqliteService {
       existentes.map(r => [`${String(r.tenantid || '').trim().toUpperCase()}|${String(r.primarykey || '')}`, r])
     );
     return mapped.map((linha) => {
-      if (linha._sourceRow && typeof linha._sourceRow === 'object') return linha;
       const local = porChave.get(`${String(linha.tenantid || '').trim().toUpperCase()}|${String(linha.primarykey || '')}`);
-      if (!local || !local._sourceRow || typeof local._sourceRow !== 'object') return linha;
-      const preservada: DexieAsset = { ...linha, _sourceRow: local._sourceRow };
-      if (!(preservada.vlraquisic > 0)) preservada.vlraquisic = valorDeAquisicao(preservada);
-      return preservada;
+      const preservado = preservarValorDeAquisicaoLocal(
+        linha as unknown as Record<string, unknown>,
+        local as unknown as Record<string, unknown> | undefined
+      );
+      if (Object.keys(preservado).length === 0) return linha;
+      return { ...linha, ...preservado } as DexieAsset;
     });
   }
 

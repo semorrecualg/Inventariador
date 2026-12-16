@@ -18,6 +18,7 @@ import { ativoJaNaNuvem, projecaoDoEnvio } from '../utils/ativoJaNaNuvem';
 import { preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
 import { mergeDeltaPull } from '../utils/mergeDeltaPull';
 import { mesclarLinhaDoPull } from '../utils/mergePullCompleto';
+import { mesclarEventoDeAtivo } from '../utils/realtimeAtivos';
 import type { Asset } from '../types';
 
 const TENANT = 'CICOPAL';
@@ -137,6 +138,32 @@ describe('pull completo (App.tsx) e delta — a mesma linha dá o mesmo resultad
     const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
     expect(app).toContain('mesclarLinhaDoPull(cloudAsset, local)');
   });
+
+  it('a escrita dos espelhos e o evento em tempo real usam o mesmo helper', () => {
+    const raiz = process.cwd();
+    expect(readFileSync(join(raiz, 'src', 'services', 'sqliteService.ts'), 'utf8'))
+      .toContain('preservarValorDeAquisicaoLocal(');
+    expect(readFileSync(join(raiz, 'src', 'utils', 'realtimeAtivos.ts'), 'utf8'))
+      .toContain('preservarValorDeAquisicaoLocal(');
+  });
+});
+
+describe('evento em tempo real — a linha da nuvem a zero não apaga o valor do aparelho', () => {
+  it('sem pendência local, o valor e a prova da planilha ficam no registo', () => {
+    const localSincronizado = local({ _is_synced: 1 }) as unknown as Asset;
+    const decisao = mesclarEventoDeAtivo(localSincronizado, nuvem() as unknown as Asset, false);
+
+    expect(decisao.registo.vlraquisic).toBe(6542.64);
+    expect((decisao.registo as unknown as Record<string, unknown>)._sourceRow).toEqual({ vlraquisic: '6542.64' });
+  });
+
+  it('com pendência local, o valor também não volta a zero', () => {
+    const localPendente = local() as unknown as Asset;
+    const decisao = mesclarEventoDeAtivo(localPendente, nuvem({ status: 'OUTRO' }) as unknown as Asset, true);
+
+    expect(decisao.registo.vlraquisic).toBe(6542.64);
+    expect((decisao.registo as unknown as Record<string, unknown>)._sourceRow).toEqual({ vlraquisic: '6542.64' });
+  });
 });
 
 describe('sqliteService — o pull não apaga a prova da planilha no disco', () => {
@@ -154,6 +181,7 @@ describe('sqliteService — o pull não apaga a prova da planilha no disco', () 
     const guardado = (await db.ativos.where('primarykey').equals(PK).first()) as DexieAsset;
     expect(guardado.vlraquisic).toBe(6542.64);
     expect(guardado._sourceRow).toEqual({ vlraquisic: '6542.64' });
+    expect(Number(guardado._is_synced)).toBe(0);
   });
 
   it('bulkInsertAssetsOfflineFirst também preserva a prova local quando a nuvem não a tem', async () => {
@@ -165,5 +193,16 @@ describe('sqliteService — o pull não apaga a prova da planilha no disco', () 
     const guardado = (await db.ativos.where('primarykey').equals(PK).first()) as DexieAsset;
     expect(guardado.vlraquisic).toBe(6542.64);
     expect(guardado._sourceRow).toEqual({ vlraquisic: '6542.64' });
+  });
+
+  it('o valor numérico local sem prova literal também sobrevive à linha da nuvem a zero', async () => {
+    await db.local_assets.put(local({ _sourceRow: undefined, vlraquisic: 812200.7, _is_synced: 1 }) as never);
+    await db.ativos.put(local({ _sourceRow: undefined, vlraquisic: 812200.7, _is_synced: 1 }) as never);
+
+    await sqliteService.persistAssetsBatch([nuvem()]);
+
+    const guardado = (await db.ativos.where('primarykey').equals(PK).first()) as DexieAsset;
+    expect(guardado.vlraquisic).toBe(812200.7);
+    expect(Number(guardado._is_synced)).toBe(0);
   });
 });

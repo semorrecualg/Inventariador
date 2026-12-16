@@ -29,6 +29,7 @@
 
 import type { Asset } from '../types';
 import { mesclarConflitoPorCampo, type GrupoDeCampo } from './mergePorCampo';
+import { preservarValorDeAquisicaoLocal } from './valorAquisicao';
 
 type Linha = Record<string, unknown>;
 
@@ -111,15 +112,27 @@ export const mesclarEventoDeAtivo = (
 ): EventoMesclado => {
   if (!local) return { registo: nuvem, conflitos: [], alterou: true };
 
-  if (!pendente) {
-    return { registo: nuvem, conflitos: [], alterou: !mesmoConteudo(nuvem, local) };
-  }
-
-  const porCampo = mesclarConflitoPorCampo(
+  // A nuvem não guarda `_sourceRow` e pode ter `vlraquisic = 0`: o valor e a
+  // prova da planilha que só este aparelho tem não se perdem no evento.
+  const valorDaqui = preservarValorDeAquisicaoLocal(
     nuvem as unknown as Linha,
     local as unknown as Linha
   );
-  const registo = porCampo.registo as unknown as Asset;
+  const nuvemPreservada = (Object.keys(valorDaqui).length > 0
+    ? { ...nuvem, ...valorDaqui }
+    : nuvem) as Asset;
+
+  if (!pendente) {
+    return { registo: nuvemPreservada, conflitos: [], alterou: !mesmoConteudo(nuvemPreservada, local) };
+  }
+
+  const porCampo = mesclarConflitoPorCampo(
+    nuvemPreservada as unknown as Linha,
+    local as unknown as Linha
+  );
+  // A cópia local entra por cima (traz `vlraquisic` da linha gravada): a regra
+  // única volta a fechar o valor a partir da prova da planilha.
+  const registo = { ...(porCampo.registo as unknown as Linha), ...valorDaqui } as unknown as Asset;
 
   return {
     registo,

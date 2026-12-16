@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aparelho tem: o merge (`mergeDeltaPull` e pull completo) e a gravação nos
   espelhos (`sqliteService`) preservam `_sourceRow` e repõem `vlraquisic`,
   mantendo o registo pendente para o valor subir.
+- O evento em tempo real (`mesclarEventoDeAtivo`) usa a mesma regra
+  (`preservarValorDeAquisicaoLocal`): a linha da nuvem a zero não apaga
+  `_sourceRow` nem o valor.
 - Testes: `valorAquisicaoNaNuvem.test.ts` e o caso do envio em
   `syncPushQueue.test.ts`.
 
