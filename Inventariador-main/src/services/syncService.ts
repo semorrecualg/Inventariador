@@ -43,7 +43,7 @@ import {
   dividirEmLotes,
   type ProgressoDaMarcacao
 } from '../utils/marcacaoEmLotes';
-import { assinaturaDeFalha, inicioDoDiaDaFalha } from '../utils/syncFalha';
+import { assinaturaDeFalha, inicioDoDiaDaFalha, syncFailureInfo } from '../utils/syncFalha';
 import { normalizeFlag } from '../utils/normalize';
 import { resolverConflitoDeSubida } from '../utils/conflitoSubida';
 import { isSystemLocked } from '../utils/systemLock';
@@ -1319,6 +1319,62 @@ const _syncService = {
  */
 export const processDataSyncQueue = async (): Promise<SyncResult> => {
   return await syncService.processDataSyncQueue();
+};
+
+/** O que dizer ao operador depois de tentar enviar um ativo. */
+export interface ResultadoEnvioDoAtivo {
+  /** O registo ficou igual à Base Oficial (enviado agora ou já estava). */
+  sincronizado: boolean;
+  /** Uma frase para o cartão: o que aconteceu ou porque não subiu. */
+  mensagem: string;
+}
+
+/**
+ * TENTAR ENVIAR UM ATIVO AGORA
+ * ============================================================================
+ * O selo do cartão diz «Pendente Nuvem» e o motivo, mas o operador não tinha
+ * como agir sobre aquele ativo em concreto: só o envio global do aparelho.
+ *
+ * Esta função corre a fila normal (`processDataSyncQueue`) — o mesmo payload,
+ * o mesmo portão, o mesmo recuo e o mesmo carimbo de recusa — e responde pelo
+ * registo pedido: subiu, já estava na nuvem, ou não subiu e porquê.
+ *
+ * Não força nada: um ativo já igual à nuvem não é reenviado; um pendente em
+ * recuo, sem sessão, sem rede ou em Base Local continua como estava e a
+ * mensagem diz o motivo que a fila devolveu.
+ */
+export const enviarAtivoAgora = async (chave: string): Promise<ResultadoEnvioDoAtivo> => {
+  const primaryKey = sanitizeAssetKey(chave);
+  if (!primaryKey) {
+    return { sincronizado: false, mensagem: 'Ativo sem chave: não há nada a enviar.' };
+  }
+
+  const linha = await db.local_assets.where('primarykey').equals(primaryKey).first();
+  if (!linha) {
+    return {
+      sincronizado: false,
+      mensagem: 'Este ativo não está guardado no aparelho: não há nada a enviar.'
+    };
+  }
+
+  if (Number((linha as unknown as Record<string, unknown>)._is_synced) === 1) {
+    return { sincronizado: true, mensagem: 'Este ativo já está igual à Base Oficial.' };
+  }
+
+  const resultado = await processDataSyncQueue();
+
+  const depois = await db.local_assets.where('primarykey').equals(primaryKey).first();
+  if (Number((depois as unknown as Record<string, unknown> | undefined)?._is_synced) === 1) {
+    return { sincronizado: true, mensagem: 'Enviado agora para a Base Oficial.' };
+  }
+
+  const recusa = syncFailureInfo(depois as unknown as Record<string, unknown> | undefined)?.motivo;
+  const mensagem = recusa
+    ? `A nuvem recusou: ${recusa}`
+    : resultado.error
+      ? resultado.error
+      : 'O envio não chegou à nuvem. Confirme a rede e a sessão e tente de novo.';
+  return { sincronizado: false, mensagem };
 };
 
 /**

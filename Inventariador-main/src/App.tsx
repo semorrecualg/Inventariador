@@ -8666,6 +8666,7 @@ useEffect(() => {
                   clearInventorySearchValue={() => setInventorySearchValue(null)}
                   batterySaver={inventory.batterySaver || false}
                   onSyncFromCloud={syncFromCloud}
+                  onAssetSynced={() => setRefreshVersion((v) => v + 1)}
                   user={user}
                   currentCampaignId={inventory.currentCampaignId}
                   qrCodeFields={inventory.qrCodeFields || ['ETIQUETA']}
