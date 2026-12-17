@@ -233,7 +233,7 @@ describe('edições locais — editar um ativo sem valor não o põe a zero', ()
     expect(Number(linha._is_synced)).toBe(0);
   });
 
-  it('o put no buffer já marca pendência de nuvem antes do flush', async () => {
+  it('o put no buffer já marca pendência de nuvem antes do flush e mantém a data do chamador', async () => {
     await semear();
 
     await localDb.assets.put(
@@ -247,8 +247,7 @@ describe('edições locais — editar um ativo sem valor não o põe a zero', ()
     const emBuffer = localDb.assets._mutationBuffer[localDb.assets._mutationBuffer.length - 1]
       ?.asset as unknown as Record<string, unknown>;
     expect(Number(emBuffer._is_synced)).toBe(0);
-    expect(typeof emBuffer._lastUpdated).toBe('string');
-    expect(emBuffer._lastUpdated).not.toBe('2026-01-01T00:00:00.000Z');
+    expect(emBuffer._lastUpdated).toBe('2026-01-01T00:00:00.000Z');
 
     await localDb.assets.flush();
     const linha = await guardado();
