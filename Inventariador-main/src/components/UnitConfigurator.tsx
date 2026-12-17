@@ -111,6 +111,12 @@ function buildOfflineStyle(): maplibregl.StyleSpecification {
         tileSize: 256,
         maxzoom: 19,
         attribution: '© Esri — Source: Esri, Maxar, Earthstar Geographics'
+      },
+      // Geocerca já no estilo inicial: o mapa não depende de 'load' (que espera
+      // pelos tiles raster) para criar as camadas locais.
+      'geofence-source': {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
       }
     },
     layers: [
@@ -155,6 +161,26 @@ function buildOfflineStyle(): maplibregl.StyleSpecification {
         type: 'raster',
         source: 'satellite-tiles',
         paint: { 'raster-opacity': 1 }
+      },
+      {
+        id: 'geofence-fill',
+        type: 'fill',
+        source: 'geofence-source',
+        paint: {
+          'fill-color': '#3b82f6',
+          'fill-opacity': 0.18,
+          'fill-outline-color': '#3b82f6'
+        }
+      },
+      {
+        id: 'geofence-line',
+        type: 'line',
+        source: 'geofence-source',
+        paint: {
+          'line-color': '#3b82f6',
+          'line-width': 2,
+          'line-dasharray': [3, 2]
+        }
       }
     ]
   };
@@ -190,6 +216,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  const readyTimerRef = useRef<number | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
@@ -298,68 +325,55 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         fadeDuration: 0
       });
 
-      map.on('load', () => {
-        try {
-          // Grade de coordenadas (camada local de referência)
-          if (!map.getSource('graticule-source')) {
-            map.addSource('graticule-source', {
-              type: 'geojson',
-              data: buildGraticuleGeoJSON() as unknown as maplibregl.GeoJSONSourceSpecification['data']
-            });
-          }
-          // Círculo de geocerca (âncora) — preenchimento + contorno
-          if (!map.getSource('geofence-source')) {
-            map.addSource('geofence-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-            map.addLayer({
-              id: 'geofence-fill',
-              type: 'fill',
-              source: 'geofence-source',
-              paint: {
-                'fill-color': '#3b82f6',
-                'fill-opacity': 0.18,
-                'fill-outline-color': '#3b82f6'
-              }
-            });
-            map.addLayer({
-              id: 'geofence-line',
-              type: 'line',
-              source: 'geofence-source',
-              paint: {
-                'line-color': '#3b82f6',
-                'line-width': 2,
-                'line-dasharray': [3, 2]
-              }
-            });
-          }
+      // O mapa fica disponível logo após a construção. O evento 'load' do
+      // MapLibre só dispara depois de TODOS os tiles raster (OSM/Esri) — offline
+      // ou com a rede lenta, ele nunca chega e a tela fica presa em
+      // "Inicializando MapLibre GL". O estilo inline já traz as camadas locais.
+      mapInstance.current = map;
 
-          mapInstance.current = map;
-
-          // Clique/toque no mapa move o pino e o círculo para a coordenada clicada
-          map.on('click', (e) => {
-            mapClickRef.current(e.lngLat.lat, e.lngLat.lng);
-          });
-
-          setMapReady(true);
-          setMapFailed(false);
-          logger.info('>>> [MAP] MapLibre GL iniciado em modo OFFLINE (estilo inline, zero requisições de rede).');
-
-          // Ponto de partida: unidade com coordenadas válidas → voa para a âncora; senão mantém Brasília/zoom nacional
-          const cfg = currentConfigRef.current;
-          if (cfg.lat !== undefined && cfg.lng !== undefined && !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng))) {
-            const { lat: safeLat, lng: safeLng } = safeLatLngPair(cfg);
-            flyTo(safeLat, safeLng, UNIT_ZOOM);
-          }
-        } catch (err) {
-          logger.error('>>> [MAP] Falha ao montar camadas locais do MapLibre:', err);
-          mapInstance.current = map;
-          setMapReady(true);
-        }
+      // Clique/toque no mapa move o pino e o círculo para a coordenada clicada
+      map.on('click', (e) => {
+        mapClickRef.current(e.lngLat.lat, e.lngLat.lng);
       });
 
       map.on('error', (evt) => {
         // Erros de estilo/rede são ignorados: o estilo é 100% local.
         logger.warn('>>> [MAP] Evento de erro não-fatal do MapLibre:', evt?.error?.message);
       });
+
+      let pronto = false;
+      const marcarPronto = () => {
+        if (pronto || mapInstance.current !== map) return;
+        pronto = true;
+        if (readyTimerRef.current !== null) {
+          clearTimeout(readyTimerRef.current);
+          readyTimerRef.current = null;
+        }
+        setMapReady(true);
+        setMapFailed(false);
+        logger.info('>>> [MAP] MapLibre GL iniciado (estilo local; tiles raster são opcionais).');
+
+        // Ponto de partida: unidade com coordenadas válidas → voa para a âncora; senão mantém Brasília/zoom nacional
+        const cfg = currentConfigRef.current;
+        if (cfg.lat !== undefined && cfg.lng !== undefined && !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng))) {
+          const { lat: safeLat, lng: safeLng } = safeLatLngPair(cfg);
+          flyTo(safeLat, safeLng, UNIT_ZOOM);
+        }
+      };
+
+      // 'style.load' dispara quando o estilo inline está carregado e não espera
+      // pelos tiles da rede. 'load' fica como reforço quando a rede responde.
+      map.on('style.load', marcarPronto);
+      map.on('load', marcarPronto);
+
+      // Rede de segurança: se o WebView demorar a renderizar, o mapa local
+      // continua utilizável ao fim de 3s.
+      readyTimerRef.current = window.setTimeout(() => {
+        if (!pronto && mapInstance.current === map) {
+          logger.warn('>>> [MAP] style.load não chegou em 3s; liberando o mapa local.');
+          marcarPronto();
+        }
+      }, 3000);
     } catch (err) {
       logger.error('>>> [MAP] Falha catastrófica ao inicializar MapLibre GL. Acionando fallback Canvas 2D (CPU):', err);
       setMapFailed(true);
@@ -375,6 +389,10 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   useEffect(() => {
     initMapRef.current();
     return () => {
+      if (readyTimerRef.current !== null) {
+        clearTimeout(readyTimerRef.current);
+        readyTimerRef.current = null;
+      }
       if (mapInstance.current) {
         try { mapInstance.current.remove(); } catch { /* ignore */ }
         mapInstance.current = null;
