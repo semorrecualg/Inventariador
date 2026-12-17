@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — edições locais nascem pendentes de nuvem
+
+- O `localDbService.assets.update` passa a marcar a edição como pendente de
+  nuvem (`_is_synced: 0` com `_lastUpdated`), tal como o `put` do buffer já
+  fazia; mantém a data que o chamador trouxe em `_lastUpdated` e, sem data, usa
+  agora.
+- O `put` do buffer deixa de trocar uma data `_lastUpdated` dada pelo chamador:
+  quando ela existe, fica.
+- Testes: `localDbPendencia.test.ts` e `valorAquisicaoOutrasVias.test.ts`.
+
 ### Corrigido — valor de aquisição preservado na importação, no tempo real e nas edições locais
 
 - A carga da planilha (`DatabaseLoaderService`, três vias) passa a gravar com

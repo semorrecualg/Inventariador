@@ -275,6 +275,15 @@ export const mergeCopiasDeAtivo = (prev: CopiaDeAtivo, next: CopiaDeAtivo): Copi
   };
 };
 
+/**
+ * Marca o registo como pendente de nuvem, mantendo a data que o chamador já deu
+ * em `_lastUpdated`; sem data do chamador usa agora.
+ */
+const marcarPendenciaMantendoData = (origem: Partial<Asset> | Record<string, unknown>) => {
+  const data = (origem as Record<string, unknown>)._lastUpdated;
+  return marcarAlteracaoLocal(typeof data === 'string' && data.trim() ? data : undefined);
+};
+
 export const localDb = {
   assets: {
     add: async (asset: Asset, userId?: string) => {
@@ -303,8 +312,9 @@ export const localDb = {
     put: async (asset: Asset, userId?: string) => {
       // A edição local em buffer já nasce pendente de nuvem, pela regra única
       // (`marcarAlteracaoLocal`): o registo guardado no buffer deixa de dizer
-      // «sincronizado» logo no `put`, antes do flush e do envio.
-      const pendente = { ...asset, ...marcarAlteracaoLocal() } as Asset;
+      // «sincronizado» logo no `put`, antes do flush e do envio. A data que o
+      // chamador trouxe em `_lastUpdated` fica; sem data usa agora.
+      const pendente = { ...asset, ...marcarPendenciaMantendoData(asset) } as Asset;
       localDb.assets._mutationBuffer.push({ asset: pendente, userId });
       handleDemoAuditIncrement();
       
@@ -446,10 +456,13 @@ export const localDb = {
               mappedChanges[k] = mappedChanges[k] ? 1 : 0;
             }
           });
+          // A edição local marca pendência de nuvem, como o `put`: mantém a
+          // data que o chamador trouxe em `_lastUpdated`; sem data usa agora.
           const updated = {
             ...existing,
             ...mappedChanges,
-            tenantid: String((mappedChanges.tenantid ?? existing.tenantid) || '').trim().toUpperCase()
+            tenantid: String((mappedChanges.tenantid ?? existing.tenantid) || '').trim().toUpperCase(),
+            ...marcarPendenciaMantendoData(mappedChanges)
           };
           Object.assign(
             updated,
