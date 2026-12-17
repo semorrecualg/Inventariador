@@ -1,0 +1,240 @@
+// @vitest-environment jsdom
+// Regressão: no APK de campo, buscar "CICOPAL" na âncora mostrava
+// "BUSCA INDISPONÍVEL" mesmo com a base local carregada. A busca local só lia
+// `db.ativos`, só a coluna `endereco` e exigia GPS no próprio ativo; ignorava
+// as âncoras de unidade e o baseline, e caía na nuvem (offline → erro).
+// Agora a busca local usa âncoras + endereços locais, e quando só a nuvem falha
+// o aviso diz isso de forma clara.
+import 'fake-indexeddb/auto';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import UnitConfigurator from '../components/UnitConfigurator';
+import { db } from '../services/sqliteService';
+import type { User } from '../types';
+
+vi.mock('maplibre-gl', () => {
+  class MapaFalso {
+    on = vi.fn();
+    remove = vi.fn();
+    getSource = vi.fn(() => undefined);
+    addSource = vi.fn();
+    addLayer = vi.fn();
+    setLayoutProperty = vi.fn();
+    flyTo = vi.fn();
+    zoomIn = vi.fn();
+    zoomOut = vi.fn();
+  }
+  return { default: { Map: MapaFalso, Marker: class {} } };
+});
+
+vi.mock('../services/supabaseService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/supabaseService')>();
+  return {
+    ...actual,
+    saveUnitConfig: vi.fn(async () => true),
+    saveUnitConfigFlags: vi.fn(async () => true)
+  };
+});
+
+const ADMIN: User = { tenantid: 'CICOPAL', email: 'admin@gbr.com', role: 'ADMIN' } as unknown as User;
+const UNIT = '010101 CICOPAL GO';
+
+async function until<T>(probe: () => T | undefined, timeoutMs = 6000, stepMs = 50): Promise<T> {
+  const start = Date.now();
+  let last: T | undefined;
+  while (Date.now() - start < timeoutMs) {
+    last = probe();
+    if (last !== undefined) return last;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  return probe() as T;
+}
+
+const puts = (rows: Array<Record<string, unknown>>) =>
+  db.ativos.bulkPut(rows as unknown as Parameters<typeof db.ativos.bulkPut>[0]);
+const putLocal = (rows: Array<Record<string, unknown>>) =>
+  db.local_assets.bulkPut(rows as unknown as Parameters<typeof db.local_assets.bulkPut>[0]);
+
+async function buscar(container: HTMLElement, termo: string) {
+  const input = await until(() => (container.querySelector('input[type="text"]') as HTMLInputElement) || undefined);
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, termo);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const form = container.querySelector('form');
+  expect(form).toBeTruthy();
+  form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+const chamouNominatim = (espiao: ReturnType<typeof vi.fn>): boolean =>
+  espiao.mock.calls.some((args) => String(args[0] || '').includes('nominatim.openstreetmap.org'));
+
+let fetchEspiao: ReturnType<typeof vi.fn>;
+
+beforeEach(async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  localStorage.setItem('app_database_mode', 'INTERNAL');
+  sessionStorage.setItem('tenantid', 'CICOPAL');
+  await db.ativos.clear();
+  await db.local_assets.clear();
+  await db.addresses.clear();
+  fetchEspiao = vi.fn(() => Promise.reject(new Error('offline')));
+  vi.stubGlobal('fetch', fetchEspiao);
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await db.ativos.clear();
+  await db.local_assets.clear();
+  await db.addresses.clear();
+});
+
+describe('UnitConfigurator — busca da âncora offline com dados locais', () => {
+  it('acha "CICOPAL" na âncora local guardada e não recorre à nuvem', async () => {
+    localStorage.setItem('local_unit_configs', JSON.stringify({
+      [`CICOPAL_${UNIT}`]: {
+        tenantid: 'CICOPAL',
+        filial: UNIT,
+        unit_id: UNIT,
+        lat: -16.706719,
+        lng: -49.106422,
+        radius_meters: 500,
+        is_active: true
+      }
+    }));
+    await puts([{ tenantid: 'CICOPAL', primarykey: 'K1', id: 'K1', filial: '010101_CICOPAL_GO', endereco: 'PORTARIA', _is_deleted: 0, _conferido: 0 }]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('-16.706719') ? true : undefined));
+
+      await buscar(container, 'CICOPAL');
+
+      const ok = await until(() =>
+        container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS') ? true : undefined
+      );
+      expect(ok).toBe(true);
+      expect(container.textContent).not.toContain('BUSCA INDISPONÍVEL');
+      expect(chamouNominatim(fetchEspiao)).toBe(false);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
+  it('acha localidade com GPS guardada em local_assets e usa a coordenada local', async () => {
+    await putLocal([{
+      tenantid: 'CICOPAL',
+      primarykey: 'K2',
+      id: 'K2',
+      filial: '010101_CICOPAL_GO',
+      endereco: 'ALMOXARIFADO CENTRAL',
+      latitude: -16.70,
+      longitude: -49.10,
+      _is_deleted: 0,
+      _conferido: 0
+    }]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'ALMOXARIFADO');
+
+      const ok = await until(() =>
+        container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS') &&
+        container.textContent?.includes('ALMOXARIFADO CENTRAL')
+          ? true
+          : undefined
+      );
+      expect(ok).toBe(true);
+      expect(chamouNominatim(fetchEspiao)).toBe(false);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
+  it('quando nada existe na base local e a nuvem falha, o aviso diz que só a nuvem falhou', async () => {
+    await puts([{ tenantid: 'CICOPAL', primarykey: 'K1', id: 'K1', filial: '010101_CICOPAL_GO', endereco: 'PORTARIA', _is_deleted: 0, _conferido: 0 }]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'LUGAR INEXISTENTE XYZ');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('NÃO ESTÁ NA BASE LOCAL') ? true : undefined
+      );
+      expect(aviso).toBe(true);
+      expect(container.textContent).toContain('BUSCA NA NUVEM FALHOU');
+      expect(chamouNominatim(fetchEspiao)).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
+  it('quando a localidade existe localmente mas sem coordenadas, o aviso separa isso da falha da nuvem', async () => {
+    await puts([{ tenantid: 'CICOPAL', primarykey: 'K1', id: 'K1', filial: '010101_CICOPAL_GO', endereco: 'PORTARIA', _is_deleted: 0, _conferido: 0 }]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'PORTARIA');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('EXISTE NA BASE LOCAL') ? true : undefined
+      );
+      expect(aviso).toBe(true);
+      expect(container.textContent).toContain('SEM COORDENADAS GRAVADAS');
+      expect(container.textContent).toContain('BUSCA NA NUVEM FALHOU');
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+});
