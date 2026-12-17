@@ -27,6 +27,7 @@ import { canonicalRole } from '../utils/roles';
 import { findUnitConfigForUnit, mergeUnitConfigIntoList } from '../utils/gpsAnchors';
 import { getCurrentLocation } from '../utils/gpsUtils';
 import { GPS_ACCURACY } from '../utils/gpsCore';
+import { normalizeKey } from '../utils/schema';
 
 interface UnitConfiguratorProps {
   user: User;
@@ -802,83 +803,132 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
 
   const handleSearchLocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
+    const termo = searchQuery.trim();
+    if (!termo) return;
 
     setSearching(true);
+    const alvo = normalizeKey(termo);
+    const casa = (valor: unknown): boolean => {
+      const chave = normalizeKey(valor);
+      if (!chave) return false;
+      return chave.includes(alvo) || (chave.length >= 4 && alvo.includes(chave));
+    };
+    const coordenadaValida = (lat: unknown, lng: unknown): boolean => {
+      const la = Number(lat);
+      const ln = Number(lng);
+      return Number.isFinite(la) && Number.isFinite(ln) && la !== 0 && ln !== 0 &&
+        Math.abs(la) <= 90 && Math.abs(ln) <= 180;
+    };
+    const aplicarLocal = (lat: number, lng: number, texto: string) => {
+      if (selectedUnit) {
+        setCurrentConfig(prev => ({ ...prev, lat, lng }));
+      }
+      flyTo(lat, lng, UNIT_ZOOM);
+      setMessage({ text: texto, type: 'success' });
+    };
+
     try {
-      // 🚀 PRIMEIRO PASSO: Soberania Local-First. Busca de endereços/localidades na tabela local assets_counting / ativos
-      logger.info(`>>> [Local-First Search] Procurando "${searchQuery}" localmente nas tabelas físicas do dispositivo...`);
-      const { sqliteService } = await import('../services/sqliteService');
-      const localAddresses = await sqliteService.getAddressesFromAssetsCounting(user?.tenantid || '');
+      let localFalhou = false;
+      let localSemCoordenadas: string | null = null;
 
-      const exactMatch = localAddresses.find(
-        addr => (addr.endereco && addr.endereco.toUpperCase().includes(searchQuery.toUpperCase())) ||
-                (addr.filial && addr.filial.toUpperCase().includes(searchQuery.toUpperCase()))
-      );
-
-      if (exactMatch && exactMatch.lat !== undefined && exactMatch.lng !== undefined && !isNaN(exactMatch.lat) && !isNaN(exactMatch.lng)) {
-        logger.info(`>>> [Local-First Search] Sucesso local! Encontrado ponto físico persistido no Lote 0: Lat ${exactMatch.lat}, Lng ${exactMatch.lng}`);
-        // Guarda Defensiva: coordenadas da busca local sanitizadas antes do flyTo/gravação
-        const { lat: newLat, lng: newLng } = safeLatLngPair(exactMatch);
-
-        if (selectedUnit) {
-          setCurrentConfig(prev => ({
-            ...prev,
-            lat: newLat,
-            lng: newLng
-          }));
+      // 1. Local-First: âncoras de unidade já guardadas no aparelho.
+      try {
+        logger.info(`>>> [Local-First Search] Procurando "${termo}" localmente no dispositivo...`);
+        const ancoraLocal = configs.find(cfg =>
+          casa(cfg.unit_id) || casa(cfg.filial) || casa((cfg as unknown as { nome?: string }).nome)
+        );
+        if (ancoraLocal && coordenadaValida(ancoraLocal.lat, ancoraLocal.lng)) {
+          const { lat, lng } = safeLatLngPair(ancoraLocal);
+          aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${ancoraLocal.filial || ancoraLocal.unit_id || termo}`);
+          return;
         }
-        // CORREÇÃO BUSCAR: deslocamento físico explícito da câmera via flyTo
-        flyTo(newLat, newLng, UNIT_ZOOM);
-        setMessage({
-          text: `COORDENADAS LOCAIS ENCONTRADAS (LOTE 0): ${exactMatch.filial} - ${exactMatch.endereco}`,
-          type: 'success'
+        if (ancoraLocal) localSemCoordenadas = String(ancoraLocal.filial || ancoraLocal.unit_id || termo);
+        else {
+          const unidadeLocal = [selectedUnit, initialUnit].find(u => !!u && casa(u));
+          if (unidadeLocal) localSemCoordenadas = String(unidadeLocal);
+        }
+
+        // 2. Local-First: endereços/localidades da base local (ativos + local_assets + índice).
+        const { sqliteService } = await import('../services/sqliteService');
+        const locais = await sqliteService.getAddressesFromAssetsCounting(user?.tenantid || '');
+        const casam = locais.filter(a => casa(a.endereco) || casa(a.filial));
+        if (casam.length > 0) {
+          const comGps = casam.find(a => coordenadaValida(a.lat, a.lng));
+          if (comGps) {
+            const { lat, lng } = safeLatLngPair(comGps);
+            const rotulo = [comGps.filial, comGps.endereco].filter(Boolean).join(' - ');
+            aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${rotulo}`);
+            return;
+          }
+          // Localidade sem GPS próprio: usa a âncora da unidade a que pertence.
+          for (const item of casam) {
+            const ancoraDaFilial = findUnitConfigForUnit(configs, item.filial);
+            if (ancoraDaFilial && coordenadaValida(ancoraDaFilial.lat, ancoraDaFilial.lng)) {
+              const { lat, lng } = safeLatLngPair(ancoraDaFilial);
+              const rotulo = [item.filial, item.endereco].filter(Boolean).join(' - ');
+              aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${rotulo}`);
+              return;
+            }
+          }
+          if (!localSemCoordenadas) {
+            localSemCoordenadas = [casam[0].filial, casam[0].endereco].filter(Boolean).join(' - ');
+          }
+        }
+      } catch (err) {
+        localFalhou = true;
+        logger.warn('Busca local falhou; tentando a nuvem:', err);
+      }
+
+      // 3. Nuvem apenas como complemento: Nominatim quando a base local não deu coordenada.
+      try {
+        logger.info('>>> [Local-First Search] Sem coordenada local; recorrendo à nuvem...');
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
+
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(termo)}&limit=1`, {
+          signal: controller.signal,
+          headers: {
+            'Accept-Language': 'pt-BR',
+            'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+          }
         });
-        setSearching(false);
-        return;
-      }
+        clearTimeout(timeoutId);
 
-      // Se não encontrou localmente ou não tem coordenadas válidas, tenta georreferenciamento de nuvem Nominatim
-      logger.info(">>> [Local-First Search] Nenhuma coordenada local correspondente. Recorrendo à nuvem...");
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
-
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=1`, {
-        signal: controller.signal,
-        headers: {
-          'Accept-Language': 'pt-BR',
-          'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+        if (!response.ok) {
+          throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
         }
-      });
-      clearTimeout(timeoutId);
 
-      if (!response.ok) {
-        throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
-      }
+        const data = await response.json();
 
-      const data = await response.json();
+        if (data && data.length > 0) {
+          const { lat, lon } = data[0];
+          // Guarda Defensiva: resposta da nuvem pode vir sem campos ou com NaN
+          const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(lat), lng: parseFloat(lon) });
 
-      if (data && data.length > 0) {
-        const { lat, lon } = data[0];
-        // Guarda Defensiva: resposta da nuvem pode vir sem campos ou com NaN
-        const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(lat), lng: parseFloat(lon) });
-
-        if (selectedUnit) {
-          setCurrentConfig(prev => ({ ...prev, lat: newLat, lng: newLng }));
+          if (selectedUnit) {
+            setCurrentConfig(prev => ({ ...prev, lat: newLat, lng: newLng }));
+          }
+          flyTo(newLat, newLng, UNIT_ZOOM);
+          setMessage({ text: `CENTRALIZADO EM: ${termo}`, type: 'success' });
+        } else {
+          // Sem resultado: a câmera volta ao centro visual do país, sem definir
+          // coordenada — buscar um lugar inexistente não pode virar âncora.
+          flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
+          setMessage({ text: `SEM COORDENADAS PARA "${termo}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
         }
-        // CORREÇÃO BUSCAR: deslocamento físico explícito da câmera via flyTo
-        flyTo(newLat, newLng, UNIT_ZOOM);
-        setMessage({ text: `CENTRALIZADO EM: ${searchQuery}`, type: 'success' });
-      } else {
-        // Sem resultado: a câmera volta ao centro visual do país, sem definir
-        // coordenada — buscar um lugar inexistente não pode virar âncora.
+      } catch (err: unknown) {
+        logger.warn('Busca na nuvem falhou; nenhuma coordenada foi aplicada:', err);
         flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
-        setMessage({ text: `SEM COORDENADAS PARA "${searchQuery}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
+        let texto: string;
+        if (localFalhou) {
+          texto = `BUSCA LOCAL INDISPONÍVEL E BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
+        } else if (localSemCoordenadas) {
+          texto = `"${termo}" EXISTE NA BASE LOCAL (${localSemCoordenadas}), MAS SEM COORDENADAS GRAVADAS. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`;
+        } else {
+          texto = `"${termo}" NÃO ESTÁ NA BASE LOCAL. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
+        }
+        setMessage({ text: texto, type: 'error' });
       }
-    } catch (err: unknown) {
-      logger.warn('Erro na busca de localização; nenhuma coordenada foi aplicada:', err);
-      flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
-      setMessage({ text: 'BUSCA INDISPONÍVEL. TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.', type: 'error' });
     } finally {
       setSearching(false);
     }

@@ -10,6 +10,7 @@ import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
 import { preservarValorDeAquisicaoNoLote, valorDeAquisicao } from '../utils/valorAquisicao';
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
+import { pickAssetAddress } from '../utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
 import { linhasDoContrato, type TabelaPorContrato } from './leituraDoContrato';
@@ -1009,33 +1010,63 @@ export class SqliteService {
     }
   }
 
+  /**
+   * Localidades/endereços disponíveis no aparelho para a busca da âncora.
+   *
+   * Lê as duas tabelas de trabalho (`ativos` viva + `local_assets` baseline) e
+   * o índice `addresses`, usa o endereço efetivo (`pickAssetAddress`: local
+   * auditado, `endereco`, `LOCALIZACAO`, `CENTRO_CUSTO`) e junta o GPS de
+   * qualquer linha da mesma localidade. Antes lia só `db.ativos` e só a coluna
+   * `endereco`, e guardava o GPS da primeira linha — uma localidade sem GPS na
+   * primeira linha perdia a coordenada que outra linha já tinha, e um endereço
+   * que só existia em `local_assets` ou no índice não era encontrado offline.
+   */
   public async getAddressesFromAssetsCounting(tenantid?: string): Promise<{ endereco: string; filial: string; lat?: number; lng?: number }[]> {
     try {
-      const list = await db.ativos.toArray();
-      const filtered = tenantid
-        ? list.filter(a => {
-            const val = (a.tenantid || a.tenantid || '').toLowerCase();
-            const q = tenantid.toLowerCase();
-            return val.includes(q) || q.includes(val);
-          })
-        : list;
-
+      const scope = String(tenantid || '').trim().toUpperCase();
+      const pertencemAoContrato = (valor: unknown): boolean => {
+        if (!scope) return true;
+        const val = String(valor || '').trim().toUpperCase();
+        if (!val) return true; // linha legada sem contrato continua visível
+        return val === scope || val.includes(scope) || scope.includes(val);
+      };
       const results: { endereco: string; filial: string; lat?: number; lng?: number }[] = [];
-      const seen = new Set<string>();
+      const indexByKey = new Map<string, number>();
+      const registar = (filialBruta: unknown, enderecoBruto: unknown, gps: { lat: number; lng: number } | null) => {
+        const filial = String(filialBruta || '').trim();
+        const endereco = String(enderecoBruto || '').trim();
+        if (!endereco) return;
+        const key = `${filial.toUpperCase()}|${endereco.toUpperCase()}`;
+        const idx = indexByKey.get(key);
+        if (idx === undefined) {
+          indexByKey.set(key, results.length);
+          results.push({ endereco, filial, ...(gps ? { lat: gps.lat, lng: gps.lng } : {}) });
+          return;
+        }
+        const atual = results[idx];
+        if ((atual.lat === undefined || atual.lng === undefined) && gps) {
+          atual.lat = gps.lat;
+          atual.lng = gps.lng;
+        }
+      };
 
-      for (const a of filtered) {
-        const key = `${a.filial || ''}|${a.endereco || ''}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          const gps = assetGpsPair(a);
-          results.push({
-            endereco: a.endereco || '',
-            filial: a.filial || '',
-            lat: gps?.lat,
-            lng: gps?.lng
-          });
+      for (const tabela of [db.ativos, db.local_assets]) {
+        const list = await tabela.toArray();
+        for (const a of list) {
+          if (a._is_deleted === 1) continue;
+          if (!pertencemAoContrato(a.tenantid)) continue;
+          registar(a.filial, pickAssetAddress(a), assetGpsPair(a));
         }
       }
+
+      try {
+        const enderecos = await db.addresses.toArray();
+        for (const row of enderecos) {
+          if (!pertencemAoContrato(row.tenantid)) continue;
+          registar(row.filial, row.codigo_endereco, null);
+        }
+      } catch { /* índice opcional */ }
+
       return results;
     } catch {
       return [];
