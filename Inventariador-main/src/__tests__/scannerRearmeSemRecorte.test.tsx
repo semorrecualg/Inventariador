@@ -10,9 +10,11 @@
 // pipeline uma vez é legítimo.
 //
 // Contrato fixado aqui:
-// - 3 `noRegion` seguidos → um reinício da câmara (stop + start), uma só vez;
+// - 3 s seguidos de `noRegion`, com a câmara viva → um reinício (stop + start),
+//   uma só vez;
+// - menos de 3 s não reinicia;
 // - nunca em ciclo: uma série longa de `noRegion` continua a valer um reinício;
-// - uma leitura confirmada repõe a contagem — e uma série nova pode rearmar;
+// - uma leitura confirmada repõe o relógio — e uma série nova pode rearmar;
 // - `decodeFailed` continua a não reiniciar nada (só o `noRegion` arma).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -108,11 +110,12 @@ const leu = async (text = '7891234567890') => {
   });
 };
 
-const serie = async (n: number) => {
-  for (let i = 0; i < n; i += 1) {
-    await semRecorte();
-  }
-  await flush();
+/** Primeiro quadro sem recorte e espera até ao limiar, com novo quadro no fim. */
+const noRegionApos3s = async () => {
+  await semRecorte();
+  await flush(3000);
+  await semRecorte();
+  await flush(1600);
 };
 
 beforeEach(() => {
@@ -135,56 +138,72 @@ afterEach(() => {
 });
 
 describe('Scanner — rearme por falta de recorte (A9b)', () => {
-  it('dois quadros sem recorte não reiniciam a câmara', async () => {
+  it('menos de 3 s sem recorte não reiniciam a câmara', async () => {
     scanner();
     await flush();
     expect(fake.starts).toBe(1);
 
-    await serie(2);
+    await semRecorte();
+    await flush(1500);
+    await semRecorte();
+    await flush(1400);
+    await semRecorte();
+    await flush(1600);
 
     expect(fake.starts).toBe(1);
   });
 
-  it('três quadros sem recorte seguidos reiniciam a câmara uma vez', async () => {
+  it('3 s sem recorte reiniciam a câmara uma vez', async () => {
     scanner();
     await flush();
 
-    await serie(3);
+    await noRegionApos3s();
 
     expect(fake.starts).toBe(2);
     // O diagnóstico continua a registar o motivo: o rearme não o substitui.
-    expect(recentScanAttempts().filter(a => a.outcome === 'noRegion')).toHaveLength(3);
+    expect(recentScanAttempts().filter(a => a.outcome === 'noRegion')).toHaveLength(2);
   });
 
   it('uma série longa não entra em ciclo: um reinício, não seis', async () => {
     scanner();
     await flush();
 
-    await serie(6);
+    await noRegionApos3s();
+    expect(fake.starts).toBe(2);
+
+    for (let i = 0; i < 5; i += 1) {
+      await semRecorte();
+      await flush(1000);
+    }
+    await flush(1600);
 
     expect(fake.starts).toBe(2);
   });
 
-  it('uma leitura confirmada pelo meio repõe a contagem', async () => {
+  it('uma leitura confirmada pelo meio repõe o relógio', async () => {
     scanner();
     await flush();
 
-    await serie(2);
+    await semRecorte();
+    await flush(2000);
     await leu();
-    await serie(2);
+    await semRecorte();
+    await flush(2000);
+    await semRecorte();
+    await flush(1600);
 
     expect(fake.starts).toBe(1);
   });
 
-  it('conta o rearme no diagnóstico, para o limiar de 3 poder ser medido', async () => {
+  it('conta o rearme no diagnóstico, para o limiar de tempo poder ser medido', async () => {
     scanner();
     await flush();
     expect(noRegionRearmCount()).toBe(0);
 
-    await serie(3);
+    await noRegionApos3s();
 
-    // O painel do Gestor de Base lê este contador: sem ele, o limiar de 3 nunca
-    // teria dados de campo.
+    // O painel do Gestor de Base lê este contador: sem ele, o limiar de tempo
+    // nunca teria dados de campo.
     expect(noRegionRearmCount()).toBe(1);
   });
 
@@ -192,7 +211,7 @@ describe('Scanner — rearme por falta de recorte (A9b)', () => {
     scanner();
     await flush();
 
-    await serie(3);
+    await noRegionApos3s();
     expect(noRegionRearmCount()).toBe(1);
     expect(noRegionRearmResolvedCount()).toBe(0);
 
@@ -205,12 +224,13 @@ describe('Scanner — rearme por falta de recorte (A9b)', () => {
     scanner();
     await flush();
 
-    await serie(3);
+    await noRegionApos3s();
     expect(noRegionRearmCount()).toBe(1);
 
     // Continuar sem recorte depois do rearme não é resolver nada: o par fica
     // «1 rearme, 0 resolveram», que é o veredicto contra o A9b.
-    await serie(2);
+    await semRecorte();
+    await flush(1000);
 
     expect(noRegionRearmCount()).toBe(1);
     expect(noRegionRearmResolvedCount()).toBe(0);
@@ -230,11 +250,11 @@ describe('Scanner — rearme por falta de recorte (A9b)', () => {
     scanner();
     await flush();
 
-    await serie(3);
+    await noRegionApos3s();
     expect(fake.starts).toBe(2);
 
     await leu();
-    await serie(3);
+    await noRegionApos3s();
 
     expect(fake.starts).toBe(3);
   });

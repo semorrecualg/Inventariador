@@ -57,7 +57,7 @@ describe('formato do relatório exportável', () => {
     expect(text.split('\n')).toEqual([
       SCAN_EXPORT_TITLE,
       'Sem tentativas nesta sessão',
-      'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
+      'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3 s',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
       'Mediana até ler: sem amostra',
       'Confirmação após descodificar: sem amostra',
@@ -94,7 +94,7 @@ describe('formato do relatório exportável', () => {
 
     const text = buildScanDiagnosticsExport();
 
-    expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3');
+    expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3 s');
     expect(text).toContain('Mediana até ler: 700 ms · n=3');
   });
 

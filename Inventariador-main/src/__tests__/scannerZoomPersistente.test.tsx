@@ -130,20 +130,45 @@ describe('Scanner — o zoom sobrevive ao reinício da câmara', () => {
     expect(zoomCss()).toBe('3');
   });
 
-  it('guarda o factor quando o auditor toca em aumentar zoom', async () => {
+  it('abre nas barras a 1.0x sem preferência e guarda o factor quando o auditor aumenta o zoom', async () => {
     render(scanner(ScannerMode.BARCODE));
     attachVideo(makeTrack());
     await flush();
 
-    expect(zoomCss()).toBe('1.5');
+    expect(zoomCss()).toBe('1');
+    expect(localStorage.getItem(SCANNER_ZOOM_STORAGE_KEY)).toBeNull();
 
-    // Um passo de software é 0.5, então o próximo clique de "Aumentar zoom"
-    // sobe de 1.5 para 2.0 em vez de 2.5 (respeita o clamp do topo).
+    // Um passo de software é 0.5: o primeiro clique sobe de 1.0 para 1.5 e
+    // guarda a escolha; o segundo chega a 2.0.
+    fireEvent.click(document.querySelector('button[aria-label="Aumentar zoom"]') as HTMLButtonElement);
+
+    expect(zoomCss()).toBe('1.5');
+    expect(JSON.parse(localStorage.getItem(SCANNER_ZOOM_STORAGE_KEY) || '{}')).toMatchObject({
+      barcode: 1.5
+    });
+
     fireEvent.click(document.querySelector('button[aria-label="Aumentar zoom"]') as HTMLButtonElement);
 
     expect(zoomCss()).toBe('2');
     expect(JSON.parse(localStorage.getItem(SCANNER_ZOOM_STORAGE_KEY) || '{}')).toMatchObject({
       barcode: 2
     });
+  });
+
+  it('sem preferência, o QR também abre a 1.0x', async () => {
+    render(scanner(ScannerMode.QRCODE));
+    attachVideo(makeTrack());
+    await flush();
+
+    expect(zoomCss()).toBe('1');
+  });
+
+  it('diminuir o zoom a partir de 1.0x fica preso no mínimo', async () => {
+    render(scanner(ScannerMode.BARCODE));
+    attachVideo(makeTrack());
+    await flush();
+
+    fireEvent.click(document.querySelector('button[aria-label="Reduzir zoom"]') as HTMLButtonElement);
+    expect(zoomCss()).toBe('1');
   });
 });

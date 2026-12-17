@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — leitura contínua: menos pausas, sem cooldown silencioso e zoom 1.0x nas barras
+
+- O leitor deixou de pausar sozinho aos 30 s de inatividade; só o bloqueio
+  térmico (48 °C, liberta a 45 °C) pára a câmara. Janelas abertas bloqueiam a
+  gravação pelo `isModalOpenRef` (inclui resolução global, ficha de leitura,
+  lote e ajustes) sem desligar e religar o sensor a cada modal.
+- O cooldown de 500 ms entre leituras saiu. Se uma leitura chegar durante uma
+  gravação em curso, o operador vê «Leitura recebida — aguarde» e nada é
+  gravado em paralelo. A guarda de 2 s para a mesma etiqueta continua.
+- Um ativo já conferido mostra «Já conferido» e devolve `false`, sem gravar de
+  novo nem criar outro log de conferência.
+- O zoom digital do modo barras abre a 1.0x quando não há preferência guardada;
+  1.5x fica como escolha manual persistida.
+- O rearme A9b passa a esperar 3 s de câmara viva sem recorte (era 3 quadros),
+  para não reiniciar a câmara nos primeiros quadros do arranque. Painel e
+  export mostram «limiar 3 s».
+- Testes: `inventoryScanConfirmation.test.tsx`, `scannerZoomPersistente.test.tsx`,
+  `scannerRearmeSemRecorte.test.tsx`, `scannerFeedbackFalha.test.tsx`,
+  `scanDiagnosticsRearme.test.ts`, `scanDiagnosticsPainel.test.tsx`,
+  `scanDiagnosticsExport.test.ts`, `scanDiagnosticsPainelExport.test.tsx`,
+  `gestorPainelDiagnostico.test.ts` e `inventarioOrcamentoTermicoFonte.test.ts`.
+
 ### Corrigido — testes lentos deixam de falhar por tempo em paralelo
 
 - Com muitos workers, o jsdom e o fake-indexeddb ficam lentos e três testes

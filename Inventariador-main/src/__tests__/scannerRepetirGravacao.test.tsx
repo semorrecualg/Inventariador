@@ -211,7 +211,7 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
   });
 
   it('não confirma a repetição quando o inventário devolve cedo sem gravar', async () => {
-    // A janela de guarda de 2 s, o cooldown de 500 ms e o «modal aberto» fazem
+    // A janela de guarda de 2 s, a gravação em curso e o «modal aberto» fazem
     // o `handleScan` do Inventory devolver cedo: nada foi gravado. Resolver a
     // promessa não é gravar, e confirmar aqui seria a mesma mentira do
     // «Lido!» sobre um registo que não entrou na base.

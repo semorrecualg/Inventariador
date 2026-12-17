@@ -18,7 +18,7 @@ import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZo
 import {
   classifyScanAttempt,
   describeScanAttempt,
-  NO_REGION_REARM_THRESHOLD,
+  NO_REGION_REARM_DELAY_MS,
   recentScanAttempts,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
@@ -151,7 +151,7 @@ const Scanner: React.FC<ScannerProps> = ({
   // o obrigar a recriar-se (recriar reiniciava a câmara a cada toque).
   const torchRef = useRef<'on' | 'off'>(torch);
   // O `onScan` do inventário muda de identidade a cada leitura (depende de
-  // `isCoolingDown`/`isPersistingScan`). Se `startScanner` o tivesse nas
+  // `isThermalBlocked`/`isPersistingScan`). Se `startScanner` o tivesse nas
   // dependências, cada leitura recriava o arranque e o efeito de mount parava
   // e reabria a câmara. A ref mantém a câmara viva: só reinicia quando muda a
   // câmara, o modo ou o perfil de consumo.
@@ -229,9 +229,11 @@ const Scanner: React.FC<ScannerProps> = ({
   const rescanAttemptsRef = useRef(0);
   const rescanTimerRef = useRef<NodeJS.Timeout | null>(null);
   const startScannerRef = useRef<() => Promise<void>>(async () => {});
-  // A9b — série de quadros sem recorte e a trava de «já rearmou nesta série».
-  const noRegionStreakRef = useRef(0);
+  // A9b — instante do primeiro quadro sem recorte desta série, a trava de
+  // «já rearmou nesta série» e se a câmara já está viva (o arranque não conta).
+  const noRegionSinceRef = useRef<number | null>(null);
   const noRegionRearmedRef = useRef(false);
+  const cameraLiveRef = useRef(false);
   // Captura 11 — quantos quadros seguidos têm o mesmo motivo de falha e quando
   // foi o último estímulo, para o som/vibração seguir o motivo e não o quadro.
   const missFeedbackRef = useRef<{ kind: 'noRegion' | 'decodeFailed'; frames: number } | null>(null);
@@ -407,12 +409,12 @@ const Scanner: React.FC<ScannerProps> = ({
 
     setZoomRange({ min: SOFTWARE_ZOOM_MIN, max: SOFTWARE_ZOOM_MAX, step: SOFTWARE_ZOOM_STEP });
     const factor = savedFactor === null
-      ? (mode === ScannerMode.BARCODE ? clampSoftwareZoom(1.5) : SOFTWARE_ZOOM_MIN)
+      ? SOFTWARE_ZOOM_MIN
       : clampSoftwareZoom(savedFactor);
     setZoomLevel(factor);
-          // Sem região de leitura não há zoom digital honesto: o controlo fica
+      // Sem região de leitura não há zoom digital honesto: o controlo fica
       // desactivado em vez de ampliar a imagem sem ampliar a leitura.
-      // Nos barras o default é 1.5x para ler etiquetas a 18–25 cm; se a
+      // O padrão é 1.0x (o mínimo): 1.5x só quando o operador o guarda. Se a
       // região não existir, o leitor volta a NÃO ter zoom digital — o zoom
       // inicial do modo continua a ser o que `setZoomLevel` já fixou.
       setZoomMode(applySoftwareZoom(factor) ? 'software' : null);
@@ -435,6 +437,8 @@ const Scanner: React.FC<ScannerProps> = ({
     if (stopPromiseRef.current) return stopPromiseRef.current;
 
     const paragem = (async () => {
+      cameraLiveRef.current = false;
+      noRegionSinceRef.current = null;
       // Se estiver iniciando, espera um pouco para não interromper o play()
       if (isStartingRef.current) {
         await new Promise(resolve => setTimeout(resolve, 800));
@@ -551,30 +555,32 @@ const Scanner: React.FC<ScannerProps> = ({
       // `decodeFailed` e `regionTooSmall` têm recorte: o problema é
       // enquadramento ou zoom, do operador — não se reinicia a câmara.
       if (attempt.outcome !== 'noRegion') {
-        noRegionStreakRef.current = 0;
+        noRegionSinceRef.current = null;
         noRegionRearmedRef.current = false;
         return;
       }
 
       // A9b — sem recorte não há imagem para o ZXing: o pipeline está partido,
-      // não a pontaria. Rearma-se uma vez por série (nunca em ciclo).
-      noRegionStreakRef.current += 1;
-      if (noRegionStreakRef.current < NO_REGION_REARM_THRESHOLD) return;
+      // não a pontaria. O relógio só corre com a câmara viva: os primeiros
+      // quadros do arranque ainda não têm recorte e não podem disparar o
+      // reinício. Rearma-se uma vez por série (nunca em ciclo).
+      if (!cameraLiveRef.current) return;
+      if (noRegionSinceRef.current === null) noRegionSinceRef.current = Date.now();
+      if (Date.now() - noRegionSinceRef.current < NO_REGION_REARM_DELAY_MS) return;
       if (noRegionRearmedRef.current) return;
       // Pausado, em segundo plano ou inativo: rearmar agora gastaria sensor
       // para nada. A trava fica em aberto para a próxima tentativa.
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
 
       noRegionRearmedRef.current = true;
-      // Contador de sessão: é o que dá dados de campo sobre o limiar de 3 —
-      // total e resolvidos, para o par ter veredicto.
+      // Contador de sessão: é o que dá dados de campo sobre o limiar de tempo.
       recordNoRegionRearm();
       noRegionRearmPendingRef.current = true;
       // O rearme reinicia o pipeline: a espera medida recomeça do zero, senão o
       // tempo do arranque entrava na conta como se fosse o operador a demorar.
       firstUndecodedAtRef.current = null;
       logger.warn(
-        `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
+        `>>> [Scanner] ${NO_REGION_REARM_DELAY_MS} ms sem recorte; a rearmar a câmara uma vez (A9b)`
       );
       void stopScannerRef.current().then(() => startScannerRef.current());
     },
@@ -624,6 +630,8 @@ const Scanner: React.FC<ScannerProps> = ({
     }
 
     currentModeRef.current = mode;
+    cameraLiveRef.current = false;
+    noRegionSinceRef.current = null;
 
     const isBarcode = mode === ScannerMode.BARCODE;
 
@@ -724,7 +732,7 @@ const Scanner: React.FC<ScannerProps> = ({
         isHandlingScanRef.current = true;
         // A9b — leitura confirmada prova que há recorte: a série sem recorte
         // terminou e uma próxima pode voltar a rearmar.
-        noRegionStreakRef.current = 0;
+        noRegionSinceRef.current = null;
         noRegionRearmedRef.current = false;
         // E, se havia um rearme à espera de veredicto, esta leitura fecha-o.
         if (noRegionRearmPendingRef.current) {
@@ -851,6 +859,7 @@ const Scanner: React.FC<ScannerProps> = ({
 
       setIsLoading(false);
       isStartingRef.current = false;
+      cameraLiveRef.current = true;
 
       // Câmara viva: a contagem de retomadas volta a zero (A9).
       rescanAttemptsRef.current = 0;
@@ -901,6 +910,8 @@ const Scanner: React.FC<ScannerProps> = ({
 
     } catch (err) {
       isStartingRef.current = false;
+      cameraLiveRef.current = false;
+      noRegionSinceRef.current = null;
 
       // A instância que falhou fica meio-aberta: `scannerRef` já apontava para
       // ela e a guarda de arranque devolvia cedo em qualquer nova tentativa,

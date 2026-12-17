@@ -61,7 +61,6 @@ import {
   MapPin, 
   Check,
   CheckCircle2,
-  Zap, 
   ChevronRight,
   CheckSquare,
   Plus,
@@ -465,33 +464,12 @@ const Inventory: React.FC<InventoryProps> = ({
   // alimenta o cabeçalho. Aqui só interessa a regra térmica.
   const deviceMetrics = useDeviceMetrics();
   const [torch, setTorch] = useState<'on' | 'off'>('off');
-  const [lastActivityTime, setLastActivityTime] = useState(Date.now());
-  const [isScannerPaused, setIsScannerPaused] = useState(false);
-  const [isCoolingDown, setIsCoolingDown] = useState(false);
   const [isPersistingScan, setIsPersistingScan] = useState(false);
 
   // Regra térmica e captura 7a vivem juntas no `useThermalBudget`
   // (abaixo, depois de `isScannerOpen`): bloqueio aos 48 °C, libertação aos
   // 45 °C e o relógio do orçamento térmico que vai decidir o degrau de fps
   // (7b). Separados, a regra que pára as leituras e a medição podiam divergir.
-
-  // Standby Automático (30s de inatividade)
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const inactiveTime = Date.now() - lastActivityTime;
-      if (inactiveTime > 30000 && !isScannerPaused) {
-        setIsScannerPaused(true);
-      }
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [lastActivityTime, isScannerPaused]);
-
-  // Reset de atividade
-  const resetActivity = useCallback(() => {
-    setLastActivityTime(Date.now());
-    if (isScannerPaused) setIsScannerPaused(false);
-  }, [isScannerPaused]);
 
   // Controle de Lanterna (Auto-off 15s)
   useEffect(() => {
@@ -589,7 +567,9 @@ const Inventory: React.FC<InventoryProps> = ({
     tempC: deviceMetrics.temp,
     measured: deviceMetrics.source === 'device',
     scannerOpen: isScannerOpen,
-    paused: isScannerPaused
+    // Sem o standby automático de 30 s, o leitor só pára pelo bloqueio térmico;
+    // o hook já exclui esse tempo pelo sinal `blocked`.
+    paused: false
   });
   const [duplicateAsset, setDuplicateAsset] = useState<Asset | null>(null);
 
@@ -644,6 +624,7 @@ const Inventory: React.FC<InventoryProps> = ({
   const scanFeedbackModeRef = useRef(scanFeedbackMode);
   const lastScanTime = useRef<number>(0);
   const lastScanResult = useRef<string>('');
+  const lastBusyNoticeAtRef = useRef(0);
   const isModalOpenRef = useRef(false);
 
   useEffect(() => { allAssetsRef.current = allAssets; }, [allAssets]);
@@ -654,8 +635,26 @@ const Inventory: React.FC<InventoryProps> = ({
   useEffect(() => { scanFeedbackModeRef.current = scanFeedbackMode; }, [scanFeedbackMode]);
   
   useEffect(() => {
-    isModalOpenRef.current = !!(scannedAsset || scannedResult || duplicateAsset || isManualEntryOpen);
-  }, [scannedAsset, scannedResult, duplicateAsset, isManualEntryOpen]);
+    isModalOpenRef.current = !!(
+      scannedAsset ||
+      scannedResult ||
+      duplicateAsset ||
+      isManualEntryOpen ||
+      showGlobalSearchResolution ||
+      fichaPreview ||
+      batchGroup.length > 0 ||
+      isSettingsOpen
+    );
+  }, [
+    scannedAsset,
+    scannedResult,
+    duplicateAsset,
+    isManualEntryOpen,
+    showGlobalSearchResolution,
+    fichaPreview,
+    batchGroup,
+    isSettingsOpen
+  ]);
 
   // Auto-close duplicate asset modal removed per user request to allow manual interaction
   useEffect(() => {
@@ -778,7 +777,23 @@ const Inventory: React.FC<InventoryProps> = ({
       return false;
     }
 
-    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
+    if (isThermalBlocked) return false;
+
+    // Gravação em curso: a leitura anterior ainda não terminou. Avisa uma vez
+    // para o operador saber que o código foi recebido, sem repetir o aviso em
+    // cada tentativa.
+    if (isPersistingScan) {
+      const now = Date.now();
+      if (now - lastBusyNoticeAtRef.current >= 1000) {
+        lastBusyNoticeAtRef.current = now;
+        setSreNotification({
+          type: 'info',
+          message: 'Leitura recebida',
+          subText: 'Aguarde — a anterior ainda está a ser gravada.'
+        });
+      }
+      return false;
+    }
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
     if (isModalOpenRef.current) return false;
@@ -789,14 +804,9 @@ const Inventory: React.FC<InventoryProps> = ({
     
     lastScanTime.current = now;
     lastScanResult.current = result;
-    resetActivity();
 
     // Trava imediatamente contra cliques duplos e concorrência de hardware
     setIsPersistingScan(true);
-
-    // Resfriamento: Pausa de 500ms entre leituras
-    setIsCoolingDown(true);
-    setTimeout(() => setIsCoolingDown(false), 500);
 
     const extractedEtiqueta = extractEtiquetaFromQrData(result);
     const term = normalizeKey(extractedEtiqueta);
@@ -906,6 +916,21 @@ const Inventory: React.FC<InventoryProps> = ({
             type: 'warning',
             message: 'Ativo de Outra Campanha',
             subText: `Etiqueta ${extractedEtiqueta} consta na base, mas não nesta campanha.`
+          });
+          return false;
+        }
+
+        // Já conferido: não grava de novo nem gera outro log de conferência.
+        // Devolve `false` para o leitor não dar «Lido!» sobre algo que não foi
+        // gravado agora; o aviso dentro do leitor explica o motivo.
+        if (isConferido(foundAsset)) {
+          setIsHierarchyLoading(false);
+          setCommittedSearch('');
+          setDisplayValue('');
+          setSreNotification({
+            type: 'info',
+            message: 'Já conferido',
+            subText: `Etiqueta ${extractedEtiqueta} já foi conferida.`
           });
           return false;
         }
@@ -1061,7 +1086,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea, resetActivity]);
+  }, [isThermalBlocked, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
@@ -2731,12 +2756,11 @@ const Inventory: React.FC<InventoryProps> = ({
           onClose={closeScannerForTyping}
           scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
           scanConfirmation={sreNotification}
-          // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
-          // câmara a cada leitura e obrigava a um ciclo completo de
-          // stop/start (libertação + reabertura do sensor) por item — caro em
-          // bateria e em calor. A repetição do mesmo código já é travada pelo
-          // leitor (janela de guarda) e por `isPersistingScan` no `handleScan`.
-          isPaused={isScannerPaused || isThermalBlocked || !!(scannedAsset || scannedResult || duplicateAsset || showGlobalSearchResolution)}
+          // Só o bloqueio térmico pára a câmara. Janelas abertas bloqueiam a
+          // gravação pelo `isModalOpenRef` no `handleScan`, sem desligar e
+          // religar o sensor a cada modal — isso somava espera e podia deixar
+          // o ecrã preto na volta.
+          isPaused={isThermalBlocked}
           scanFeedbackMode={scanFeedbackMode}
           batterySaver={batterySaver}
           torch={torch}
@@ -2753,37 +2777,12 @@ const Inventory: React.FC<InventoryProps> = ({
               </p>
             </div>
           )}
-          {isScannerPaused && !isThermalBlocked && (
-            // O contêiner de children do Scanner é pointer-events-none para não
-            // bloquear os controles da câmera; sem pointer-events-auto aqui o
-            // botão RETOMAR não recebia o clique e a tela ficava travada em
-            // standby (o scanner pausado nunca reseta sozinho).
-            <div
-              onClick={resetActivity}
-              className="pointer-events-auto bg-slate-900/90 backdrop-blur-xl p-8 rounded-[2.5rem] text-white text-center border border-white/10 shadow-2xl"
-            >
-              <div className="w-16 h-16 bg-amber-500/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-amber-500/30">
-                <Zap size={32} className="text-amber-500" />
-              </div>
-              <h3 className="text-lg font-black uppercase tracking-tighter">Standby Térmico</h3>
-              <p className="text-[9px] font-bold uppercase tracking-widest mt-2 text-slate-400">
-                Scanner pausado por inatividade.<br/>
-                Toque para retomar a auditoria.
-              </p>
-              <button 
-                onClick={resetActivity}
-                className="mt-6 px-8 py-3 bg-surface text-black rounded-xl font-black uppercase tracking-widest text-[10px] active:scale-95 transition-all"
-              >
-                Retomar
-              </button>
-            </div>
-          )}
           {/* Sem `backdrop-blur`: o desfoque sobre o vídeo em direto é recalculado
               a cada frame pelo GPU. O fundo já é 80% opaco, o efeito não se nota. */}
-          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isScannerPaused ? 'bg-amber-500/80' : 'bg-success/80'}`}>
+          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isThermalBlocked ? 'bg-amber-500/80' : 'bg-success/80'}`}>
                 <div className="w-2.5 h-2.5 bg-surface rounded-full animate-pulse"></div>
                 <span className="text-xs font-black text-white uppercase tracking-[0.2em]">
-                  {isScannerPaused ? 'Scanner Pausado' : 'Scanner Ativo'}
+                  {isThermalBlocked ? 'Scanner Pausado' : 'Scanner Ativo'}
                 </span>
               </div>
           </div>

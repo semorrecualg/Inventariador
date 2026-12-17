@@ -54,7 +54,7 @@ describe('ScanDiagnosticsPanel — exportar', () => {
     const text = writeText.mock.calls[0][0] as string;
     expect(text.startsWith(SCAN_EXPORT_TITLE)).toBe(true);
     expect(text).toContain('Tentativas: 1');
-    expect(text).toContain('Rearmes por falta de recorte: 1 (resolveram: 0) · limiar 3');
+    expect(text).toContain('Rearmes por falta de recorte: 1 (resolveram: 0) · limiar 3 s');
     expect(text).toContain('Mediana até ler: 800 ms · n=1');
 
     expect(await screen.findByText('COPIADO')).toBeTruthy();

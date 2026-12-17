@@ -52,7 +52,10 @@ diag.discard = discardConfirmationMeasure;
 // outro desfecho → discard e retorno; exceção → discard e rethrow.
 let onScanCapturado: ((result: string) => Promise<boolean | void>) | null = null;
 vi.mock('../components/Scanner', () => ({
-  default: (props: { onScan: (r: string) => Promise<boolean | void> | boolean | void }) => {
+  default: (props: {
+    onScan: (r: string) => Promise<boolean | void> | boolean | void;
+    scanConfirmation?: { message: string; subText?: string } | null;
+  }) => {
     onScanCapturado = async (result: string) => {
       diag.begin!(Date.now());
       try {
@@ -72,7 +75,13 @@ vi.mock('../components/Scanner', () => ({
         throw err;
       }
     };
-    return <div data-testid="scanner-mock" />;
+    return (
+      <div data-testid="scanner-mock">
+        {props.scanConfirmation && (
+          <div data-testid="scanner-scan-confirmation">{props.scanConfirmation.message}</div>
+        )}
+      </div>
+    );
   }
 }));
 
@@ -518,6 +527,105 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(irmao).not.toBeNull();
     expect(Number(irmao!._conferido)).toBe(0);
     expect(String(irmao!.status || '').toUpperCase()).toBe('EM USO');
+  });
+
+  it('lê duas etiquetas diferentes em seguida, sem esperar o cooldown de 500 ms', async () => {
+    const segundo = {
+      ...baseAsset,
+      id: 'AT-2',
+      primarykey: 'AT-2',
+      etiqueta: 'ETQ002',
+      descricaodoativo: 'MESA'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([segundo as never]);
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [baseAsset, segundo],
+      allAssets: [baseAsset, segundo]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let primeiro: unknown;
+    await act(async () => {
+      primeiro = await onScanCapturado!('ETQ001');
+    });
+    let segundoDesfecho: unknown;
+    await act(async () => {
+      segundoDesfecho = await onScanCapturado!('ETQ002');
+    });
+
+    expect(primeiro).toBe(true);
+    expect(segundoDesfecho).toBe(true);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(2);
+  });
+
+  it('a mesma etiqueta dentro de 2 s não grava de novo', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('ETQ001');
+    });
+    let repetida: unknown;
+    await act(async () => {
+      repetida = await onScanCapturado!('ETQ001');
+    });
+
+    expect(repetida).toBe(false);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+    const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'CONFERENCIA');
+    expect(logs).toHaveLength(1);
+  });
+
+  it('não grava um ativo já conferido e mostra «Já conferido»', async () => {
+    const jaConferido = {
+      ...baseAsset,
+      id: 'AT-JA-CONF',
+      primarykey: 'AT-JA-CONF',
+      etiqueta: 'JACONF',
+      _conferido: 1,
+      status: 'CONFERIDO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([jaConferido as never]);
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [jaConferido],
+      allAssets: [jaConferido]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('JACONF');
+    });
+
+    expect(desfecho).toBe(false);
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+    expect(screen.getByTestId('scanner-scan-confirmation').textContent).toContain('Já conferido');
+  });
+
+  it('com a janela de resolução aberta, uma leitura nova não grava', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('NAO-EXISTE-AQUI');
+    });
+    expect(await screen.findByText(/Deseja consultar nas outras filiais\?/i)).toBeTruthy();
+
+    let duranteJanela: unknown;
+    await act(async () => {
+      duranteJanela = await onScanCapturado!('ETQ001');
+    });
+
+    expect(duranteJanela).toBe(false);
+    expect(onUpdateAsset).not.toHaveBeenCalled();
   });
 
   it('etiqueta ausente na filial de trabalho pergunta se deve consultar as outras filiais', async () => {
