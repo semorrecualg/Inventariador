@@ -279,8 +279,8 @@ export const mergeCopiasDeAtivo = (prev: CopiaDeAtivo, next: CopiaDeAtivo): Copi
  * Marca o registo como pendente de nuvem, mantendo a data que o chamador já deu
  * em `_lastUpdated`; sem data do chamador usa agora.
  */
-const marcarPendenciaMantendoData = (origem: Partial<Asset> | Record<string, unknown>) => {
-  const data = (origem as Record<string, unknown>)._lastUpdated;
+const marcarPendenciaMantendoData = (origem: object) => {
+  const data = (origem as { _lastUpdated?: unknown })._lastUpdated;
   return marcarAlteracaoLocal(typeof data === 'string' && data.trim() ? data : undefined);
 };
 
