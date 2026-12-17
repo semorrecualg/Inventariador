@@ -12,7 +12,7 @@ import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { createAssetIdentityAllocator, newImportBatchId, sourcePrimarykeyOf, type AssetIdentityCandidate } from '../utils/assetIdentity';
 import { reconcileImport, ImportReconciliationError, type LoadedAssetRef } from '../utils/importReconciliation';
 import { reportRecnoCollisions } from './recnoGuardService';
-import { parseValorAquisicao, preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
+import { parseValorAquisicao, preservarValorDeAquisicaoNoLote } from '../utils/valorAquisicao';
 
 export interface AtivoPlanilha {
   tag?: string | number;
@@ -372,23 +372,10 @@ export class DatabaseLoaderService {
    * fica o valor e a prova literal que só o aparelho tem. Uma planilha com o
    * valor preenchido substitui, como sempre.
    */
-  private static async preservarValorLocalNoLote(lote: DexieAsset[]): Promise<DexieAsset[]> {
-    const chaves = Array.from(new Set(lote.map((linha) => String(linha.primarykey || '')).filter(Boolean)));
-    if (chaves.length === 0) return lote;
-    const existentes = await db.ativos.where('primarykey').anyOf(chaves).toArray();
-    if (existentes.length === 0) return lote;
-    const porChave = new Map(
-      existentes.map((row) => [`${String(row.tenantid || '').trim().toUpperCase()}|${String(row.primarykey || '')}`, row])
+  private static preservarValorLocalNoLote(lote: DexieAsset[]): Promise<DexieAsset[]> {
+    return preservarValorDeAquisicaoNoLote(lote, (chaves) =>
+      db.ativos.where('primarykey').anyOf(chaves).toArray()
     );
-    return lote.map((linha) => {
-      const local = porChave.get(`${String(linha.tenantid || '').trim().toUpperCase()}|${String(linha.primarykey || '')}`);
-      const preservado = preservarValorDeAquisicaoLocal(
-        linha as unknown as Record<string, unknown>,
-        local as unknown as Record<string, unknown> | undefined
-      );
-      if (Object.keys(preservado).length === 0) return linha;
-      return { ...linha, ...preservado } as DexieAsset;
-    });
   }
 
   static async extrairDadosDaPlanilha(file: Blob): Promise<unknown[]> {

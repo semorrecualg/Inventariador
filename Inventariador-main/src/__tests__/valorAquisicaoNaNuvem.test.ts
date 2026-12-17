@@ -142,7 +142,7 @@ describe('pull completo (App.tsx) e delta — a mesma linha dá o mesmo resultad
   it('a escrita dos espelhos e o evento em tempo real usam o mesmo helper', () => {
     const raiz = process.cwd();
     expect(readFileSync(join(raiz, 'src', 'services', 'sqliteService.ts'), 'utf8'))
-      .toContain('preservarValorDeAquisicaoLocal(');
+      .toContain('preservarValorDeAquisicaoNoLote(');
     expect(readFileSync(join(raiz, 'src', 'utils', 'realtimeAtivos.ts'), 'utf8'))
       .toContain('preservarValorDeAquisicaoLocal(');
   });

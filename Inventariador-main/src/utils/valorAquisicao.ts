@@ -10,6 +10,7 @@
  * `1234,56`. `valorDeAquisicao` procura pela ordem: coluna numérica, grafia
  * canónica, grafia UPPER e, por fim, o texto literal da linha importada.
  */
+import { preservarPendenciaLocal } from './pendencia';
 
 /** Converte um texto já sem moeda/espaços em número; `null` quando não é número. */
 const normalizarNumero = (limpo: string): number | null => {
@@ -97,8 +98,6 @@ export const valorDeAquisicao = (asset: unknown): number => {
  * numérica da própria linha está a zero e o texto literal traz o número, é
  * esse número que se grava.
  */
-import { preservarPendenciaLocal } from './pendencia';
-
 export const preservarValorDeAquisicaoLocal = (
   nuvem: Record<string, unknown>,
   local?: Record<string, unknown> | null
@@ -136,4 +135,33 @@ export const preservarValorDeAquisicaoLocal = (
   }
 
   return preservado;
+};
+
+/**
+ * Aplica a regra única a um lote de linhas que vão gravar por cima das
+ * existentes. `buscarExistentes` devolve as linhas locais com as mesmas chaves.
+ */
+export const preservarValorDeAquisicaoNoLote = async <T>(
+  lote: T[],
+  buscarExistentes: (chaves: string[]) => Promise<T[]>
+): Promise<T[]> => {
+  const chaveDe = (item: T): string => {
+    const linha = item as unknown as Record<string, unknown>;
+    return `${String(linha.tenantid || '').trim().toUpperCase()}|${String(linha.primarykey || '')}`;
+  };
+  const chaves = Array.from(new Set(
+    lote.map((item) => String((item as unknown as Record<string, unknown>).primarykey || '')).filter(Boolean)
+  ));
+  if (chaves.length === 0) return lote;
+  const existentes = await buscarExistentes(chaves);
+  if (existentes.length === 0) return lote;
+  const porChave = new Map(existentes.map((local) => [chaveDe(local), local]));
+  return lote.map((item) => {
+    const preservado = preservarValorDeAquisicaoLocal(
+      item as unknown as Record<string, unknown>,
+      porChave.get(chaveDe(item)) as unknown as Record<string, unknown> | undefined
+    );
+    if (Object.keys(preservado).length === 0) return item;
+    return { ...item, ...preservado };
+  });
 };

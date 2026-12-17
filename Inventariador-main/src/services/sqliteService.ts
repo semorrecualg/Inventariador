@@ -8,7 +8,7 @@ import { NORMALIZE_ON_UPGRADE } from '../utils/normalize';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
-import { preservarValorDeAquisicaoLocal, valorDeAquisicao } from '../utils/valorAquisicao';
+import { preservarValorDeAquisicaoNoLote, valorDeAquisicao } from '../utils/valorAquisicao';
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
@@ -1315,23 +1315,10 @@ export class SqliteService {
    * (`preservarValorDeAquisicaoLocal`), a prova literal e o valor que a linha
    * que desceu não traz.
    */
-  private async preservarDadosDaLinhaLocal(mapped: DexieAsset[]): Promise<DexieAsset[]> {
-    const chaves = Array.from(new Set(mapped.map(a => String(a.primarykey || '')).filter(Boolean)));
-    if (chaves.length === 0) return mapped;
-    const existentes = await db.ativos.where('primarykey').anyOf(chaves).toArray();
-    if (existentes.length === 0) return mapped;
-    const porChave = new Map(
-      existentes.map(r => [`${String(r.tenantid || '').trim().toUpperCase()}|${String(r.primarykey || '')}`, r])
+  private preservarDadosDaLinhaLocal(mapped: DexieAsset[]): Promise<DexieAsset[]> {
+    return preservarValorDeAquisicaoNoLote(mapped, (chaves) =>
+      db.ativos.where('primarykey').anyOf(chaves).toArray()
     );
-    return mapped.map((linha) => {
-      const local = porChave.get(`${String(linha.tenantid || '').trim().toUpperCase()}|${String(linha.primarykey || '')}`);
-      const preservado = preservarValorDeAquisicaoLocal(
-        linha as unknown as Record<string, unknown>,
-        local as unknown as Record<string, unknown> | undefined
-      );
-      if (Object.keys(preservado).length === 0) return linha;
-      return { ...linha, ...preservado } as DexieAsset;
-    });
   }
 
   public async bulkInsertAssetsOfflineFirst(

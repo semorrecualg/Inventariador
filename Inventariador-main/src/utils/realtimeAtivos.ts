@@ -94,20 +94,6 @@ const preservaCamposLocais = (registo: Asset, local: Asset): boolean => {
 };
 
 /**
- * Decide o que fazer com a linha que chegou pelo realtime.
- *
- * `nuvem` já vem mapeada (`mapCloudAssetRow`): o payload do canal é a linha
- * CRUA do Postgres e, sem o mapeamento, o estado recebia `gps_lat`/
- * `data_leitura` em vez de `latitude`/`_dataLeitura`.
- *
- * - ativo desconhecido → entra pela mesma regra (o evento também é uma
- *   descoberta) e a linha é procurada pelo `id` ou pelo par contrato +
- *   `primarykey` (`indiceDoAtivoLocal`), porque a nuvem pode usar outro `id`;
- * - sem pendência local → a nuvem fica, como antes;
- * - com pendência local → merge por campo: a nuvem só ganha a conferência e o
- *   ponto quando a leitura dela é a mais recente; o resto é deste aparelho.
- */
-/**
  * ONDE ESTÁ NO ESTADO O ATIVO QUE O EVENTO TOCOU
  * ============================================================================
  * O `id` da nuvem pode não ser o `id` local: um registo importado da planilha
@@ -130,6 +116,20 @@ export const indiceDoAtivoLocal = (ativos: readonly Asset[], nuvem: Asset): numb
   });
 };
 
+/**
+ * Decide o que fazer com a linha que chegou pelo realtime.
+ *
+ * `nuvem` já vem mapeada (`mapCloudAssetRow`): o payload do canal é a linha
+ * CRUA do Postgres e, sem o mapeamento, o estado recebia `gps_lat`/
+ * `data_leitura` em vez de `latitude`/`_dataLeitura`.
+ *
+ * - ativo desconhecido → entra pela mesma regra (o evento também é uma
+ *   descoberta) e a linha é procurada pelo `id` ou pelo par contrato +
+ *   `primarykey` (`indiceDoAtivoLocal`), porque a nuvem pode usar outro `id`;
+ * - sem pendência local → a nuvem fica, como antes;
+ * - com pendência local → merge por campo: a nuvem só ganha a conferência e o
+ *   ponto quando a leitura dela é a mais recente; o resto é deste aparelho.
+ */
 export const mesclarEventoDeAtivo = (
   local: Asset | undefined,
   nuvem: Asset,
