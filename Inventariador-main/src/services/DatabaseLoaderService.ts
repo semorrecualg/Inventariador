@@ -12,7 +12,7 @@ import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { createAssetIdentityAllocator, newImportBatchId, sourcePrimarykeyOf, type AssetIdentityCandidate } from '../utils/assetIdentity';
 import { reconcileImport, ImportReconciliationError, type LoadedAssetRef } from '../utils/importReconciliation';
 import { reportRecnoCollisions } from './recnoGuardService';
-import { parseValorAquisicao } from '../utils/valorAquisicao';
+import { parseValorAquisicao, preservarValorDeAquisicaoNoLote } from '../utils/valorAquisicao';
 
 export interface AtivoPlanilha {
   tag?: string | number;
@@ -176,9 +176,10 @@ const sourceRowLiteral = (row: Record<string, unknown>): Record<string, string> 
 };
 
 /**
- * Valor de aquisição para a coluna numérica. Aceita número, `1.234,56`,
- * `R$ 1.234,56` e `1234.56`. O texto original fica em `_sourceRow.vlraquisic`;
- * aqui só se evita gravar `0` para um valor que a planilha trazia.
+ * Valor de aquisição para a coluna numérica. Usa a regra única
+ * (`parseValorAquisicao`): qualquer texto numérico da planilha vira número. O
+ * texto original fica em `_sourceRow.vlraquisic`; aqui só se evita gravar `0`
+ * para um valor que a planilha trazia.
  */
 const parseAssetValue = (raw: unknown): { value: number; invalid: boolean } => {
   if (raw === null || raw === undefined || raw === '') return { value: 0, invalid: false };
@@ -361,6 +362,22 @@ export class DatabaseLoaderService {
     if (!report.ok) throw new ImportReconciliationError(report);
   }
 
+  /**
+   * A IMPORTAÇÃO NÃO ZERA O VALOR DE AQUISIÇÃO QUE O APARELHO JÁ TEM.
+   *
+   * Uma linha com a coluna `vlraquisic` vazia (ou zero) e a mesma chave de
+   * origem substituía o registo inteiro no `bulkPut` e levava o valor a zero.
+   * Antes de gravar, cada linha do lote passa pela regra única
+   * (`preservarValorDeAquisicaoLocal`): quando a linha nova não traz valor,
+   * fica o valor e a prova literal que só o aparelho tem. Uma planilha com o
+   * valor preenchido substitui, como sempre.
+   */
+  private static preservarValorLocalNoLote(lote: DexieAsset[]): Promise<DexieAsset[]> {
+    return preservarValorDeAquisicaoNoLote(lote, (chaves) =>
+      db.ativos.where('primarykey').anyOf(chaves).toArray()
+    );
+  }
+
   static async extrairDadosDaPlanilha(file: Blob): Promise<unknown[]> {
     const reader = new FileReader();
     const dataBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
@@ -504,8 +521,9 @@ export class DatabaseLoaderService {
 
       // Transação ACID atômica por bloco para mitigar Race Conditions
       await db.transaction('rw', [db.ativos, db.local_assets], async () => {
-        await db.ativos.bulkPut(loteHigienizado);
-        await db.local_assets.bulkPut(loteHigienizado);
+        const lotePreservado = await DatabaseLoaderService.preservarValorLocalNoLote(loteHigienizado);
+        await db.ativos.bulkPut(lotePreservado);
+        await db.local_assets.bulkPut(lotePreservado);
       });
 
       registrosProcessados += loteHigienizado.length;
@@ -658,35 +676,12 @@ export class DatabaseLoaderService {
           const sn1RecnoVal = normalizeNumeric(sn1RecnoRaw);
           const sn3RecnoVal = normalizeNumeric(sn3RecnoRaw);
 
-          // HIGIENIZAÇÃO CONTÁBIL EXIGIDA PELO LAUDO SRE: Higienização de Valor de Aquisição
-          let vlrAquisicSanitizado = 0;
-          let precisaLogarErro = false;
-          const valorOriginalRaw = getRowValue(row, 'vlraquisic');
-
-          if (valorOriginalRaw !== undefined && valorOriginalRaw !== null) {
-            if (typeof valorOriginalRaw === 'number') {
-              if (isNaN(valorOriginalRaw)) {
-                vlrAquisicSanitizado = 0;
-                precisaLogarErro = true;
-              } else {
-                vlrAquisicSanitizado = valorOriginalRaw;
-              }
-            } else {
-              const cleanStr = String(valorOriginalRaw).replace(/[R$\s]/gi, '');
-              if (cleanStr.includes(',') && cleanStr.includes('.')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/\./g, '').replace(/,/g, '.'));
-              } else if (cleanStr.includes(',')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/,/g, '.'));
-              } else {
-                vlrAquisicSanitizado = parseFloat(cleanStr);
-              }
-
-              if (isNaN(vlrAquisicSanitizado)) {
-                vlrAquisicSanitizado = 0;
-                precisaLogarErro = true;
-              }
-            }
-          }
+          // HIGIENIZAÇÃO CONTÁBIL EXIGIDA PELO LAUDO SRE: regra única de
+          // leitura do valor (`utils/valorAquisicao`), a mesma da ficha e das
+          // outras vias. Qualquer texto numérico da planilha (`1.234,56`,
+          // `R$ 1.234,56`, `1.234`, `1,234.56`, `1 234,56`) vira o número.
+          const valorOriginalRaw = getRowValue(row, 'vlraquisic', 'vlraquisicao', 'valor');
+          const { value: vlrAquisicSanitizado, invalid: precisaLogarErro } = parseAssetValue(valorOriginalRaw);
 
           if (precisaLogarErro) {
             correctionsToLog.push({ id: finalId, originalValue: valorOriginalRaw });
@@ -761,8 +756,9 @@ export class DatabaseLoaderService {
               }
             }
 
-            await db.local_assets.bulkPut(assetsToInsert);
-            await db.ativos.bulkPut(assetsToInsert);
+            const lotePreservado = await DatabaseLoaderService.preservarValorLocalNoLote(assetsToInsert);
+            await db.local_assets.bulkPut(lotePreservado);
+            await db.ativos.bulkPut(lotePreservado);
 
             // Grava logs de correção se houverem
             for (const corr of correctionsToLog) {
@@ -962,30 +958,10 @@ export class DatabaseLoaderService {
           const sn1RecnoVal = normalizeNumeric(sn1RecnoRaw);
           const sn3RecnoVal = normalizeNumeric(sn3RecnoRaw);
 
-          // Higienização de Valor de Aquisição
-          let vlrAquisicSanitizado = 0;
-          let precisaLogarErro = false;
-          const valorOriginalRaw = getRowValue(row, 'vlraquisic');
-
-          if (valorOriginalRaw !== undefined && valorOriginalRaw !== null) {
-            if (typeof valorOriginalRaw === 'number') {
-              vlrAquisicSanitizado = isNaN(valorOriginalRaw) ? 0 : valorOriginalRaw;
-              if (isNaN(valorOriginalRaw)) precisaLogarErro = true;
-            } else {
-              const cleanStr = String(valorOriginalRaw).replace(/[R$\s]/gi, '');
-              if (cleanStr.includes(',') && cleanStr.includes('.')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/\./g, '').replace(/,/g, '.'));
-              } else if (cleanStr.includes(',')) {
-                vlrAquisicSanitizado = parseFloat(cleanStr.replace(/,/g, '.'));
-              } else {
-                vlrAquisicSanitizado = parseFloat(cleanStr);
-              }
-              if (isNaN(vlrAquisicSanitizado)) {
-                vlrAquisicSanitizado = 0;
-                precisaLogarErro = true;
-              }
-            }
-          }
+          // Higienização de Valor de Aquisição pela regra única: qualquer
+          // texto numérico da planilha vira o número (mesma leitura da ficha).
+          const valorOriginalRaw = getRowValue(row, 'vlraquisic', 'vlraquisicao', 'valor');
+          const { value: vlrAquisicSanitizado, invalid: precisaLogarErro } = parseAssetValue(valorOriginalRaw);
 
           if (precisaLogarErro) {
             correctionsToLog.push({ id: finalId, originalValue: valorOriginalRaw });
@@ -1060,8 +1036,9 @@ export class DatabaseLoaderService {
               }
             }
 
-            await db.local_assets.bulkPut(assetsToInsert);
-            await db.ativos.bulkPut(assetsToInsert);
+            const lotePreservado = await DatabaseLoaderService.preservarValorLocalNoLote(assetsToInsert);
+            await db.local_assets.bulkPut(lotePreservado);
+            await db.ativos.bulkPut(lotePreservado);
 
             // Gravação dos logs de correção
             for (const corr of correctionsToLog) {

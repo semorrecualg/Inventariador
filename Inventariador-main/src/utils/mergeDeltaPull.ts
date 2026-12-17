@@ -13,6 +13,7 @@ import { mesclarConflitoPorCampo } from './mergePorCampo';
  * repôs por cima delas:
  *
  *   · GPS local mais recente (`preservarGpsMaisRecente` — item 9);
+ *   · valor de aquisição e prova da planilha (`preservarValorDeAquisicaoLocal`);
  *   · edição local ainda por enviar (`dirtyIds`).
  *
  * Uma linha que veio da nuvem e não tem decisão local não ganha escrita: é

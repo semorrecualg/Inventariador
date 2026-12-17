@@ -5,6 +5,8 @@ import { createPasswordVerifier, stripUserSecrets, verifyUserPassword } from '..
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { pickAssetAddress } from '../utils/assetAddress';
 import { reporPontoMaisRecente } from '../utils/assetGps';
+import { preservarValorDeAquisicaoLocal } from '../utils/valorAquisicao';
+import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { isConferido, type MarcaDeConferencia } from '../utils/conferencia';
 import { normalizeFlag } from '../utils/normalize';
 import { normalizeKey } from '../utils/schema';
@@ -273,6 +275,15 @@ export const mergeCopiasDeAtivo = (prev: CopiaDeAtivo, next: CopiaDeAtivo): Copi
   };
 };
 
+/**
+ * Marca o registo como pendente de nuvem, mantendo a data que o chamador já deu
+ * em `_lastUpdated`; sem data do chamador usa agora.
+ */
+const marcarPendenciaMantendoData = (origem: object) => {
+  const data = (origem as { _lastUpdated?: unknown })._lastUpdated;
+  return marcarAlteracaoLocal(typeof data === 'string' && data.trim() ? data : undefined);
+};
+
 export const localDb = {
   assets: {
     add: async (asset: Asset, userId?: string) => {
@@ -299,7 +310,12 @@ export const localDb = {
     _mutationBuffer: [] as { asset: Asset; userId?: string }[],
     
     put: async (asset: Asset, userId?: string) => {
-      localDb.assets._mutationBuffer.push({ asset, userId });
+      // A edição local em buffer já nasce pendente de nuvem, pela regra única
+      // (`marcarAlteracaoLocal`): o registo guardado no buffer deixa de dizer
+      // «sincronizado» logo no `put`, antes do flush e do envio. A data que o
+      // chamador trouxe em `_lastUpdated` fica; sem data usa agora.
+      const pendente = { ...asset, ...marcarPendenciaMantendoData(asset) } as Asset;
+      localDb.assets._mutationBuffer.push({ asset: pendente, userId });
       handleDemoAuditIncrement();
       
       if (localDb.assets._mutationBuffer.length >= 10) {
@@ -337,6 +353,15 @@ export const localDb = {
           }
           const linha = { ...atual, ...snapshot } as unknown as Record<string, unknown>;
           Object.assign(linha, reporPontoMaisRecente(atual, snapshot));
+          // A edição local não zera o valor de aquisição: quando o registo
+          // editado chega sem valor, fica o que o aparelho já tem (regra única).
+          Object.assign(
+            linha,
+            preservarValorDeAquisicaoLocal(
+              snapshot as unknown as Record<string, unknown>,
+              atual as unknown as Record<string, unknown>
+            )
+          );
           dexieAssets.push(linha as unknown as DexieAsset);
         }
         await db.ativos.bulkPut(dexieAssets);
@@ -431,11 +456,21 @@ export const localDb = {
               mappedChanges[k] = mappedChanges[k] ? 1 : 0;
             }
           });
+          // A edição local marca pendência de nuvem, como o `put`: mantém a
+          // data que o chamador trouxe em `_lastUpdated`; sem data usa agora.
           const updated = {
             ...existing,
             ...mappedChanges,
-            tenantid: String((mappedChanges.tenantid ?? existing.tenantid) || '').trim().toUpperCase()
+            tenantid: String((mappedChanges.tenantid ?? existing.tenantid) || '').trim().toUpperCase(),
+            ...marcarPendenciaMantendoData(mappedChanges)
           };
+          Object.assign(
+            updated,
+            preservarValorDeAquisicaoLocal(
+              updated as Record<string, unknown>,
+              existing as unknown as Record<string, unknown>
+            )
+          );
           await db.ativos.put(updated);
           await db.local_assets.put(updated);
         }
