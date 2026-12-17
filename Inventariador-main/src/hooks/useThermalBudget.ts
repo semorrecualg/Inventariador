@@ -30,7 +30,7 @@ export type ThermalBudgetSignals = {
   measured: boolean;
   /** O leitor está aberto (`isScannerOpen`). */
   scannerOpen: boolean;
-  /** O leitor está em standby por inatividade (`isScannerPaused`). */
+  /** O leitor está em pausa por outro motivo que não o bloqueio térmico. */
   paused: boolean;
 };
 

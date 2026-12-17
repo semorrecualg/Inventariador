@@ -1,15 +1,15 @@
 // ============================================================================
 // scanDiagnosticsRearme.test.ts — quantos rearmes a sessão já gastou.
 //
-// O A9b rearma a câmara ao 3.º quadro seguido sem recorte. O limiar 3 é uma
-// escolha, não uma medição: sem contador não há como saber, em campo, se ele
-// dispara demasiado (arranque lento) ou nunca (limiar alto demais). O contador
-// é da sessão, como o ring, e morre com ele.
+// O A9b rearma a câmara após 3 s seguidos sem recorte, com a câmara viva. O
+// limiar de tempo é uma escolha, não uma medição: sem contador não há como
+// saber, em campo, se ele dispara demasiado (arranque lento) ou nunca (limiar
+// alto demais). O contador é da sessão, como o ring, e morre com ele.
 // ============================================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   classifyScanAttempt,
-  NO_REGION_REARM_THRESHOLD,
+  NO_REGION_REARM_DELAY_MS,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   recordNoRegionRearmResolved,
@@ -27,7 +27,7 @@ describe('contador de rearmes por falta de recorte', () => {
   it('o limiar do A9b vive no diagnóstico, num sítio só', () => {
     // O texto do painel também o lê: se este número mudar, a frase do painel
     // acompanha em vez de mentir.
-    expect(NO_REGION_REARM_THRESHOLD).toBe(3);
+    expect(NO_REGION_REARM_DELAY_MS).toBe(3000);
   });
 
   it('conta cada rearme', () => {
