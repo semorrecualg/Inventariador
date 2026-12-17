@@ -8,8 +8,7 @@
  *   · pendência local por subir (`preservarPendenciaLocal`), excepto quando a
  *     nuvem diz «apagado».
  *
- * A decisão vive aqui para o delta (`mergeDeltaPull`) e o pull completo
- * (App.tsx) poderem ser comparados com a mesma entrada.
+ * A decisão vive aqui para o pull completo (`App.tsx`) ter uma só entrada.
  */
 import type { Asset } from '../types';
 import { preservarGpsMaisRecente } from './assetGps';
