@@ -135,16 +135,18 @@ describe('pull — a regra do GPS vive num só sítio', () => {
   it('o merge completo e o delta passam a linha local à regra', () => {
     const fonte = fonteApp();
 
-    // A regra é chamada uma vez em cada caminho e o resultado é espalhado na
-    // linha da nuvem (o item 15 guarda-o em `gpsDaqui` para saber se a linha
-    // precisa de voltar ao disco; o efeito é o mesmo).
-    expect(fonte).toContain('preservarGpsMaisRecente(local, cloudAsset)');
-    expect(fonte).toContain('{ ...cloudAsset, ...gpsDaqui }');
+    // A regra do merge completo vive em `utils/mergePullCompleto` e o App
+    // chama-a por linha (o item 15 guarda o GPS em `gpsDaqui` para saber se a
+    // linha precisa de voltar ao disco; o efeito é o mesmo).
+    const completo = readFileSync(join(process.cwd(), 'src', 'utils', 'mergePullCompleto.ts'), 'utf8');
+    expect(completo).toContain('preservarGpsMaisRecente(local, cloudAsset)');
+    expect(completo).toContain('{ ...cloudAsset, ...gpsDaqui, ...valorDaqui }');
+    expect(fonte).toContain('mesclarLinhaDoPull(cloudAsset, local)');
     // O delta passou a chamar a regra dentro de `utils/mergeDeltaPull`.
     expect(fonte).toContain('mergeDeltaPull({');
     const delta = readFileSync(join(process.cwd(), 'src', 'utils', 'mergeDeltaPull.ts'), 'utf8');
     expect(delta).toContain('preservarGpsMaisRecente(local, daNuvem)');
-    expect(delta).toContain('{ ...daNuvem, ...gpsDaqui }');
+    expect(delta).toContain('{ ...daNuvem, ...gpsDaqui, ...valorDaqui }');
     // Nenhuma segunda regra de GPS dentro do App.
     expect(fonte).not.toContain('latitude >');
   });

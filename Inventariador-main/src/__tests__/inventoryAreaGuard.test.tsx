@@ -50,7 +50,7 @@ vi.mock('../hooks/useDeviceMetrics', () => ({
 }));
 vi.mock('../services/telemetryService', () => ({ telemetryService: { logTelemetry: vi.fn() } }));
 vi.mock('../services/persistenceService', () => ({ queueAssetBackupMirror: vi.fn() }));
-vi.mock('../services/photoService', () => ({ getAllLocalPhotoIds: vi.fn(async () => new Set()) }));
+vi.mock('../services/photoService', () => ({ getAllLocalPhotoIds: vi.fn(async () => new Set()), saveLocalPhoto: vi.fn(async () => {}) }));
 vi.mock('../services/geocodingService', () => ({ reverseGeocode: vi.fn() }));
 vi.mock('../services/MemoryGuardService', () => ({
   MemoryGuardService: {

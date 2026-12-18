@@ -15,7 +15,7 @@ import {
   confirmationPhaseSamples,
   CONFIRMATION_PHASES,
   manualCameraRetryCount,
-  NO_REGION_REARM_THRESHOLD,
+  NO_REGION_REARM_DELAY_MS,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   readLatencyMedian,
@@ -110,11 +110,11 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         {headline}
       </p>
 
-      {/* A9b — o limiar de 3 só se afina com números: quantos rearmes a sessão
-          já gastou. «Limpar» repõe este contador, como o ring. */}
+      {/* A9b — o limiar de tempo só se afina com números: quantos rearmes a
+          sessão já gastou. «Limpar» repõe este contador, como o ring. */}
       <p id="scan-diagnostics-rearms" className="text-[9px] font-mono text-slate-400 break-words">
-        Rearmes por falta de recorte: {state.rearms} (resolveram: {state.resolvidos}) · dispara ao{' '}
-        {NO_REGION_REARM_THRESHOLD}.º quadro seguido sem recorte
+        Rearmes por falta de recorte: {state.rearms} (resolveram: {state.resolvidos}) · dispara após{' '}
+        {Math.round(NO_REGION_REARM_DELAY_MS / 1000)} s sem recorte
       </p>
 
       {/* Captura 5 — simetria do arranque: além do rearme do A9b contam-se a

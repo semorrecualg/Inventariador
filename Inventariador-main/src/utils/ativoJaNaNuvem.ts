@@ -24,6 +24,7 @@ import { assetGpsColumns } from './assetGps';
 import { assetAreaColumns, assetLocalColumns } from './assetAddress';
 import { isConferido } from './conferencia';
 import { normalizeFlag } from './normalize';
+import { valorDeAquisicao } from './valorAquisicao';
 
 type Linha = Record<string, unknown>;
 
@@ -66,7 +67,7 @@ export const projecaoDoEnvio = (registo: Linha): Linha => ({
   databaixa: texto(registo.databaixa),
   contacontabil: texto(registo.contacontabil ?? registo.conta_contabil),
   centrodecusto: texto(registo.centrodecusto),
-  vlraquisic: numero(registo.vlraquisic !== undefined ? registo.vlraquisic : 0, 0),
+  vlraquisic: valorDeAquisicao(registo),
   sn1_recno: numeroOuNulo(registo.sn1_recno),
   sn3_recno: numeroOuNulo(registo.sn3_recno),
   conferido:

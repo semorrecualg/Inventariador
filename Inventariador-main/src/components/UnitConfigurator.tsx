@@ -27,6 +27,7 @@ import { canonicalRole } from '../utils/roles';
 import { findUnitConfigForUnit, mergeUnitConfigIntoList } from '../utils/gpsAnchors';
 import { getAveragedLocation } from '../utils/gpsUtils';
 import { GPS_ACCURACY } from '../utils/gpsCore';
+import { normalizeKey } from '../utils/schema';
 
 interface UnitConfiguratorProps {
   user: User;
@@ -111,6 +112,12 @@ function buildOfflineStyle(): maplibregl.StyleSpecification {
         tileSize: 256,
         maxzoom: 19,
         attribution: '© Esri — Source: Esri, Maxar, Earthstar Geographics'
+      },
+      // Geocerca já no estilo inicial: o mapa não depende de 'load' (que espera
+      // pelos tiles raster) para criar as camadas locais.
+      'geofence-source': {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
       }
     },
     layers: [
@@ -155,6 +162,26 @@ function buildOfflineStyle(): maplibregl.StyleSpecification {
         type: 'raster',
         source: 'satellite-tiles',
         paint: { 'raster-opacity': 1 }
+      },
+      {
+        id: 'geofence-fill',
+        type: 'fill',
+        source: 'geofence-source',
+        paint: {
+          'fill-color': '#3b82f6',
+          'fill-opacity': 0.18,
+          'fill-outline-color': '#3b82f6'
+        }
+      },
+      {
+        id: 'geofence-line',
+        type: 'line',
+        source: 'geofence-source',
+        paint: {
+          'line-color': '#3b82f6',
+          'line-width': 2,
+          'line-dasharray': [3, 2]
+        }
       }
     ]
   };
@@ -190,6 +217,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  const readyTimerRef = useRef<number | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
@@ -299,68 +327,55 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         fadeDuration: 0
       });
 
-      map.on('load', () => {
-        try {
-          // Grade de coordenadas (camada local de referência)
-          if (!map.getSource('graticule-source')) {
-            map.addSource('graticule-source', {
-              type: 'geojson',
-              data: buildGraticuleGeoJSON() as unknown as maplibregl.GeoJSONSourceSpecification['data']
-            });
-          }
-          // Círculo de geocerca (âncora) — preenchimento + contorno
-          if (!map.getSource('geofence-source')) {
-            map.addSource('geofence-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-            map.addLayer({
-              id: 'geofence-fill',
-              type: 'fill',
-              source: 'geofence-source',
-              paint: {
-                'fill-color': '#3b82f6',
-                'fill-opacity': 0.18,
-                'fill-outline-color': '#3b82f6'
-              }
-            });
-            map.addLayer({
-              id: 'geofence-line',
-              type: 'line',
-              source: 'geofence-source',
-              paint: {
-                'line-color': '#3b82f6',
-                'line-width': 2,
-                'line-dasharray': [3, 2]
-              }
-            });
-          }
+      // O mapa fica disponível logo após a construção. O evento 'load' do
+      // MapLibre só dispara depois de TODOS os tiles raster (OSM/Esri) — offline
+      // ou com a rede lenta, ele nunca chega e a tela fica presa em
+      // "Inicializando MapLibre GL". O estilo inline já traz as camadas locais.
+      mapInstance.current = map;
 
-          mapInstance.current = map;
-
-          // Clique/toque no mapa move o pino e o círculo para a coordenada clicada
-          map.on('click', (e) => {
-            mapClickRef.current(e.lngLat.lat, e.lngLat.lng);
-          });
-
-          setMapReady(true);
-          setMapFailed(false);
-          logger.info('>>> [MAP] MapLibre GL iniciado em modo OFFLINE (estilo inline, zero requisições de rede).');
-
-          // Ponto de partida: unidade com coordenadas válidas → voa para a âncora; senão mantém Brasília/zoom nacional
-          const cfg = currentConfigRef.current;
-          if (cfg.lat !== undefined && cfg.lng !== undefined && !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng))) {
-            const { lat: safeLat, lng: safeLng } = safeLatLngPair(cfg);
-            flyTo(safeLat, safeLng, UNIT_ZOOM);
-          }
-        } catch (err) {
-          logger.error('>>> [MAP] Falha ao montar camadas locais do MapLibre:', err);
-          mapInstance.current = map;
-          setMapReady(true);
-        }
+      // Clique/toque no mapa move o pino e o círculo para a coordenada clicada
+      map.on('click', (e) => {
+        mapClickRef.current(e.lngLat.lat, e.lngLat.lng);
       });
 
       map.on('error', (evt) => {
         // Erros de estilo/rede são ignorados: o estilo é 100% local.
         logger.warn('>>> [MAP] Evento de erro não-fatal do MapLibre:', evt?.error?.message);
       });
+
+      let pronto = false;
+      const marcarPronto = () => {
+        if (pronto || mapInstance.current !== map) return;
+        pronto = true;
+        if (readyTimerRef.current !== null) {
+          clearTimeout(readyTimerRef.current);
+          readyTimerRef.current = null;
+        }
+        setMapReady(true);
+        setMapFailed(false);
+        logger.info('>>> [MAP] MapLibre GL iniciado (estilo local; tiles raster são opcionais).');
+
+        // Ponto de partida: unidade com coordenadas válidas → voa para a âncora; senão mantém Brasília/zoom nacional
+        const cfg = currentConfigRef.current;
+        if (cfg.lat !== undefined && cfg.lng !== undefined && !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng))) {
+          const { lat: safeLat, lng: safeLng } = safeLatLngPair(cfg);
+          flyTo(safeLat, safeLng, UNIT_ZOOM);
+        }
+      };
+
+      // 'style.load' dispara quando o estilo inline está carregado e não espera
+      // pelos tiles da rede. 'load' fica como reforço quando a rede responde.
+      map.on('style.load', marcarPronto);
+      map.on('load', marcarPronto);
+
+      // Rede de segurança: se o WebView demorar a renderizar, o mapa local
+      // continua utilizável ao fim de 3s.
+      readyTimerRef.current = window.setTimeout(() => {
+        if (!pronto && mapInstance.current === map) {
+          logger.warn('>>> [MAP] style.load não chegou em 3s; liberando o mapa local.');
+          marcarPronto();
+        }
+      }, 3000);
     } catch (err) {
       logger.error('>>> [MAP] Falha catastrófica ao inicializar MapLibre GL. Acionando fallback Canvas 2D (CPU):', err);
       setMapFailed(true);
@@ -376,6 +391,10 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   useEffect(() => {
     initMapRef.current();
     return () => {
+      if (readyTimerRef.current !== null) {
+        clearTimeout(readyTimerRef.current);
+        readyTimerRef.current = null;
+      }
       if (mapInstance.current) {
         try { mapInstance.current.remove(); } catch { /* ignore */ }
         mapInstance.current = null;
@@ -390,7 +409,15 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
     const map = mapInstance.current;
     const lat = currentConfig.lat;
     const lng = currentConfig.lng;
-    if (lat === undefined || lng === undefined || isNaN(Number(lat)) || isNaN(Number(lng))) return;
+    if (lat === undefined || lng === undefined || isNaN(Number(lat)) || isNaN(Number(lng))) {
+      // Sem coordenada aplicada não há pino: retira o marcador anterior para o
+      // mapa não continuar a mostrar a posição de uma busca que falhou.
+      if (markerRef.current) {
+        try { markerRef.current.remove(); } catch { /* ignore */ }
+        markerRef.current = null;
+      }
+      return;
+    }
 
     // Guarda Defensiva: coordenadas finitas garantidas antes de tocar Marker/geocerca
     const [safeLng, safeLat] = safeLngLat({ lat: Number(lat), lng: Number(lng) });
@@ -794,85 +821,239 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
     }
   }, [currentConfig.lat, currentConfig.lng, currentConfig.radius_meters, selectedUnit]);
 
+  /**
+   * Falha da busca da âncora: retira o pino e a geocerca anteriores, limpa a
+   * coordenada aplicada (para um SALVAR seguinte não gravar a posição antiga)
+   * e devolve o mapa ao centro visual do país (Brasília), sem definir âncora.
+   */
+  const limparCoordenadaDaBusca = useCallback(() => {
+    if (markerRef.current) {
+      try { markerRef.current.remove(); } catch { /* ignore */ }
+      markerRef.current = null;
+    }
+    const map = mapInstance.current;
+    if (map) {
+      try {
+        const source = map.getSource('geofence-source');
+        if (source) {
+          (source as maplibregl.GeoJSONSource).setData(
+            { type: 'FeatureCollection', features: [] } as unknown as maplibregl.GeoJSONSourceSpecification['data']
+          );
+        }
+      } catch { /* geocerca ainda não criada */ }
+    }
+    const activeUnit = selectedUnitRef.current || initialUnit || null;
+    if (activeUnit) {
+      sessionStorage.removeItem(`kardek_temp_gps_lat_${activeUnit}`);
+      sessionStorage.removeItem(`kardek_temp_gps_lng_${activeUnit}`);
+    }
+    anchorSourceRef.current = 'manual';
+    setCurrentConfig(prev => ({ ...prev, lat: undefined, lng: undefined, accuracy: undefined }));
+    flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
+  }, [flyTo, initialUnit]);
+
   const handleSearchLocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
+    const termo = searchQuery.trim();
+    if (!termo) return;
 
     setSearching(true);
+    const alvo = normalizeKey(termo);
+    const casa = (valor: unknown): boolean => {
+      const chave = normalizeKey(valor);
+      if (!chave) return false;
+      return chave.includes(alvo) || (chave.length >= 4 && alvo.includes(chave));
+    };
+    const coordenadaValida = (lat: unknown, lng: unknown): boolean => {
+      const la = Number(lat);
+      const ln = Number(lng);
+      return Number.isFinite(la) && Number.isFinite(ln) && la !== 0 && ln !== 0 &&
+        Math.abs(la) <= 90 && Math.abs(ln) <= 180;
+    };
+    const aplicarLocal = (lat: number, lng: number, texto: string) => {
+      if (selectedUnit) {
+        setCurrentConfig(prev => ({ ...prev, lat, lng }));
+      }
+      flyTo(lat, lng, UNIT_ZOOM);
+      setMessage({ text: texto, type: 'success' });
+    };
+
     try {
-      // 🚀 PRIMEIRO PASSO: Soberania Local-First. Busca de endereços/localidades na tabela local assets_counting / ativos
-      logger.info(`>>> [Local-First Search] Procurando "${searchQuery}" localmente nas tabelas físicas do dispositivo...`);
-      const { sqliteService } = await import('../services/sqliteService');
-      const localAddresses = await sqliteService.getAddressesFromAssetsCounting(user?.tenantid || '');
+      let localFalhou = false;
+      let localSemCoordenadas: string | null = null;
 
-      const exactMatch = localAddresses.find(
-        addr => (addr.endereco && addr.endereco.toUpperCase().includes(searchQuery.toUpperCase())) ||
-                (addr.filial && addr.filial.toUpperCase().includes(searchQuery.toUpperCase()))
-      );
-
-      if (exactMatch && exactMatch.lat !== undefined && exactMatch.lng !== undefined && !isNaN(exactMatch.lat) && !isNaN(exactMatch.lng)) {
-        logger.info(`>>> [Local-First Search] Sucesso local! Encontrado ponto físico persistido no Lote 0: Lat ${exactMatch.lat}, Lng ${exactMatch.lng}`);
-        // Guarda Defensiva: coordenadas da busca local sanitizadas antes do flyTo/gravação
-        const { lat: newLat, lng: newLng } = safeLatLngPair(exactMatch);
-
-        if (selectedUnit) {
-          setCurrentConfig(prev => ({
-            ...prev,
-            lat: newLat,
-            lng: newLng
-          }));
+      // 1. Local-First: âncoras de unidade já guardadas no aparelho.
+      try {
+        logger.info(`>>> [Local-First Search] Procurando "${termo}" localmente no dispositivo...`);
+        const casaAncora = (cfg: UnitConfig): boolean =>
+          casa(cfg.unit_id) || casa(cfg.filial) || casa((cfg as unknown as { nome?: string }).nome);
+        // A unidade selecionada tem prioridade: "CICOPAL" casa com todas as
+        // filiais do contrato e a busca não pode abrir uma unidade vizinha.
+        const selecionada = findUnitConfigForUnit(configs, selectedUnit || initialUnit);
+        const ancoraLocal =
+          (selecionada && casaAncora(selecionada) ? selecionada : undefined) ??
+          configs.find(cfg => normalizeKey(cfg.filial || cfg.unit_id) === alvo && casaAncora(cfg)) ??
+          configs.find(casaAncora);
+        if (ancoraLocal && coordenadaValida(ancoraLocal.lat, ancoraLocal.lng)) {
+          const { lat, lng } = safeLatLngPair(ancoraLocal);
+          aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${ancoraLocal.filial || ancoraLocal.unit_id || termo}`);
+          return;
         }
-        // CORREÇÃO BUSCAR: deslocamento físico explícito da câmera via flyTo
-        flyTo(newLat, newLng, UNIT_ZOOM);
-        setMessage({
-          text: `COORDENADAS LOCAIS ENCONTRADAS (LOTE 0): ${exactMatch.filial} - ${exactMatch.endereco}`,
-          type: 'success'
-        });
-        setSearching(false);
-        return;
+        if (ancoraLocal) localSemCoordenadas = String(ancoraLocal.filial || ancoraLocal.unit_id || termo);
+        else {
+          const unidadeLocal = [selectedUnit, initialUnit].find(u => !!u && casa(u));
+          if (unidadeLocal) localSemCoordenadas = String(unidadeLocal);
+        }
+
+        // 2. Local-First: endereços/localidades da base local (ativos + local_assets + índice).
+        const { sqliteService } = await import('../services/sqliteService');
+        const locais = await sqliteService.getAddressesFromAssetsCounting(user?.tenantid || '');
+        // Só o ENDEREÇO identifica uma localidade. A filial (ex.: "010101 CICOPAL
+        // GO") repete-se em todos os ativos do contrato e o GPS do ativo é a
+        // posição do aparelho na leitura, não a coordenada da filial — buscar
+        // "CICOPAL" só pela filial abria o mapa no lugar de um inventário
+        // antigo (ex.: Anápolis) e anunciava «COORDENADAS LOCAIS ENCONTRADAS».
+        const casam = locais.filter(a => casa(a.endereco));
+        if (casam.length === 0) {
+          const daFilial = locais.find(a => casa(a.filial));
+          if (daFilial && !localSemCoordenadas) {
+            localSemCoordenadas = String(daFilial.filial || termo);
+          }
+        }
+        if (casam.length > 0) {
+          const comGps = casam.find(a => coordenadaValida(a.lat, a.lng));
+          if (comGps) {
+            const { lat, lng } = safeLatLngPair(comGps);
+            const rotulo = [comGps.filial, comGps.endereco].filter(Boolean).join(' - ');
+            aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${rotulo}`);
+            return;
+          }
+          // Localidade sem GPS próprio: usa a âncora da unidade a que pertence.
+          for (const item of casam) {
+            const ancoraDaFilial = findUnitConfigForUnit(configs, item.filial);
+            if (ancoraDaFilial && coordenadaValida(ancoraDaFilial.lat, ancoraDaFilial.lng)) {
+              const { lat, lng } = safeLatLngPair(ancoraDaFilial);
+              const rotulo = [item.filial, item.endereco].filter(Boolean).join(' - ');
+              aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${rotulo}`);
+              return;
+            }
+          }
+          if (!localSemCoordenadas) {
+            localSemCoordenadas = [casam[0].filial, casam[0].endereco].filter(Boolean).join(' - ');
+          }
+        }
+      } catch (err) {
+        localFalhou = true;
+        logger.warn('Busca local falhou; tentando a nuvem:', err);
       }
 
-      // Se não encontrou localmente ou não tem coordenadas válidas, tenta georreferenciamento de nuvem Nominatim
-      logger.info(">>> [Local-First Search] Nenhuma coordenada local correspondente. Recorrendo à nuvem...");
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
-
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=1`, {
-        signal: controller.signal,
-        headers: {
-          'Accept-Language': 'pt-BR',
-          'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+      // 3. Nuvem apenas como complemento: Nominatim quando a base local não deu coordenada.
+      try {
+        logger.info('>>> [Local-First Search] Sem coordenada local; recorrendo à nuvem...');
+        const consultarNominatim = async (url: string): Promise<unknown> => {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
+          try {
+            const response = await fetch(url, {
+              signal: controller.signal,
+              headers: {
+                'Accept-Language': 'pt-BR',
+                'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+              }
+            });
+            if (!response.ok) {
+              throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
+            }
+            return await response.json();
+          } finally {
+            clearTimeout(timeoutId);
+          }
+        };
+        const buscarNominatim = async (url: string): Promise<Array<Record<string, unknown>>> => {
+          const body = await consultarNominatim(url);
+          return Array.isArray(body) ? body as Array<Record<string, unknown>> : [];
+        };
+        // A política do Nominatim limita a 1 pedido por segundo.
+        const esperarNominatim = () => new Promise<void>(resolve => setTimeout(resolve, 1100));
+        const q = encodeURIComponent(termo);
+        // Cidade: restrito ao Brasil e a lugares do tipo cidade. Pedimos 5 porque
+        // um lugar pode devolver dois resultados com o mesmo nome: o limite do
+        // município e o distrito (sede urbana).
+        let data = await buscarNominatim(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=5&countrycodes=br&featuretype=city`);
+        if (data.length > 0) {
+          const nomeTopo = normalizeKey(String(data[0].display_name ?? ''));
+          const mesmoNome = data.filter(r => normalizeKey(String(r.display_name ?? '')) === nomeTopo);
+          const rank = (r: Record<string, unknown>) => Number(r.place_rank) || 0;
+          // Remove candidatos com as mesmas coordenadas.
+          const candidatos = mesmoNome.filter((r, i) => mesmoNome.findIndex(x => String(x.lat) === String(r.lat) && String(x.lon) === String(r.lon)) === i);
+          let escolhido = candidatos[0];
+          if (candidatos.length > 1) {
+            // O place_rank não indica a sede urbana: em Morrinhos e no Rio de Janeiro
+            // o distrito é urbano; em Uberlândia o município é o centro urbano e o
+            // distrito é rural. Faz geocodificação inversa de cada candidato e fica
+            // com o que cai numa área urbana (rua, bairro, código postal).
+            const pontuacaoUrbana = async (r: Record<string, unknown>): Promise<number> => {
+              try {
+                const lat = encodeURIComponent(String(r.lat ?? ''));
+                const lon = encodeURIComponent(String(r.lon ?? ''));
+                const rev = await consultarNominatim(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=16&addressdetails=1`);
+                const addr = (rev as { address?: Record<string, unknown> } | null)?.address;
+                if (!addr || typeof addr !== 'object') return 0;
+                const chaves = ['road', 'house_number', 'suburb', 'neighbourhood', 'city_district', 'quarter', 'town', 'postcode'];
+                return chaves.reduce((total, chave) => total + (String(addr[chave] ?? '').trim() ? 1 : 0), 0);
+              } catch (err) {
+                logger.warn('Geocodificação inversa falhou para um candidato:', err);
+                return 0;
+              }
+            };
+            const pontuados: Array<{ r: Record<string, unknown>; pontos: number }> = [];
+            for (const r of candidatos) {
+              if (pontuados.length > 0) await esperarNominatim();
+              pontuados.push({ r, pontos: await pontuacaoUrbana(r) });
+            }
+            escolhido = pontuados.reduce((melhor, atual) => {
+              if (atual.pontos !== melhor.pontos) return atual.pontos > melhor.pontos ? atual : melhor;
+              return rank(atual.r) > rank(melhor.r) ? atual : melhor;
+            }).r;
+          }
+          data = [escolhido];
+        } else {
+          // Endereço ou rua (a busca de cidade não devolveu nada): busca geral,
+          // ainda restrita ao Brasil.
+          await esperarNominatim();
+          data = await buscarNominatim(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=1&countrycodes=br`);
         }
-      });
-      clearTimeout(timeoutId);
 
-      if (!response.ok) {
-        throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
-      }
+        if (data && data.length > 0) {
+          const { lat, lon } = data[0];
+          // Guarda Defensiva: resposta da nuvem pode vir sem campos ou com NaN
+          const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(String(lat)), lng: parseFloat(String(lon)) });
 
-      const data = await response.json();
-
-      if (data && data.length > 0) {
-        const { lat, lon } = data[0];
-        // Guarda Defensiva: resposta da nuvem pode vir sem campos ou com NaN
-        const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(lat), lng: parseFloat(lon) });
-
-        if (selectedUnit) {
-          setCurrentConfig(prev => ({ ...prev, lat: newLat, lng: newLng }));
+          if (selectedUnit) {
+            setCurrentConfig(prev => ({ ...prev, lat: newLat, lng: newLng }));
+          }
+          flyTo(newLat, newLng, UNIT_ZOOM);
+          setMessage({ text: `CENTRALIZADO EM: ${termo}`, type: 'success' });
+        } else {
+          // Sem resultado: limpa o pino anterior e a câmera volta ao centro
+          // visual do país, sem definir coordenada — buscar um lugar inexistente
+          // não pode virar âncora nem manter a coordenada anterior.
+          limparCoordenadaDaBusca();
+          setMessage({ text: `SEM COORDENADAS PARA "${termo}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
         }
-        // CORREÇÃO BUSCAR: deslocamento físico explícito da câmera via flyTo
-        flyTo(newLat, newLng, UNIT_ZOOM);
-        setMessage({ text: `CENTRALIZADO EM: ${searchQuery}`, type: 'success' });
-      } else {
-        // Sem resultado: a câmera volta ao centro visual do país, sem definir
-        // coordenada — buscar um lugar inexistente não pode virar âncora.
-        flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
-        setMessage({ text: `SEM COORDENADAS PARA "${searchQuery}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
+      } catch (err: unknown) {
+        logger.warn('Busca na nuvem falhou; nenhuma coordenada foi aplicada:', err);
+        limparCoordenadaDaBusca();
+        let texto: string;
+        if (localFalhou) {
+          texto = `BUSCA LOCAL INDISPONÍVEL E BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
+        } else if (localSemCoordenadas) {
+          texto = `"${termo}" EXISTE NA BASE LOCAL (${localSemCoordenadas}), MAS SEM COORDENADAS GRAVADAS. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`;
+        } else {
+          texto = `"${termo}" NÃO ESTÁ NA BASE LOCAL. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
+        }
+        setMessage({ text: texto, type: 'error' });
       }
-    } catch (err: unknown) {
-      logger.warn('Erro na busca de localização; nenhuma coordenada foi aplicada:', err);
-      flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
-      setMessage({ text: 'BUSCA INDISPONÍVEL. TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.', type: 'error' });
     } finally {
       setSearching(false);
     }

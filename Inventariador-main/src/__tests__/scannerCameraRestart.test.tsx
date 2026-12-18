@@ -90,8 +90,8 @@ describe('Scanner — ciclo de vida da câmara', () => {
     expect(fake.stops).toBe(0);
 
     // É isto que o inventário faz: um `handleScan` novo a cada alteração de
-    // estado (cooldown, persistência, lanterna...). Antes, cada identidade
-    // recriava `startScanner` e o efeito parava e reabria a câmara.
+    // estado (persistência, lanterna...). Antes, cada identidade recriava
+    // `startScanner` e o efeito parava e reabria a câmara.
     for (let i = 0; i < 3; i += 1) {
       rerender(scanner(vi.fn(async () => {})));
       await flush(50);

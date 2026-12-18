@@ -61,7 +61,6 @@ import {
   MapPin, 
   Check,
   CheckCircle2,
-  Zap, 
   ChevronRight,
   CheckSquare,
   Plus,
@@ -91,7 +90,10 @@ interface AssetCardProps {
   onMakeDecision: (id: string, decision: 'YES' | 'NO') => void;
   selectedUnit: string | null;
   hasLocalPhoto?: boolean;
-  onShowQr: (asset: Asset) => void;
+  onShowQr?: (asset: Asset) => void;
+  mostrarGps?: boolean;
+  onAddPhoto?: (asset: Asset) => void;
+  onEnviarAgora?: (asset: Asset) => Promise<{ sincronizado: boolean; mensagem: string }>;
 }
 
 const normalizeKeyFast = (s: string | null | undefined) => {
@@ -132,7 +134,7 @@ const belongsToUnit = (a: Asset, activeFilial: string): boolean => {
 };
 
 const AssetCard = React.memo(({ 
-  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr
+  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr, mostrarGps, onAddPhoto, onEnviarAgora
 }: AssetCardProps) => {
   return (
     <AssetListItem 
@@ -143,13 +145,19 @@ const AssetCard = React.memo(({
       selectedUnit={selectedUnit}
       hasLocalPhoto={hasLocalPhoto}
       onShowQr={onShowQr}
+      mostrarGps={mostrarGps}
+      onAddPhoto={onAddPhoto}
+      onEnviarAgora={onEnviarAgora}
     />
   );
 });
 
 AssetCard.displayName = 'AssetCard';
 
-import { getAllLocalPhotoIds } from '../services/photoService';
+import { getAllLocalPhotoIds, saveLocalPhoto } from '../services/photoService';
+import { addToSyncQueue, enviarAtivoAgora } from '../services/syncService';
+import { compressImage } from '../utils/imageUtils';
+import { getDatabaseMode } from '../services/supabaseService';
 import { logger } from '../utils/logger';
 
 interface InventoryProps {
@@ -177,6 +185,8 @@ interface InventoryProps {
   clearInventorySearchValue: () => void;
   batterySaver: boolean;
   onSyncFromCloud: () => Promise<void>;
+  /** Recarrega a lista depois de um ativo subir para a Base Oficial. */
+  onAssetSynced?: () => void;
   user: User | null;
   currentCampaignId?: string;
   /** Campos escolhidos em PAINEL DE CONTROLE → Configurar QR Code. */
@@ -207,6 +217,7 @@ const Inventory: React.FC<InventoryProps> = ({
   inventorySearchValue, 
   clearInventorySearchValue, 
   batterySaver,
+  onAssetSynced,
   user,
   currentCampaignId,
   qrCodeFields = ['ETIQUETA']
@@ -453,33 +464,12 @@ const Inventory: React.FC<InventoryProps> = ({
   // alimenta o cabeçalho. Aqui só interessa a regra térmica.
   const deviceMetrics = useDeviceMetrics();
   const [torch, setTorch] = useState<'on' | 'off'>('off');
-  const [lastActivityTime, setLastActivityTime] = useState(Date.now());
-  const [isScannerPaused, setIsScannerPaused] = useState(false);
-  const [isCoolingDown, setIsCoolingDown] = useState(false);
   const [isPersistingScan, setIsPersistingScan] = useState(false);
 
   // Regra térmica e captura 7a vivem juntas no `useThermalBudget`
   // (abaixo, depois de `isScannerOpen`): bloqueio aos 48 °C, libertação aos
   // 45 °C e o relógio do orçamento térmico que vai decidir o degrau de fps
   // (7b). Separados, a regra que pára as leituras e a medição podiam divergir.
-
-  // Standby Automático (30s de inatividade)
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const inactiveTime = Date.now() - lastActivityTime;
-      if (inactiveTime > 30000 && !isScannerPaused) {
-        setIsScannerPaused(true);
-      }
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [lastActivityTime, isScannerPaused]);
-
-  // Reset de atividade
-  const resetActivity = useCallback(() => {
-    setLastActivityTime(Date.now());
-    if (isScannerPaused) setIsScannerPaused(false);
-  }, [isScannerPaused]);
 
   // Controle de Lanterna (Auto-off 15s)
   useEffect(() => {
@@ -502,6 +492,62 @@ const Inventory: React.FC<InventoryProps> = ({
     window.addEventListener('gbr_photo_synced', handlePhotoUpdate);
     return () => window.removeEventListener('gbr_photo_synced', handlePhotoUpdate);
   }, []);
+
+  // FOTO PELO CARTÃO (aba CONFERIDOS): o inventariador escolhe o item e a
+  // câmara abre já para esse ativo. O ficheiro segue o mesmo caminho da ficha:
+  // comprime, guarda no aparelho e entra na fila de envio para a nuvem.
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoTargetRef = useRef<Asset | null>(null);
+
+  const handleCardAddPhoto = useCallback((asset: Asset) => {
+    photoTargetRef.current = asset;
+    photoInputRef.current?.click();
+  }, []);
+
+  // ENVIAR ESTE ATIVO AGORA: o selo do cartão abre o motivo e este botão corre
+  // a fila normal para o registo escolhido. Quando sobe, a lista é recarregada
+  // para o cartão mostrar o estado novo.
+  const handleEnviarAgora = useCallback(async (asset: Asset) => {
+    const resultado = await enviarAtivoAgora(String(asset.primarykey || asset.id || ''));
+    if (resultado.sincronizado) onAssetSynced?.();
+    return resultado;
+  }, [onAssetSynced]);
+
+  const handleCardPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const asset = photoTargetRef.current;
+    photoTargetRef.current = null;
+    if (!file || !asset) return;
+
+    try {
+      const compressed = await compressImage(file);
+      await saveLocalPhoto(String(asset.id), compressed);
+      if (!String(getDatabaseMode()).startsWith('INTERNAL')) {
+        await addToSyncQueue(
+          String(asset.id),
+          compressed,
+          String(asset.tenantid || user?.tenantid || '')
+        );
+      }
+      setLocalPhotoIds((prev) => {
+        const next = new Set(prev);
+        next.add(String(asset.id));
+        return next;
+      });
+      setSreNotification({
+        type: 'success',
+        message: `Foto adicionada ao ativo ${formatEtiqueta(asset.etiqueta)}`,
+        subText: 'Guardada no aparelho. Sobe para a nuvem quando houver rede.'
+      });
+    } catch (err) {
+      logger.error('>>> [Inventory] Falha ao adicionar foto ao ativo:', err);
+      setSreNotification({
+        type: 'error',
+        message: 'Não foi possível adicionar a foto.'
+      });
+    }
+  };
   const [isManualEntryOpen, setIsManualEntryOpen] = useState(false);
   const [isSavingManualEntry, setIsSavingManualEntry] = useState(false);
   const [isListening, setIsListening] = useState<string | null>(null);
@@ -521,7 +567,9 @@ const Inventory: React.FC<InventoryProps> = ({
     tempC: deviceMetrics.temp,
     measured: deviceMetrics.source === 'device',
     scannerOpen: isScannerOpen,
-    paused: isScannerPaused
+    // Sem o standby automático de 30 s, o leitor só pára pelo bloqueio térmico;
+    // o hook já exclui esse tempo pelo sinal `blocked`.
+    paused: false
   });
   const [duplicateAsset, setDuplicateAsset] = useState<Asset | null>(null);
 
@@ -576,6 +624,7 @@ const Inventory: React.FC<InventoryProps> = ({
   const scanFeedbackModeRef = useRef(scanFeedbackMode);
   const lastScanTime = useRef<number>(0);
   const lastScanResult = useRef<string>('');
+  const lastBusyNoticeAtRef = useRef(0);
   const isModalOpenRef = useRef(false);
 
   useEffect(() => { allAssetsRef.current = allAssets; }, [allAssets]);
@@ -586,8 +635,26 @@ const Inventory: React.FC<InventoryProps> = ({
   useEffect(() => { scanFeedbackModeRef.current = scanFeedbackMode; }, [scanFeedbackMode]);
   
   useEffect(() => {
-    isModalOpenRef.current = !!(scannedAsset || scannedResult || duplicateAsset || isManualEntryOpen);
-  }, [scannedAsset, scannedResult, duplicateAsset, isManualEntryOpen]);
+    isModalOpenRef.current = !!(
+      scannedAsset ||
+      scannedResult ||
+      duplicateAsset ||
+      isManualEntryOpen ||
+      showGlobalSearchResolution ||
+      fichaPreview ||
+      batchGroup.length > 0 ||
+      isSettingsOpen
+    );
+  }, [
+    scannedAsset,
+    scannedResult,
+    duplicateAsset,
+    isManualEntryOpen,
+    showGlobalSearchResolution,
+    fichaPreview,
+    batchGroup,
+    isSettingsOpen
+  ]);
 
   // Auto-close duplicate asset modal removed per user request to allow manual interaction
   useEffect(() => {
@@ -710,7 +777,23 @@ const Inventory: React.FC<InventoryProps> = ({
       return false;
     }
 
-    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
+    if (isThermalBlocked) return false;
+
+    // Gravação em curso: a leitura anterior ainda não terminou. Avisa uma vez
+    // para o operador saber que o código foi recebido, sem repetir o aviso em
+    // cada tentativa.
+    if (isPersistingScan) {
+      const now = Date.now();
+      if (now - lastBusyNoticeAtRef.current >= 1000) {
+        lastBusyNoticeAtRef.current = now;
+        setSreNotification({
+          type: 'info',
+          message: 'Leitura recebida',
+          subText: 'Aguarde — a anterior ainda está a ser gravada.'
+        });
+      }
+      return false;
+    }
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
     if (isModalOpenRef.current) return false;
@@ -721,14 +804,9 @@ const Inventory: React.FC<InventoryProps> = ({
     
     lastScanTime.current = now;
     lastScanResult.current = result;
-    resetActivity();
 
     // Trava imediatamente contra cliques duplos e concorrência de hardware
     setIsPersistingScan(true);
-
-    // Resfriamento: Pausa de 500ms entre leituras
-    setIsCoolingDown(true);
-    setTimeout(() => setIsCoolingDown(false), 500);
 
     const extractedEtiqueta = extractEtiquetaFromQrData(result);
     const term = normalizeKey(extractedEtiqueta);
@@ -838,6 +916,21 @@ const Inventory: React.FC<InventoryProps> = ({
             type: 'warning',
             message: 'Ativo de Outra Campanha',
             subText: `Etiqueta ${extractedEtiqueta} consta na base, mas não nesta campanha.`
+          });
+          return false;
+        }
+
+        // Já conferido: não grava de novo nem gera outro log de conferência.
+        // Devolve `false` para o leitor não dar «Lido!» sobre algo que não foi
+        // gravado agora; o aviso dentro do leitor explica o motivo.
+        if (isConferido(foundAsset)) {
+          setIsHierarchyLoading(false);
+          setCommittedSearch('');
+          setDisplayValue('');
+          setSreNotification({
+            type: 'info',
+            message: 'Já conferido',
+            subText: `Etiqueta ${extractedEtiqueta} já foi conferida.`
           });
           return false;
         }
@@ -993,7 +1086,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea, resetActivity]);
+  }, [isThermalBlocked, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
@@ -2306,6 +2399,15 @@ const Inventory: React.FC<InventoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="Escolher foto do ativo"
+        className="hidden"
+        onChange={handleCardPhotoUpload}
+      />
       {/* A confirmação vive DENTRO do leitor enquanto ele está aberto
           (`scanConfirmation`): aqui só aparece quando o scanner está fechado. */}
       {sreNotification && !isScannerOpen && (
@@ -2569,7 +2671,10 @@ const Inventory: React.FC<InventoryProps> = ({
                     onMakeDecision={handleMakeDecision} 
                     selectedUnit={selectedUnit} 
                     hasLocalPhoto={localPhotoIds.has(String(asset.id))}
-                    onShowQr={(a) => setQrModalAsset(a)}
+                    onShowQr={activeFilter === 'checked' ? (a) => setQrModalAsset(a) : undefined}
+                    mostrarGps={activeFilter === 'checked'}
+                    onAddPhoto={activeFilter === 'checked' ? handleCardAddPhoto : undefined}
+                    onEnviarAgora={handleEnviarAgora}
                   />
                 </div>
               )}
@@ -2651,12 +2756,11 @@ const Inventory: React.FC<InventoryProps> = ({
           onClose={closeScannerForTyping}
           scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
           scanConfirmation={sreNotification}
-          // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
-          // câmara a cada leitura e obrigava a um ciclo completo de
-          // stop/start (libertação + reabertura do sensor) por item — caro em
-          // bateria e em calor. A repetição do mesmo código já é travada pelo
-          // leitor (janela de guarda) e por `isPersistingScan` no `handleScan`.
-          isPaused={isScannerPaused || isThermalBlocked || !!(scannedAsset || scannedResult || duplicateAsset || showGlobalSearchResolution)}
+          // Só o bloqueio térmico pára a câmara. Janelas abertas bloqueiam a
+          // gravação pelo `isModalOpenRef` no `handleScan`, sem desligar e
+          // religar o sensor a cada modal — isso somava espera e podia deixar
+          // o ecrã preto na volta.
+          isPaused={isThermalBlocked}
           scanFeedbackMode={scanFeedbackMode}
           batterySaver={batterySaver}
           torch={torch}
@@ -2673,37 +2777,12 @@ const Inventory: React.FC<InventoryProps> = ({
               </p>
             </div>
           )}
-          {isScannerPaused && !isThermalBlocked && (
-            // O contêiner de children do Scanner é pointer-events-none para não
-            // bloquear os controles da câmera; sem pointer-events-auto aqui o
-            // botão RETOMAR não recebia o clique e a tela ficava travada em
-            // standby (o scanner pausado nunca reseta sozinho).
-            <div
-              onClick={resetActivity}
-              className="pointer-events-auto bg-slate-900/90 backdrop-blur-xl p-8 rounded-[2.5rem] text-white text-center border border-white/10 shadow-2xl"
-            >
-              <div className="w-16 h-16 bg-amber-500/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-amber-500/30">
-                <Zap size={32} className="text-amber-500" />
-              </div>
-              <h3 className="text-lg font-black uppercase tracking-tighter">Standby Térmico</h3>
-              <p className="text-[9px] font-bold uppercase tracking-widest mt-2 text-slate-400">
-                Scanner pausado por inatividade.<br/>
-                Toque para retomar a auditoria.
-              </p>
-              <button 
-                onClick={resetActivity}
-                className="mt-6 px-8 py-3 bg-surface text-black rounded-xl font-black uppercase tracking-widest text-[10px] active:scale-95 transition-all"
-              >
-                Retomar
-              </button>
-            </div>
-          )}
           {/* Sem `backdrop-blur`: o desfoque sobre o vídeo em direto é recalculado
               a cada frame pelo GPU. O fundo já é 80% opaco, o efeito não se nota. */}
-          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isScannerPaused ? 'bg-amber-500/80' : 'bg-success/80'}`}>
+          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isThermalBlocked ? 'bg-amber-500/80' : 'bg-success/80'}`}>
                 <div className="w-2.5 h-2.5 bg-surface rounded-full animate-pulse"></div>
                 <span className="text-xs font-black text-white uppercase tracking-[0.2em]">
-                  {isScannerPaused ? 'Scanner Pausado' : 'Scanner Ativo'}
+                  {isThermalBlocked ? 'Scanner Pausado' : 'Scanner Ativo'}
                 </span>
               </div>
           </div>

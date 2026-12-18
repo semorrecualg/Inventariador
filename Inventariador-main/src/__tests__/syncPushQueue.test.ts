@@ -217,6 +217,20 @@ describe('processDataSyncQueue — envio real da conferência do aparelho', () =
     expect(Number(local?._is_synced)).toBe(1);
   });
 
+  it('sobe o valor de aquisição do texto da planilha quando a coluna numérica está a zero', async () => {
+    await db.local_assets.put(
+      asset({
+        vlraquisic: 0,
+        _sourceRow: { vlraquisic: '6542.64' }
+      }) as never
+    );
+
+    await processDataSyncQueue();
+
+    const payload = upsert.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.vlraquisic).toBe(6542.64);
+  });
+
   // SELO DE GERAÇÃO: a fila escreve em `assets` directamente, por isso o portão
   // tem de estar aqui e não só em `syncAssetsToCloud`. Sem isto, o aparelho com
   // a base antiga repovoava a nuvem reiniciada no primeiro ciclo.

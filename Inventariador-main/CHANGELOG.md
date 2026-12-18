@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — leitura contínua: menos pausas, sem cooldown silencioso e zoom 1.0x nas barras
+
+- O leitor deixou de pausar sozinho aos 30 s de inatividade; só o bloqueio
+  térmico (48 °C, liberta a 45 °C) pára a câmara. Janelas abertas bloqueiam a
+  gravação pelo `isModalOpenRef` (inclui resolução global, ficha de leitura,
+  lote e ajustes) sem desligar e religar o sensor a cada modal.
+- O cooldown de 500 ms entre leituras saiu. Se uma leitura chegar durante uma
+  gravação em curso, o operador vê «Leitura recebida — aguarde» e nada é
+  gravado em paralelo. A guarda de 2 s para a mesma etiqueta continua.
+- Um ativo já conferido mostra «Já conferido» e devolve `false`, sem gravar de
+  novo nem criar outro log de conferência.
+- O zoom digital do modo barras abre a 1.0x quando não há preferência guardada;
+  1.5x fica como escolha manual persistida.
+- O rearme A9b passa a esperar 3 s de câmara viva sem recorte (era 3 quadros),
+  para não reiniciar a câmara nos primeiros quadros do arranque. Painel e
+  export mostram «limiar 3 s».
+- Testes: `inventoryScanConfirmation.test.tsx`, `scannerZoomPersistente.test.tsx`,
+  `scannerRearmeSemRecorte.test.tsx`, `scannerFeedbackFalha.test.tsx`,
+  `scanDiagnosticsRearme.test.ts`, `scanDiagnosticsPainel.test.tsx`,
+  `scanDiagnosticsExport.test.ts`, `scanDiagnosticsPainelExport.test.tsx`,
+  `gestorPainelDiagnostico.test.ts` e `inventarioOrcamentoTermicoFonte.test.ts`.
+
+### Corrigido — testes lentos deixam de falhar por tempo em paralelo
+
+- Com muitos workers, o jsdom e o fake-indexeddb ficam lentos e três testes
+  estouravam o tempo limite mesmo a passar isolados.
+- O Vitest passa a usar 30 s por omissão (teste e hook). Os dois testes de
+  lotes de `auditoriaNuvem.test.ts` e os de `marcacaoEmLotes.test.ts` pedem
+  120 s; `bootLogin.test.tsx` pede 90 s no teste e 20 s em cada espera.
+- Nenhuma asserção mudou.
+
+### Corrigido — edições locais nascem pendentes de nuvem
+
+- O `localDbService.assets.update` passa a marcar a edição como pendente de
+  nuvem (`_is_synced: 0` com `_lastUpdated`), tal como o `put` do buffer já
+  fazia; mantém a data que o chamador trouxe em `_lastUpdated` e, sem data, usa
+  agora.
+- O `put` do buffer deixa de trocar uma data `_lastUpdated` dada pelo chamador:
+  quando ela existe, fica.
+- Testes: `localDbPendencia.test.ts` e `valorAquisicaoOutrasVias.test.ts`.
+
+### Corrigido — valor de aquisição preservado na importação, no tempo real e nas edições locais
+
+- A carga da planilha (`DatabaseLoaderService`, três vias) passa a gravar com
+  `preservarValorDeAquisicaoLocal` e a ler o valor pela regra única
+  (`parseValorAquisicao`), sem cópia local do parser: qualquer texto numérico
+  da planilha (`1.234,56`, `R$ 1.234,56`, `1.234`, `1,234.56`, `1 234,56` ou
+  número dentro de texto) vira o número. Uma linha com a coluna `vlraquisic`
+  vazia ou a zero não apaga o valor que o aparelho já tem no mesmo ativo; uma
+  coluna em texto numérico fica fechada como número.
+- O evento em tempo real passa pela mesma regra também no INSERT de um ativo
+  que o estado ainda não tem. O registo local é procurado pelo `id` e, quando
+  não bate, pelo par contrato + `primarykey`; o valor e a prova literal da
+  planilha ficam.
+- As edições locais (`App.tsx`, na edição e no lote, e o buffer de escrita do
+  `localDbService`) aplicam a mesma regra: editar um ativo sem valor não o põe
+  a zero. O `put` no buffer já marca a pendência de nuvem
+  (`marcarAlteracaoLocal`) antes do `flush`.
+- Testes: `valorAquisicaoOutrasVias.test.ts` e `valorAquisicao.test.ts`.
+
+### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
+
+- O botão «Ver ativos que ficam de fora», no Gestor de Sincronização, abria o
+  painel numa zona cortada por `overflow-hidden`: o conteúdo já ocupava o ecrã
+  todo e a lista ficava abaixo do que se via.
+- As ações e a fila passam a rolar dentro da área principal; ao abrir, o painel
+  é levado à vista e o botão muda para «Ocultar ativos que ficam de fora».
+- Teste: `ativosForaDoReenvio.test.ts`.
+
+### Corrigido — o diagnóstico de acesso só chama «repetido» à mesma primarykey
+
+- O «Ativos repetidos» passa a contar apenas os grupos com a mesma `primarykey`
+  (cópia por contrato). Um grupo com a mesma etiqueta e `primarykey` diferente
+  são bens distintos: aparece na linha «Etiquetas partilhadas por bens
+  distintos», com os respetivos exemplos.
+- `summarizeDuplicateAssetKeys` separa os exemplos em `exemplosMesmaChave` e
+  `exemplosChavesDiferentes`; o diagnóstico usa cada lista na sua linha.
+- Testes: `accessDiagnostics.test.ts` e `dedupAssets.test.ts`.
+
+### Corrigido — o valor de aquisição não volta a zero no envio nem no pull
+
+- A fila de envio (`syncService`), o envio em massa (`supabaseService`) e a
+  reconciliação automática (`ativoJaNaNuvem`) leem o valor pela regra única
+  (`valorDeAquisicao`): quando a coluna numérica está a zero, sobe o texto
+  literal da planilha (`_sourceRow.vlraquisic`).
+- O pull deixa de apagar a prova literal da planilha e o valor que só o
+  aparelho tem: o merge (`mergeDeltaPull` e pull completo) e a gravação nos
+  espelhos (`sqliteService`) preservam `_sourceRow` e repõem `vlraquisic`,
+  mantendo o registo pendente para o valor subir.
+- O evento em tempo real (`mesclarEventoDeAtivo`) usa a mesma regra
+  (`preservarValorDeAquisicaoLocal`): a linha da nuvem a zero não apaga
+  `_sourceRow` nem o valor.
+- Testes: `valorAquisicaoNaNuvem.test.ts` e o caso do envio em
+  `syncPushQueue.test.ts`.
+
 ### Alterado — recibo lê a nuvem e o motivo de rejeição por ativo (F2)
 
 - **O que era:** no ciclo automático o recibo marcava sempre «nuvem lida: não

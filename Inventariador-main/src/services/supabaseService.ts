@@ -17,6 +17,7 @@ import { hasRealAnchor } from '../utils/gpsAnchors';
 import { lerAncorasPendentes, registarAncoraPendente, removerAncoraPendente } from '../utils/ancoraPendente';
 import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
 import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
 import { areaDaNuvem, assetAreaColumns, assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
@@ -1887,11 +1888,7 @@ export const syncAssetsToCloud = async (
         contacontabil: (cleanAsset.contacontabil || cleanAsset.conta_contabil || '').trim(),
         primarykey: assetPrimaryKey,
         centrodecusto: (cleanAsset.centrodecusto || '').trim(),
-        vlraquisic: (() => {
-          const rawVal = cleanAsset.vlraquisic !== undefined ? cleanAsset.vlraquisic : 0;
-          const parsed = Number(rawVal);
-          return isNaN(parsed) ? 0 : parsed;
-        })(),
+        vlraquisic: valorDeAquisicao(cleanAsset),
         sn1_recno: (() => {
           const val = cleanAsset.sn1_recno;
           if (val === undefined || val === null) return null;
@@ -5349,8 +5346,12 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
       logger.warn('>>> [Persistence] Falha ao ler ancoras gps_lat do sessionStorage:', err);
     }
 
-    // Se for modo interno, retornamos apenas o que está no local
-    if (isInternal) {
+    // Modo interno ou sem rede: devolve já as âncoras locais, sem esperar pela
+    // nuvem. Antes, offline, a tela ficava com a lista vazia enquanto o pedido
+    // à nuvem pendia e a busca não achava a âncora da unidade (ex.: pelo código
+    // da filial `010102`).
+    const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isInternal || semRede) {
       logger.info(`>>> [Local] fetchUnitConfigs retornando ${Object.values(configs).length} configs locais.`);
       return visibleConfigs();
     }

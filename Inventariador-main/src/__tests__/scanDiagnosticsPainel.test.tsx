@@ -10,7 +10,7 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import ScanDiagnosticsPanel from '../components/ScanDiagnosticsPanel';
 import {
   classifyScanAttempt,
-  NO_REGION_REARM_THRESHOLD,
+  NO_REGION_REARM_DELAY_MS,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   recentScanAttempts,
@@ -97,12 +97,12 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
     expect(screen.getByText(/Rearmes por falta de recorte: 2/)).toBeTruthy();
   });
 
-  it('o «3.º quadro» do texto vem do limiar, não de um literal', () => {
+  it('o «3 s» do texto vem do limiar, não de um literal', () => {
     render(<ScanDiagnosticsPanel />);
 
     expect(
       screen.getByText(
-        new RegExp(`dispara ao ${NO_REGION_REARM_THRESHOLD}\\.º quadro seguido sem recorte`)
+        new RegExp(`dispara após ${Math.round(NO_REGION_REARM_DELAY_MS / 1000)} s sem recorte`)
       )
     ).toBeTruthy();
   });
