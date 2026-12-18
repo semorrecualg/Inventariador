@@ -4,7 +4,7 @@ import { Geolocation } from '@capacitor/geolocation';
 import { UnitConfig } from '../types';
 import { isAdminEmail } from '../utils/authUtils';
 import { canonicalRole } from '../utils/roles';
-import { getCurrentDeviceLocation } from '../utils/gpsUtils';
+import { getCurrentDeviceLocation, subscribeGpsLocation } from '../utils/gpsUtils';
 import { hasRealAnchor } from '../utils/gpsAnchors';
 import { DecisorDePerimetro } from '../utils/gpsPerimeter';
 import { logger } from '../utils/logger';
@@ -84,7 +84,6 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
   const isAdminUser = checkIsAdmin();
 
   useEffect(() => {
-    let watchId: number | null = null;
     let isActive = true;
 
     // BYPASS SÍNCRONO DE ADMINISTRAÇÃO: Perfis de liderança e testes têm liberação imediata síncrona
@@ -233,36 +232,25 @@ const GPSComplianceGuard: React.FC<GPSComplianceGuardProps> = ({
 
     runLocationRetrieval();
 
-    // Registro do monitor contínuo opcionalmente protegido
+    // Monitor contínuo: assina o rastreio único do app (gpsUtils). A guarda
+    // não abre um watchPosition próprio; o filtro anti-jitter vive no
+    // DecisorDePerimetro e no rastreio partilhado.
+    let cancelarWatch = () => {};
     try {
-      if (!isAdminUser && typeof navigator !== 'undefined' && navigator.geolocation) {
-        // BATERIA: cache de 60s no watch contínuo + o filtro anti-jitter só
-        // reprocessa quando há deslocamento real (≥5 m) ou 30s se moveu.
-        watchId = navigator.geolocation.watchPosition(
-          (pos) => {
-            if (isActive) {
-              checkLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
-            }
-          },
-          (err) => {
-            logger.warn('[Geofencing/Watch] Erro no monitoramento contínuo (capturado e silenciado na guarda):', err.message);
-          },
-          { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
-        );
+      if (!isAdminUser) {
+        cancelarWatch = subscribeGpsLocation((loc) => {
+          if (isActive) {
+            checkLocation(loc.lat, loc.lng, Number(loc.accuracy ?? Number.NaN));
+          }
+        });
       }
     } catch (watchErr) {
-      logger.warn('[Geofencing/Watch] Falha síncrona ao registrar watchPosition (silenciada):', watchErr);
+      logger.warn('[Geofencing/Watch] Falha ao assinar o rastreio de GPS (silenciada):', watchErr);
     }
 
     return () => {
       isActive = false;
-      if (watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
-        try {
-          navigator.geolocation.clearWatch(watchId);
-        } catch (e) {
-          logger.warn('Erro ao limpar clearWatch:', e);
-        }
-      }
+      cancelarWatch();
     };
   }, [unitConfig, userRole, isFieldMode, isAdminUser]);
 

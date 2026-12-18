@@ -15,7 +15,7 @@ Complementa `docs/ARCHITECTURE.md`.
 | Arquivo | Papel |
 |---|---|
 | `src/utils/gpsCore.ts` | **Núcleo único** (novo): validação, faixas de precisão, filtro anti-jitter, suavização e conversão de leitura. Puro, sem React/Capacitor. |
-| `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` (`watchPosition`), `calculateDistance`. |
+| `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` e `subscribeGpsLocation` (um só `watchPosition` partilhado), `calculateDistance`. |
 | `src/components/PermissionGate.tsx` | Pede a permissão de localização (`@capacitor/geolocation`). |
 | `src/services/permissionsService.ts` | Verifica/concede permissões de GPS no fluxo de onboarding. |
 
@@ -425,6 +425,29 @@ passa unidade ativa e conhecidas).
   leitura ou marcar o canto no satélite. O aviso não bloqueia a gravação. O
   cálculo vive em `menorLadoDoContornoM` e
   `cantosComPrecisaoAcimaDeMetadeDoMenorLado` (`utils/contornoDoEndereco.ts`).
+
+### 3.13 Porta única do GPS e um só `watchPosition`
+
+- **Um só rastreio contínuo**: `gpsUtils` é o dono do único `watchPosition`
+  do app. `startAutonomousTracking` (ecrãs de conferência) e
+  `subscribeGpsLocation` (guarda de conformidade, contrato de trabalho)
+  partilham a mesma escuta; ela para quando não há pedido do App nem
+  assinantes. O watch continua com `enableHighAccuracy: false`, `maximumAge: 0`
+  e passa pelo filtro anti-jitter.
+- **Assinantes**: `subscribeGpsLocation(assinante)` recebe cada leitura aceite
+  (`GpsLocation`, com `accuracy`) e devolve a função de cancelar a assinatura.
+- **Guarda de conformidade** (`GPSComplianceGuard`): já não abre
+  `watchPosition` próprio; assina o rastreio único e entrega as leituras ao
+  `DecisorDePerimetro`.
+- **Contrato de trabalho** (`WorkContextSelector`): pede uma leitura fresca
+  com `getCurrentLocation(true, { permitirMemoria: false })` e assina o
+  rastreio único para a posição continuar a atualizar. Sem geolocalização, o
+  cartão mostra «SEM SINAL GPS».
+- **Endereço automático** (`Inventory`, `AssetDetail`): usa
+  `getCurrentLocation(true)`; sem leitura válida avisa «Sem sinal de GPS.» e
+  não chama o serviço de endereço.
+- Nenhum componente chama `navigator.geolocation` diretamente. Testes:
+  `portaUnicaGps.test.ts`, `workContextGeofence.test.tsx`.
 
 ---
 

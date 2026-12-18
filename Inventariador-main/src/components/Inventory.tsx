@@ -57,6 +57,7 @@ import {
 } from './InventoryAreaGuard';
 
 import { reverseGeocode } from '../services/geocodingService';
+import { getCurrentLocation } from '../utils/gpsUtils';
 import { 
   MapPin, 
   Check,
@@ -1460,37 +1461,25 @@ const Inventory: React.FC<InventoryProps> = ({
   };
 
   const handleReverseGeocoding = async () => {
-    if (!navigator.geolocation) {
-      alert('Geolocalização não suportada.');
-      return;
-    }
-
     setIsGeocoding(true);
-    
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const { latitude, longitude } = position.coords;
-          const result = await reverseGeocode(latitude, longitude);
-          
-          setManualAsset(prev => ({
-            ...prev,
-            endereco: result.address
-          }));
-        } catch (err) {
-          logger.error('Erro ao obter endereço:', err);
-          alert('Erro ao obter endereço automático.');
-        } finally {
-          setIsGeocoding(false);
-        }
-      },
-      (err) => {
-        logger.error('Erro GPS:', err);
-        setIsGeocoding(false);
-        alert('Erro GPS: ' + err.message);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    try {
+      // Porta única do GPS: leitura fresca e validada de gpsUtils.
+      const pos = await getCurrentLocation(true);
+      if (!pos) {
+        alert('Sem sinal de GPS. Aproxime-se de uma janela ou tente ao ar livre.');
+        return;
+      }
+      const result = await reverseGeocode(pos.lat, pos.lng);
+      setManualAsset(prev => ({
+        ...prev,
+        endereco: result.address
+      }));
+    } catch (err) {
+      logger.error('Erro ao obter endereço:', err);
+      alert('Erro ao obter endereço automático.');
+    } finally {
+      setIsGeocoding(false);
+    }
   };
 
   // SOBERANIA DE FILIAL: filial recuperada da session/local ou do prop.

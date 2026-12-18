@@ -56,6 +56,7 @@ import {
 } from '../utils/unitRelease';
 import { listContracts, type ContractSummary } from '../utils/tenantCatalog';
 import { hasRealAnchor } from '../utils/gpsAnchors';
+import { getCurrentLocation, subscribeGpsLocation } from '../utils/gpsUtils';
 
 interface WorkContextSelectorProps {
   user: User;
@@ -312,35 +313,22 @@ const WorkContextSelector: React.FC<WorkContextSelectorProps> = ({
   useEffect(() => {
     // Isolamento de sandbox: em iframe não há GPS de hardware real.
     if (typeof window !== 'undefined' && window.self !== window.top) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-    let watchId: number | undefined;
-    try {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setDeviceCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => {
-          /* sem posição: a unidade com âncora mostra o ponto zero de calibração */
-        },
-        { enableHighAccuracy: true, timeout: 5000 }
-      );
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => setDeviceCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => {
-          /* segue o último ponto conhecido */
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
-      );
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      logger.warn('[Contrato] GPS indisponível:', errMsg);
-    }
+    let active = true;
+    const aplicar = (loc: { lat: number; lng: number } | null) => {
+      if (active && loc) setDeviceCoords({ lat: loc.lat, lng: loc.lng });
+    };
+    // A porta única do GPS: leitura fresca (sem memória) e assinatura do
+    // rastreio contínuo partilhado com o resto do app.
+    const cancelar = subscribeGpsLocation(aplicar);
+    getCurrentLocation(true, { permitirMemoria: false })
+      .then(aplicar)
+      .catch((err: unknown) => {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        logger.warn('[Contrato] GPS indisponível:', errMsg);
+      });
     return () => {
-      if (watchId) {
-        try {
-          navigator.geolocation.clearWatch(watchId);
-        } catch {
-          /* sem watch ativo */
-        }
-      }
+      active = false;
+      cancelar();
     };
   }, []);
 
