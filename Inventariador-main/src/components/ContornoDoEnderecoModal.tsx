@@ -16,6 +16,7 @@ import { logger } from '../utils/logger';
 import {
   MINIMO_DE_CANTOS,
   PRECISAO_MAXIMA_DO_CANTO_M,
+  cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
   contornoDeCantos,
   precisaoDoCantoAceitavel,
@@ -451,6 +452,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const cruzou = cantos.length >= MINIMO_DE_CANTOS && contorno === null;
   const prontoParaFechar = cantos.length >= 4 && contorno !== null;
   const ultimoGps = [...cantos].reverse().find((canto) => canto.origem === 'gps');
+  const avisosDePrecisao = cantosComPrecisaoAcimaDeMetadeDoMenorLado(cantos);
   const cartao = cruzou
     ? {
         titulo: 'CANTOS CRUZADOS',
@@ -521,7 +523,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           />
 
           <div className="pointer-events-none absolute top-3 left-3 right-3">
-            <div className="bg-surface/95 border border-border rounded-2xl px-4 py-3 shadow-lg">
+            <div className="pointer-events-auto bg-surface/95 border border-border rounded-2xl px-4 py-3 shadow-lg">
               <div className="flex items-start gap-3">
                 <RoteiroDeLeitura marcados={cantos.length} />
                 <div className="flex-1 min-w-0">
@@ -541,6 +543,20 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                       o desenho gravado substitui o antigo.
                     </p>
                   )}
+                  <button
+                    type="button"
+                    onClick={marcarComGps}
+                    disabled={aLerGps}
+                    aria-label={`Marcar canto ${cantos.length + 1} com GPS`}
+                    className="mt-2 w-full min-h-[56px] rounded-xl bg-[#2563EB] text-white font-black uppercase text-[12px] tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-accent/20 active:scale-95 transition-all disabled:opacity-50"
+                  >
+                    {aLerGps ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <Crosshair size={18} />
+                    )}
+                    Marcar canto {cantos.length + 1}
+                  </button>
                 </div>
               </div>
             </div>
@@ -576,6 +592,18 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               <span>GPS ±{Math.round(Number(ultimoGps.accuracy))} m</span>
             )}
           </div>
+
+          {avisosDePrecisao.map((aviso) => (
+            <p
+              key={aviso.indice}
+              role="status"
+              className="text-[9px] font-bold text-amber-600 uppercase leading-snug"
+            >
+              Canto {aviso.indice} com GPS ±{Math.round(aviso.accuracy)} m passa de metade do
+              menor lado ({aviso.limiteM.toFixed(1).replace('.', ',')} m). Repita a leitura ou
+              toque no canto sobre o satélite.
+            </p>
+          ))}
 
           {erro && (
             <p role="alert" className="text-[9px] font-bold text-red-600 uppercase leading-snug">

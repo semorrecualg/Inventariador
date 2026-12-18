@@ -222,4 +222,57 @@ describe('mapear contorno — roteiro, fecho e base de satélite', () => {
       expect.objectContaining({ leituras: 3, minimoDeLeituras: 2, precisaoMaximaM: 25 })
     );
   });
+
+  it('mostra o botão grande «Marcar canto N» e usa a leitura de GPS do próximo canto', async () => {
+    abrir();
+
+    const botaoCanto1 = screen.getByRole('button', { name: 'Marcar canto 1 com GPS' });
+    expect(botaoCanto1.textContent).toContain('Marcar canto 1');
+
+    getAveragedLocation.mockResolvedValueOnce({
+      lat: -16.7051,
+      lng: -49.0912,
+      accuracy: 8,
+      leituras: 3,
+      dispersaoM: 1
+    });
+    fireEvent.click(botaoCanto1);
+    await waitFor(() => {
+      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    });
+    // O botão passa a apontar para o canto seguinte do roteiro.
+    expect(screen.getByRole('button', { name: 'Marcar canto 2 com GPS' }).textContent).toContain(
+      'Marcar canto 2'
+    );
+  });
+
+  it('avisa quando a precisão do canto passa de metade do menor lado', async () => {
+    abrir();
+    // Quadrado de ~11 m: metade do lado fica em ~5,5 m. O canto lido com
+    // ±8 m passa disso e o ecrã avisa; os cantos de mapa não têm precisão.
+    const gps = { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 8, leituras: 3, dispersaoM: 1 };
+    getAveragedLocation.mockResolvedValueOnce(gps);
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar canto 1 com GPS' }));
+    await waitFor(() => {
+      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    });
+    // Um canto só ainda não tem lado: sem aviso.
+    expect(screen.queryByRole('status')).toBeNull();
+
+    tocar(CANTOS[1][0], CANTOS[1][1]);
+    const aviso = await screen.findByRole('status');
+    expect(aviso.textContent).toContain('Canto 1 com GPS ±8 m');
+    expect(aviso.textContent).toContain('metade do menor lado');
+
+    // Sinal bom (±3 m, abaixo da metade do lado): o aviso desaparece.
+    fireEvent.click(screen.getByRole('button', { name: /Desfazer último canto/i }));
+    getAveragedLocation.mockResolvedValueOnce({ ...gps, accuracy: 3 });
+    fireEvent.click(screen.getByRole('button', { name: 'Recomeçar contorno' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar canto 1 com GPS' }));
+    await waitFor(() => {
+      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    });
+    tocar(CANTOS[1][0], CANTOS[1][1]);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
 });

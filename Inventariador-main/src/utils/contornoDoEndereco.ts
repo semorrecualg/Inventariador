@@ -139,6 +139,60 @@ export const cantosUtilizaveis = (cantos: CantoMarcado[]): CantoMarcado[] => {
   return uteis;
 };
 
+export interface AvisoDePrecisaoDoCanto {
+  /** Número do canto (1 porta, 2 direita, 3 fundo, 4 esquerda). */
+  indice: number;
+  accuracy: number;
+  menorLadoM: number;
+  limiteM: number;
+}
+
+/**
+ * Menor lado do contorno em metros: arestas entre cantos seguidos, com a
+ * aresta de fecho quando o anel já existe (3 ou mais cantos).
+ */
+export const menorLadoDoContornoM = (cantos: CantoMarcado[]): number | null => {
+  const uteis = cantosUtilizaveis(cantos);
+  if (uteis.length < 2) return null;
+  const arestas: Array<[CantoMarcado, CantoMarcado]> = [];
+  for (let i = 1; i < uteis.length; i += 1) arestas.push([uteis[i - 1], uteis[i]]);
+  if (uteis.length >= MINIMO_DE_CANTOS) {
+    arestas.push([uteis[uteis.length - 1], uteis[0]]);
+  }
+  let menor = Number.POSITIVE_INFINITY;
+  for (const [a, b] of arestas) {
+    const distancia = distanciaM(a, b);
+    if (distancia < menor) menor = distancia;
+  }
+  return Number.isFinite(menor) && menor > 0 ? menor : null;
+};
+
+/**
+ * Cantos lidos com GPS cuja precisão passa de metade do menor lado.
+ *
+ * O erro do canto pode deslocar a parede mais do que meia parede e trocar a
+ * ordem dos cantos. O ecrã avisa o auditor para repetir a leitura ou marcar
+ * o canto no mapa de satélite. O aviso não bloqueia a gravação.
+ */
+export const cantosComPrecisaoAcimaDeMetadeDoMenorLado = (
+  cantos: CantoMarcado[]
+): AvisoDePrecisaoDoCanto[] => {
+  const menorLadoM = menorLadoDoContornoM(cantos);
+  if (menorLadoM === null) return [];
+  const limiteM = menorLadoM / 2;
+  const uteis = cantosUtilizaveis(cantos);
+  const avisos: AvisoDePrecisaoDoCanto[] = [];
+  uteis.forEach((canto, indice) => {
+    if (canto.origem !== 'gps') return;
+    const accuracy = Number(canto.accuracy);
+    if (!Number.isFinite(accuracy) || accuracy <= 0) return;
+    if (accuracy > limiteM) {
+      avisos.push({ indice: indice + 1, accuracy, menorLadoM, limiteM });
+    }
+  });
+  return avisos;
+};
+
 /**
  * Contorno a partir dos cantos marcados, ou `null` quando ainda não fecha área.
  *

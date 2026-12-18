@@ -11,6 +11,7 @@ import {
   MINIMO_DE_CANTOS,
   apagarContorno,
   areaDoContornoM2,
+  cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   carregarContorno,
   contornoDeCantos,
   contornoDoLocal,
@@ -18,6 +19,7 @@ import {
   contarAtivosNoContorno,
   gravarContorno,
   localIdDoEndereco,
+  menorLadoDoContornoM,
   pontoDentroDoContorno,
   precisaoDoCantoAceitavel,
   procurarContorno,
@@ -312,6 +314,45 @@ describe('precisão do canto lido com GPS', () => {
   });
 });
 
+describe('aviso de precisão acima de metade do menor lado', () => {
+  /** Quadrado de ~11 m de lado; metade do lado fica em ~5,5 m. */
+  const QUADRADO = RETANGULO;
+
+  it('calcula o menor lado com a aresta de fecho do anel', () => {
+    const lado = menorLadoDoContornoM(QUADRADO);
+    // O retângulo tem ~21 m na frente e ~33 m no fundo: o menor lado é ~21 m.
+    expect(lado).not.toBeNull();
+    expect(lado as number).toBeGreaterThan(15);
+    expect(lado as number).toBeLessThan(30);
+    // Com dois cantos já há um lado; com um canto só não há lado nenhum.
+    expect(menorLadoDoContornoM(QUADRADO.slice(0, 2))).not.toBeNull();
+    expect(menorLadoDoContornoM(QUADRADO.slice(0, 1))).toBeNull();
+  });
+
+  it('avisa só o canto de GPS cuja precisão passa de metade do menor lado', () => {
+    const gps = (precisao: number): CantoMarcado => ({
+      ...canto(-16.7051, -49.0912, 'gps'),
+      accuracy: precisao
+    });
+    // Canto 1 com ±20 m: menor lado ~21 m, metade ~10,5 m -> avisa.
+    const comCantoFraco = [gps(20), ...QUADRADO.slice(1)];
+    const avisos = cantosComPrecisaoAcimaDeMetadeDoMenorLado(comCantoFraco);
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0].indice).toBe(1);
+    expect(avisos[0].accuracy).toBe(20);
+    expect(avisos[0].limiteM).toBeCloseTo(avisos[0].menorLadoM / 2, 5);
+    expect(avisos[0].accuracy).toBeGreaterThan(avisos[0].limiteM);
+
+    // Canto 2 com ±8 m: fica abaixo da metade do menor lado -> não avisa.
+    const comCantoBom = [QUADRADO[0], gps(8), ...QUADRADO.slice(2)];
+    expect(cantosComPrecisaoAcimaDeMetadeDoMenorLado(comCantoBom)).toHaveLength(0);
+  });
+
+  it('não avisa cantos marcados no mapa, que não têm precisão de sensor', () => {
+    expect(cantosComPrecisaoAcimaDeMetadeDoMenorLado(QUADRADO)).toHaveLength(0);
+  });
+});
+
 describe('ecrã de mapear contorno', () => {
   it('abre no satélite, mostra o roteiro e deixa trocar a base do mapa', () => {
     const fonte = readFileSync(
@@ -328,5 +369,8 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('RoteiroDeLeitura');
     expect(fonte).toContain('seta-do-roteiro');
     expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
+    // Botão grande do próximo canto e aviso de precisão acima de metade do menor lado.
+    expect(fonte).toContain('Marcar canto {cantos.length + 1}');
+    expect(fonte).toContain('cantosComPrecisaoAcimaDeMetadeDoMenorLado');
   });
 });
