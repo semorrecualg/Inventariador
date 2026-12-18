@@ -882,11 +882,11 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
       // 3. Nuvem apenas como complemento: Nominatim quando a base local não deu coordenada.
       try {
         logger.info('>>> [Local-First Search] Sem coordenada local; recorrendo à nuvem...');
-        const consultarNominatim = async (params: string): Promise<Array<Record<string, unknown>>> => {
+        const consultarNominatim = async (url: string): Promise<unknown> => {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
           try {
-            const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+            const response = await fetch(url, {
               signal: controller.signal,
               headers: {
                 'Accept-Language': 'pt-BR',
@@ -896,29 +896,64 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
             if (!response.ok) {
               throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
             }
-            const body = await response.json();
-            return Array.isArray(body) ? body as Array<Record<string, unknown>> : [];
+            return await response.json();
           } finally {
             clearTimeout(timeoutId);
           }
         };
+        const buscarNominatim = async (url: string): Promise<Array<Record<string, unknown>>> => {
+          const body = await consultarNominatim(url);
+          return Array.isArray(body) ? body as Array<Record<string, unknown>> : [];
+        };
+        // A política do Nominatim limita a 1 pedido por segundo.
+        const esperarNominatim = () => new Promise<void>(resolve => setTimeout(resolve, 1100));
         const q = encodeURIComponent(termo);
         // Cidade: restrito ao Brasil e a lugares do tipo cidade. Pedimos 5 porque
-        // "Morrinhos, Goiás" devolve dois resultados com o mesmo nome: o limite do
-        // município (centro geométrico na zona rural) e a sede urbana (distrito).
-        let data = await consultarNominatim(`format=json&q=${q}&limit=5&countrycodes=br&featuretype=city`);
+        // um lugar pode devolver dois resultados com o mesmo nome: o limite do
+        // município e o distrito (sede urbana).
+        let data = await buscarNominatim(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=5&countrycodes=br&featuretype=city`);
         if (data.length > 0) {
-          // Entre resultados com o mesmo nome, fica o mais específico (maior
-          // place_rank): é a sede urbana, não o centro geométrico do município.
           const nomeTopo = normalizeKey(String(data[0].display_name ?? ''));
           const mesmoNome = data.filter(r => normalizeKey(String(r.display_name ?? '')) === nomeTopo);
           const rank = (r: Record<string, unknown>) => Number(r.place_rank) || 0;
-          const escolhido = mesmoNome.reduce((melhor, r) => (rank(r) > rank(melhor) ? r : melhor), mesmoNome[0]);
+          // Remove candidatos com as mesmas coordenadas.
+          const candidatos = mesmoNome.filter((r, i) => mesmoNome.findIndex(x => String(x.lat) === String(r.lat) && String(x.lon) === String(r.lon)) === i);
+          let escolhido = candidatos[0];
+          if (candidatos.length > 1) {
+            // O place_rank não indica a sede urbana: em Morrinhos e no Rio de Janeiro
+            // o distrito é urbano; em Uberlândia o município é o centro urbano e o
+            // distrito é rural. Faz geocodificação inversa de cada candidato e fica
+            // com o que cai numa área urbana (rua, bairro, código postal).
+            const pontuacaoUrbana = async (r: Record<string, unknown>): Promise<number> => {
+              try {
+                const lat = encodeURIComponent(String(r.lat ?? ''));
+                const lon = encodeURIComponent(String(r.lon ?? ''));
+                const rev = await consultarNominatim(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=16&addressdetails=1`);
+                const addr = (rev as { address?: Record<string, unknown> } | null)?.address;
+                if (!addr || typeof addr !== 'object') return 0;
+                const chaves = ['road', 'house_number', 'suburb', 'neighbourhood', 'city_district', 'quarter', 'town', 'postcode'];
+                return chaves.reduce((total, chave) => total + (String(addr[chave] ?? '').trim() ? 1 : 0), 0);
+              } catch (err) {
+                logger.warn('Geocodificação inversa falhou para um candidato:', err);
+                return 0;
+              }
+            };
+            const pontuados: Array<{ r: Record<string, unknown>; pontos: number }> = [];
+            for (const r of candidatos) {
+              if (pontuados.length > 0) await esperarNominatim();
+              pontuados.push({ r, pontos: await pontuacaoUrbana(r) });
+            }
+            escolhido = pontuados.reduce((melhor, atual) => {
+              if (atual.pontos !== melhor.pontos) return atual.pontos > melhor.pontos ? atual : melhor;
+              return rank(atual.r) > rank(melhor.r) ? atual : melhor;
+            }).r;
+          }
           data = [escolhido];
         } else {
           // Endereço ou rua (a busca de cidade não devolveu nada): busca geral,
           // ainda restrita ao Brasil.
-          data = await consultarNominatim(`format=json&q=${q}&limit=1&countrycodes=br`);
+          await esperarNominatim();
+          data = await buscarNominatim(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=1&countrycodes=br`);
         }
 
         if (data && data.length > 0) {

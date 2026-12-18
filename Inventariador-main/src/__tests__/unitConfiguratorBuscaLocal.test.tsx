@@ -13,6 +13,9 @@ import UnitConfigurator from '../components/UnitConfigurator';
 import { db } from '../services/sqliteService';
 import type { User } from '../types';
 import nominatimMorrinhos from './fixtures/nominatimMorrinhosGoias.json';
+import nominatimUberlandia from './fixtures/nominatimUberlandia.json';
+import nominatimRio from './fixtures/nominatimRioDeJaneiro.json';
+import nominatimSaoPaulo from './fixtures/nominatimSaoPaulo.json';
 
 vi.mock('maplibre-gl', () => {
   class MapaFalso {
@@ -244,6 +247,71 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       expect(url).toContain('countrycodes=br');
       expect(url).toContain('featuretype=city');
       expect(url).toContain('q=MORRINHOS%2C%20GOI%C3%81S');
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
+  it.each([
+    {
+      nome: 'Uberlândia, Minas Gerais',
+      fixture: nominatimUberlandia,
+      esperado: '-18.918804',
+      errado: '-18.986734'
+    },
+    {
+      nome: 'Rio de Janeiro, Rio de Janeiro',
+      fixture: nominatimRio,
+      esperado: '-22.911014',
+      errado: '-22.938153'
+    },
+    {
+      nome: 'São Paulo, São Paulo',
+      fixture: nominatimSaoPaulo,
+      esperado: '-23.550651',
+      errado: ''
+    }
+  ])('busca "$nome" na nuvem e cai na sede urbana', async ({ nome, fixture, esperado, errado }) => {
+    const urls: string[] = [];
+    const fetchCidade = vi.fn((url: string) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.includes('/reverse')) {
+        const lat = new URL(u).searchParams.get('lat');
+        const lon = new URL(u).searchParams.get('lon');
+        const rev = fixture.reverse.find(x => x.lat === lat && x.lon === lon);
+        return Promise.resolve({ ok: true, json: async () => rev?.reverse ?? {} } as unknown as Response);
+      }
+      return Promise.resolve({ ok: true, json: async () => fixture.search } as unknown as Response);
+    });
+    vi.stubGlobal('fetch', fetchCidade);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, nome);
+
+      const ok = await until(() =>
+        container.textContent?.includes(esperado) ? true : undefined
+      );
+      expect(ok).toBe(true);
+      expect(container.textContent).toContain(`CENTRALIZADO EM: ${nome.toUpperCase()}`);
+      if (errado) expect(container.textContent).not.toContain(errado);
+      const urlBusca = urls.find(u => u.includes('/search')) || '';
+      expect(urlBusca).toContain('countrycodes=br');
+      expect(urlBusca).toContain('featuretype=city');
     } finally {
       root.unmount();
       container.remove();
