@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — contorno do endereço: botão «Marcar canto N» e aviso de precisão
+
+- O cartão do roteiro no ecrã de mapear contorno ganha um botão grande
+  **Marcar canto N**: fica no topo, aponta o próximo canto e usa a mesma
+  leitura de GPS (média de 3 leituras frescas, até 25 m).
+- O ecrã avisa quando a precisão de um canto lido com GPS passa de metade do
+  menor lado do contorno (ex.: canto com ±8 m num lado de 11 m). O aviso não
+  bloqueia a gravação: pede para repetir a leitura ou tocar no canto sobre o
+  satélite. Cálculo em `menorLadoDoContornoM` e
+  `cantosComPrecisaoAcimaDeMetadeDoMenorLado` (`utils/contornoDoEndereco.ts`).
+- Testes: `contornoDoEndereco.test.ts` e `contornoModalRoteiro.test.tsx`.
+
 ### Alterado — andar sem altitude GPS e qualidade do ponto na nuvem
 
 - A captura de GPS do ativo deixa de derivar `_id_andar` da altitude

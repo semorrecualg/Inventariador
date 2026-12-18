@@ -398,6 +398,15 @@ passa unidade ativa e conhecidas).
   mostra a precisão lida e pede para aguardar o sinal ou tocar no mapa.
 - **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
   pede para desfazer o último canto e seguir o roteiro.
+- **Botão grande «Marcar canto N»**: fica no cartão do roteiro, no topo, e
+  aponta o próximo canto (N = cantos marcados + 1). O toque faz a mesma
+  leitura de GPS do canto (média de 3 leituras frescas, até 25 m).
+- **Aviso de precisão acima de metade do menor lado**: quando um canto lido com
+  GPS tem precisão maior do que metade do menor lado do contorno (arestas entre
+  cantos seguidos, com a aresta de fecho), o ecrã avisa e pede para repetir a
+  leitura ou marcar o canto no satélite. O aviso não bloqueia a gravação. O
+  cálculo vive em `menorLadoDoContornoM` e
+  `cantosComPrecisaoAcimaDeMetadeDoMenorLado` (`utils/contornoDoEndereco.ts`).
 
 ---
 
