@@ -21,6 +21,7 @@ const controle = vi.hoisted(() => {
 });
 
 const getCurrentLocation = vi.hoisted(() => vi.fn());
+const getAveragedLocation = vi.hoisted(() => vi.fn());
 
 vi.mock('maplibre-gl', () => {
   class MapaFalso {
@@ -78,7 +79,8 @@ vi.mock('maplibre-gl', () => {
 });
 
 vi.mock('../utils/gpsUtils', () => ({
-  getCurrentLocation: (...args: unknown[]) => getCurrentLocation(...args)
+  getCurrentLocation: (...args: unknown[]) => getCurrentLocation(...args),
+  getAveragedLocation: (...args: unknown[]) => getAveragedLocation(...args)
 }));
 
 vi.mock('../utils/logger', () => ({
@@ -123,6 +125,8 @@ beforeEach(() => {
   controle.mapas.length = 0;
   getCurrentLocation.mockReset();
   getCurrentLocation.mockResolvedValue(null);
+  getAveragedLocation.mockReset();
+  getAveragedLocation.mockResolvedValue(null);
   window.localStorage.clear();
 });
 
@@ -191,23 +195,31 @@ describe('mapear contorno — roteiro, fecho e base de satélite', () => {
     expect(window.localStorage.getItem('gbr_contorno_basemapa_v1')).toBe('satelite');
   });
 
-  it('recusa canto lido com GPS impreciso e aceita leitura fresca de até 25 m', async () => {
+  it('recusa canto com GPS fraco e aceita a média de leituras até 25 m', async () => {
     abrir();
 
-    getCurrentLocation.mockResolvedValueOnce({ lat: -16.7051, lng: -49.0912, accuracy: 60 });
+    getAveragedLocation.mockResolvedValueOnce(null);
     fireEvent.click(screen.getByRole('button', { name: /Marcar com GPS/i }));
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('precisão de 60 m');
+      expect(screen.getByRole('alert').textContent).toContain('até 25 m');
     });
     expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
 
-    getCurrentLocation.mockResolvedValueOnce({ lat: -16.7051, lng: -49.0912, accuracy: 8 });
+    getAveragedLocation.mockResolvedValueOnce({
+      lat: -16.7051,
+      lng: -49.0912,
+      accuracy: 8,
+      leituras: 3,
+      dispersaoM: 1
+    });
     fireEvent.click(screen.getByRole('button', { name: /Marcar com GPS/i }));
     await waitFor(() => {
       expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
     });
     expect(screen.getByText('GPS ±8 m')).toBeTruthy();
-    // A leitura para o canto é fresca e sem memória antiga.
-    expect(getCurrentLocation).toHaveBeenLastCalledWith(true, { permitirMemoria: false });
+    // A leitura para o canto usa média de 3 leituras frescas e recusa acima de 25 m.
+    expect(getAveragedLocation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ leituras: 3, minimoDeLeituras: 2, precisaoMaximaM: 25 })
+    );
   });
 });

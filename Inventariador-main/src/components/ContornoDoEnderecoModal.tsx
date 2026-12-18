@@ -11,7 +11,7 @@ import {
   Undo2,
   X
 } from 'lucide-react';
-import { getCurrentLocation } from '../utils/gpsUtils';
+import { getAveragedLocation, getCurrentLocation } from '../utils/gpsUtils';
 import { logger } from '../utils/logger';
 import {
   MINIMO_DE_CANTOS,
@@ -232,9 +232,18 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setALerGps(true);
     setErro(null);
     try {
-      const local = await getCurrentLocation(true, { permitirMemoria: false });
+      // Média de 3 leituras frescas: cada leitura fraca é recusada dentro da
+      // média e o canto só entra com precisão de até 25 m.
+      const local = await getAveragedLocation({
+        leituras: 3,
+        minimoDeLeituras: 2,
+        precisaoMaximaM: PRECISAO_MAXIMA_DO_CANTO_M,
+        timeoutMs: 4000
+      });
       if (!local) {
-        setErro('Sem leitura de GPS. Marque o canto com um toque no mapa.');
+        setErro(
+          `Sem leitura de GPS precisa (média de 3 leituras, até ${PRECISAO_MAXIMA_DO_CANTO_M} m). Aguarde o sinal ou marque o canto com um toque no mapa.`
+        );
         return;
       }
       const precisao = Number(local.accuracy);
@@ -562,6 +571,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           <div className="flex items-center gap-2 text-[9px] font-mono font-bold text-ink-muted uppercase flex-wrap">
             <span>{cantos.length} canto(s) marcado(s)</span>
             {contorno && <span className="text-emerald-600">{contorno.areaM2} m²</span>}
+            {aLerGps && <span>A ler GPS · média de 3 leituras…</span>}
             {ultimoGps?.accuracy !== undefined && (
               <span>GPS ±{Math.round(Number(ultimoGps.accuracy))} m</span>
             )}

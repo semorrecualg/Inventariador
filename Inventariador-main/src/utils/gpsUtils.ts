@@ -1,7 +1,7 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { logger } from './logger';
 import { canonicalRole } from './roles';
-import { GPS_ACCURACY, GpsJitterFilter, isPreciseFix, isValidCoordinate, toGpsFix } from './gpsCore';
+import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, mediaDeLeiturasGps, toGpsFix } from './gpsCore';
 import { AppScreen } from '../types';
 
 /**
@@ -431,9 +431,15 @@ export const stopAutonomousTracking = async () => {
  * deixava a conferência sem GPS num aparelho cujo sensor nunca chega aos 50 m.
  * Acima de 150 m é ruído de célula e continua a ser recusado.
  */
+export interface OpcoesDeLeituraGps {
+  permitirMemoria?: boolean;
+  /** Tempo máximo de cada leitura do sensor (ms). */
+  timeoutMs?: number;
+}
+
 export const getCurrentLocation = async (
   forceRefresh = false,
-  opcoes: { permitirMemoria?: boolean } = {}
+  opcoes: OpcoesDeLeituraGps = {}
 ): Promise<GpsLocation | null> => {
   // Posição antiga guardada no módulo (cache de 30 s ou última leitura do
   // rastreio). A âncora pede `permitirMemoria: false`: só vale leitura fresca.
@@ -450,7 +456,7 @@ export const getCurrentLocation = async (
     // Tenta Capacitor (Nativo) primeiro
     const coordinates = await Geolocation.getCurrentPosition({
       enableHighAccuracy: true,
-      timeout: 10000,
+      timeout: opcoes.timeoutMs ?? 10000,
       maximumAge: forceRefresh ? 0 : 60000
     });
 
@@ -497,7 +503,7 @@ export const getCurrentLocation = async (
           // precisão: a posição de rede é grosseira e cairia longe no mapa.
           // O cache do sistema só é aceite fora da leitura fresca.
           enableHighAccuracy: forceRefresh,
-          timeout: forceRefresh ? 10000 : 5000,
+          timeout: opcoes.timeoutMs ?? (forceRefresh ? 10000 : 5000),
           maximumAge: forceRefresh ? 0 : 60000
         }
       );
@@ -506,6 +512,70 @@ export const getCurrentLocation = async (
       resolve(memoria());
     }
   });
+};
+
+export interface OpcoesDeMediaGps {
+  /** Quantas leituras pedir ao sensor. Default: 3. */
+  leituras?: number;
+  /** Mínimo de leituras boas para aceitar a média. Default: 2. */
+  minimoDeLeituras?: number;
+  /** Precisão máxima de cada leitura (m). Default: 50 m. */
+  precisaoMaximaM?: number;
+  /** Tempo máximo de cada leitura (ms). Default: 3000. */
+  timeoutMs?: number;
+  /** Pausa entre leituras (ms). Default: 150. */
+  pausaMs?: number;
+}
+
+export interface GpsMediaLocation extends GpsLocation {
+  /** Quantidade de leituras boas que entraram na média. */
+  leituras: number;
+  /** Maior distância de uma leitura ao ponto médio (m). */
+  dispersaoM: number;
+}
+
+/**
+ * Leitura média de várias leituras frescas do sensor.
+ *
+ * Cada leitura ignora a memória de 30 s e o cache do sistema. Leituras fracas
+ * (precisão acima de `precisaoMaximaM`) são recusadas dentro da média. Se não
+ * houver o mínimo de leituras boas, devolve `null` — nunca inventa posição.
+ */
+export const getAveragedLocation = async (
+  opcoes: OpcoesDeMediaGps = {}
+): Promise<GpsMediaLocation | null> => {
+  const total = Math.max(1, Math.floor(opcoes.leituras ?? 3));
+  const minimo = Math.max(1, Math.floor(opcoes.minimoDeLeituras ?? MINIMO_DE_LEITURAS_DA_MEDIA));
+  const precisaoMaximaM = opcoes.precisaoMaximaM ?? PRECISAO_MAXIMA_DA_MEDIA_M;
+  const timeoutMs = opcoes.timeoutMs ?? 3000;
+  const pausaMs = opcoes.pausaMs ?? 150;
+  const lidas: GpsLocation[] = [];
+  for (let i = 0; i < total; i++) {
+    if (i > 0 && pausaMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, pausaMs));
+    }
+    try {
+      const leitura = await getCurrentLocation(true, { permitirMemoria: false, timeoutMs });
+      if (leitura) lidas.push(leitura);
+    } catch (erro) {
+      logger.warn('>>> [GPS] Leitura da média falhou; sigo para a próxima:', erro);
+    }
+  }
+  const media = mediaDeLeiturasGps(
+    lidas.map((l) => ({ lat: l.lat, lng: l.lng, accuracy: Number(l.accuracy), source: 'sensor' as const })),
+    { precisaoMaximaM, minimo }
+  );
+  if (!media) return null;
+  lastLocation = { lat: media.lat, lng: media.lng, accuracy: media.accuracy, altitude: null };
+  lastTimestamp = Date.now();
+  return {
+    lat: media.lat,
+    lng: media.lng,
+    accuracy: media.accuracy,
+    altitude: null,
+    leituras: media.leituras,
+    dispersaoM: media.dispersaoM
+  };
 };
 
 /**

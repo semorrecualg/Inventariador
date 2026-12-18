@@ -6,6 +6,7 @@ import {
   isPreciseFix,
   toGpsFix,
   distanceMeters,
+  mediaDeLeiturasGps,
 } from '../utils/gpsCore';
 
 const CURITIBA = { lat: -25.4284, lng: -49.2733 };
@@ -98,6 +99,56 @@ describe('gpsCore — reset do filtro', () => {
     expect(f.accept(fix, 1000)).toBe(true);
     f.reset();
     expect(f.accept(fix, 1000)).toBe(true);
+  });
+});
+
+describe('gpsCore — média de leituras', () => {
+  const leitura = (lat: number, lng: number, accuracy: number) => ({
+    lat, lng, accuracy, source: 'sensor' as const, at: 0
+  });
+
+  it('faz a média de leituras boas e calcula uma precisão conservadora', () => {
+    const media = mediaDeLeiturasGps([
+      leitura(-16.7, -49.1, 10),
+      leitura(-16.70002, -49.1, 12),
+      leitura(-16.70004, -49.1, 8)
+    ]);
+    expect(media).not.toBeNull();
+    expect(media?.leituras).toBe(3);
+    expect(media?.lat).toBeCloseTo(-16.70002, 6);
+    expect(media?.accuracy).toBeGreaterThan(0);
+    expect(media?.accuracy).toBeLessThan(10);
+    expect(media?.dispersaoM).toBeGreaterThan(0);
+  });
+
+  it('recusa leitura fraca acima de 50 m e exige o mínimo de leituras boas', () => {
+    expect(mediaDeLeiturasGps([
+      leitura(-16.7, -49.1, 8),
+      leitura(-16.7, -49.1, 60),
+      leitura(-16.7, -49.1, 12)
+    ])?.leituras).toBe(2);
+    expect(mediaDeLeiturasGps([
+      leitura(-16.7, -49.1, 8),
+      leitura(-16.7, -49.1, 60),
+      leitura(-16.7, -49.1, 80)
+    ])).toBeNull();
+    // Limite próprio do canto do contorno: 20 m fica fora quando o limite é 15 m.
+    expect(mediaDeLeiturasGps([
+      leitura(-16.7, -49.1, 8),
+      leitura(-16.7, -49.1, 20)
+    ], { precisaoMaximaM: 15, minimo: 2 })).toBeNull();
+  });
+
+  it('descarta leitura sintética, inválida ou sem precisão', () => {
+    const media = mediaDeLeiturasGps([
+      { ...leitura(-16.7, -49.1, 5), source: 'synthetic' as const },
+      { lat: 0, lng: 0, accuracy: 5, source: 'sensor' as const },
+      { lat: -16.7, lng: -49.1, accuracy: Number.NaN, source: 'sensor' as const },
+      null,
+      leitura(-16.7, -49.1, 10),
+      leitura(-16.7, -49.1, 10)
+    ], { minimo: 2 });
+    expect(media?.leituras).toBe(2);
   });
 });
 

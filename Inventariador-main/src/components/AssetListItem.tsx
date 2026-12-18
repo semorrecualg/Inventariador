@@ -122,6 +122,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   const meta = getTagMetadata(visualStatus);
   const StatusIcon = meta.icon;
   const conferido = isConferido(asset);
+  const precisaoGps = Number((asset as unknown as Record<string, unknown>)._gps_accuracy);
+  const temPrecisaoGps = Number.isFinite(precisaoGps) && precisaoGps > 0;
   // Par lido no campo (`latitude`/`longitude`) ou já registado na nuvem
   // (`gps_lat`/`gps_lng`): a mesma leitura válida da ponte `assetGpsPair`.
   const pontoGps = mostrarGps ? assetGpsPair(asset) : null;
@@ -393,6 +395,18 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               >
                 <MapPin size={9} />
                 GPS {pontoGps.lat.toFixed(6)}, {pontoGps.lng.toFixed(6)}
+              </span>
+            )}
+            {temPrecisaoGps && (
+              <span
+                className={`text-[9px] font-bold uppercase tracking-tight px-1.5 py-0.5 rounded-md flex items-center gap-1 border ${
+                  precisaoGps > 50
+                    ? 'text-warning bg-warning/10 border-warning/30'
+                    : 'text-ink-muted bg-bg-main border-border'
+                }`}
+              >
+                <MapPin size={9} />
+                GPS ±{Math.round(precisaoGps)} m
               </span>
             )}
             {asset._dataLeitura && !isAdopted && (

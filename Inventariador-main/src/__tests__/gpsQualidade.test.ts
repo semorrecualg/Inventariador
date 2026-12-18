@@ -18,7 +18,7 @@ vi.mock('@capacitor/geolocation', () => ({
   }
 }));
 
-import { getCurrentDeviceLocation, getCurrentLocation } from '../utils/gpsUtils';
+import { getAveragedLocation, getCurrentDeviceLocation, getCurrentLocation } from '../utils/gpsUtils';
 
 const ANCORA = { lat: -16.706719, lng: -49.106422 };
 
@@ -70,6 +70,32 @@ describe('GPS — leitura fresca e precisa', () => {
     // ...mas a âncora exige leitura fresca e recebe `null`.
     const ancora = await getCurrentLocation(true, { permitirMemoria: false });
     expect(ancora).toBeNull();
+  });
+
+  it('a média usa leituras boas, recusa leituras fracas e mostra a contagem', async () => {
+    let chamada = 0;
+    const leituras = [
+      { lat: -16.7, lng: -49.1, accuracy: 10 },
+      { lat: -16.7, lng: -49.1, accuracy: 90 },
+      { lat: -16.7, lng: -49.1, accuracy: 12 }
+    ];
+    const geolocation = {
+      getCurrentPosition: (ok: PositionCallback) => {
+        const fix = leituras[Math.min(chamada++, leituras.length - 1)];
+        ok({ coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy } } as GeolocationPosition);
+      },
+      watchPosition: () => 1,
+      clearWatch: () => undefined
+    };
+    Object.defineProperty(navigator, 'geolocation', { value: geolocation, configurable: true });
+
+    const media = await getAveragedLocation({ leituras: 3, minimoDeLeituras: 2, timeoutMs: 100, pausaMs: 0 });
+    expect(media).toMatchObject({ lat: -16.7, lng: -49.1, leituras: 2 });
+    expect(media?.accuracy).toBeLessThan(50);
+
+    // Só leituras fracas: recusa a posição inteira.
+    webGeolocation({ lat: -16.7, lng: -49.1, accuracy: 90 });
+    expect(await getAveragedLocation({ leituras: 3, minimoDeLeituras: 2, timeoutMs: 100, pausaMs: 0 })).toBeNull();
   });
 
   it('a guarda descarta leitura acima de 150 m e aceita leitura precisa', async () => {

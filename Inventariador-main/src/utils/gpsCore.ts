@@ -76,6 +76,64 @@ export const isPreciseFix = (
   return Number.isFinite(acc) && acc > 0 && acc <= maxAccuracyM;
 };
 
+/** Precisão máxima aceita numa leitura que entra na média (m). */
+export const PRECISAO_MAXIMA_DA_MEDIA_M = GPS_ACCURACY.COLLECT;
+
+/** Mínimo de leituras boas para formar a posição média. */
+export const MINIMO_DE_LEITURAS_DA_MEDIA = 2;
+
+/** Resultado da média de várias leituras reais do sensor. */
+export interface GpsMediaFix {
+  lat: number;
+  lng: number;
+  /** Precisão conservadora: erro combinado das leituras ou dispersão medida. */
+  accuracy: number;
+  /** Quantidade de leituras boas que entraram na média. */
+  leituras: number;
+  /** Maior distância de uma leitura ao ponto médio (m). */
+  dispersaoM: number;
+}
+
+/**
+ * Média de várias leituras reais do sensor.
+ *
+ * Recusa leituras nulas, sintéticas, com coordenada inválida ou com precisão
+ * acima de `precisaoMaximaM` (por omissão, `GPS_ACCURACY.COLLECT` = 50 m).
+ * Exige pelo menos `minimo` leituras aceitas; senão devolve `null` — sem leitura
+ * boa não há posição. A precisão final é conservadora: o maior valor entre o
+ * erro combinado (RMS das precisões dividido pela raiz de n) e a dispersão das
+ * leituras em relação ao ponto médio.
+ */
+export const mediaDeLeiturasGps = (
+  leituras: Array<Partial<GpsFix> | null | undefined>,
+  opcoes: { precisaoMaximaM?: number; minimo?: number } = {}
+): GpsMediaFix | null => {
+  const precisaoMaximaM = opcoes.precisaoMaximaM ?? PRECISAO_MAXIMA_DA_MEDIA_M;
+  const minimo = opcoes.minimo ?? MINIMO_DE_LEITURAS_DA_MEDIA;
+  const aceitas: Array<{ lat: number; lng: number; accuracy: number }> = [];
+  for (const leitura of leituras ?? []) {
+    if (!leitura) continue;
+    if (leitura.source !== undefined && leitura.source !== 'sensor') continue;
+    const lat = Number(leitura.lat);
+    const lng = Number(leitura.lng);
+    const accuracy = Number(leitura.accuracy);
+    if (!isValidCoordinate(lat, lng)) continue;
+    if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > precisaoMaximaM) continue;
+    aceitas.push({ lat, lng, accuracy });
+  }
+  if (aceitas.length < Math.max(1, minimo)) return null;
+  const n = aceitas.length;
+  const lat = aceitas.reduce((soma, a) => soma + a.lat, 0) / n;
+  const lng = aceitas.reduce((soma, a) => soma + a.lng, 0) / n;
+  const rms = Math.sqrt(aceitas.reduce((soma, a) => soma + a.accuracy * a.accuracy, 0) / n);
+  const dispersaoM = aceitas.reduce(
+    (maior, a) => Math.max(maior, distanceMeters(a, { lat, lng })),
+    0
+  );
+  const accuracy = Math.max(rms / Math.sqrt(n), dispersaoM);
+  return { lat, lng, accuracy, leituras: n, dispersaoM };
+};
+
 /** Distância em metros entre dois pontos (Haversine). */
 export const distanceMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }): number => {
   const R = 6_371_000;
