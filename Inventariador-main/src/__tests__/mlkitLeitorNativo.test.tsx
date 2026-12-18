@@ -137,6 +137,19 @@ describe('NativeScanner — fase 6 (arranque, camada transparente e ciclo de vid
     expect(onScan).toHaveBeenCalledTimes(1);
   });
 
+  it('mostra o erro do evento scanError e regista no diagnóstico', async () => {
+    render(<NativeScanner {...baseProps} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
+    expect(fake.plugin.addListener).toHaveBeenCalledWith('scanError', expect.any(Function));
+
+    await act(async () => {
+      fake.listeners.scanError?.({ message: 'Câmara ocupada' });
+    });
+    await waitFor(() => expect(screen.getByText('Câmara ocupada')).toBeTruthy());
+    expect(getMlKitDiagnostic()?.ultimoErro).toBe('Câmara ocupada');
+    await waitFor(() => expect(fake.plugin.stopScan).toHaveBeenCalled());
+  });
+
   it('para a leitura e limpa a camada ao desmontar', async () => {
     const { unmount } = render(<NativeScanner {...baseProps} />);
     await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
