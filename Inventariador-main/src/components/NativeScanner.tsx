@@ -28,32 +28,20 @@ import {
   type MlKitModuleState
 } from '../utils/mlkitScanner';
 import type { ScannerProps } from './scannerTypes';
+import type {
+  BarcodeFormat,
+  BarcodeScannerPlugin,
+  LensFacing,
+  StartScanOptions
+} from '@capacitor-mlkit/barcode-scanning';
 
 /**
- * Só a parte do plugin que o leitor usa. O import é dinâmico para a app web, o
- * build de browser e os testes não carregarem o módulo nativo.
+ * Os tipos vêm do plugin real (só tipos, sem código): o import do plugin é
+ * dinâmico para a app web, o build de browser e os testes não carregarem o
+ * módulo nativo. O compilador valida os métodos e eventos contra a versão
+ * instalada.
  */
-type MlKitPlugin = {
-  isSupported(): Promise<{ supported: boolean }>;
-  checkPermissions(): Promise<{ camera: string }>;
-  requestPermissions(): Promise<{ camera: string }>;
-  isGoogleBarcodeScannerModuleAvailable(): Promise<{ available: boolean }>;
-  addListener(eventName: string, listener: (event: unknown) => void): Promise<{ remove: () => Promise<void> }>;
-  removeAllListeners(): Promise<void>;
-  startScan(options?: { formats?: unknown[]; lensFacing?: string }): Promise<void>;
-  stopScan(): Promise<void>;
-  enableTorch(): Promise<void>;
-  disableTorch(): Promise<void>;
-  isTorchAvailable(): Promise<{ available: boolean }>;
-  getMinZoomRatio(): Promise<{ zoomRatio: number }>;
-  getMaxZoomRatio(): Promise<{ zoomRatio: number }>;
-  getZoomRatio(): Promise<{ zoomRatio: number }>;
-  setZoomRatio(options: { zoomRatio: number }): Promise<void>;
-};
-
-type BarcodesScannedEvent = {
-  barcodes?: { rawValue?: string; displayValue?: string }[];
-};
+type MlKitPlugin = BarcodeScannerPlugin;
 
 const REPEAT_SCAN_GUARD_MS = 2000;
 
@@ -259,7 +247,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setError(null);
     try {
       const mod = await import('@capacitor-mlkit/barcode-scanning');
-      const plugin = mod.BarcodeScanner as unknown as MlKitPlugin;
+      const plugin: MlKitPlugin = mod.BarcodeScanner;
       if (!isMounted.current) return;
 
       const { supported } = await plugin.isSupported().catch(() => ({ supported: false }));
@@ -285,17 +273,35 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
 
       pluginRef.current = plugin;
       const isBarcode = mode === ScannerMode.BARCODE;
-      listenerRef.current = await plugin.addListener('barcodesScanned', (event: unknown) => {
-        const lista = (event as BarcodesScannedEvent | undefined)?.barcodes ?? [];
+      const barcodesHandle = await plugin.addListener('barcodesScanned', (event) => {
+        const lista = event.barcodes ?? [];
         const texto = lista[0]?.rawValue || lista[0]?.displayValue || '';
         if (texto) void handleDecodedText(texto);
       });
+      const scanErrorHandle = await plugin.addListener('scanError', (event) => {
+        const mensagem = event.message?.trim() || 'Erro de leitura do ML Kit.';
+        logger.warn('>>> [NativeScanner] Erro de leitura ML Kit:', mensagem);
+        recordMlKitDiagnostic({ ultimoErro: mensagem });
+        void (async () => {
+          await stopScanner();
+          if (!isMounted.current) return;
+          setError(mensagem);
+          setIsLoading(false);
+        })();
+      });
+      listenerRef.current = {
+        remove: async () => {
+          await barcodesHandle.remove().catch(() => {});
+          await scanErrorHandle.remove().catch(() => {});
+        }
+      };
 
       if (!isInline) document.body.classList.add('barcode-scanner-active');
-      await plugin.startScan({
-        formats: mlkitFormatsFor(isBarcode ? 'BARCODE' : 'QRCODE') as unknown as unknown[],
-        lensFacing: 'BACK'
-      });
+      const opcoes: StartScanOptions = {
+        formats: mlkitFormatsFor(isBarcode ? 'BARCODE' : 'QRCODE') as unknown as BarcodeFormat[],
+        lensFacing: 'BACK' as unknown as LensFacing
+      };
+      await plugin.startScan(opcoes);
       if (!isMounted.current) {
         await stopScanner();
         return;
