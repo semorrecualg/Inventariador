@@ -470,7 +470,93 @@ copiado anexado ao registo.
 
 ---
 
-## 4. Fecho da sessão
+## 4. Busca de endereço da âncora offline — PR #402
+
+> **Para que serve:** confirmar que a busca da âncora GPS funciona com os dados
+> locais do aparelho, sem rede, e que o aviso separa a falha local da falha da
+> nuvem. A nuvem (Nominatim) só é usada quando a base local não dá coordenada;
+> o prazo da nuvem é de cerca de 6 s.
+>
+> **Preparação (uma vez, antes de SB-01):**
+> 1. Com internet, sincronizar a base local e confirmar que existe pelo menos
+>    uma unidade com âncora GPS guardada (ex.: `010101 CICOPAL GO` com latitude
+>    e longitude preenchidas).
+> 2. Anotar uma localidade da base local **com** GPS (ex.: um endereço com
+>    latitude/longitude em `local_assets`) e outra **sem** GPS (ex.: `PORTARIA`).
+> 3. Ligar o modo avião, ou desligar Wi-Fi e dados móveis. Manter o GPS do
+>    aparelho ligado.
+> 4. Abrir a tela de configuração da unidade / âncora GPS (campo «BUSCAR CIDADE
+>    OU ENDEREÇO…»).
+>
+> A busca ignora maiúsculas, acentos, `_` e `-`, e compara pedaços do texto com
+> filial, unidade e endereço.
+
+### SB-01 — «CICOPAL» offline pela âncora local
+
+- **Obrigatório:** Sim.
+- **Passos:**
+  1. No campo de busca, digitar `CICOPAL` e tocar em **BUSCAR**.
+  2. Observar a mensagem e o mapa.
+- **Aceitação:**
+  - Em menos de ~2 s aparece a mensagem verde
+    **«COORDENADAS LOCAIS ENCONTRADAS: …»** com a filial ou unidade da âncora.
+  - O mapa centraliza na coordenada da âncora.
+  - Não aparece «BUSCA INDISPONÍVEL» e não há espera de 6 s (prazo da nuvem).
+  - Com internet ligada de novo, repetir `CICOPAL` dá o mesmo resultado local.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (texto da mensagem, tempo, coordenada aplicada):**
+
+### SB-02 — Localidade com GPS guardado em `local_assets`
+
+- **Obrigatório:** Sim (se a base local tiver uma localidade com GPS). Se não
+  houver, marcar N/A com o motivo.
+- **Passos:**
+  1. Sem rede, digitar parte do endereço anotado na preparação (ex.:
+     `ALMOXARIFADO`) e tocar em **BUSCAR**.
+  2. Observar a mensagem e o mapa.
+- **Aceitação:**
+  - Aparece **«COORDENADAS LOCAIS ENCONTRADAS: …»** com o endereço.
+  - O mapa centraliza na coordenada guardada em `local_assets`.
+  - A busca não recorre à nuvem.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (endereço, texto da mensagem, coordenada):**
+
+### SB-03 — Localidade sem coordenadas e nuvem a falhar
+
+- **Obrigatório:** Sim.
+- **Passos:**
+  1. Sem rede, digitar a localidade anotada **sem** GPS (ex.: `PORTARIA`) e
+     tocar em **BUSCAR**.
+  2. Esperar pelo aviso (cerca de 6 s). Observar a mensagem e o mapa.
+- **Aceitação:**
+  - Aparece a mensagem vermelha: **«"PORTARIA" EXISTE NA BASE LOCAL (…), MAS
+    SEM COORDENADAS GRAVADAS. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA
+    PARA MARCAR A POSIÇÃO.»**
+  - A mensagem não diz «BUSCA INDISPONÍVEL».
+  - O mapa volta para Brasília e **não** grava coordenada.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (texto da mensagem, tempo):**
+
+### SB-04 — Lugar inexistente na base local e nuvem a falhar
+
+- **Obrigatório:** Sim.
+- **Passos:**
+  1. Sem rede, digitar um lugar que não exista (ex.: `LUGAR INEXISTENTE XYZ`)
+     e tocar em **BUSCAR**.
+  2. Esperar pelo aviso (cerca de 6 s). Observar a mensagem e o mapa.
+- **Aceitação:**
+  - Aparece a mensagem vermelha: **«"LUGAR INEXISTENTE XYZ" NÃO ESTÁ NA BASE
+    LOCAL. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A
+    POSIÇÃO DA UNIDADE.»**
+  - O mapa volta para Brasília e **não** grava coordenada.
+  - Se aparecer «BUSCA LOCAL INDISPONÍVEL E BUSCA NA NUVEM FALHOU (SEM REDE)…»,
+    a base local não abriu: registar FAIL e o texto exato.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (texto da mensagem, tempo):**
+
+---
+
+## 5. Fecho da sessão
 
 1. Fechar o leitor e voltar ao Inventário.
 2. Confirmar que os contadores finais fazem sentido com as etiquetas que
@@ -484,7 +570,7 @@ copiado anexado ao registo.
 5. Limpar os dados de teste conforme a regra da equipa. Se não quiser
    subir estas conferências para a nuvem, não sincronizar.
 
-### 4.1 Folha de resultados
+### 5.1 Folha de resultados
 
 | ID | Resultado (PASS / FAIL / N/A) | Observado (curto) | Evidência (foto / vídeo / diagnóstico) |
 |---|---|---|---|
@@ -500,11 +586,15 @@ copiado anexado ao registo.
 | SC-10 | | | |
 | SC-11 | | | |
 | SC-12 | | | |
+| SB-01 | | | |
+| SB-02 | | | |
+| SB-03 | | | |
+| SB-04 | | | |
 | TH-01 | | | |
 | TH-02 | | | |
 | TH-03 | | | |
 
-### 4.2 Decisão final
+### 5.2 Decisão final
 
 - Total PASS: ___ / ___ · FAIL: ___ · N/A: ___
 - N/A justificados:
