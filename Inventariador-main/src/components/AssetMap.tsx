@@ -8,6 +8,7 @@ import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Clo
 import { db } from '../services/sqliteService';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
+import { listarPontosFracos, type PontoFraco } from '../utils/pontosFracos';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
@@ -955,6 +956,42 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
 
   /** Totais da colcha visível — o valor do cartão «Todos os endereços». */
   const resumoDaColchaVisivel = useMemo(() => resumoDaColcha(retalhos), [retalhos]);
+
+  /**
+   * PONTOS FRACOS DA VISTA — ativos com GPS acima de 25 m ou pino manual.
+   *
+   * Usa a mesma população, os mesmos filtros e o mesmo `pontoDoMapa` do desenho:
+   * o auditor vê na lista exactamente os pontos que estão no mapa e precisam de
+   * nova medição. Sintético e ruído acima de 150 m continuam de fora (salvo
+   * endereço com contorno, onde o desenho manda).
+   */
+  const pontosFracos = useMemo(
+    () =>
+      listarPontosFracos(sourceAssets, {
+        localDoAtivo,
+        pontoNoMapa: pontoDoMapa,
+        participa: participaComContorno,
+        origemDoAtivo,
+        origemSelecionada: selectedOrigin,
+        localSelecionado: selectedLocation
+      }),
+    [sourceAssets, pontoDoMapa, participaComContorno, selectedOrigin, selectedLocation]
+  );
+
+  const centrarNoPontoFraco = useCallback((ponto: PontoFraco) => {
+    const map = mapInstance.current;
+    if (!map) return;
+    try {
+      const zoom = typeof map.getZoom === 'function' ? Number(map.getZoom()) : 17;
+      map.flyTo({
+        center: [ponto.lng, ponto.lat],
+        zoom: Math.max(Number.isFinite(zoom) ? zoom : 17, 18),
+        duration: 600
+      });
+    } catch (falha) {
+      logger.warn('>>> [MAP] Falha ao centrar o ponto fraco:', falha);
+    }
+  }, []);
 
   /**
    * COLCHA HEXAGONAL H3 — um retalho por célula ocupada.
@@ -2575,6 +2612,57 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                   )}
                   {contornoDaVista.semGps > 0 && (
                     <span className="text-amber-300">{contornoDaVista.semGps} sem GPS</span>
+                  )}
+                </div>
+              )}
+
+              {pontosFracos.length > 0 && (
+                <div className="mb-6 space-y-2" data-testid="pontos-fracos">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-[8px] font-black text-amber-300 uppercase tracking-widest">
+                      Pontos fracos · {pontosFracos.length}
+                    </p>
+                    <span className="text-[8px] font-bold text-white/30 uppercase tracking-widest">
+                      Voltar a medir
+                    </span>
+                  </div>
+                  <p className="text-[9px] font-medium text-white/50 leading-snug">
+                    GPS acima de 25 m ou pino manual. Toque num item para centrar o mapa no
+                    ponto.
+                  </p>
+                  {pontosFracos.slice(0, 8).map(ponto => (
+                    <button
+                      key={ponto.chave}
+                      type="button"
+                      onClick={() => centrarNoPontoFraco(ponto)}
+                      title={`Centrar no ponto de ${ponto.etiqueta || ponto.local}`}
+                      className="w-full text-left flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1.5 hover:bg-white/10 active:scale-[0.99] transition-all"
+                    >
+                      <span className="min-w-0 flex flex-col">
+                        <span className="truncate text-[10px] font-bold uppercase tracking-wider text-white/80">
+                          {ponto.etiqueta || 'Sem etiqueta'} · {ponto.local}
+                        </span>
+                        {ponto.descricao && (
+                          <span className="truncate text-[9px] text-white/40">
+                            {ponto.descricao}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={`shrink-0 text-[9px] font-black uppercase tracking-wider ${
+                          ponto.motivo === 'pino_manual' ? 'text-cyan-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {ponto.motivo === 'pino_manual'
+                          ? 'Pino manual'
+                          : `GPS ±${Math.round(ponto.accuracy ?? 0)} m`}
+                      </span>
+                    </button>
+                  ))}
+                  {pontosFracos.length > 8 && (
+                    <p className="text-[9px] font-bold uppercase tracking-widest text-white/30">
+                      +{pontosFracos.length - 8} outros pontos fracos
+                    </p>
                   )}
                 </div>
               )}
