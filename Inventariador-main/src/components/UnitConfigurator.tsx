@@ -882,28 +882,49 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
       // 3. Nuvem apenas como complemento: Nominatim quando a base local não deu coordenada.
       try {
         logger.info('>>> [Local-First Search] Sem coordenada local; recorrendo à nuvem...');
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
-
-        const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(termo)}&limit=1`, {
-          signal: controller.signal,
-          headers: {
-            'Accept-Language': 'pt-BR',
-            'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+        const consultarNominatim = async (params: string): Promise<Array<Record<string, unknown>>> => {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
+          try {
+            const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+              signal: controller.signal,
+              headers: {
+                'Accept-Language': 'pt-BR',
+                'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+              }
+            });
+            if (!response.ok) {
+              throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
+            }
+            const body = await response.json();
+            return Array.isArray(body) ? body as Array<Record<string, unknown>> : [];
+          } finally {
+            clearTimeout(timeoutId);
           }
-        });
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-          throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
+        };
+        const q = encodeURIComponent(termo);
+        // Cidade: restrito ao Brasil e a lugares do tipo cidade. Pedimos 5 porque
+        // "Morrinhos, Goiás" devolve dois resultados com o mesmo nome: o limite do
+        // município (centro geométrico na zona rural) e a sede urbana (distrito).
+        let data = await consultarNominatim(`format=json&q=${q}&limit=5&countrycodes=br&featuretype=city`);
+        if (data.length > 0) {
+          // Entre resultados com o mesmo nome, fica o mais específico (maior
+          // place_rank): é a sede urbana, não o centro geométrico do município.
+          const nomeTopo = normalizeKey(String(data[0].display_name ?? ''));
+          const mesmoNome = data.filter(r => normalizeKey(String(r.display_name ?? '')) === nomeTopo);
+          const rank = (r: Record<string, unknown>) => Number(r.place_rank) || 0;
+          const escolhido = mesmoNome.reduce((melhor, r) => (rank(r) > rank(melhor) ? r : melhor), mesmoNome[0]);
+          data = [escolhido];
+        } else {
+          // Endereço ou rua (a busca de cidade não devolveu nada): busca geral,
+          // ainda restrita ao Brasil.
+          data = await consultarNominatim(`format=json&q=${q}&limit=1&countrycodes=br`);
         }
-
-        const data = await response.json();
 
         if (data && data.length > 0) {
           const { lat, lon } = data[0];
           // Guarda Defensiva: resposta da nuvem pode vir sem campos ou com NaN
-          const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(lat), lng: parseFloat(lon) });
+          const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(String(lat)), lng: parseFloat(String(lon)) });
 
           if (selectedUnit) {
             setCurrentConfig(prev => ({ ...prev, lat: newLat, lng: newLng }));

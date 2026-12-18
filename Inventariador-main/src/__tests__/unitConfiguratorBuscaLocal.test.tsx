@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import UnitConfigurator from '../components/UnitConfigurator';
 import { db } from '../services/sqliteService';
 import type { User } from '../types';
+import nominatimMorrinhos from './fixtures/nominatimMorrinhosGoias.json';
 
 vi.mock('maplibre-gl', () => {
   class MapaFalso {
@@ -201,6 +202,48 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       expect(aviso).toBe(true);
       expect(container.textContent).toContain('BUSCA NA NUVEM FALHOU');
       expect(chamouNominatim(fetchEspiao)).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
+  it('busca "Morrinhos, Goiás" na nuvem e cai na sede urbana, não no centro do município', async () => {
+    // Resposta real do Nominatim (guardada em fixtures): o 1.º resultado é o limite
+    // do município (-17.800178, zona rural) e o 2.º é a sede urbana (-17.733369).
+    const urls: string[] = [];
+    const fetchMorrinhos = vi.fn((url: string) => {
+      urls.push(String(url));
+      return Promise.resolve({ ok: true, json: async () => nominatimMorrinhos } as unknown as Response);
+    });
+    vi.stubGlobal('fetch', fetchMorrinhos);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'Morrinhos, Goiás');
+
+      const ok = await until(() =>
+        container.textContent?.includes('-17.733369') ? true : undefined
+      );
+      expect(ok).toBe(true);
+      expect(container.textContent).toContain('CENTRALIZADO EM: MORRINHOS, GOIÁS');
+      expect(container.textContent).not.toContain('-17.800178');
+      const url = urls[0] || '';
+      expect(url).toContain('countrycodes=br');
+      expect(url).toContain('featuretype=city');
+      expect(url).toContain('q=MORRINHOS%2C%20GOI%C3%81S');
     } finally {
       root.unmount();
       container.remove();
