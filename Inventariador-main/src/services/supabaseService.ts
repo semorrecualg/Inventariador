@@ -5346,8 +5346,12 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
       logger.warn('>>> [Persistence] Falha ao ler ancoras gps_lat do sessionStorage:', err);
     }
 
-    // Se for modo interno, retornamos apenas o que está no local
-    if (isInternal) {
+    // Modo interno ou sem rede: devolve já as âncoras locais, sem esperar pela
+    // nuvem. Antes, offline, a tela ficava com a lista vazia enquanto o pedido
+    // à nuvem pendia e a busca não achava a âncora da unidade (ex.: pelo código
+    // da filial `010102`).
+    const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isInternal || semRede) {
       logger.info(`>>> [Local] fetchUnitConfigs retornando ${Object.values(configs).length} configs locais.`);
       return visibleConfigs();
     }

@@ -445,6 +445,51 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
     }
   }, 20000);
 
+  it('encontra a âncora da unidade pelo código da filial (010102) sem recorrer à nuvem', async () => {
+    localStorage.setItem('app_database_mode', 'SUPABASE');
+    Object.defineProperty(window.navigator, 'onLine', { value: false, configurable: true });
+    const OUTRA = '010102 CICOPAL PA';
+    localStorage.setItem('local_unit_configs', JSON.stringify({
+      [`CICOPAL_${OUTRA}`]: {
+        tenantid: 'CICOPAL',
+        filial: OUTRA,
+        unit_id: OUTRA,
+        lat: -1.455000,
+        lng: -48.490000,
+        radius_meters: 500,
+        is_active: true
+      }
+    }));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT, OUTRA],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, '010102');
+
+      const ok = await until(() =>
+        container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS: 010102 CICOPAL PA') ? true : undefined
+      );
+      expect(ok).toBe(true);
+      expect(container.textContent).toContain('-1.455000');
+      expect(chamouNominatim(fetchEspiao)).toBe(false);
+    } finally {
+      Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
   it('quando a busca falha, limpa a coordenada anterior e não deixa o pino no lugar antigo', async () => {
     // Âncora anterior (ex.: centro de Anápolis) já visível no formulário.
     localStorage.setItem('local_unit_configs', JSON.stringify({
