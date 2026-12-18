@@ -554,6 +554,25 @@ copiado anexado ao registo.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado (texto da mensagem, tempo):**
 
+### 4.1 Registo — busca na nuvem da âncora escolhe a sede urbana (PR #405)
+
+- **Data do teste:** 18/12/2026.
+- **APK testado:** `gbr-kardek-v3.1.2-sede-urbana-20261218.apk`
+  (SHA-256 `1ec4b05f68c6f78a74709b3f6d64527aaa8df51f7713813aefd5395f2d1edfb9`,
+  gerado a partir de `main` em `126ccec`).
+- **Regra testada:** quando a busca devolve mais de um candidato com o mesmo
+  nome, a app usa geocodificação inversa e escolhe o candidato do centro urbano.
+- **Resultado:** PASS.
+
+| Cidade pesquisada | Resultado observado no aparelho |
+|---|---|
+| Uberlândia | Caiu no centro urbano |
+| Rio de Janeiro | Caiu no centro urbano |
+| São Paulo | Caiu no centro urbano |
+
+Todas as consultas caíram no centro da cidade pesquisada. O APK foi instalado
+no aparelho real e testado pelo utilizador.
+
 ---
 
 ## 5. Fecho da sessão
