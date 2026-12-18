@@ -349,6 +349,102 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
     }
   }, 20000);
 
+  it('busca "CICOPAL" não usa o GPS do ativo (filial) como coordenada da unidade', async () => {
+    // O GPS do ativo é a posição do aparelho na leitura (ex.: Anápolis), não a
+    // coordenada da filial. Sem âncora da unidade, buscar "CICOPAL" não pode
+    // abrir o mapa nesse ponto nem anunciar «COORDENADAS LOCAIS ENCONTRADAS».
+    await puts([{
+      tenantid: 'CICOPAL',
+      primarykey: 'K3',
+      id: 'K3',
+      filial: '010101_CICOPAL_GO',
+      endereco: 'ALMOXARIFADO CENTRAL',
+      latitude: -16.333283,
+      longitude: -48.952576,
+      _is_deleted: 0,
+      _conferido: 0
+    }]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'CICOPAL');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('EXISTE NA BASE LOCAL') ? true : undefined
+      );
+      expect(aviso).toBe(true);
+      expect(container.textContent).toContain('SEM COORDENADAS GRAVADAS');
+      expect(container.textContent).not.toContain('COORDENADAS LOCAIS ENCONTRADAS');
+      expect(container.textContent).not.toContain('-16.333283');
+      expect(chamouNominatim(fetchEspiao)).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
+  it('prefere a âncora da unidade selecionada quando "CICOPAL" casa com várias filiais', async () => {
+    localStorage.setItem('local_unit_configs', JSON.stringify({
+      'CICOPAL_010102 CICOPAL PA': {
+        tenantid: 'CICOPAL',
+        filial: '010102 CICOPAL PA',
+        unit_id: '010102 CICOPAL PA',
+        lat: -1.450000,
+        lng: -48.490000,
+        radius_meters: 500,
+        is_active: true
+      },
+      [`CICOPAL_${UNIT}`]: {
+        tenantid: 'CICOPAL',
+        filial: UNIT,
+        unit_id: UNIT,
+        lat: -16.706719,
+        lng: -49.106422,
+        radius_meters: 500,
+        is_active: true
+      }
+    }));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('-16.706719') ? true : undefined));
+
+      await buscar(container, 'CICOPAL');
+
+      const ok = await until(() =>
+        container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS: 010101 CICOPAL GO') ? true : undefined
+      );
+      expect(ok).toBe(true);
+      expect(container.textContent).not.toContain('-1.450000');
+      expect(chamouNominatim(fetchEspiao)).toBe(false);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
+
   it('quando a busca falha, limpa a coordenada anterior e não deixa o pino no lugar antigo', async () => {
     // Âncora anterior (ex.: centro de Anápolis) já visível no formulário.
     localStorage.setItem('local_unit_configs', JSON.stringify({
