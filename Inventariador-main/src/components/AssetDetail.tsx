@@ -14,6 +14,9 @@ import { isConferido, marcarConferido } from '../utils/conferencia';
 import { mesmoEnderecoAuditado } from '../utils/assetAddress';
 import { syncFailureInfo } from '../utils/syncFalha';
 import { adicionarAoHistorico, entradasDoHistorico } from '../utils/historicoDoAtivo';
+import { assetGpsPair, temPontoManual } from '../utils/assetGps';
+import { classificarQualidadeGps } from '../utils/gpsCore';
+import AjustarPosicaoModal from './AjustarPosicaoModal';
 
 import { 
   Edit2, 
@@ -137,9 +140,23 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   const unidadeAuditada = unit || String(workingAsset.filial || workingAsset._unitid || '') || null;
   // Bucket privado: o registo guarda o caminho e a imagem usa uma URL assinada.
   const signedPhotoUrl = useSignedPhotoUrl(workingAsset._photoUrl);
+  // Posição do ativo: ponto lido, pino manual ou ausência de leitura.
+  const pontoDoAtivo = assetGpsPair(workingAsset);
+  const pinoManual = temPontoManual(workingAsset);
+  const precisaoDoPonto = Number((workingAsset as unknown as Record<string, unknown>)._gps_accuracy ?? NaN);
+  const qualidadeDoPonto = classificarQualidadeGps(precisaoDoPonto);
+  const rotuloQualidade =
+    qualidadeDoPonto === 'boa'
+      ? 'BOA'
+      : qualidadeDoPonto === 'media'
+        ? 'MÉDIA'
+        : qualidadeDoPonto === 'fraca'
+          ? 'FRACA'
+          : null;
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isMapaPosicaoOpen, setIsMapaPosicaoOpen] = useState(false);
   const [isSyncingProtheus, setIsSyncingProtheus] = useState(false);
   const [protheusSyncResult, setProtheusSyncResult] = useState<{ success: boolean; message: string } | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -376,6 +393,33 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
     }
     return [];
   }, [editingField, editValue, uniqueEnderecos, uniqueCentrosDeCusto, ccMapping]);
+
+  /** Pino manual no satélite: substitui a coordenada e guarda o ponto anterior. */
+  const aplicarPinoManual = (ponto: { lat: number; lng: number }) => {
+    const anterior = assetGpsPair(workingAsset);
+    const agora = new Date().toISOString();
+    const auditEntry: AuditLogEntry = {
+      action: 'AJUSTE MANUAL DE POSIÇÃO',
+      details: `Pino colocado no mapa de satélite em ${ponto.lat.toFixed(6)}, ${ponto.lng.toFixed(6)}${
+        anterior ? ` (ponto anterior: ${anterior.lat.toFixed(6)}, ${anterior.lng.toFixed(6)})` : ''
+      }.`,
+      timestamp: agora,
+      user: workingAsset._auditor || 'AUDITOR'
+    };
+    const updated: Asset = {
+      ...workingAsset,
+      latitude: ponto.lat,
+      longitude: ponto.lng,
+      gps_lat: ponto.lat,
+      gps_lng: ponto.lng,
+      _gps_source: 'manual',
+      _gps_accuracy: null,
+      _gps_at: agora,
+      _history: adicionarAoHistorico(workingAsset._history, auditEntry)
+    };
+    setWorkingAsset(updated);
+    setIsMapaPosicaoOpen(false);
+  };
 
   const applyFieldEdit = (val?: string) => {
     if (editingField) {
@@ -1086,6 +1130,28 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
                   );
                 })}
               </div>
+              {group.title === 'GEOLOCALIZAÇÃO' && (
+                <div className="px-4 py-3 border-t border-border flex flex-col gap-2">
+                  <span className="text-[9px] font-bold text-ink-muted uppercase tracking-wider">
+                    {pontoDoAtivo
+                      ? pinoManual
+                        ? 'PINO MANUAL NO MAPA DE SATÉLITE'
+                        : rotuloQualidade
+                          ? `GPS ±${Math.round(precisaoDoPonto)} m · QUALIDADE ${rotuloQualidade}`
+                          : 'GPS SEM PRECISÃO DECLARADA'
+                      : 'SEM POSIÇÃO REGISTADA'}
+                  </span>
+                  {!readOnly && !isBatch && (
+                    <button
+                      type="button"
+                      onClick={() => setIsMapaPosicaoOpen(true)}
+                      className="w-full py-2.5 rounded-xl border border-accent/30 bg-accent-soft text-accent text-[10px] font-black uppercase tracking-[0.15em] flex items-center justify-center gap-2 active:scale-95 transition-all"
+                    >
+                      <MapPin size={14} /> Ajustar no mapa de satélite
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
 
@@ -1216,6 +1282,14 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
           </div>
         </div>
       )}
+
+      <AjustarPosicaoModal
+        aberto={isMapaPosicaoOpen}
+        etiqueta={String(workingAsset.etiqueta || '')}
+        pontoInicial={pontoDoAtivo}
+        onFechar={() => setIsMapaPosicaoOpen(false)}
+        onGravar={aplicarPinoManual}
+      />
 
       {isQrModalOpen && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-8 bg-slate-950/80 backdrop-blur-md animate-fadeIn" onClick={() => setIsQrModalOpen(false)}>

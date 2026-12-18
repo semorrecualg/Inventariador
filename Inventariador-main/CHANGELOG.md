@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — pino manual do ativo no satélite e captura de GPS mais longa
+
+- A ficha do ativo ganha «Ajustar no mapa de satélite»: um mapa Esri com pino
+  arrastável (ou toque no lugar certo) para o auditor corrigir a posição física
+  do ativo dentro de galpões e salas cobertas. O ponto grava origem `manual`,
+  sem precisão de sensor, mantém o ponto anterior no histórico e entra no mapa
+  de calor; a lista mostra «Pino manual». Enquanto o ponto for manual, editar a
+  ficha não volta a pedir GPS ao sensor.
+- A captura de GPS do ativo pede 5 leituras frescas com 700 ms de pausa, exige
+  3 boas e recusa o conjunto com dispersão acima de 8 m; com sinal fraco cai
+  na contingência curta (3 leituras, mínimo 2). A precisão ganha classe
+  (`classificarQualidadeGps`): boa até 10 m, média até 25 m, fraca até 50 m.
+- Testes: `assetDetailPinoManual.test.tsx`, `gpsCapturaDoAtivo.test.ts`,
+  `gpsCore.test.ts` e `assetGps.test.ts`.
+
 ### Corrigido — leitura contínua: menos pausas, sem cooldown silencioso e zoom 1.0x nas barras
 
 - O leitor deixou de pausar sozinho aos 30 s de inatividade; só o bloqueio

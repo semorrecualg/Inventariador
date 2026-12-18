@@ -359,6 +359,19 @@ passa unidade ativa e conhecidas).
 - **Ativos**: a captura por conferência e o lote usam a média de leituras e
   gravam o trio `_gps_accuracy`, `_gps_source`, `_gps_at`. O cartão do ativo na
   lista mostra «GPS ±N m» com a precisão guardada.
+- **Captura do ativo mais longa** (`capturarGpsDoAtivo`): pede 5 leituras
+  frescas com 700 ms de pausa, exige 3 boas, recusa o conjunto com dispersão
+  acima de 8 m e, com sinal fraco, cai na contingência curta (3 leituras,
+  mínimo 2) para não deixar o ativo sem ponto. A qualidade sai da precisão
+  gravada (`classificarQualidadeGps`): **boa** até 10 m, **média** até 25 m,
+  **fraca** até 50 m. A ficha mostra a precisão e a classe.
+- **Pino manual no satélite** (`AjustarPosicaoModal` na ficha do ativo): o
+  auditor arrasta o pino ou toca no lugar físico do ativo sobre imagens Esri.
+  A gravação usa `latitude`/`longitude`/`gps_lat`/`gps_lng`, `_gps_source =
+  'manual'`, `_gps_accuracy = null` e `_gps_at`, e guarda o ponto anterior no
+  histórico (`AJUSTE MANUAL DE POSIÇÃO`). O ponto manual entra no mapa de calor
+  e a lista mostra «Pino manual». Enquanto o ponto for manual, editar a ficha
+  não volta a pedir GPS ao sensor (`temPontoManual`).
 - **Endereços**: «Marcar com GPS» no contorno usa a média de 3 leituras com
   precisão até 25 m por leitura; o rodapé mostra «GPS ±N m» do último canto lido.
   O contorno marcado decide dentro/fora; o mapa e a colcha H3 aceitam o ativo

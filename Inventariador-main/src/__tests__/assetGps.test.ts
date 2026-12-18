@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { assetGpsPair } from '../utils/assetGps';
+import { assetGpsPair, mapPointOf, temPontoManual } from '../utils/assetGps';
 import { mapCloudAssetRow } from '../services/supabaseService';
 import { db, sqliteService } from '../services/sqliteService';
 
@@ -50,6 +50,28 @@ describe('assetGpsPair — ponte latitude/longitude ↔ gps_lat/gps_lng', () => 
   it('aceita numéricos em texto, como o PostgREST devolve as colunas numeric', () => {
     expect(assetGpsPair({ gps_lat: '-16.680000', gps_lng: '-49.250000' }))
       .toEqual({ lat: -16.68, lng: -49.25 });
+  });
+});
+
+describe('pino manual — fonte manual entra no mapa e prevalece sobre a captura', () => {
+  const manual = {
+    latitude: -16.70762,
+    longitude: -49.10671,
+    _gps_source: 'manual',
+    _gps_accuracy: null
+  };
+
+  it('reconhece a origem manual sem distinguir maiúsculas', () => {
+    expect(temPontoManual(manual)).toBe(true);
+    expect(temPontoManual({ _gps_source: ' Manual ' })).toBe(true);
+    expect(temPontoManual({ _gps_source: 'sensor' })).toBe(false);
+    expect(temPontoManual({})).toBe(false);
+    expect(temPontoManual(null)).toBe(false);
+  });
+
+  it('o ponto manual entra no mapa de calor (só o sintético sai)', () => {
+    expect(mapPointOf(manual)).toEqual({ lat: -16.70762, lng: -49.10671 });
+    expect(mapPointOf({ ...manual, _gps_source: 'synthetic' })).toBeNull();
   });
 });
 

@@ -7,6 +7,8 @@ import {
   toGpsFix,
   distanceMeters,
   mediaDeLeiturasGps,
+  classificarQualidadeGps,
+  GPS_QUALITY,
 } from '../utils/gpsCore';
 
 const CURITIBA = { lat: -25.4284, lng: -49.2733 };
@@ -38,6 +40,27 @@ describe('gpsCore — precisão e qualidade', () => {
     expect(isPreciseFix({ accuracy: 0 }, GPS_ACCURACY.COLLECT)).toBe(false);
     expect(isPreciseFix({ accuracy: Number.NaN }, GPS_ACCURACY.COLLECT)).toBe(false);
     expect(isPreciseFix(null)).toBe(false);
+  });
+});
+
+describe('gpsCore — classificação de qualidade do ponto', () => {
+  it('classifica a precisão em boa, média e fraca', () => {
+    expect(classificarQualidadeGps(4)).toBe('boa');
+    expect(classificarQualidadeGps(GPS_QUALITY.BOA)).toBe('boa');
+    expect(classificarQualidadeGps(10.1)).toBe('media');
+    expect(classificarQualidadeGps(GPS_QUALITY.MEDIA)).toBe('media');
+    expect(classificarQualidadeGps(25.1)).toBe('fraca');
+    expect(classificarQualidadeGps(GPS_QUALITY.FRACA)).toBe('fraca');
+  });
+
+  it('sem precisão de sensor não inventa qualidade', () => {
+    expect(classificarQualidadeGps(null)).toBeNull();
+    expect(classificarQualidadeGps(undefined)).toBeNull();
+    expect(classificarQualidadeGps('')).toBeNull();
+    expect(classificarQualidadeGps(0)).toBeNull();
+    expect(classificarQualidadeGps(-3)).toBeNull();
+    expect(classificarQualidadeGps(51)).toBeNull();
+    expect(classificarQualidadeGps('n/d')).toBeNull();
   });
 });
 
@@ -137,6 +160,26 @@ describe('gpsCore — média de leituras', () => {
       leitura(-16.7, -49.1, 8),
       leitura(-16.7, -49.1, 20)
     ], { precisaoMaximaM: 15, minimo: 2 })).toBeNull();
+  });
+
+  it('recusa o conjunto inteiro quando as leituras ficam muito espalhadas', () => {
+    // ~35 m entre a primeira e a última leitura.
+    const espalhadas = [
+      leitura(-16.7, -49.1, 8),
+      leitura(-16.7003, -49.1, 8),
+      leitura(-16.7, -49.1, 8)
+    ];
+    expect(mediaDeLeiturasGps(espalhadas, { dispersaoMaximaM: 8 })).toBeNull();
+    // Sem limite de dispersão a média continua a sair, com a precisão alargada.
+    const semLimite = mediaDeLeiturasGps(espalhadas);
+    expect(semLimite).not.toBeNull();
+    expect(semLimite?.dispersaoM).toBeGreaterThan(8);
+    // Leituras juntas passam o limite.
+    expect(mediaDeLeiturasGps([
+      leitura(-16.7, -49.1, 8),
+      leitura(-16.70002, -49.1, 8),
+      leitura(-16.7, -49.1, 8)
+    ], { dispersaoMaximaM: 8 })?.dispersaoM).toBeLessThan(8);
   });
 
   it('descarta leitura sintética, inválida ou sem precisão', () => {
