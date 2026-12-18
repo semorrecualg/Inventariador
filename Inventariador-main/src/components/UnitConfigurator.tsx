@@ -873,9 +873,15 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
       // 1. Local-First: âncoras de unidade já guardadas no aparelho.
       try {
         logger.info(`>>> [Local-First Search] Procurando "${termo}" localmente no dispositivo...`);
-        const ancoraLocal = configs.find(cfg =>
-          casa(cfg.unit_id) || casa(cfg.filial) || casa((cfg as unknown as { nome?: string }).nome)
-        );
+        const casaAncora = (cfg: UnitConfig): boolean =>
+          casa(cfg.unit_id) || casa(cfg.filial) || casa((cfg as unknown as { nome?: string }).nome);
+        // A unidade selecionada tem prioridade: "CICOPAL" casa com todas as
+        // filiais do contrato e a busca não pode abrir uma unidade vizinha.
+        const selecionada = findUnitConfigForUnit(configs, selectedUnit || initialUnit);
+        const ancoraLocal =
+          (selecionada && casaAncora(selecionada) ? selecionada : undefined) ??
+          configs.find(cfg => normalizeKey(cfg.filial || cfg.unit_id) === alvo && casaAncora(cfg)) ??
+          configs.find(casaAncora);
         if (ancoraLocal && coordenadaValida(ancoraLocal.lat, ancoraLocal.lng)) {
           const { lat, lng } = safeLatLngPair(ancoraLocal);
           aplicarLocal(lat, lng, `COORDENADAS LOCAIS ENCONTRADAS: ${ancoraLocal.filial || ancoraLocal.unit_id || termo}`);
@@ -890,7 +896,18 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
         // 2. Local-First: endereços/localidades da base local (ativos + local_assets + índice).
         const { sqliteService } = await import('../services/sqliteService');
         const locais = await sqliteService.getAddressesFromAssetsCounting(user?.tenantid || '');
-        const casam = locais.filter(a => casa(a.endereco) || casa(a.filial));
+        // Só o ENDEREÇO identifica uma localidade. A filial (ex.: "010101 CICOPAL
+        // GO") repete-se em todos os ativos do contrato e o GPS do ativo é a
+        // posição do aparelho na leitura, não a coordenada da filial — buscar
+        // "CICOPAL" só pela filial abria o mapa no lugar de um inventário
+        // antigo (ex.: Anápolis) e anunciava «COORDENADAS LOCAIS ENCONTRADAS».
+        const casam = locais.filter(a => casa(a.endereco));
+        if (casam.length === 0) {
+          const daFilial = locais.find(a => casa(a.filial));
+          if (daFilial && !localSemCoordenadas) {
+            localSemCoordenadas = String(daFilial.filial || termo);
+          }
+        }
         if (casam.length > 0) {
           const comGps = casam.find(a => coordenadaValida(a.lat, a.lng));
           if (comGps) {
