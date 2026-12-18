@@ -276,6 +276,16 @@ let lastLocation: GpsLocation | null = null;
 let lastTimestamp: number = 0;
 let watchId: string | null = null;
 let isReconnectingGps = false;
+/** O App pediu o rastreio contínuo (ecrãs de conferência). */
+let rastreioPedido = false;
+/** Há um watch a ser criado ou ativo — garante UM só watchPosition no app. */
+let watchAtivo = false;
+
+/** Quem recebe cada leitura aceite do rastreio contínuo. */
+export type GpsAssinante = (localizacao: GpsLocation) => void;
+
+/** Assinantes únicos do rastreio (guarda de conformidade, contrato de trabalho). */
+const assinantesDePosicao = new Set<GpsAssinante>();
 /**
  * Filtro anti-jitter do rastreamento autónomo (ver gpsCore.ts).
  *
@@ -295,18 +305,82 @@ const jitterFilter = new GpsJitterFilter({
   minMoveMeters: 0
 });
 
-/**
- * Inicia o rastreamento autônomo em segundo plano
- */
-export const startAutonomousTracking = async () => {
-  if (watchId !== null || isReconnectingGps) return;
+const precisaDeWatch = () => rastreioPedido || assinantesDePosicao.size > 0;
 
-  logger.info('Iniciando Rastreamento Autônomo (Capacitor/Web)...');
-  
+const notificarAssinantes = (loc: GpsLocation) => {
+  for (const assinante of Array.from(assinantesDePosicao)) {
+    try {
+      assinante(loc);
+    } catch (e) {
+      logger.warn('Autônomo: assinante de posição falhou (silenciado):', e);
+    }
+  }
+};
+
+const pararWatchAutonomo = async () => {
+  const id = watchId;
+  watchId = null;
+  watchAtivo = false;
+  jitterFilter.reset();
+  if (id !== null) {
+    try {
+      await Geolocation.clearWatch({ id });
+    } catch (e) {
+      logger.warn('Autônomo: falha ao limpar watchPosition:', e);
+    }
+  }
+};
+
+const tratarErroDoWatch = (err: { message?: string; code?: number } | null | undefined) => {
+  const message = err?.message || '';
+  logger.warn('Autônomo: Erro no rastreio', message);
+
+  const isPermissionDenied = message && (
+    message.toLowerCase().includes('permission') ||
+    message.toLowerCase().includes('disabled') ||
+    message.toLowerCase().includes('policy')
+  );
+  if (isPermissionDenied) {
+    logger.warn('Autônomo: Permissão negada ou desabilitada por política. Desativando rastreamento autônomo definitivo para evitar loops.');
+    void pararWatchAutonomo();
+    return;
+  }
+
+  const isTimeout = err?.code === 3 || /timeout|expired/i.test(message);
+  if (isTimeout) {
+    logger.warn('Autônomo: Erro por timeout/expired capturado na WebView. Decoplando e limpando watch de rede...');
+    void pararWatchAutonomo();
+    // Bypass administrativo NÃO gera coordenada: a âncora da unidade não é
+    // leitura do aparelho e não pode virar GPS de ativo. O cache fica nulo até
+    // haver um fix real do sensor.
+    lastLocation = null;
+    if (!isReconnectingGps) {
+      isReconnectingGps = true;
+      setTimeout(() => {
+        isReconnectingGps = false;
+        if (precisaDeWatch()) void garantirWatchAutonomo();
+      }, 5000);
+    }
+  }
+};
+
+/**
+ * Garante UM único `watchPosition` para todo o app.
+ *
+ * O rastreio autónomo (App, ecrãs de conferência) e os assinantes (guarda de
+ * conformidade, contrato de trabalho) partilham a mesma escuta. A escuta para
+ * quando não há pedido do App nem assinantes.
+ */
+const garantirWatchAutonomo = async () => {
+  if (watchAtivo || !precisaDeWatch()) return;
+
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     logger.warn('Autônomo: Geolocation desativado ou indisponível.');
     return;
   }
+
+  watchAtivo = true;
+  logger.info('Iniciando Rastreamento Autônomo (Capacitor/Web)...');
 
   try {
     watchId = await Geolocation.watchPosition(
@@ -320,68 +394,7 @@ export const startAutonomousTracking = async () => {
       },
       (position, err) => {
         if (err) {
-          logger.warn('Autônomo: Erro no rastreio', err.message);
-          
-          const isPermissionDenied = err.message && (
-            err.message.toLowerCase().includes('permission') || 
-            err.message.toLowerCase().includes('disabled') || 
-            err.message.toLowerCase().includes('policy')
-          );
-          
-          if (isPermissionDenied) {
-            logger.warn('Autônomo: Permissão negada ou desabilitada por política. Desativando rastreamento autônomo definitivo para evitar loops.');
-            if (watchId !== null) {
-              Geolocation.clearWatch({ id: watchId }).catch(() => {});
-              watchId = null;
-            }
-            return;
-          }
-
-          const isTimeout = (err as { code?: number }).code === 3 || 
-                            (err.message && (err.message.toLowerCase().includes('timeout') || err.message.toLowerCase().includes('expired')));
-          
-          if (isTimeout) {
-            logger.warn('Autônomo: Erro por timeout/expired capturado na WebView. Decoplando e limpando watch de rede...');
-            
-            // Limpa imperativamente o listener ativo para evitar vazamento de WebView
-            if (watchId !== null) {
-              Geolocation.clearWatch({ id: watchId }).catch(() => {});
-              watchId = null;
-            }
-
-            // Tenta resgatar perfil administrativo [Bypass Admin Ativo] para evitar interrupções de rotina
-            let isAdmin = false;
-            try {
-              const savedUserStr = sessionStorage.getItem('app_current_user');
-              if (savedUserStr) {
-                const u = JSON.parse(savedUserStr);
-                const r = canonicalRole(u.role);
-                if (r === 'ADMIN' || r === 'MASTER' || u.is_admin === true || u.isAdmin === true) {
-                  isAdmin = true;
-                }
-              }
-            } catch (e) {
-              logger.warn("Falha ao recuperar chave ou perfil de usuário:", e);
-            }
-
-            if (isAdmin) {
-              // Bypass administrativo NÃO gera coordenada: a âncora da unidade
-              // não é leitura do aparelho e não pode virar GPS de ativo. O cache
-              // fica nulo até haver um fix real do sensor.
-              logger.warn('[Bypass Admin Ativo] Timeout de GPS; sem coordenada até haver leitura real.');
-            }
-            // Envia coordenada nula controlada (bypass inclusive).
-            lastLocation = null;
-
-            // Aplica um mecanismo de recuo (debounce/backoff) de pelo menos 5000ms antes de reiniciar a escuta do sensor
-            if (!isReconnectingGps) {
-              isReconnectingGps = true;
-              setTimeout(() => {
-                isReconnectingGps = false;
-                startAutonomousTracking().catch(console.error);
-              }, 5000);
-            }
-          }
+          tratarErroDoWatch(err);
           return;
         }
         if (position) {
@@ -393,6 +406,7 @@ export const startAutonomousTracking = async () => {
           if (fix && jitterFilter.accept(fix)) {
             lastLocation = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, altitude: fix.altitude };
             lastTimestamp = Date.now();
+            notificarAssinantes(lastLocation);
           } else {
             logger.info('Autônomo: leitura descartada pelo filtro anti-jitter/precisão.');
           }
@@ -402,20 +416,58 @@ export const startAutonomousTracking = async () => {
       logger.warn('Autônomo [Promise Catch]: erro ao registrar watchPosition (silenciado):', e);
       return null;
     });
+
+    if (watchId === null) {
+      watchAtivo = false;
+      return;
+    }
+    // Pediu-se para parar enquanto o watch era criado.
+    if (!precisaDeWatch()) {
+      await pararWatchAutonomo();
+    }
   } catch (e) {
+    watchAtivo = false;
     logger.error('Falha ao iniciar watchPosition:', e);
   }
 };
 
 /**
- * Para o rastreamento autônomo
+ * Inicia o rastreamento autônomo em segundo plano (ecrãs de conferência).
+ */
+export const startAutonomousTracking = async () => {
+  rastreioPedido = true;
+  await garantirWatchAutonomo();
+};
+
+/**
+ * Para o rastreamento autônomo. O watch partilhado só para quando também não
+ * há assinantes.
  */
 export const stopAutonomousTracking = async () => {
-  if (watchId !== null) {
-    await Geolocation.clearWatch({ id: watchId });
-    watchId = null;
+  rastreioPedido = false;
+  if (!precisaDeWatch()) {
+    await pararWatchAutonomo();
     logger.info('Rastreamento Autônomo Finalizado.');
   }
+};
+
+/**
+ * Assina o rastreio contínuo único do app.
+ *
+ * Recebe cada leitura aceite pelo filtro anti-jitter. A partir daqui existe um
+ * só `watchPosition` partilhado com o rastreio do App. Devolve a função que
+ * cancela a assinatura; quando não resta nenhum assinante nem pedido do App, o
+ * watch é limpo.
+ */
+export const subscribeGpsLocation = (assinante: GpsAssinante): (() => void) => {
+  assinantesDePosicao.add(assinante);
+  void garantirWatchAutonomo();
+  return () => {
+    assinantesDePosicao.delete(assinante);
+    if (!precisaDeWatch()) {
+      void pararWatchAutonomo();
+    }
+  };
 };
 
 /**

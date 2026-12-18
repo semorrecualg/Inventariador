@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — porta única do GPS e um só rastreio contínuo
+
+- `Inventory`, `AssetDetail`, `GPSComplianceGuard` e `WorkContextSelector` já não
+  chamam `navigator.geolocation` diretamente. O endereço automático usa
+  `getCurrentLocation(true)`; a guarda e o contrato assinam o rastreio por
+  `subscribeGpsLocation`.
+- O app passa a ter **um só `watchPosition`** em `utils/gpsUtils.ts`, partilhado
+  pelo rastreio do App (ecrãs de conferência) e pelos assinantes. A escuta para
+  quando não há pedido do App nem assinantes.
+- A geocerca do contrato pede leitura fresca sem memória; sem GPS mostra
+  «SEM SINAL GPS». Testes: `portaUnicaGps.test.ts`.
+
 ### Adicionado — lista de «pontos fracos» no mapa de calor
 
 - O painel de informações do mapa de calor mostra uma secção **Pontos fracos**

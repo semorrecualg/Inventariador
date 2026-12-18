@@ -16,6 +16,7 @@ import { syncFailureInfo } from '../utils/syncFalha';
 import { adicionarAoHistorico, entradasDoHistorico } from '../utils/historicoDoAtivo';
 import { assetGpsPair, temPontoManual } from '../utils/assetGps';
 import { classificarQualidadeGps } from '../utils/gpsCore';
+import { getCurrentLocation } from '../utils/gpsUtils';
 import AjustarPosicaoModal from './AjustarPosicaoModal';
 
 import { 
@@ -225,43 +226,28 @@ const AssetDetail: React.FC<AssetDetailProps> = ({
   }, [unitizeCount, unitizeMethod, unitizePercentages]);
 
   const handleReverseGeocoding = async (field: string) => {
-    if (!navigator.geolocation) {
-      alert('Geolocalização não suportada pelo seu navegador.');
-      return;
-    }
-
     setIsGeocoding(true);
-    
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const { latitude, longitude } = position.coords;
-          const result = await reverseGeocode(latitude, longitude);
-          
-          const updates = { ...workingAsset };
-          updates[canonicalKey(field)] = result.address;
-          setWorkingAsset(updates);
-          
-          if (editingField === field) {
-            setEditValue(result.address);
-          }
-          
-          // Feedback visual de sucesso (opcional, mas bom para UX)
-          logger.info('Endereço capturado:', result.address);
-        } catch (err) {
-          logger.error('Erro ao obter endereço:', err);
-          alert('Não foi possível obter o endereço automaticamente. Verifique sua conexão.');
-        } finally {
-          setIsGeocoding(false);
-        }
-      },
-      (err) => {
-        logger.error('Erro de GPS:', err);
-        setIsGeocoding(false);
-        alert('Erro ao acessar GPS: ' + err.message);
-      },
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
-    );
+    try {
+      // Porta única do GPS: leitura fresca e validada de gpsUtils.
+      const pos = await getCurrentLocation(true);
+      if (!pos) {
+        alert('Sem sinal de GPS. Aproxime-se de uma janela ou tente ao ar livre.');
+        return;
+      }
+      const result = await reverseGeocode(pos.lat, pos.lng);
+      const updates = { ...workingAsset };
+      updates[canonicalKey(field)] = result.address;
+      setWorkingAsset(updates);
+      if (editingField === field) {
+        setEditValue(result.address);
+      }
+      logger.info('Endereço capturado:', result.address);
+    } catch (err) {
+      logger.error('Erro ao obter endereço:', err);
+      alert('Não foi possível obter o endereço automaticamente. Verifique sua conexão.');
+    } finally {
+      setIsGeocoding(false);
+    }
   };
 
   // O ativo fica SÓ com o GPS que já tem (leitura do inventário) ou vazio. A

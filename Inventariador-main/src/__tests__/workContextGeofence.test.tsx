@@ -80,9 +80,13 @@ const posicionar = (coords: { lat: number; lng: number } | null) => {
   const geolocation = coords
     ? {
         getCurrentPosition: (ok: PositionCallback) =>
-          ok({ coords: { latitude: coords.lat, longitude: coords.lng } } as GeolocationPosition),
+          ok({
+            coords: { latitude: coords.lat, longitude: coords.lng, accuracy: 10 }
+          } as GeolocationPosition),
         watchPosition: (ok: PositionCallback) => {
-          ok({ coords: { latitude: coords.lat, longitude: coords.lng } } as GeolocationPosition);
+          ok({
+            coords: { latitude: coords.lat, longitude: coords.lng, accuracy: 10 }
+          } as GeolocationPosition);
           return 1;
         },
         clearWatch: () => undefined
