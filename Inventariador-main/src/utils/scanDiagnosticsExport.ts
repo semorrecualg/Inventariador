@@ -36,6 +36,7 @@ import {
   type ScanDiagnosticsReport
 } from './scanDiagnosticsReport';
 import { thermalBudgetMedian, thermalBudgetSamples } from './thermalBudget';
+import { formatMlKitDiagnostic, getMlKitDiagnostic } from './mlkitScanner';
 
 export const SCAN_EXPORT_TITLE = 'Diagnóstico de Leitura — Scanner';
 
@@ -56,6 +57,8 @@ export type ScanDiagnosticsSnapshot = {
   }[];
   /** Captura 7a — tempo de leitor até aos 48 °C; decide o degrau de fps (7b). */
   thermal: { samples: readonly number[]; median: number | null };
+  /** Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (null se nunca usado). */
+  mlkit?: string | null;
 };
 
 /** O estado actual do diagnóstico, sem tocar em storage nem em rede. */
@@ -75,7 +78,8 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
     samples: confirmationPhaseSamples(phase),
     median: confirmationPhaseMedian(phase)
   })),
-  thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() }
+  thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() },
+  mlkit: getMlKitDiagnostic() ? formatMlKitDiagnostic() : null
 });
 
 /** Uma linha por facto: cola-se em email, e compara-se entre duas sessões. */
@@ -92,7 +96,8 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     ...snapshot.confirmationPhases.map(item =>
       formatConfirmationPhase(item.phase, item.samples, item.median)
     ),
-    formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median)
+    formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median),
+    ...(snapshot.mlkit ? [snapshot.mlkit] : [])
   ].join('\n');
 };
 

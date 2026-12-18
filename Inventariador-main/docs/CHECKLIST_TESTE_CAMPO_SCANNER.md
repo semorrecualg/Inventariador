@@ -679,3 +679,68 @@ no aparelho real e testado pelo utilizador.
 - Resultado final: `[ ] APROVADO` `[ ] REPROVADO`
 - Data e assinatura do auditor:
 - Diagnóstico copiado anexado? `[ ] Sim` `[ ] Não`
+
+---
+
+## 6. Leitor nativo ML Kit — fases 6 e 7 (comparação para a fase 8)
+
+> **Para que serve:** comparar o leitor nativo Android (ML Kit) com o leitor
+> web (html5-qrcode + ZXing). O leitor antigo continua a abrir por omissão. O
+> leitor nativo liga-se no **Gestor de Base → Diagnóstico de Leitura**, botão
+> «Leitor nativo (ML Kit): LIGADO». A escolha vale no próximo leitor que abrir.
+>
+> **Obrigatório:** Sim, se o APK tiver o leitor nativo. Com o leitor nativo
+> desligado, o comportamento de SC-01 a SC-12 não muda.
+
+### TL-01 — Ligar o leitor nativo e ver o diagnóstico de câmara
+
+- **Passos:**
+  1. Abrir Gestor de Base → Diagnóstico de Leitura.
+  2. Tocar em «Leitor nativo (ML Kit): LIGADO». Abrir o leitor no inventário.
+  3. Voltar ao painel e tocar em **ATUALIZAR**.
+- **Aceitação:**
+  - O leitor abre com a câmara visível e a caixa azul por cima, sem fundo preto.
+  - O rodapé diz «Leitura nativa ML Kit».
+  - O painel mostra a linha do leitor nativo: ativo, módulo ok, permissão
+    granted, lanterna sim/não e intervalo de zoom.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado:**
+
+### TL-02 — Ler código de barras e QR com o ML Kit
+
+- **Passos:**
+  1. Com o leitor nativo ligado, ler as etiquetas de teste em modo barras e em
+     modo QR (duas leituras seguidas e a mesma etiqueta dentro de 2 s).
+  2. Repetir a leitura num ativo que o banco recuse gravar.
+- **Aceitação:**
+  - As duas leituras seguintes gravam uma vez cada uma.
+  - A mesma etiqueta dentro de 2 s não volta a apitar.
+  - A recusa mostra o cartão «Código lido — NÃO gravado» e o botão «Repetir
+    gravação» funciona.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado:**
+
+### TL-03 — Lanterna, zoom e ciclo de vida
+
+- **Passos:**
+  1. Tocar no botão da lanterna; aumentar e reduzir o zoom.
+  2. Pausar o leitor (abrir uma janela por cima), voltar e fechar o leitor.
+- **Aceitação:**
+  - A lanterna liga e desliga; o zoom muda e mostra o factor.
+  - A leitura pára com a janela aberta e retoma ao voltar.
+  - Ao fechar, a app volta a aparecer normal e a câmara é libertada.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado:**
+
+### TL-04 — Comparação e decisão da fase 8
+
+- **Passos:**
+  1. Com o mesmo código e a mesma luz, comparar o tempo até ler do leitor
+     nativo e do leitor antigo (3 leituras cada).
+  2. Registar o resultado e decidir se o leitor nativo passa a ser o leitor de
+     omissão (fase 8).
+- **Aceitação:**
+  - Ganho real do ML Kit registado com números; sem ganho, o leitor antigo
+    fica como está e o nativo continua como opção.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado:**
