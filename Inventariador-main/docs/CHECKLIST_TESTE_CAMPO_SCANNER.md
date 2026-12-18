@@ -599,6 +599,39 @@ no aparelho real e testado pelo utilizador.
   `flyTo(BRASILIA_DEFAULT)`; não limpa `currentConfig.lat`/`lng`, por isso o
   marcador continua na coordenada anterior.
 
+### 4.3 Registo — busca offline `CICOPAL` com o APK de #408
+
+- **Data do teste:** 18/12/2026.
+- **Aparelho:** aparelho real, com o APK
+  `gbr-kardek-v3.1.2-pino-offline-20261218.apk` (gerado a partir de `main` em
+  `160e3c0`, PR #408).
+- **Condição:** modo avião ligado, GPS ligado, tela de configuração da âncora,
+  unidade `010101 CICOPAL GO` selecionada.
+- **Consulta feita:** `CICOPAL` e tocar em **BUSCAR**.
+- **Resultado:** FAIL.
+- **Observado:**
+  - Apareceu a mensagem verde **«COORDENADAS LOCAIS ENCONTRADAS: 010…»**.
+  - O pino e a coordenada ficaram em **Anápolis**:
+    latitude `-16.333283`, longitude `-48.952576`.
+  - O aviso de sucesso dizia que a coordenada local foi encontrada, mas o
+    ponto não é a âncora da unidade.
+- **Causa:** a busca local de endereços comparava o texto também com a
+  **filial**. `CICOPAL` está no nome de todos os ativos do contrato, e o GPS do
+  ativo é a posição do aparelho na leitura (ex.: inventário feito em Anápolis),
+  não a coordenada da unidade. Sem âncora guardada da unidade (a âncora antiga
+  de `010101 CICOPAL GO` foi revogada), a busca aplicava o GPS do primeiro ativo
+  com coordenada. Além disso, a âncora de outra filial podia ganhar da unidade
+  selecionada.
+- **Correção:** PR #409 (commit `aad330e`).
+  - A busca local de endereços usa só o **texto do endereço**; a filial sozinha
+    não dá coordenada (o aviso offline passa a dizer «EXISTE NA BASE LOCAL …,
+    MAS SEM COORDENADAS GRAVADAS»).
+  - A âncora da **unidade selecionada** tem prioridade quando o termo casa com
+    várias filiais.
+  - Testes: `unitConfiguratorBuscaLocal.test.tsx` (11 testes) e
+    `npm run portoes` verdes.
+- **Ação:** repetir SB-01 a SB-04 com o APK gerado após #409.
+
 ---
 
 ## 5. Fecho da sessão
@@ -631,7 +664,7 @@ no aparelho real e testado pelo utilizador.
 | SC-10 | | | |
 | SC-11 | | | |
 | SC-12 | | | |
-| SB-01 | | | |
+| SB-01 | FAIL | 18/12/2026: APK de #408 — mensagem local de `CICOPAL` com pino em Anápolis (`-16.333283, -48.952576`); causa em filial/GPS do ativo (ver 4.3). Re-teste com #409 pendente | — |
 | SB-02 | | | |
 | SB-03 | | | |
 | SB-04 | FAIL | 18/12/2026: mensagem «NÃO ESTÁ NA BASE LOCAL» correta, mas o pino ficou em Anápolis (ver 4.2) | — |
