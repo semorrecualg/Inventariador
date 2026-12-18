@@ -6404,18 +6404,16 @@ useEffect(() => {
         logger.info('>>> [GPS] Captura dispensada (bypass explícito ou bateria crítica): registro segue sem coordenada.');
       }
 
-      const { convertAltitudeToFloor } = await import('./utils/gpsUtils');
       if (!loc || !persistableAssetGps(loc)) {
         queueCloudSync([baseAsset]);
         return;
       }
-      const andar = convertAltitudeToFloor(loc.altitude);
       const history: AuditLogEntry[] = entradasDoHistorico(baseAsset._history);
       const lastIndex = history.length - 1;
       if (lastIndex >= 0) {
         history[lastIndex] = {
           ...history[lastIndex],
-          details: `${history[lastIndex].details} [GPS: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}, Andar: ${andar}]`
+          details: `${history[lastIndex].details} [GPS: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}]`
         };
       }
 
@@ -6434,8 +6432,9 @@ useEffect(() => {
         _gps_accuracy: loc.accuracy ?? null,
         _gps_source: 'sensor',
         _gps_at: new Date().toISOString(),
+        // A altitude fica como metadado bruto; o andar NÃO sai dela — vem do
+        // cadastro do ativo ou da escolha do auditor.
         _altitude_metros: loc.altitude || 0,
-        _id_andar: andar,
         _history: history
       };
 
@@ -6453,7 +6452,7 @@ useEffect(() => {
       setSqliteUnitAssets(prev => prev.map(a => (String(a.id) === String(baseAsset.id) ? { ...a, ...patch } as Asset : a)));
 
       queueCloudSync([patched]);
-      logger.info(`>>> [GPS] Registro ${baseAsset.id} completado em background: ${loc.lat}, ${loc.lng}, andar ${andar}.`);
+      logger.info(`>>> [GPS] Registro ${baseAsset.id} completado em background: ${loc.lat}, ${loc.lng}.`);
     } catch (e) {
       logger.warn('>>> [GPS] Captura em background falhou; envio do registro segue sem coordenadas:', e);
       queueCloudSync([baseAsset]);

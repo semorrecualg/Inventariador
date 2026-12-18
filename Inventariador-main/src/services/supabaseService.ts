@@ -19,7 +19,7 @@ import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
 import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
-import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
+import { assetGpsPair, assetGpsColumns, camposGpsDaNuvem } from '../utils/assetGps';
 import { areaDaNuvem, assetAreaColumns, assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
 import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
@@ -1638,7 +1638,7 @@ export const fetchCloudConflictRows = async (
   try {
     const { data, error } = await supabase
       .from('assets')
-      .select('tenantid, primarykey, conferido, auditor, data_leitura, status, gps_lat, gps_lng')
+      .select('tenantid, primarykey, conferido, auditor, data_leitura, status, gps_lat, gps_lng, gps_accuracy, gps_source, gps_at')
       .in('tenantid', tenants)
       .in('primarykey', keys);
     if (error || !Array.isArray(data)) return vazio;
@@ -2288,6 +2288,7 @@ export const downloadBaseToLocal = async (
     'serial', 'dataaqusic', 'cnpj', 'nomefornecedor', 'notafiscal', 'endereco',
     'registro', 'subreg', 'databaixa', 'contacontabil', 'primarykey',
     'centrodecusto', 'vlraquisic', 'sn1_recno', 'sn3_recno', 'gps_lat', 'gps_lng',
+    'gps_accuracy', 'gps_source', 'gps_at',
     'conferido', 'auditor', 'data_leitura', 'origem_conferencia', 'area_id'
   ];
 
@@ -3248,6 +3249,9 @@ export const mapCloudAssetRow = (row: Record<string, unknown>): Asset => {
     filial: uId,
     unitid: uId, // Legado
     ...(gps ? { latitude: gps.lat, longitude: gps.lng, gps_lat: gps.lat, gps_lng: gps.lng } : {}),
+    // QUALIDADE DO PONTO: `gps_accuracy`/`gps_source`/`gps_at` da nuvem →
+    // trio local. Sem esta ponte o ponto fraco de outro aparelho parecia bom.
+    ...camposGpsDaNuvem(row),
     ...camposDeConferencia(row),
     // LOCAL ONDE FOI ENCONTRADO: `local_master` da nuvem → `_localMaster`.
     // Sem esta ponte o pull/restauro descia o ativo sem o local auditado.

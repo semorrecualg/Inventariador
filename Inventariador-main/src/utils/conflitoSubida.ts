@@ -36,7 +36,7 @@
  */
 
 import { isConferido, statusDeConferencia, type CamposDeConferencia } from './conferencia';
-import { assetGpsPair } from './assetGps';
+import { assetGpsPair, camposGpsDaNuvem } from './assetGps';
 
 /** Grupos com regra de tempo própria; o resto do registo é deste aparelho. */
 export type GrupoDeConflito = 'conferencia' | 'gps';
@@ -152,6 +152,7 @@ export const resolverConflitoDeSubida = (
       longitude: pontoNuvem.lng,
       gps_lat: pontoNuvem.lat,
       gps_lng: pontoNuvem.lng,
+      ...camposGpsDaNuvem(nuvem),
     };
   }
 

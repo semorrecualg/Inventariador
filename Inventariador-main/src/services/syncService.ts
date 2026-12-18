@@ -1067,6 +1067,9 @@ const _syncService = {
           if (!conflito.gps.enviar) {
             delete payload.gps_lat;
             delete payload.gps_lng;
+            delete payload.gps_accuracy;
+            delete payload.gps_source;
+            delete payload.gps_at;
           }
 
           // O envio repete sem a coluna que a nuvem ainda não tem (PGRST204), em

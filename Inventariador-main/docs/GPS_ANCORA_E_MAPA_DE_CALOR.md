@@ -15,7 +15,7 @@ Complementa `docs/ARCHITECTURE.md`.
 | Arquivo | Papel |
 |---|---|
 | `src/utils/gpsCore.ts` | **Núcleo único** (novo): validação, faixas de precisão, filtro anti-jitter, suavização e conversão de leitura. Puro, sem React/Capacitor. |
-| `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` (`watchPosition`), `calculateDistance`, `convertAltitudeToFloor`. |
+| `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` (`watchPosition`), `calculateDistance`. |
 | `src/components/PermissionGate.tsx` | Pede a permissão de localização (`@capacitor/geolocation`). |
 | `src/services/permissionsService.ts` | Verifica/concede permissões de GPS no fluxo de onboarding. |
 
@@ -43,9 +43,9 @@ flags (`hasGps`, `requireNf`, …), `updated_at`, `updated_by`.
 | `src/types/inventory.ts` | Campos de posição do `Asset`: `latitude`, `longitude`, `_gps_accuracy`, `_gps_source`, `_gps_at` (declarados neste update), `gps_lat`/`gps_lng` (legado), `_altitude_metros`, `_id_andar`. |
 | `src/components/AssetDetail.tsx` | Carimba a posição do ativo na edição (antes somava âncora + deslocamento aleatório). |
 | `src/components/Inventory.tsx` | Configuração de âncora pelo mapa na tela de inventário. |
-| `src/App.tsx` | `patchAsset` com `latitude`/`longitude` + andar no histórico; merge em massa e conferência. |
+| `src/App.tsx` | `patchAsset` com `latitude`/`longitude` + precisão/origem/data no histórico e no patch; o andar não vem da altitude GPS. Merge em massa e conferência. |
 | `src/components/AssetControlModule.tsx` | Captura `gpsData` (`latitude`/`longitude`) no módulo contábil. |
-| `src/services/syncService.ts` | Mapeia `gps_lat`/`gps_lng` para a nuvem. |
+| `src/services/syncService.ts` | Mapeia o par e o trio de qualidade (`gps_lat`/`gps_lng`, `gps_accuracy`/`gps_source`/`gps_at`) para a nuvem. |
 
 ### 1.4 Mapa de Calor
 
@@ -123,9 +123,10 @@ Regras:
 | `latitude` | number | graus decimais, validado por `isValidCoordinate` |
 | `longitude` | number | idem |
 | `_gps_accuracy` | number (m) | precisão informada pelo sensor no momento da gravação |
-| `_gps_source` | `'sensor' \| 'synthetic'` | `synthetic` **nunca** entra no mapa |
+| `_gps_source` | `'sensor' \| 'manual' \| 'synthetic'` | `synthetic` **nunca** entra no mapa |
 | `_gps_at` | ISO string | instante da leitura |
-| `_altitude_metros`, `_id_andar` | number | andar derivado de altitude (3 m/pavimento) |
+| `_altitude_metros` | number | altitude bruta do sensor (metadado) |
+| `_id_andar` | number | andar do cadastro do ativo ou escolha do auditor; **nunca** derivado da altitude GPS |
 | `gps_lat`, `gps_lng` | number \| null | **legado** (carga de planilha); leitura apenas |
 
 ### 3.3 Contrato de precisão (`GPS_ACCURACY`)
@@ -166,7 +167,7 @@ quando o ativo tem leitura válida** (`assetGpsColumns` devolve `{}` sem leitura
 Um `gps_lat: null` num `ON CONFLICT DO UPDATE` apagaria o ponto que já está na
 nuvem; a coluna ausente deixa o valor existente intacto.
 
-**Não alterado nesta entrega.** O código novo não exige colunas novas: lat/lng continuam em `latitude`/`longitude` e `gps_lat`/`gps_lng`. A proposta da seção 5 (precisão, origem e data no servidor) é uma decisão de migração e fica para depois da aprovação do usuário.
+**Qualidade do ponto na nuvem.** A tabela `assets`recebe também `gps_accuracy`, `gps_source` e `gps_at` (migração em `scripts/assets-gps-qualidade.sql`). No envio, `assetGpsColumns` só inclui as colunas do trio quando existem no registo; um ponto manual envia `gps_accuracy = null` e `gps_source = 'manual'`. No pull, `mapCloudAssetRow` traduz o trio para `_gps_accuracy`/`_gps_source`/`_gps_at`. Sem a migração aplicada, o loop PGRST204 retira a coluna e o ativo sobe na mesma.
 
 ### 3.7 Âncora entre dispositivos (fila por subir)
 
@@ -421,13 +422,15 @@ passa unidade ativa e conhecidas).
 
 ## 5. Evolução sugerida (reestruturação)
 
-1. **Persistir a qualidade na nuvem.** Hoje `assets` recebe `gps_lat/gps_lng`, mas
-   não a precisão. Proposta (não executar ainda — avaliar junto da migração):
+1. **Persistir a qualidade na nuvem (feito).** `assets` recebe agora
+   `gps_accuracy`, `gps_source` e `gps_at`, aplicados por
+   `scripts/assets-gps-qualidade.sql`. Sem `default`: linhas antigas ficam sem
+   proveniência até uma nova leitura as atualizar.
 
    ```sql
    alter table assets
      add column if not exists gps_accuracy numeric(8,2),
-     add column if not exists gps_source   text default 'sensor',
+     add column if not exists gps_source   text,
      add column if not exists gps_at       timestamptz;
    create index if not exists assets_gps_idx
      on assets (tenantid, filial) where gps_accuracy is not null;

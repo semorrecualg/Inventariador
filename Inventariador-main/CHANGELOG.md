@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — andar sem altitude GPS e qualidade do ponto na nuvem
+
+- A captura de GPS do ativo deixa de derivar `_id_andar` da altitude
+  (`convertAltitudeToFloor` foi removida). O andar fica o do cadastro do ativo
+  ou a escolha do auditor, e o histórico/log do GPS já não escreve «Andar».
+- A nuvem `assets` recebe `gps_accuracy`, `gps_source` e `gps_at` (migração em
+  `scripts/assets-gps-qualidade.sql`). O envio leva o trio junto do ponto;
+  um ponto manual envia `gps_accuracy = null` e `gps_source = 'manual'`. O pull,
+  o tempo real e o conflito de subida traduzem o trio para
+  `_gps_accuracy`/`_gps_source`/`_gps_at`, para o ponto fraco de outro aparelho
+  não parecer ponto bom.
+- Testes: `gpsQualidadeNaNuvem.test.ts`.
+
 ### Adicionado — pino manual do ativo no satélite e captura de GPS mais longa
 
 - A ficha do ativo ganha «Ajustar no mapa de satélite»: um mapa Esri com pino

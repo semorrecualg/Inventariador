@@ -100,6 +100,11 @@ const reporPontoDaNuvem = (registo: Linha, nuvem: Linha): void => {
   registo.longitude = ponto.lng;
   registo.gps_lat = ponto.lat;
   registo.gps_lng = ponto.lng;
+  // A qualidade viaja com o ponto: o ponto da nuvem não pode ficar com a
+  // precisão/origem/data do ponto antigo deste aparelho.
+  for (const campo of ['_gps_accuracy', '_gps_source', '_gps_at']) {
+    if (campo in nuvem) registo[campo] = nuvem[campo];
+  }
 };
 
 /**

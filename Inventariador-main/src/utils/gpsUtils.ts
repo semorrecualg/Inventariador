@@ -626,13 +626,4 @@ export const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2
   return R * c;
 };
 
-/**
- * Converte altitude bruta em andar (Lógica GBR v25)
- * Assume 3.0 metros por pavimento
- */
-export const convertAltitudeToFloor = (altitude: number | null | undefined): number => {
-  if (altitude === null || altitude === undefined) return 0;
-  // Se altitude for negativa (subsolo), arredonda pra baixo
-  if (altitude < 0) return Math.floor(altitude / 3.0);
-  return Math.floor(altitude / 3.0);
-};
+
