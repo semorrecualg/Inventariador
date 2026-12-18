@@ -408,7 +408,15 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
     const map = mapInstance.current;
     const lat = currentConfig.lat;
     const lng = currentConfig.lng;
-    if (lat === undefined || lng === undefined || isNaN(Number(lat)) || isNaN(Number(lng))) return;
+    if (lat === undefined || lng === undefined || isNaN(Number(lat)) || isNaN(Number(lng))) {
+      // Sem coordenada aplicada não há pino: retira o marcador anterior para o
+      // mapa não continuar a mostrar a posição de uma busca que falhou.
+      if (markerRef.current) {
+        try { markerRef.current.remove(); } catch { /* ignore */ }
+        markerRef.current = null;
+      }
+      return;
+    }
 
     // Guarda Defensiva: coordenadas finitas garantidas antes de tocar Marker/geocerca
     const [safeLng, safeLat] = safeLngLat({ lat: Number(lat), lng: Number(lng) });
@@ -801,6 +809,37 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
     }
   }, [currentConfig.lat, currentConfig.lng, currentConfig.radius_meters, selectedUnit]);
 
+  /**
+   * Falha da busca da âncora: retira o pino e a geocerca anteriores, limpa a
+   * coordenada aplicada (para um SALVAR seguinte não gravar a posição antiga)
+   * e devolve o mapa ao centro visual do país (Brasília), sem definir âncora.
+   */
+  const limparCoordenadaDaBusca = useCallback(() => {
+    if (markerRef.current) {
+      try { markerRef.current.remove(); } catch { /* ignore */ }
+      markerRef.current = null;
+    }
+    const map = mapInstance.current;
+    if (map) {
+      try {
+        const source = map.getSource('geofence-source');
+        if (source) {
+          (source as maplibregl.GeoJSONSource).setData(
+            { type: 'FeatureCollection', features: [] } as unknown as maplibregl.GeoJSONSourceSpecification['data']
+          );
+        }
+      } catch { /* geocerca ainda não criada */ }
+    }
+    const activeUnit = selectedUnitRef.current || initialUnit || null;
+    if (activeUnit) {
+      sessionStorage.removeItem(`kardek_temp_gps_lat_${activeUnit}`);
+      sessionStorage.removeItem(`kardek_temp_gps_lng_${activeUnit}`);
+    }
+    anchorSourceRef.current = 'manual';
+    setCurrentConfig(prev => ({ ...prev, lat: undefined, lng: undefined, accuracy: undefined }));
+    flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
+  }, [flyTo, initialUnit]);
+
   const handleSearchLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     const termo = searchQuery.trim();
@@ -967,14 +1006,15 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
           flyTo(newLat, newLng, UNIT_ZOOM);
           setMessage({ text: `CENTRALIZADO EM: ${termo}`, type: 'success' });
         } else {
-          // Sem resultado: a câmera volta ao centro visual do país, sem definir
-          // coordenada — buscar um lugar inexistente não pode virar âncora.
-          flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
+          // Sem resultado: limpa o pino anterior e a câmera volta ao centro
+          // visual do país, sem definir coordenada — buscar um lugar inexistente
+          // não pode virar âncora nem manter a coordenada anterior.
+          limparCoordenadaDaBusca();
           setMessage({ text: `SEM COORDENADAS PARA "${termo}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
         }
       } catch (err: unknown) {
         logger.warn('Busca na nuvem falhou; nenhuma coordenada foi aplicada:', err);
-        flyTo(BRASILIA_DEFAULT.lat, BRASILIA_DEFAULT.lng, DEFAULT_ZOOM);
+        limparCoordenadaDaBusca();
         let texto: string;
         if (localFalhou) {
           texto = `BUSCA LOCAL INDISPONÍVEL E BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;

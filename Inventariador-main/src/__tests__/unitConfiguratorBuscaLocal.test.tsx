@@ -348,4 +348,63 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       container.remove();
     }
   }, 20000);
+
+  it('quando a busca falha, limpa a coordenada anterior e não deixa o pino no lugar antigo', async () => {
+    // Âncora anterior (ex.: centro de Anápolis) já visível no formulário.
+    localStorage.setItem('local_unit_configs', JSON.stringify({
+      [`CICOPAL_${UNIT}`]: {
+        tenantid: 'CICOPAL',
+        filial: UNIT,
+        unit_id: UNIT,
+        lat: -16.326,
+        lng: -48.952,
+        radius_meters: 500,
+        is_active: true
+      }
+    }));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      const ancoraVisivel = await until(() =>
+        container.textContent?.includes('-16.326000') ? true : undefined
+      );
+      expect(ancoraVisivel).toBe(true);
+      expect(sessionStorage.getItem(`kardek_temp_gps_lat_${UNIT}`)).toBe('-16.326');
+
+      await buscar(container, 'LUGAR INEXISTENTE XYZ');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('NÃO ESTÁ NA BASE LOCAL') ? true : undefined
+      );
+      expect(aviso).toBe(true);
+
+      // A coordenada anterior sai do formulário e do rascunho: SALVAR fica travado.
+      const limpou = await until(() =>
+        !container.textContent?.includes('-16.326000') &&
+        !container.textContent?.includes('-48.952000') &&
+        (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined)
+      );
+      expect(limpou).toBe(true);
+      expect(sessionStorage.getItem(`kardek_temp_gps_lat_${UNIT}`)).toBeNull();
+      expect(sessionStorage.getItem(`kardek_temp_gps_lng_${UNIT}`)).toBeNull();
+      const botaoSalvar = Array.from(container.querySelectorAll('button')).find(b =>
+        b.textContent?.includes('FIXAR ÂNCORA GPS')
+      );
+      expect(botaoSalvar).toBeTruthy();
+      expect((botaoSalvar as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 20000);
 });
