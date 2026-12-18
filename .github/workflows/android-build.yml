@@ -253,6 +253,12 @@ jobs:
                   android:theme="@style/AppTheme"
                   android:requestLegacyExternalStorage="true"
                   android:usesCleartextTraffic="true">
+                  <!-- Leitor nativo ML Kit (agenda, fase 6): o plugin
+                       @capacitor-mlkit/barcode-scanning pede o módulo de
+                       código de barras declarado no manifesto. -->
+                  <meta-data
+                      android:name="com.google.mlkit.vision.DEPENDENCIES"
+                      android:value="barcode_ui" />
                   <activity
                       android:name="com.gbr.kardek.MainActivity"
                       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
@@ -277,6 +283,7 @@ jobs:
               </application>
           </manifest>
           MANIFEST_EOF
+          grep -q 'com.google.mlkit.vision.DEPENDENCIES' android/app/src/main/AndroidManifest.xml || { echo "::error::Manifesto sem o metadado do ML Kit (leitor nativo)."; exit 1; }
 
           # 4. Injeta versão no build.gradle
           sed -i "s/versionCode 1/versionCode ${VERSION_CODE}/g" android/app/build.gradle

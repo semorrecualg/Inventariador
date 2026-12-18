@@ -37,6 +37,11 @@ import {
   buildScanDiagnosticsExport,
   copyScanDiagnosticsToClipboard
 } from '../utils/scanDiagnosticsExport';
+import {
+  formatMlKitDiagnostic,
+  isMlKitReaderEnabled,
+  setMlKitReaderEnabled
+} from '../utils/mlkitScanner';
 
 /**
  * O que o painel mostra do ring: agregado das tentativas, o par de rearmes do
@@ -53,7 +58,8 @@ const lerDiagnostico = () => ({
   fases: CONFIRMATION_PHASES.map(phase =>
     formatConfirmationPhase(phase, confirmationPhaseSamples(phase), confirmationPhaseMedian(phase))
   ),
-  termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian())
+  termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian()),
+  mlkit: formatMlKitDiagnostic()
 });
 
 export const ScanDiagnosticsPanel: React.FC = () => {
@@ -62,6 +68,17 @@ export const ScanDiagnosticsPanel: React.FC = () => {
   // verdade: `null` enquanto não se tentou, `false` quando o navegador recusou.
   const [exportText, setExportText] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null);
+  // Fase 6/8 — o leitor nativo ML Kit só substitui o leitor web quando esta
+  // marca local está ligada. Mudar aqui vale no próximo leitor que abrir.
+  const [nativo, setNativo] = useState<boolean>(() => isMlKitReaderEnabled());
+
+  const alternarNativo = useCallback(() => {
+    setNativo(anterior => {
+      const seguinte = !anterior;
+      setMlKitReaderEnabled(seguinte);
+      return seguinte;
+    });
+  }, []);
 
   // O Scanner corre noutro ecrã: sem um botão, o painel só veria o histórico do
   // momento em que o Gestor abriu.
@@ -157,6 +174,26 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-thermal" className="text-[9px] font-mono text-slate-400 break-words">
         {state.termico}
       </p>
+
+      {/* Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (módulo,
+          permissão, lanterna e zoom). Também é aqui que o leitor nativo se
+          liga para o teste em campo (fase 8 decide se fica). */}
+      <p id="scan-diagnostics-mlkit" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.mlkit}
+      </p>
+      <button
+        id="scan-diagnostics-toggle-mlkit"
+        type="button"
+        onClick={alternarNativo}
+        aria-pressed={nativo}
+        className={`px-4 py-2 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border ${
+          nativo
+            ? 'bg-emerald-950/40 hover:bg-emerald-900/40 text-emerald-200 border-emerald-900/40'
+            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700/50'
+        }`}
+      >
+        Leitor nativo (ML Kit): {nativo ? 'LIGADO' : 'DESLIGADO'}
+      </button>
 
       {rows.length > 0 && (
         <div className="space-y-1">

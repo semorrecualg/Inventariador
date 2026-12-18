@@ -449,6 +449,35 @@ recorte, e aí o problema é do operador. Reiniciar a cada quadro não
 descodificado gastaria sensor e bateria sem ganho. As recuperações automáticas
 são, portanto, duas: a de **arranque** (A9) e a de `noRegion` (A9b).
 
+#### Leitor nativo ML Kit (agenda, fases 6 e 7)
+
+O leitor web (html5-qrcode + ZXing) continua a ser o leitor de omissão. No
+Android, o Gestor de Base → **Diagnóstico de Leitura** tem o botão «Leitor
+nativo (ML Kit): LIGADO/DESLIGADO». Com a marca ligada, o próximo leitor que
+abrir usa o plugin `@capacitor-mlkit/barcode-scanning` (`NativeScanner.tsx`);
+em qualquer outro caso, ou no botão «Usar leitor antigo», abre o leitor web.
+A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
+
+- **Camada transparente:** o plugin desenha a câmara por trás da WebView.
+  O body recebe `barcode-scanner-active` (esconde a app e fica transparente) e
+  a camada do leitor (`.native-scanner-layer`) fica visível por cima.
+- **Ciclo de vida:** a leitura pára e recomeça com pausa, segundo plano,
+  inatividade, troca de modo, reinício e saída do ecrã; ao fechar, o plugin
+  para (`stopScan`), os ouvintes saem e a classe do body é removida.
+- **Mesma regra de leitura:** a janela de repetição de 2 s, a gravação só
+  confirma com `onScan` diferente de `false`, o texto retido para «Repetir
+  gravação» e os avisos são os mesmos do leitor web.
+- **Foco, lanterna e zoom (fase 7):** o ML Kit faz foco automático contínuo;
+  a lanterna e o zoom usam `isTorchAvailable`/`enableTorch`/`disableTorch` e
+  `getMinZoomRatio`–`setZoomRatio`. O factor de zoom guardado é reposto em cada
+  arranque.
+- **Diagnóstico de câmara (fase 7):** o painel e o «Copiar diagnóstico» mostram
+  a linha do leitor nativo: ativo, módulo ML Kit, permissão, lanterna, zoom e
+  último erro. Sem uso do leitor nativo, o export não muda.
+- **Manifesto:** o workflow `android-build.yml` declara
+  `com.google.mlkit.vision.DEPENDENCIES = barcode_ui` no `AndroidManifest.xml`
+  e falha se a linha faltar.
+
 ### 3.3 Checks de integridade do ativo
 
 | # | Check | Comportamento |

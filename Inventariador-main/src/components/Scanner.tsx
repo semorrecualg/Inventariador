@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
@@ -31,44 +32,9 @@ import {
   recordScanAttempt,
   ScanAttempt
 } from '../utils/scanDiagnostics';
-
-interface ScannerProps {
-  mode: ScannerMode;
-  /**
-   * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
-   * mostra o cartão de aviso). **`false`** = não houve gravação: janela de
-   * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
-   * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
-   * que falta é a superfície que o consumidor abre por cima do leitor.
-   * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
-   * amostras do tempo total e das fases (capturas 2b/2c), para as duas
-   * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
-   * «gravado» mantém o feedback dele, mas não entra nessas amostras.
-   */
-  onScan: (result: string) => void | boolean | Promise<void | boolean>;
-  onClose: () => void;
-  onModeChange?: (mode: ScannerMode) => void;
-  onManualInput?: () => void;
-  isInline?: boolean;
-  isPaused?: boolean;
-  children?: React.ReactNode;
-  scanFeedbackMode?: ScanFeedbackMode;
-  batterySaver?: boolean;
-  torch?: 'on' | 'off';
-  onTorchToggle?: () => void;
-  /**
-   * Identidade do contexto onde as leituras serão gravadas (ex.: unidade +
-   * local). Muda → o texto retido de uma gravação recusada morre: repeti-lo
-   * gravaria o item no inventário errado.
-   */
-  scanContext?: string;
-  /**
-   * Confirmação da gravação (ativo conferido, baixado, divergente). Vive
-   * DENTRO do leitor: a faixa da página ficava por baixo do portal de ecrã
-   * cheio e o operador não a via enquanto a câmara estava aberta.
-   */
-  scanConfirmation?: { type: 'success' | 'warning' | 'error' | 'info'; message: string; subText?: string } | null;
-}
+import NativeScanner from './NativeScanner';
+import type { ScannerProps } from './scannerTypes';
+import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -128,7 +94,7 @@ const MISS_FEEDBACK_COOLDOWN_MS = 2500;
 const RESCAN_MAX_ATTEMPTS = 3;
 const RESCAN_DELAY_MS = 1500;
 
-const Scanner: React.FC<ScannerProps> = ({ 
+const WebScanner: React.FC<ScannerProps> = ({ 
   mode, 
   onScan, 
   onClose, 
@@ -1534,6 +1500,28 @@ const Scanner: React.FC<ScannerProps> = ({
 
   if (isInline) return scannerContent;
   return createPortal(scannerContent, document.body);
+};
+
+/**
+ * Porta única do leitor. No Android, com a marca local ligada no Gestor de
+ * Base, abre o leitor nativo ML Kit (fase 6 da agenda); em qualquer outro caso
+ * — ou se o nativo devolver o controlo — abre o leitor web (html5-qrcode +
+ * ZXing), que continua a ser o leitor de omissão até o teste em campo mostrar
+ * ganho real (fase 8).
+ */
+const Scanner: React.FC<ScannerProps> = (props) => {
+  const [usarNativo, setUsarNativo] = useState(() =>
+    shouldUseNativeReader({
+      isNative: typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform(),
+      platform: typeof Capacitor !== 'undefined' ? Capacitor.getPlatform() : 'web',
+      enabled: isMlKitReaderEnabled()
+    })
+  );
+
+  if (usarNativo) {
+    return <NativeScanner {...props} onFallback={() => setUsarNativo(false)} />;
+  }
+  return <WebScanner {...props} />;
 };
 
 export default React.memo(Scanner);
