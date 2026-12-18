@@ -90,7 +90,8 @@ import Labeling from './components/Labeling';
 import GPSComplianceGuard from './components/GPSComplianceGuard';
 import Signature from './components/Signature';
 import localforage from 'localforage';
-import { deveRastrearGpsContinuo, getAveragedLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { capturarGpsDoAtivo, deveRastrearGpsContinuo, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { temPontoManual } from './utils/assetGps';
 import AddressSelector from './components/AddressSelector';
 const Dashboard = React.lazy(() => import('./components/Dashboard'));
 import UserManagement from './components/UserManagement';
@@ -6395,7 +6396,7 @@ useEffect(() => {
         // `forceRefresh` = true: cada ativo conferido leva uma leitura nova do
         // sensor. Sem isto valia a memória de 30 s e vários ativos seguidos
         // ficavam com a coordenada do primeiro toque.
-        loc = await getAveragedLocation().catch(e => {
+        loc = await capturarGpsDoAtivo().catch(e => {
           logger.warn('>>> [GPS] Falha na captura; registro segue sem coordenada:', e);
           return null;
         });
@@ -6519,7 +6520,9 @@ useEffect(() => {
     const committed = await commitAssetUpdate(assetWithHistory, { deferCloud: isConferido(updatedAsset) });
     dirtyAssetsRef.current.add(String(assetWithHistory.id));
 
-    if (isConferido(updatedAsset)) {
+    // Ponto manual (pino no satélite) prevalece: editar a ficha não volta a
+    // pedir GPS ao sensor e não apaga o ajuste feito pelo auditor.
+    if (isConferido(updatedAsset) && !temPontoManual(updatedAsset)) {
       void enrichAssetWithGps(committed, Boolean(updatedAsset._is_synced));
     }
   }, [inventory.assets, commitAssetUpdate, user, enrichAssetWithGps, inventory.currentCampaignId]);
@@ -6842,7 +6845,7 @@ useEffect(() => {
     try {
       const metrics = await telemetryService.getDeviceMetrics();
       if (metrics.battery > 5) {
-        const fix = await getAveragedLocation();
+        const fix = await capturarGpsDoAtivo();
         gpsCoords = persistableAssetGps(fix);
         const acc = Number(fix?.accuracy);
         gpsAccuracy = Number.isFinite(acc) && acc > 0 ? acc : null;

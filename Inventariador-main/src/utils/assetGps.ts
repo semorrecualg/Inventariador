@@ -208,3 +208,17 @@ export const mapPointOf = (
 
 /** Atalho booleano para os filtros do mapa. */
 export const hasMapCoords = (asset: unknown): boolean => mapPointOf(asset) !== null;
+
+/**
+ * O PONTO FOI COLOCADO À MÃO NO MAPA DE SATÉLITE
+ * ============================================================================
+ * `_gps_source = 'manual'` é o pino que o auditor arrasta no mapa de satélite
+ * (ficha do ativo). Não tem precisão de sensor (`_gps_accuracy = null`) e
+ * entra no mapa de calor como qualquer ponto real — a origem `synthetic` é que
+ * continua barrada. Enquanto o ponto for manual, editar a ficha não volta a
+ * pedir GPS ao sensor: o ajuste feito à mão prevalece.
+ */
+export const temPontoManual = (asset: unknown): boolean => {
+  if (!asset || typeof asset !== 'object') return false;
+  return String((asset as Record<string, unknown>)._gps_source ?? '').trim().toLowerCase() === 'manual';
+};

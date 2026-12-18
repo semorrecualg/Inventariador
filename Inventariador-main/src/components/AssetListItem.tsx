@@ -124,6 +124,8 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
   const conferido = isConferido(asset);
   const precisaoGps = Number((asset as unknown as Record<string, unknown>)._gps_accuracy);
   const temPrecisaoGps = Number.isFinite(precisaoGps) && precisaoGps > 0;
+  const pinoManual =
+    String((asset as unknown as Record<string, unknown>)._gps_source ?? '').trim().toLowerCase() === 'manual';
   // Par lido no campo (`latitude`/`longitude`) ou já registado na nuvem
   // (`gps_lat`/`gps_lng`): a mesma leitura válida da ponte `assetGpsPair`.
   const pontoGps = mostrarGps ? assetGpsPair(asset) : null;
@@ -395,6 +397,15 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
               >
                 <MapPin size={9} />
                 GPS {pontoGps.lat.toFixed(6)}, {pontoGps.lng.toFixed(6)}
+              </span>
+            )}
+            {pinoManual && (
+              <span
+                title="Posição ajustada à mão no mapa de satélite"
+                className="text-[9px] font-bold uppercase tracking-tight px-1.5 py-0.5 rounded-md flex items-center gap-1 border text-accent bg-accent-soft border-accent/30"
+              >
+                <MapPin size={9} />
+                Pino manual
               </span>
             )}
             {temPrecisaoGps && (

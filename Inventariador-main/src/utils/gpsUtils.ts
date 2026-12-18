@@ -525,6 +525,8 @@ export interface OpcoesDeMediaGps {
   timeoutMs?: number;
   /** Pausa entre leituras (ms). Default: 150. */
   pausaMs?: number;
+  /** Dispersão máxima aceita entre as leituras (m). Sem valor, não há corte. */
+  dispersaoMaximaM?: number;
 }
 
 export interface GpsMediaLocation extends GpsLocation {
@@ -563,7 +565,7 @@ export const getAveragedLocation = async (
   }
   const media = mediaDeLeiturasGps(
     lidas.map((l) => ({ lat: l.lat, lng: l.lng, accuracy: Number(l.accuracy), source: 'sensor' as const })),
-    { precisaoMaximaM, minimo }
+    { precisaoMaximaM, minimo, dispersaoMaximaM: opcoes.dispersaoMaximaM }
   );
   if (!media) return null;
   lastLocation = { lat: media.lat, lng: media.lng, accuracy: media.accuracy, altitude: null };
@@ -576,6 +578,34 @@ export const getAveragedLocation = async (
     leituras: media.leituras,
     dispersaoM: media.dispersaoM
   };
+};
+
+/**
+ * CAPTURA DO ATIVO — mais longa e com limite de dispersão
+ * ============================================================================
+ * Três leituras com 150 ms de pausa podiam ser o mesmo cálculo do sensor.
+ * A captura do ativo pede 5 leituras frescas, com 700 ms entre elas, exige 3
+ * boas e recusa o conjunto quando as leituras ficam espalhadas além de 8 m.
+ * A qualidade do ponto sai depois de `classificarQualidadeGps(accuracy)`.
+ */
+export const OPCOES_DE_CAPTURA_DO_ATIVO: OpcoesDeMediaGps = {
+  leituras: 5,
+  minimoDeLeituras: 3,
+  precisaoMaximaM: GPS_ACCURACY.COLLECT,
+  timeoutMs: 2500,
+  pausaMs: 700,
+  dispersaoMaximaM: 8,
+};
+
+/**
+ * Captura a posição do ativo com a leitura longa; com sinal fraco, usa a
+ * contingência curta (3 leituras, mínimo 2) para não deixar o ativo sem ponto.
+ * Sem leitura utilizável nas duas tentativas devolve `null`.
+ */
+export const capturarGpsDoAtivo = async (): Promise<GpsMediaLocation | null> => {
+  const longa = await getAveragedLocation(OPCOES_DE_CAPTURA_DO_ATIVO);
+  if (longa) return longa;
+  return getAveragedLocation({ leituras: 3, minimoDeLeituras: 2, timeoutMs: 2000, pausaMs: 200 });
 };
 
 /**

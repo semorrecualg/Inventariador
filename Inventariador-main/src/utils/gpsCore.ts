@@ -42,6 +42,38 @@ export const GPS_ACCURACY = {
   MAX_JUMP_METERS: 300,
 } as const
 
+/**
+ * Faixas de qualidade de um ponto do ativo (metros).
+ * A qualidade sai da precisão já gravada em `_gps_accuracy`.
+ */
+export const GPS_QUALITY = {
+  /** Ponto bom: precisão até 10 m. */
+  BOA: 10,
+  /** Ponto médio: acima de 10 m até 25 m. */
+  MEDIA: 25,
+  /** Ponto fraco: acima de 25 m até `GPS_ACCURACY.COLLECT` (50 m). */
+  FRACA: GPS_ACCURACY.COLLECT,
+} as const;
+
+export type QualidadeDoPontoGps = 'boa' | 'media' | 'fraca' | null;
+
+/**
+ * Classifica a precisão de um ponto em «boa», «media» ou «fraca».
+ *
+ * Valores ausentes, zero, negativos ou acima de 50 m devolvem `null` — o
+ * ponto existe (pino manual, por exemplo) mas não tem qualidade de sensor a
+ * declarar. Nunca inventa uma classe para uma precisão que não foi lida.
+ */
+export const classificarQualidadeGps = (accuracy: unknown): QualidadeDoPontoGps => {
+  if (accuracy === null || accuracy === undefined || accuracy === '') return null;
+  const acc = Number(accuracy);
+  if (!Number.isFinite(acc) || acc <= 0) return null;
+  if (acc <= GPS_QUALITY.BOA) return 'boa';
+  if (acc <= GPS_QUALITY.MEDIA) return 'media';
+  if (acc <= GPS_QUALITY.FRACA) return 'fraca';
+  return null;
+};
+
 /** Intervalo mínimo (ms) entre duas gravações de posição do mesmo ativo. */
 const GPS_MIN_INTERVAL_MS = 30_000;
 
@@ -106,7 +138,7 @@ export interface GpsMediaFix {
  */
 export const mediaDeLeiturasGps = (
   leituras: Array<Partial<GpsFix> | null | undefined>,
-  opcoes: { precisaoMaximaM?: number; minimo?: number } = {}
+  opcoes: { precisaoMaximaM?: number; minimo?: number; dispersaoMaximaM?: number } = {}
 ): GpsMediaFix | null => {
   const precisaoMaximaM = opcoes.precisaoMaximaM ?? PRECISAO_MAXIMA_DA_MEDIA_M;
   const minimo = opcoes.minimo ?? MINIMO_DE_LEITURAS_DA_MEDIA;
@@ -130,6 +162,10 @@ export const mediaDeLeiturasGps = (
     (maior, a) => Math.max(maior, distanceMeters(a, { lat, lng })),
     0
   );
+  // Leituras muito espalhadas não formam um ponto confiável: o conjunto inteiro
+  // é recusado quando a dispersão passa do limite pedido (ex.: 8 m na captura
+  // do ativo). Sem limite, a dispersão só entra na precisão final.
+  if (opcoes.dispersaoMaximaM !== undefined && dispersaoM > opcoes.dispersaoMaximaM) return null;
   const accuracy = Math.max(rms / Math.sqrt(n), dispersaoM);
   return { lat, lng, accuracy, leituras: n, dispersaoM };
 };
