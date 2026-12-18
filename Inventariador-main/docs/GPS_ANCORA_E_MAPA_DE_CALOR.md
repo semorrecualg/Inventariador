@@ -261,6 +261,24 @@ Cada perímetro de endereço é um **retalho**; o conjunto dos retalhos visívei
   cartão «ÁREA DA COLCHA», calor na mesma rampa do mapa e lista de até 6
   retalhos (`+N outros`).
 
+### 3.9.1 Pontos fracos no painel
+
+O painel de informações do mapa de calor mostra a secção **Pontos fracos**
+quando há ativos que precisam de nova medição:
+
+- **GPS com precisão fraca**: precisão declarada acima de 25 m
+  (`GPS_QUALITY.MEDIA`), incluindo os pontos acima de 50 m que ainda entram no
+  mapa;
+- **Pino manual**: ponto com `_gps_source = 'manual'`, sem precisão de sensor.
+
+A lista usa a mesma população e os mesmos filtros do mapa (origem e
+localidade): ponto sintético e ruído acima de 150 m ficam de fora, salvo em
+endereço com contorno marcado à mão. Cada item mostra etiqueta, endereço,
+descrição e o motivo (`GPS ±N m` ou `Pino manual`). O toque centra o mapa no
+ponto (zoom mínimo 18). A lista mostra até 8 itens e conta os restantes. O
+cálculo vive em `utils/pontosFracos.ts` (`motivoDoPontoFraco`,
+`listarPontosFracos`).
+
 ### 3.10 Calor em qualquer zoom
 
 O heatmap tinha `maxzoom: 15` e `heatmap-opacity` 1→0 entre 14 e 15: a mancha

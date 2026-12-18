@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — lista de «pontos fracos» no mapa de calor
+
+- O painel de informações do mapa de calor mostra uma secção **Pontos fracos**
+  com os ativos que precisam de nova medição: GPS com precisão acima de 25 m
+  (fraca ou pior) e pino manual. Usa a mesma população e os mesmos filtros do
+  mapa (origem e localidade); sintético e ruído acima de 150 m ficam de fora,
+  salvo endereço com contorno marcado à mão.
+- Cada item mostra etiqueta, endereço, descrição e motivo (`GPS ±N m` ou
+  `Pino manual`). O toque centra o mapa no ponto (zoom 18) e abre espaço para
+  o auditor voltar a medir. A lista mostra até 8 itens e conta os restantes.
+- Cálculo puro em `utils/pontosFracos.ts` (`motivoDoPontoFraco`,
+  `listarPontosFracos`). Testes: `pontosFracosMapa.test.tsx`.
+
 ### Adicionado — contorno do endereço: botão «Marcar canto N» e aviso de precisão
 
 - O cartão do roteiro no ecrã de mapear contorno ganha um botão grande
