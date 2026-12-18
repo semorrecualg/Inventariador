@@ -573,6 +573,32 @@ copiado anexado ao registo.
 Todas as consultas caíram no centro da cidade pesquisada. O APK foi instalado
 no aparelho real e testado pelo utilizador.
 
+### 4.2 Registo — busca offline da âncora (SB-01 a SB-04)
+
+- **Data do teste:** 18/12/2026.
+- **Aparelho:** aparelho real, com o APK
+  `gbr-kardek-v3.1.2-sede-urbana-20261218.apk` (o mesmo da secção 4.1).
+- **Condição:** modo avião ligado, GPS ligado, tela de configuração da âncora.
+- **Resultado:** FAIL.
+- **Observado:**
+  - Consultas feitas em modo avião: `Morrinhos`, `Uberlândia` e `São Paulo`.
+  - Em todas, a app mostrou o nome da cidade consultada e a mensagem
+    **«"<CIDADE>" NÃO ESTÁ NA BASE LOCAL. A BUSCA NA NUVEM FALHOU (SEM REDE).
+    TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.»**
+  - O pino ficou travado no centro da cidade de **Anápolis**.
+  - Não houve mensagem «BUSCA LOCAL INDISPONÍVEL».
+- **Leitura por item:**
+  - **SB-01, SB-02 e SB-03:** não concluídos. O teste não reportou os termos
+    `CICOPAL`, um endereço com GPS (ex.: `ALMOXARIFADO`) nem uma localidade sem
+    GPS (ex.: `PORTARIA`). Nomes de cidade não existem na base local: em modo
+    avião, a busca local só encontra âncoras e endereços locais.
+  - **SB-04:** mensagem de «NÃO ESTÁ NA BASE LOCAL» conforme a aceitação; falha
+    na parte do mapa. O pino devia voltar para Brasília e ficou no centro de
+    Anápolis.
+- **Causa provável do pino parado:** em caso de falha, o código só chama
+  `flyTo(BRASILIA_DEFAULT)`; não limpa `currentConfig.lat`/`lng`, por isso o
+  marcador continua na coordenada anterior.
+
 ---
 
 ## 5. Fecho da sessão
@@ -608,7 +634,7 @@ no aparelho real e testado pelo utilizador.
 | SB-01 | | | |
 | SB-02 | | | |
 | SB-03 | | | |
-| SB-04 | | | |
+| SB-04 | FAIL | 18/12/2026: mensagem «NÃO ESTÁ NA BASE LOCAL» correta, mas o pino ficou em Anápolis (ver 4.2) | — |
 | TH-01 | | | |
 | TH-02 | | | |
 | TH-03 | | | |
