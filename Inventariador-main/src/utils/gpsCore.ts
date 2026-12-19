@@ -132,9 +132,12 @@ export interface GpsMediaFix {
  * Recusa leituras nulas, sintéticas, com coordenada inválida ou com precisão
  * acima de `precisaoMaximaM` (por omissão, `GPS_ACCURACY.COLLECT` = 50 m).
  * Exige pelo menos `minimo` leituras aceitas; senão devolve `null` — sem leitura
- * boa não há posição. A precisão final é conservadora: o maior valor entre o
- * erro combinado (RMS das precisões dividido pela raiz de n) e a dispersão das
- * leituras em relação ao ponto médio.
+ * boa não há posição.
+ *
+ * A média é a mesma dos cantos do contorno (`consolidarLeituras`): ponderada
+ * por 1/erro², com o piso do erro. A precisão final é conservadora: nunca é
+ * menor do que a consolidada nem do que a dispersão das leituras em relação ao
+ * ponto médio.
  */
 export const mediaDeLeiturasGps = (
   leituras: Array<Partial<GpsFix> | null | undefined>,
@@ -155,9 +158,9 @@ export const mediaDeLeiturasGps = (
   }
   if (aceitas.length < Math.max(1, minimo)) return null;
   const n = aceitas.length;
-  const lat = aceitas.reduce((soma, a) => soma + a.lat, 0) / n;
-  const lng = aceitas.reduce((soma, a) => soma + a.lng, 0) / n;
-  const rms = Math.sqrt(aceitas.reduce((soma, a) => soma + a.accuracy * a.accuracy, 0) / n);
+  const consolidada = consolidarLeituras(aceitas.map((a) => ({ ...a, em: 0 })));
+  if (!consolidada) return null;
+  const { lat, lng } = consolidada;
   const dispersaoM = aceitas.reduce(
     (maior, a) => Math.max(maior, distanceMeters(a, { lat, lng })),
     0
@@ -166,7 +169,7 @@ export const mediaDeLeiturasGps = (
   // é recusado quando a dispersão passa do limite pedido (ex.: 8 m na captura
   // do ativo). Sem limite, a dispersão só entra na precisão final.
   if (opcoes.dispersaoMaximaM !== undefined && dispersaoM > opcoes.dispersaoMaximaM) return null;
-  const accuracy = Math.max(rms / Math.sqrt(n), dispersaoM);
+  const accuracy = Math.max(consolidada.accuracy, dispersaoM);
   return { lat, lng, accuracy, leituras: n, dispersaoM };
 };
 
@@ -180,6 +183,86 @@ export const distanceMeters = (a: { lat: number; lng: number }, b: { lat: number
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+};
+
+/**
+ * CONSOLIDAÇÃO DAS LEITURAS DO SENSOR — procedimento único do app
+ * ============================================================================
+ * Uma leitura isolada do GPS tem ruído: o aparelho devolve valores a 10–15 m
+ * de erro que saltam de ciclo para ciclo, mesmo com o operador parado. A média
+ * das últimas leituras, ponderada pelo erro de cada uma, aproxima o ponto real
+ * e baixa o erro indicado.
+ *
+ * É a MESMA conta no canto do contorno e na leitura do ativo no inventário.
+ * Nunca promete mais do que metade do melhor erro lido: leituras seguidas do
+ * mesmo sensor não são independentes, e dividir por √n mentiria ao auditor.
+ */
+export interface LeituraDoSensor {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  /** Epoch em ms do momento da leitura. */
+  em: number;
+}
+
+/** Leituras mais velhas do que isto já não descrevem o ponto onde o operador está (ms). */
+export const JANELA_DA_MEDIA_MS = 12000;
+
+/** Teto de leituras na média: mais do que isto não melhora e trava o pino. */
+export const MAXIMO_DE_LEITURAS = 6;
+
+/** Média ponderada (1/erro²) das leituras; `null` sem leitura válida. */
+export const consolidarLeituras = (
+  leituras: LeituraDoSensor[]
+): { lat: number; lng: number; accuracy: number } | null => {
+  let somaDosPesos = 0;
+  let lat = 0;
+  let lng = 0;
+  let melhorErro = Number.POSITIVE_INFINITY;
+  for (const leitura of leituras) {
+    if (
+      !Number.isFinite(leitura.lat) ||
+      !Number.isFinite(leitura.lng) ||
+      !Number.isFinite(leitura.accuracy) ||
+      leitura.accuracy <= 0
+    ) {
+      continue;
+    }
+    const peso = 1 / (leitura.accuracy * leitura.accuracy);
+    somaDosPesos += peso;
+    lat += leitura.lat * peso;
+    lng += leitura.lng * peso;
+    melhorErro = Math.min(melhorErro, leitura.accuracy);
+  }
+  if (somaDosPesos === 0) return null;
+  const erroDaMedia = 1 / Math.sqrt(somaDosPesos);
+  return {
+    lat: lat / somaDosPesos,
+    lng: lng / somaDosPesos,
+    accuracy: Math.max(melhorErro / 2, erroDaMedia, 2)
+  };
+};
+
+/**
+ * Junta a leitura nova à janela de 12 s.
+ *
+ * NÃO há recomeço por distância. As leituras do contorno chegam a cada 1,2 s e,
+ * quando o pino é comparado com a média da janela (que fica para trás), um
+ * simples ruído de ±3 m já ultrapassava os 5 m com o operador PARADO: o
+ * reinício disparava a cada poucas leituras e a janela nunca chegava a fazer
+ * média. Uma caminhada normal também não dá 5 m entre duas leituras de 1,2 s.
+ *
+ * A janela é limitada por dois cortes que chegam para o ruído:
+ *  - tempo: leituras mais velhas do que `JANELA_DA_MEDIA_MS` saem da conta;
+ *  - dispersão: a média recusa o conjunto espalhado (`dispersaoMaximaM` em
+ *    `mediaDeLeiturasGps`) em vez de reiniciar a janela.
+ */
+export const juntarLeitura = (
+  atuais: LeituraDoSensor[],
+  nova: LeituraDoSensor
+): LeituraDoSensor[] => {
+  const recentes = atuais.filter((leitura) => nova.em - leitura.em <= JANELA_DA_MEDIA_MS);
+  return [...recentes, nova].slice(-MAXIMO_DE_LEITURAS);
 };
 
 interface JitterOptions {

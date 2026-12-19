@@ -90,7 +90,10 @@ describe('GPS — leitura fresca e precisa', () => {
     Object.defineProperty(navigator, 'geolocation', { value: geolocation, configurable: true });
 
     const media = await getAveragedLocation({ leituras: 3, minimoDeLeituras: 2, timeoutMs: 100, pausaMs: 0 });
-    expect(media).toMatchObject({ lat: -16.7, lng: -49.1, leituras: 2 });
+    expect(media).not.toBeNull();
+    expect(media?.leituras).toBe(2);
+    expect(media?.lat).toBeCloseTo(-16.7, 9);
+    expect(media?.lng).toBeCloseTo(-49.1, 9);
     expect(media?.accuracy).toBeLessThan(50);
 
     // Só leituras fracas: recusa a posição inteira.

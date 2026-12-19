@@ -469,14 +469,15 @@ describe('consolidação das leituras do sensor', () => {
     expect(Math.abs((media?.lat ?? 0) + 16.7061)).toBeLessThan(0.00005);
   });
 
-  it('andar reinicia a média; a janela descarta leituras velhas', () => {
+  it('a janela descarta leituras velhas e não reinicia por salto', () => {
     const primeira = leitura(-16.7051, -49.0912, 12, 1000);
     const janela = juntarLeitura([primeira], leitura(-16.7051, -49.09121, 12, 2000));
     expect(janela).toHaveLength(2);
 
-    // 20 m de salto: é o operador a andar, não ruído.
+    // 20 m de salto: fica na janela. O teto do conjunto espalhado é a
+    // dispersão da média, não um reinício da janela.
     const andou = juntarLeitura(janela, leitura(-16.7053, -49.0912, 12, 3000));
-    expect(andou).toHaveLength(1);
+    expect(andou).toHaveLength(3);
 
     // Muito depois: a leitura antiga já não conta.
     const tarde = juntarLeitura(

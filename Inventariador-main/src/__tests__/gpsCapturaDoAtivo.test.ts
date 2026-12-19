@@ -97,6 +97,29 @@ describe('captura de GPS do ativo', () => {
     expect(estado.chamadas).toBe(8);
   });
 
+  it('um salto de 44 m em 700 ms é ruído: a longa recusa e cai na contingência', async () => {
+    // As leituras ficam a 700 ms umas das outras. A janela não recomeça por
+    // distância; a dispersão acima de 8 m recusa a captura longa e a
+    // contingência curta volta a ler no ponto.
+    estado.respostas = [
+      { lat: -16.7075, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7079, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7075, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7079, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7079, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 12 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 12 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 12 }
+    ];
+
+    const fix = await capturarGpsDoAtivo();
+
+    expect(fix).not.toBeNull();
+    expect(fix?.leituras).toBe(3);
+    expect(fix?.lat).toBeCloseTo(-16.7076, 4);
+    expect(estado.chamadas).toBe(8);
+  });
+
   it('sem leitura utilizável devolve null (não inventa ponto)', async () => {
     estado.respostas = Array.from({ length: 8 }, () => ({
       lat: -16.7075,

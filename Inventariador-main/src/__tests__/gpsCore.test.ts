@@ -9,6 +9,8 @@ import {
   mediaDeLeiturasGps,
   classificarQualidadeGps,
   GPS_QUALITY,
+  juntarLeitura,
+  MAXIMO_DE_LEITURAS,
 } from '../utils/gpsCore';
 
 const CURITIBA = { lat: -25.4284, lng: -49.2733 };
@@ -138,10 +140,23 @@ describe('gpsCore — média de leituras', () => {
     ]);
     expect(media).not.toBeNull();
     expect(media?.leituras).toBe(3);
-    expect(media?.lat).toBeCloseTo(-16.70002, 6);
+    // Média PONDERADA: o ponto puxa para a leitura mais precisa (-16.70004),
+    // por isso fica abaixo do centro simples (-16.70002).
+    expect(media?.lat).toBeLessThan(-16.70002);
+    expect(media?.lat).toBeGreaterThan(-16.70004);
     expect(media?.accuracy).toBeGreaterThan(0);
     expect(media?.accuracy).toBeLessThan(10);
     expect(media?.dispersaoM).toBeGreaterThan(0);
+  });
+
+  it('aplica o piso do erro da consolidação do contorno', () => {
+    // Cinco leituras de 8 m: a ponderação daria ~3,6 m, mas o piso do erro é
+    // metade do melhor erro lido (4 m). O inventário não pode prometer 3,6 m.
+    const iguais = Array.from({ length: 5 }, () => leitura(-16.7, -49.1, 8));
+    expect(mediaDeLeiturasGps(iguais)?.accuracy).toBeCloseTo(4, 5);
+
+    // Uma leitura só: o erro nunca fica abaixo de 2 m.
+    expect(mediaDeLeiturasGps([leitura(-16.7, -49.1, 1)], { minimo: 1 })?.accuracy).toBe(2);
   });
 
   it('recusa leitura fraca acima de 50 m e exige o mínimo de leituras boas', () => {
@@ -192,6 +207,51 @@ describe('gpsCore — média de leituras', () => {
       leitura(-16.7, -49.1, 10)
     ], { minimo: 2 });
     expect(media?.leituras).toBe(2);
+  });
+});
+
+describe('gpsCore — janela da média', () => {
+  const leituraEm = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat, lng, accuracy, em
+  });
+
+  it('um salto de 12 m entre leituras próximas é ruído: a janela continua', () => {
+    const janela = juntarLeitura(
+      [leituraEm(-16.7075, -49.1068, 8, 0)],
+      leituraEm(-16.70761, -49.1068, 8, 300)
+    );
+    expect(janela).toHaveLength(2);
+  });
+
+  it('um salto grande, mesmo ao fim de 3 s, não recomeça a janela', () => {
+    // Não há recomeço por distância: só o tempo (12 s) e o máximo de leituras
+    // tiram leituras da janela. Um salto de 12 m depois de 3 s fica na janela.
+    const janela = juntarLeitura(
+      [leituraEm(-16.7075, -49.1068, 8, 0)],
+      leituraEm(-16.70761, -49.1068, 8, 3000)
+    );
+    expect(janela).toHaveLength(2);
+  });
+
+  it('ruído de ±3 m com o operador parado não reinicia a janela', () => {
+    // As leituras do contorno chegam a cada 1,2 s. Antes, um salto de 5 m
+    // em relação à média recomeçava a janela: com este ruído a janela ficava
+    // com 5 leituras em vez de 6, sem nunca assentar.
+    let janela = [leituraEm(-16.7075, -49.1068, 8, 0)];
+    for (let i = 1; i <= 10; i += 1) {
+      const salto = i % 2 === 0 ? 0.00003 : 0;
+      janela = juntarLeitura(janela, leituraEm(-16.7075 + salto, -49.1068, 8, i * 1200));
+    }
+    expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
+  });
+
+  it('a leitura nova fica no fim da janela e o máximo é respeitado', () => {
+    let janela = [leituraEm(-16.7075, -49.1068, 8, 0)];
+    for (let i = 1; i <= MAXIMO_DE_LEITURAS + 2; i += 1) {
+      janela = juntarLeitura(janela, leituraEm(-16.7075, -49.1068, 8, i * 300));
+    }
+    expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
+    expect(janela[janela.length - 1].em).toBe((MAXIMO_DE_LEITURAS + 2) * 300);
   });
 });
 
