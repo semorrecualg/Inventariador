@@ -98,9 +98,9 @@ describe('captura de GPS do ativo', () => {
   });
 
   it('um salto de 44 m em 700 ms é ruído: a longa recusa e cai na contingência', async () => {
-    // As leituras ficam a 700 ms umas das outras, por isso o salto de 44 m não
-    // é caminhada (seria 63 m/s) e a janela NÃO recomeça. A dispersão acima de
-    // 8 m recusa a captura longa; a contingência curta volta a ler no ponto.
+    // As leituras ficam a 700 ms umas das outras. A janela não recomeça por
+    // distância; a dispersão acima de 8 m recusa a captura longa e a
+    // contingência curta volta a ler no ponto.
     estado.respostas = [
       { lat: -16.7075, lng: -49.1068, accuracy: 8 },
       { lat: -16.7079, lng: -49.1068, accuracy: 8 },

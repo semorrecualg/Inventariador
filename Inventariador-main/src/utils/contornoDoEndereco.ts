@@ -109,8 +109,6 @@ export {
   juntarLeitura,
   JANELA_DA_MEDIA_MS,
   MAXIMO_DE_LEITURAS,
-  DISTANCIA_QUE_ANULA_A_MEDIA_M,
-  TEMPO_MINIMO_PARA_RECOMEÇAR_MS,
   type LeituraDoSensor
 } from './gpsCore';
 

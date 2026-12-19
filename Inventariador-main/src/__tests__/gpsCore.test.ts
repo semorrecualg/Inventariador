@@ -223,13 +223,26 @@ describe('gpsCore — janela da média', () => {
     expect(janela).toHaveLength(2);
   });
 
-  it('um salto de 12 m ao fim de 3 s é caminhada: a janela recomeça', () => {
+  it('um salto grande, mesmo ao fim de 3 s, não recomeça a janela', () => {
+    // Não há recomeço por distância: só o tempo (12 s) e o máximo de leituras
+    // tiram leituras da janela. Um salto de 12 m depois de 3 s fica na janela.
     const janela = juntarLeitura(
       [leituraEm(-16.7075, -49.1068, 8, 0)],
       leituraEm(-16.70761, -49.1068, 8, 3000)
     );
-    expect(janela).toHaveLength(1);
-    expect(janela[0].lat).toBeCloseTo(-16.70761, 6);
+    expect(janela).toHaveLength(2);
+  });
+
+  it('ruído de ±3 m com o operador parado não reinicia a janela', () => {
+    // As leituras do contorno chegam a cada 1,2 s. Antes, um salto de 5 m
+    // em relação à média recomeçava a janela: com este ruído a janela ficava
+    // com 5 leituras em vez de 6, sem nunca assentar.
+    let janela = [leituraEm(-16.7075, -49.1068, 8, 0)];
+    for (let i = 1; i <= 10; i += 1) {
+      const salto = i % 2 === 0 ? 0.00003 : 0;
+      janela = juntarLeitura(janela, leituraEm(-16.7075 + salto, -49.1068, 8, i * 1200));
+    }
+    expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
   });
 
   it('a leitura nova fica no fim da janela e o máximo é respeitado', () => {

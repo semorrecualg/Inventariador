@@ -596,8 +596,8 @@ export interface GpsMediaLocation extends GpsLocation {
  * houver o mínimo de leituras boas, devolve `null` — nunca inventa posição.
  *
  * As leituras entram na MESMA janela do canto do contorno (`juntarLeitura`, em
- * `gpsCore`): janela de 12 s, máximo de 6 leituras e recomeço quando o
- * operador anda mais de 5 m. A média e o piso do erro são também os mesmos.
+ * `gpsCore`): janela de 12 s e máximo de 6 leituras, sem recomeço por
+ * distância. A média e o piso do erro são também os mesmos.
  */
 export const getAveragedLocation = async (
   opcoes: OpcoesDeMediaGps = {}
