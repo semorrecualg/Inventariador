@@ -8,18 +8,22 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   CHAVE_DOS_CONTORNOS,
+  JANELA_DA_MEDIA_MS,
+  MAXIMO_DE_LEITURAS,
   MINIMO_DE_CANTOS,
   ROTULO_DA_PRECISAO_DO_CANTO,
   apagarContorno,
   areaDoContornoM2,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   carregarContorno,
+  consolidarLeituras,
   contornoDeCantos,
   contornoDoLocal,
   contornoParaFeature,
   contarAtivosNoContorno,
   distanciaEntrePontosM,
   gravarContorno,
+  juntarLeitura,
   localIdDoEndereco,
   menorLadoDoContornoM,
   nivelDaPrecisaoDoCanto,
@@ -418,5 +422,75 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('draggable: true');
     expect(fonte).toContain('nivelDaPrecisaoDoCanto');
     expect(fonte).toContain('cantosComPrecisaoAcimaDeMetadeDoMenorLado');
+    // Leitura fresca com tempo para o sensor assentar e sem segundo watch.
+    expect(fonte).toContain('timeoutMs: 8000');
+    expect(fonte).toContain('consolidarLeituras');
+    expect(fonte).not.toContain('watchPosition(');
+  });
+});
+
+describe('consolidação das leituras do sensor', () => {
+  const leitura = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat,
+    lng,
+    accuracy,
+    em
+  });
+
+  it('sem leituras válidas não há pino', () => {
+    expect(consolidarLeituras([])).toBeNull();
+    expect(consolidarLeituras([leitura(Number.NaN, -49.09, 10, 0)])).toBeNull();
+  });
+
+  it('uma só leitura fica como está', () => {
+    const so = consolidarLeituras([leitura(-16.7051, -49.0912, 12, 0)]);
+    expect(so?.accuracy).toBe(12);
+    expect(so?.lat).toBeCloseTo(-16.7051, 8);
+  });
+
+  it('média de leituras paradas reduz o erro sem prometer mais do que metade', () => {
+    const ruido = [
+      leitura(-16.70510, -49.09120, 12, 0),
+      leitura(-16.70512, -49.09118, 12, 1000),
+      leitura(-16.70508, -49.09122, 12, 2000)
+    ];
+    const media = consolidarLeituras(ruido);
+    expect(media?.accuracy).toBeGreaterThanOrEqual(6);
+    expect(media?.accuracy).toBeLessThan(12);
+    expect(media?.lat).toBeCloseTo(-16.7051, 5);
+    expect(media?.lng).toBeCloseTo(-49.0912, 5);
+  });
+
+  it('a leitura com menos erro pesa mais no ponto', () => {
+    const media = consolidarLeituras([
+      leitura(-16.7051, -49.0912, 30, 0),
+      leitura(-16.7061, -49.0922, 3, 1000)
+    ]);
+    expect(Math.abs((media?.lat ?? 0) + 16.7061)).toBeLessThan(0.00005);
+  });
+
+  it('andar reinicia a média; a janela descarta leituras velhas', () => {
+    const primeira = leitura(-16.7051, -49.0912, 12, 1000);
+    const janela = juntarLeitura([primeira], leitura(-16.7051, -49.09121, 12, 2000));
+    expect(janela).toHaveLength(2);
+
+    // 20 m de salto: é o operador a andar, não ruído.
+    const andou = juntarLeitura(janela, leitura(-16.7053, -49.0912, 12, 3000));
+    expect(andou).toHaveLength(1);
+
+    // Muito depois: a leitura antiga já não conta.
+    const tarde = juntarLeitura(
+      [leitura(-16.7051, -49.0912, 12, 0)],
+      leitura(-16.7051, -49.0912, 12, JANELA_DA_MEDIA_MS + 5000)
+    );
+    expect(tarde).toHaveLength(1);
+  });
+
+  it('a janela não cresce além do máximo de leituras', () => {
+    let janela: ReturnType<typeof leitura>[] = [];
+    for (let i = 0; i < MAXIMO_DE_LEITURAS + 4; i += 1) {
+      janela = juntarLeitura(janela, leitura(-16.7051, -49.0912, 12, i * 1000));
+    }
+    expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
   });
 });

@@ -425,9 +425,9 @@ passa unidade ativa e conhecidas).
   reais (Esri World Imagery) para o auditor ver o telhado e tocar no canto
   físico. O botão «Ruas» troca para o estilo limpo; a escolha fica guardada no
   aparelho (`gbr_contorno_basemapa_v1`). A troca de base repõe o desenho.
-- **Roteiro de leitura**: o cartão mostra o quadro com os cantos numerados e
-  setas na ordem `1 porta → 2 parede da direita → 3 fundo à direita → 4 fundo
-  à esquerda → 1`. Depois de 4 cantos válidos o ecrã diz «CONTORNO PRONTO» e
+- **Roteiro de leitura**: uma faixa fina no topo do mapa mostra os cantos
+  numerados e setas na ordem `1 porta → 2 parede da direita → 3 fundo à
+  direita → 4 fundo à esquerda → 1`. Depois de 4 cantos válidos o ecrã diz «CONTORNO PRONTO» e
   pede para gravar; locais irregulares continuam a aceitar mais cantos.
 - **Fecho do anel**: tocar a menos de 1 m do primeiro canto (com 3 ou mais
   marcados) fecha o desenho e não cria um ponto sobreposto na porta.
@@ -438,7 +438,21 @@ passa unidade ativa e conhecidas).
   (`getCurrentLocation(true, { permitirMemoria: false })`, sem abrir um segundo
   `watchPosition`). Em volta do pino aparece o círculo do erro e o rodapé mostra
   `GPS ±N m` com o nível: excelente (≤ 5 m), boa (≤ 10 m), aceitável (≤ 25 m)
-  ou fraca (> 25 m). O ecrã guarda também a melhor precisão da sessão.
+  ou fraca (> 25 m).
+- **Leitura consolidada**: cada leitura fresca espera até 8 s pelo sensor e
+  entra numa média ponderada (1/erro²) das últimas 6 leituras, com janela de
+  12 s (`consolidarLeituras` / `juntarLeitura`). O erro mostrado nunca é menor
+  do que metade do melhor erro lido (leituras seguidas do mesmo sensor não são
+  independentes) nem menor do que 2 m. Um salto de mais de 5 m entre leituras é
+  o operador a andar: a média recomeça na leitura nova.
+- **Área útil do mapa**: o ecrã não tem cartão grande, botões empilhados nem
+  linhas de leituras antigas. Sobram a faixa do roteiro, três botões de mapa
+  numa coluna à direita (centrar, desfazer, recomeçar), a base do mapa em baixo
+  à esquerda e o rodapé com os números, o botão «Marcar canto N» e «Gravar»
+  (este só aparece com 3 cantos). `ResizeObserver` + `map.resize()` mantêm o
+  desenho e a atribuição no sítio quando o rodapé muda de altura.
+- **Abrir um contorno gravado**: a vista abre sobre o centro do contorno
+  existente, não sobre o GPS, para o auditor corrigir cantos onde eles estão.
 - **Marcar e avançar**: um só botão grande «Marcar canto N» fica no rodapé
   (os dois botões de GPS repetidos foram removidos). O toque grava a posição
   do pino, vibra, avança o roteiro para o canto N+1 e recentra o mapa no
