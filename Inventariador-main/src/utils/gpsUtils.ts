@@ -1,7 +1,7 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { logger } from './logger';
 import { canonicalRole } from './roles';
-import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, mediaDeLeiturasGps, toGpsFix } from './gpsCore';
+import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, juntarLeitura, mediaDeLeiturasGps, toGpsFix, type LeituraDoSensor } from './gpsCore';
 import { AppScreen } from '../types';
 
 /**
@@ -594,6 +594,10 @@ export interface GpsMediaLocation extends GpsLocation {
  * Cada leitura ignora a memória de 30 s e o cache do sistema. Leituras fracas
  * (precisão acima de `precisaoMaximaM`) são recusadas dentro da média. Se não
  * houver o mínimo de leituras boas, devolve `null` — nunca inventa posição.
+ *
+ * As leituras entram na MESMA janela do canto do contorno (`juntarLeitura`, em
+ * `gpsCore`): janela de 12 s, máximo de 6 leituras e recomeço quando o
+ * operador anda mais de 5 m. A média e o piso do erro são também os mesmos.
  */
 export const getAveragedLocation = async (
   opcoes: OpcoesDeMediaGps = {}
@@ -603,22 +607,33 @@ export const getAveragedLocation = async (
   const precisaoMaximaM = opcoes.precisaoMaximaM ?? PRECISAO_MAXIMA_DA_MEDIA_M;
   const timeoutMs = opcoes.timeoutMs ?? 3000;
   const pausaMs = opcoes.pausaMs ?? 150;
-  const lidas: GpsLocation[] = [];
+  let janela: LeituraDoSensor[] = [];
   for (let i = 0; i < total; i++) {
     if (i > 0 && pausaMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, pausaMs));
     }
     try {
       const leitura = await getCurrentLocation(true, { permitirMemoria: false, timeoutMs });
-      if (leitura) lidas.push(leitura);
+      if (!leitura) continue;
+      const accuracy = Number(leitura.accuracy);
+      // Só as leituras que podem entrar na média mexem na janela: uma leitura
+      // de 90 m não pode reiniciar a média de um ponto bom.
+      if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > precisaoMaximaM) continue;
+      janela = juntarLeitura(janela, {
+        lat: Number(leitura.lat),
+        lng: Number(leitura.lng),
+        accuracy,
+        em: Date.now()
+      });
     } catch (erro) {
       logger.warn('>>> [GPS] Leitura da média falhou; sigo para a próxima:', erro);
     }
   }
-  const media = mediaDeLeiturasGps(
-    lidas.map((l) => ({ lat: l.lat, lng: l.lng, accuracy: Number(l.accuracy), source: 'sensor' as const })),
-    { precisaoMaximaM, minimo, dispersaoMaximaM: opcoes.dispersaoMaximaM }
-  );
+  const media = mediaDeLeiturasGps(janela, {
+    precisaoMaximaM,
+    minimo,
+    dispersaoMaximaM: opcoes.dispersaoMaximaM
+  });
   if (!media) return null;
   lastLocation = { lat: media.lat, lng: media.lng, accuracy: media.accuracy, altitude: null };
   lastTimestamp = Date.now();

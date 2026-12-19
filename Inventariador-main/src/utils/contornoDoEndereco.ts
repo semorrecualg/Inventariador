@@ -100,76 +100,18 @@ export const distanciaEntrePontosM = (
 };
 
 /**
- * CONSOLIDAÇÃO DAS LEITURAS DO SENSOR
- * ============================================================================
- * Uma leitura isolada do GPS tem ruído: o aparelho devolve valores a 10–15 m
- * de erro que saltam de ciclo para ciclo, mesmo com o operador parado no canto.
- * A média das últimas leituras, ponderada pelo erro de cada uma, aproxima o
- * ponto do canto real e baixa o erro indicado.
- *
- * Nunca promete mais do que metade do melhor erro lido: leituras seguidas do
- * mesmo sensor não são independentes, e dividir por √n mentiria ao auditor.
+ * A consolidação das leituras do sensor vive no núcleo único do GPS
+ * (`gpsCore`) e é a MESMA no canto do contorno e na leitura do ativo no
+ * inventário. Fica reexportada aqui para os ecrãs e testes do contorno.
  */
-export interface LeituraDoSensor {
-  lat: number;
-  lng: number;
-  accuracy: number;
-  em: number;
-}
-
-/** Leituras mais velhas do que isto já não descrevem o ponto onde o operador está (ms). */
-export const JANELA_DA_MEDIA_MS = 12000;
-
-/** Teto de leituras na média: mais do que isto não melhora e trava o pino. */
-export const MAXIMO_DE_LEITURAS = 6;
-
-/** Saltar mais do que isto entre leituras é andar, não ruído: a média recomeça (m). */
-export const DISTANCIA_QUE_ANULA_A_MEDIA_M = 5;
-
-/** Média ponderada (1/erro²) das leituras; `null` sem leitura válida. */
-export const consolidarLeituras = (
-  leituras: LeituraDoSensor[]
-): { lat: number; lng: number; accuracy: number } | null => {
-  let somaDosPesos = 0;
-  let lat = 0;
-  let lng = 0;
-  let melhorErro = Number.POSITIVE_INFINITY;
-  for (const leitura of leituras) {
-    if (
-      !Number.isFinite(leitura.lat) ||
-      !Number.isFinite(leitura.lng) ||
-      !Number.isFinite(leitura.accuracy) ||
-      leitura.accuracy <= 0
-    ) {
-      continue;
-    }
-    const peso = 1 / (leitura.accuracy * leitura.accuracy);
-    somaDosPesos += peso;
-    lat += leitura.lat * peso;
-    lng += leitura.lng * peso;
-    melhorErro = Math.min(melhorErro, leitura.accuracy);
-  }
-  if (somaDosPesos === 0) return null;
-  const erroDaMedia = 1 / Math.sqrt(somaDosPesos);
-  return {
-    lat: lat / somaDosPesos,
-    lng: lng / somaDosPesos,
-    accuracy: Math.max(melhorErro / 2, erroDaMedia, 2)
-  };
-};
-
-/** Junta a leitura nova à janela, ou recomeça a janela se o operador andou. */
-export const juntarLeitura = (
-  atuais: LeituraDoSensor[],
-  nova: LeituraDoSensor
-): LeituraDoSensor[] => {
-  const recentes = atuais.filter((leitura) => nova.em - leitura.em <= JANELA_DA_MEDIA_MS);
-  const media = consolidarLeituras(recentes);
-  if (media && distanciaEntrePontosM(media, nova) > DISTANCIA_QUE_ANULA_A_MEDIA_M) {
-    return [nova];
-  }
-  return [...recentes, nova].slice(-MAXIMO_DE_LEITURAS);
-};
+export {
+  consolidarLeituras,
+  juntarLeitura,
+  JANELA_DA_MEDIA_MS,
+  MAXIMO_DE_LEITURAS,
+  DISTANCIA_QUE_ANULA_A_MEDIA_M,
+  type LeituraDoSensor
+} from './gpsCore';
 
 export type OrigemDoCanto = 'mapa' | 'gps';
 

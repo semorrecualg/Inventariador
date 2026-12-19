@@ -383,10 +383,11 @@ passa unidade ativa e conhecidas).
   `forceRefresh` mantém-se a leitura de rede, para poupar bateria.
 - **Média de leituras** (`getAveragedLocation` + `mediaDeLeiturasGps`): FILIAL,
   ENDEREÇOS e ATIVOS pedem 3 leituras frescas (sem memória nem cache), recusam
-  cada leitura acima de 50 m e exigem pelo menos 2 leituras boas. A posição é a
-  média das leituras aceitas e a precisão gravada é conservadora: o maior valor
-  entre o erro combinado e a dispersão das leituras. Sem leituras boas suficientes
-  o resultado é `null` — nunca há posição inventada.
+  cada leitura acima de 50 m e exigem pelo menos 2 leituras boas. A posição sai
+  do procedimento único `consolidarLeituras` (o mesmo do canto do contorno):
+  média ponderada por 1/erro², com o piso do erro. A precisão gravada nunca é
+  menor do que essa consolidada nem do que a dispersão das leituras. Sem
+  leituras boas suficientes o resultado é `null` — nunca há posição inventada.
 - **Âncora da filial** (`UnitConfigurator`): «Minha Posição» usa a média de 3
   leituras, sem posição antiga em memória. A precisão do sensor é guardada em
   `UnitConfig.accuracy`, no JSON local e em `inventory_config.data` (JSONB, sem
@@ -403,9 +404,11 @@ passa unidade ativa e conhecidas).
 - **Captura do ativo mais longa** (`capturarGpsDoAtivo`): pede 5 leituras
   frescas com 700 ms de pausa, exige 3 boas, recusa o conjunto com dispersão
   acima de 8 m e, com sinal fraco, cai na contingência curta (3 leituras,
-  mínimo 2) para não deixar o ativo sem ponto. A qualidade sai da precisão
-  gravada (`classificarQualidadeGps`): **boa** até 10 m, **média** até 25 m,
-  **fraca** até 50 m. A ficha mostra a precisão e a classe.
+  mínimo 2) para não deixar o ativo sem ponto. As leituras entram na mesma
+  janela do contorno (`juntarLeitura`: 12 s, máximo 6, recomeço após 5 m) e a
+  média é a mesma `consolidarLeituras`. A qualidade sai da precisão gravada
+  (`classificarQualidadeGps`): **boa** até 10 m, **média** até 25 m, **fraca**
+  até 50 m. A ficha mostra a precisão e a classe.
 - **Pino manual no satélite** (`AjustarPosicaoModal` na ficha do ativo): o
   auditor arrasta o pino ou toca no lugar físico do ativo sobre imagens Esri.
   A gravação usa `latitude`/`longitude`/`gps_lat`/`gps_lng`, `_gps_source =
@@ -441,7 +444,8 @@ passa unidade ativa e conhecidas).
   ou fraca (> 25 m).
 - **Leitura consolidada**: cada leitura fresca espera até 8 s pelo sensor e
   entra numa média ponderada (1/erro²) das últimas 6 leituras, com janela de
-  12 s (`consolidarLeituras` / `juntarLeitura`). O erro mostrado nunca é menor
+  12 s (`consolidarLeituras` / `juntarLeitura`, no `gpsCore`). É o MESMO
+  procedimento da leitura do ativo no inventário. O erro mostrado nunca é menor
   do que metade do melhor erro lido (leituras seguidas do mesmo sensor não são
   independentes) nem menor do que 2 m. Um salto de mais de 5 m entre leituras é
   o operador a andar: a média recomeça na leitura nova.

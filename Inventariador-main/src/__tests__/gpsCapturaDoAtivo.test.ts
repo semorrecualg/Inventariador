@@ -97,6 +97,25 @@ describe('captura de GPS do ativo', () => {
     expect(estado.chamadas).toBe(8);
   });
 
+  it('recomeça a janela quando o operador anda mais de 5 m', async () => {
+    // Duas leituras num ponto e três 12 m à frente: a janela recomeça no salto,
+    // por isso a média final é a das três leituras novas.
+    estado.respostas = [
+      { lat: -16.7075, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7075, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 8 },
+      { lat: -16.70761, lng: -49.1068, accuracy: 8 },
+      { lat: -16.70762, lng: -49.1068, accuracy: 8 }
+    ];
+
+    const fix = await capturarGpsDoAtivo();
+
+    expect(fix).not.toBeNull();
+    expect(fix?.leituras).toBe(3);
+    expect(fix?.lat).toBeCloseTo(-16.70761, 4);
+    expect(estado.chamadas).toBe(5);
+  });
+
   it('sem leitura utilizável devolve null (não inventa ponto)', async () => {
     estado.respostas = Array.from({ length: 8 }, () => ({
       lat: -16.7075,

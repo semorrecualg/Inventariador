@@ -138,10 +138,23 @@ describe('gpsCore — média de leituras', () => {
     ]);
     expect(media).not.toBeNull();
     expect(media?.leituras).toBe(3);
-    expect(media?.lat).toBeCloseTo(-16.70002, 6);
+    // Média PONDERADA: o ponto puxa para a leitura mais precisa (-16.70004),
+    // por isso fica abaixo do centro simples (-16.70002).
+    expect(media?.lat).toBeLessThan(-16.70002);
+    expect(media?.lat).toBeGreaterThan(-16.70004);
     expect(media?.accuracy).toBeGreaterThan(0);
     expect(media?.accuracy).toBeLessThan(10);
     expect(media?.dispersaoM).toBeGreaterThan(0);
+  });
+
+  it('aplica o piso do erro da consolidação do contorno', () => {
+    // Cinco leituras de 8 m: a ponderação daria ~3,6 m, mas o piso do erro é
+    // metade do melhor erro lido (4 m). O inventário não pode prometer 3,6 m.
+    const iguais = Array.from({ length: 5 }, () => leitura(-16.7, -49.1, 8));
+    expect(mediaDeLeiturasGps(iguais)?.accuracy).toBeCloseTo(4, 5);
+
+    // Uma leitura só: o erro nunca fica abaixo de 2 m.
+    expect(mediaDeLeiturasGps([leitura(-16.7, -49.1, 1)], { minimo: 1 })?.accuracy).toBe(2);
   });
 
   it('recusa leitura fraca acima de 50 m e exige o mínimo de leituras boas', () => {
