@@ -9,6 +9,13 @@ import { db } from '../services/sqliteService';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { listarPontosFracos, type PontoFraco } from '../utils/pontosFracos';
+import {
+  alternarMarcaDeRevisita,
+  construirRotaDeRetorno,
+  formatarDistanciaDaRota,
+  gravarMarcasDeRevisita,
+  lerMarcasDeRevisita
+} from '../utils/rotaDeRetorno';
 import { APP_VERSION_LABEL } from '../utils/appVersion';
 import { isConferido } from '../utils/conferencia';
 import { areaDoPerimetroM2, perimetroDoEndereco } from '../utils/perimetroEndereco';
@@ -260,6 +267,8 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const mapInstance = useRef<maplibregl.Map | null>(null);
   
   const [showInfo, setShowInfo] = useState(false);
+  /** Chaves dos pontos fracos marcados para nova leitura (fica no aparelho). */
+  const [marcasDeRevisita, setMarcasDeRevisita] = useState<string[]>(() => lerMarcasDeRevisita());
   const [isExporting, setIsExporting] = useState(false);
   const [avisoDoLaudo, setAvisoDoLaudo] = useState<{ texto: string; erro?: boolean } | null>(null);
   const avisoDoLaudoTimer = useRef<number | null>(null);
@@ -991,6 +1000,38 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
     } catch (falha) {
       logger.warn('>>> [MAP] Falha ao centrar o ponto fraco:', falha);
     }
+  }, []);
+
+  /**
+   * ROTA DE RETORNO — pontos fracos agrupados por endereço e ordenados por
+   * proximidade a partir do centro do mapa. As marcas «revisitar» vêm do
+   * armazenamento local do aparelho e sobrevivem ao fecho do mapa.
+   */
+  const rotaDeRetorno = useMemo(() => {
+    let referencia: { lat: number; lng: number } | null = null;
+    const map = mapInstance.current;
+    if (showInfo && map && typeof map.getCenter === 'function') {
+      try {
+        const centro = map.getCenter();
+        const lat = Number(centro?.lat);
+        const lng = Number(centro?.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) referencia = { lat, lng };
+      } catch {
+        referencia = null;
+      }
+    }
+    return construirRotaDeRetorno(pontosFracos, {
+      referencia,
+      marcados: marcasDeRevisita
+    });
+  }, [showInfo, pontosFracos, marcasDeRevisita]);
+
+  const alternarRevisita = useCallback((ponto: PontoFraco) => {
+    setMarcasDeRevisita((atual) => {
+      const proximo = alternarMarcaDeRevisita(atual, ponto.chave);
+      gravarMarcasDeRevisita(proximo);
+      return proximo;
+    });
   }, []);
 
   /**
@@ -2623,47 +2664,88 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
                       Pontos fracos · {pontosFracos.length}
                     </p>
                     <span className="text-[8px] font-bold text-white/30 uppercase tracking-widest">
-                      Voltar a medir
+                      Rota de retorno
                     </span>
                   </div>
                   <p className="text-[9px] font-medium text-white/50 leading-snug">
-                    GPS acima de 25 m ou pino manual. Toque num item para centrar o mapa no
-                    ponto.
+                    Agrupado por endereço e ordenado por proximidade. Toque num item para centrar o
+                    mapa; use «Revisitar» para marcar o ponto para nova leitura.
                   </p>
-                  {pontosFracos.slice(0, 8).map(ponto => (
-                    <button
-                      key={ponto.chave}
-                      type="button"
-                      onClick={() => centrarNoPontoFraco(ponto)}
-                      title={`Centrar no ponto de ${ponto.etiqueta || ponto.local}`}
-                      className="w-full text-left flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1.5 hover:bg-white/10 active:scale-[0.99] transition-all"
-                    >
-                      <span className="min-w-0 flex flex-col">
-                        <span className="truncate text-[10px] font-bold uppercase tracking-wider text-white/80">
-                          {ponto.etiqueta || 'Sem etiqueta'} · {ponto.local}
-                        </span>
-                        {ponto.descricao && (
-                          <span className="truncate text-[9px] text-white/40">
-                            {ponto.descricao}
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        className={`shrink-0 text-[9px] font-black uppercase tracking-wider ${
-                          ponto.motivo === 'pino_manual' ? 'text-cyan-300' : 'text-amber-300'
-                        }`}
+                  <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
+                    {rotaDeRetorno.map(grupo => (
+                      <div
+                        key={grupo.local}
+                        data-testid={`grupo-pontos-fracos-${grupo.local}`}
+                        className="space-y-1"
                       >
-                        {ponto.motivo === 'pino_manual'
-                          ? 'Pino manual'
-                          : `GPS ±${Math.round(ponto.accuracy ?? 0)} m`}
-                      </span>
-                    </button>
-                  ))}
-                  {pontosFracos.length > 8 && (
-                    <p className="text-[9px] font-bold uppercase tracking-widest text-white/30">
-                      +{pontosFracos.length - 8} outros pontos fracos
-                    </p>
-                  )}
+                        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                          <p className="truncate text-[9px] font-black uppercase tracking-widest text-white/60">
+                            {grupo.ordem}. {grupo.local}
+                          </p>
+                          <span className="shrink-0 text-[8px] font-bold uppercase tracking-wider text-white/30">
+                            {grupo.pontos.length}{' '}
+                            {grupo.pontos.length === 1 ? 'ponto' : 'pontos'}
+                            {grupo.distanciaM > 0 ? ` · ${formatarDistanciaDaRota(grupo.distanciaM)}` : ''}
+                          </span>
+                        </div>
+                        {grupo.pontos.map(({ ponto, ordem, distanciaAnteriorM, revisitar }) => (
+                          <div
+                            key={ponto.chave}
+                            data-testid={`ponto-fraco-${ponto.chave}`}
+                            className={`flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-all ${
+                              revisitar ? 'bg-amber-400/10 ring-1 ring-amber-400/30' : 'bg-white/5'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => centrarNoPontoFraco(ponto)}
+                              title={`Centrar no ponto de ${ponto.etiqueta || ponto.local}`}
+                              className="min-w-0 flex-1 text-left flex items-center justify-between gap-2 hover:bg-white/10 active:scale-[0.99] rounded-md px-1 py-0.5 transition-all"
+                            >
+                              <span className="min-w-0 flex flex-col">
+                                <span className="truncate text-[10px] font-bold uppercase tracking-wider text-white/80">
+                                  {ordem}. {ponto.etiqueta || 'Sem etiqueta'}
+                                  {distanciaAnteriorM > 0 && (
+                                    <span className="text-white/35">
+                                      {' '}· {formatarDistanciaDaRota(distanciaAnteriorM)}
+                                    </span>
+                                  )}
+                                </span>
+                                {ponto.descricao && (
+                                  <span className="truncate text-[9px] text-white/40">
+                                    {ponto.descricao}
+                                  </span>
+                                )}
+                              </span>
+                              <span
+                                className={`shrink-0 text-[9px] font-black uppercase tracking-wider ${
+                                  ponto.motivo === 'pino_manual' ? 'text-cyan-300' : 'text-amber-300'
+                                }`}
+                              >
+                                {ponto.motivo === 'pino_manual'
+                                  ? 'Pino manual'
+                                  : `GPS ±${Math.round(ponto.accuracy ?? 0)} m`}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => alternarRevisita(ponto)}
+                              aria-pressed={revisitar}
+                              aria-label={revisitar ? 'Retirar marca de revisita' : 'Marcar ponto para revisita'}
+                              title={revisitar ? 'Marcado para nova leitura' : 'Marcar para nova leitura'}
+                              className={`shrink-0 rounded-md px-1.5 py-1 text-[8px] font-black uppercase tracking-wider transition-all active:scale-95 ${
+                                revisitar
+                                  ? 'bg-amber-400 text-[#0F172A]'
+                                  : 'bg-white/5 text-white/50 hover:bg-white/10 hover:text-white'
+                              }`}
+                            >
+                              {revisitar ? '✓ Revisitar' : 'Revisitar'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

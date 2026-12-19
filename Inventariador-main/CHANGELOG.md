@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — rota de retorno pelos pontos fracos
+
+- A secção **Pontos fracos** do mapa de calor mostra agora a **rota de
+  retorno**: os pontos ficam agrupados por endereço e ordenados por
+  proximidade a partir do centro do mapa (endereço mais próximo primeiro e,
+  dentro de cada endereço, o ponto mais perto do anterior). Cada paragem leva
+  o número da ordem e a distância da paragem anterior.
+- Cada ponto tem o botão **Revisitar**: marca o ativo para nova leitura. A
+  marca fica guardada no aparelho (`gbr_revisitar_pontos_v1`) e sobrevive ao
+  fecho do mapa; quando o ativo recebe leitura boa sai da rota.
+- Cálculo puro e marcas em `utils/rotaDeRetorno.ts`
+  (`construirRotaDeRetorno`, `alternarMarcaDeRevisita`,
+  `lerMarcasDeRevisita`, `gravarMarcasDeRevisita`). Testes:
+  `rotaRetornoPontosFracos.test.tsx`.
+
 ### Alterado — porta única do GPS e um só rastreio contínuo
 
 - `Inventory`, `AssetDetail`, `GPSComplianceGuard` e `WorkContextSelector` já não

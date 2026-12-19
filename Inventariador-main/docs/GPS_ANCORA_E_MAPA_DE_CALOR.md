@@ -275,9 +275,31 @@ A lista usa a mesma população e os mesmos filtros do mapa (origem e
 localidade): ponto sintético e ruído acima de 150 m ficam de fora, salvo em
 endereço com contorno marcado à mão. Cada item mostra etiqueta, endereço,
 descrição e o motivo (`GPS ±N m` ou `Pino manual`). O toque centra o mapa no
-ponto (zoom mínimo 18). A lista mostra até 8 itens e conta os restantes. O
-cálculo vive em `utils/pontosFracos.ts` (`motivoDoPontoFraco`,
-`listarPontosFracos`).
+ponto (zoom mínimo 18). O cálculo vive em `utils/pontosFracos.ts`
+(`motivoDoPontoFraco`, `listarPontosFracos`).
+
+### 3.9.2 Rota de retorno pelos pontos fracos
+
+A mesma secção apresenta a **rota de retorno** de campo:
+
+- **Agrupada por endereço**: cada endereço é um grupo, com o número do
+  primeiro ponto e a distância da referência.
+- **Ordenada por proximidade**: parte do centro do mapa (referência). Os
+  endereços mais próximos vêm primeiro e, dentro de cada endereço, o próximo
+  ponto é sempre o mais perto do anterior. Sem centro do mapa, os endereços
+  ficam por ordem alfabética e o encadeamento por vizinho mais próximo mantém-se.
+- **Paragem numerada**: cada ponto tem o número da paragem na rota (1..N) e a
+  distância desde a referência ou da paragem anterior. O toque centra o mapa
+  no ponto, como antes.
+- **Marcar «Revisitar»**: o botão por ponto marca o ativo para nova leitura. A
+  marca fica guardada no aparelho (`gbr_revisitar_pontos_v1`) e sobrevive ao
+  fecho do mapa. Quando o ativo recebe uma leitura boa deixa de ser ponto fraco
+  e sai da rota.
+- A rota lê a **mesma** lista de pontos fracos e os **mesmos** filtros; não há
+  segundo cálculo. A lógica pura vive em `utils/rotaDeRetorno.ts`
+  (`construirRotaDeRetorno`, `alternarMarcaDeRevisita`,
+  `lerMarcasDeRevisita`, `gravarMarcasDeRevisita`). Testes:
+  `rotaRetornoPontosFracos.test.tsx`.
 
 ### 3.10 Calor em qualquer zoom
 
