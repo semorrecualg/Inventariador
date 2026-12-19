@@ -504,8 +504,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         </div>
       )}
 
+      {/* O flash da câmara tem de ser branco em qualquer tema; não é cor de tema. */}
       {isFlashing && !isPaused && (
-        <div className="absolute inset-0 bg-white z-[100] pointer-events-none animate-pulse"></div>
+        <div
+          className="absolute inset-0 z-[100] pointer-events-none animate-pulse"
+          style={{ backgroundColor: '#FFFFFF' }}
+        ></div>
       )}
 
       {isFailureFlashing && !isPaused && (
@@ -697,7 +701,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           {retainedForContext && (
             <button
               onClick={() => void retryScan()}
-              className="mt-2 px-4 py-2 bg-white text-black rounded-xl font-black uppercase tracking-widest text-[9px] active:scale-95 transition-all pointer-events-auto"
+              className="mt-2 px-4 py-2 bg-surface text-ink rounded-xl font-black uppercase tracking-widest text-[9px] active:scale-95 transition-all pointer-events-auto"
               title="Repetir gravação"
             >
               Repetir gravação
