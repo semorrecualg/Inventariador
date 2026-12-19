@@ -214,6 +214,16 @@ export const MAXIMO_DE_LEITURAS = 6;
 /** Saltar mais do que isto entre leituras é andar, não ruído: a média recomeça (m). */
 export const DISTANCIA_QUE_ANULA_A_MEDIA_M = 5;
 
+/**
+ * Tempo mínimo entre duas leituras para o salto contar como caminhada (ms).
+ *
+ * 5 m em menos de 1 s são 5 m/s (18 km/h): mais depressa do que um operador
+ * anda. As leituras da âncora da filial (3 em ~0,3 s) e da captura do ativo
+ * (5 com 700 ms) ficam sempre abaixo deste limite, por isso um salto de ruído
+ * não reinicia a média e não deixa a leitura sem o mínimo de leituras.
+ */
+export const TEMPO_MINIMO_PARA_RECOMEÇAR_MS = 1000;
+
 /** Média ponderada (1/erro²) das leituras; `null` sem leitura válida. */
 export const consolidarLeituras = (
   leituras: LeituraDoSensor[]
@@ -246,14 +256,26 @@ export const consolidarLeituras = (
   };
 };
 
-/** Junta a leitura nova à janela, ou recomeça a janela se o operador andou. */
+/**
+ * Junta a leitura nova à janela, ou recomeça a janela se o operador andou.
+ *
+ * O recomeço depende também do TEMPO: só reinicia quando o salto aconteceu
+ * depois do tempo mínimo de uma caminhada. Um salto grande entre leituras
+ * muito próximas é ruído do sensor e a janela continua.
+ */
 export const juntarLeitura = (
   atuais: LeituraDoSensor[],
   nova: LeituraDoSensor
 ): LeituraDoSensor[] => {
   const recentes = atuais.filter((leitura) => nova.em - leitura.em <= JANELA_DA_MEDIA_MS);
   const media = consolidarLeituras(recentes);
-  if (media && distanceMeters(media, nova) > DISTANCIA_QUE_ANULA_A_MEDIA_M) {
+  const ultima = recentes[recentes.length - 1];
+  const tempoDesdeAUltima = ultima ? nova.em - ultima.em : 0;
+  if (
+    media &&
+    tempoDesdeAUltima >= TEMPO_MINIMO_PARA_RECOMEÇAR_MS &&
+    distanceMeters(media, nova) > DISTANCIA_QUE_ANULA_A_MEDIA_M
+  ) {
     return [nova];
   }
   return [...recentes, nova].slice(-MAXIMO_DE_LEITURAS);

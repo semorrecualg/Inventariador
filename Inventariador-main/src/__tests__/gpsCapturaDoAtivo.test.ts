@@ -97,23 +97,27 @@ describe('captura de GPS do ativo', () => {
     expect(estado.chamadas).toBe(8);
   });
 
-  it('recomeça a janela quando o operador anda mais de 5 m', async () => {
-    // Duas leituras num ponto e três 12 m à frente: a janela recomeça no salto,
-    // por isso a média final é a das três leituras novas.
+  it('um salto de 44 m em 700 ms é ruído: a longa recusa e cai na contingência', async () => {
+    // As leituras ficam a 700 ms umas das outras, por isso o salto de 44 m não
+    // é caminhada (seria 63 m/s) e a janela NÃO recomeça. A dispersão acima de
+    // 8 m recusa a captura longa; a contingência curta volta a ler no ponto.
     estado.respostas = [
       { lat: -16.7075, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7079, lng: -49.1068, accuracy: 8 },
       { lat: -16.7075, lng: -49.1068, accuracy: 8 },
-      { lat: -16.7076, lng: -49.1068, accuracy: 8 },
-      { lat: -16.70761, lng: -49.1068, accuracy: 8 },
-      { lat: -16.70762, lng: -49.1068, accuracy: 8 }
+      { lat: -16.7079, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7079, lng: -49.1068, accuracy: 8 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 12 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 12 },
+      { lat: -16.7076, lng: -49.1068, accuracy: 12 }
     ];
 
     const fix = await capturarGpsDoAtivo();
 
     expect(fix).not.toBeNull();
     expect(fix?.leituras).toBe(3);
-    expect(fix?.lat).toBeCloseTo(-16.70761, 4);
-    expect(estado.chamadas).toBe(5);
+    expect(fix?.lat).toBeCloseTo(-16.7076, 4);
+    expect(estado.chamadas).toBe(8);
   });
 
   it('sem leitura utilizável devolve null (não inventa ponto)', async () => {

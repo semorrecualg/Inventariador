@@ -405,7 +405,8 @@ passa unidade ativa e conhecidas).
   frescas com 700 ms de pausa, exige 3 boas, recusa o conjunto com dispersão
   acima de 8 m e, com sinal fraco, cai na contingência curta (3 leituras,
   mínimo 2) para não deixar o ativo sem ponto. As leituras entram na mesma
-  janela do contorno (`juntarLeitura`: 12 s, máximo 6, recomeço após 5 m) e a
+  janela do contorno (`juntarLeitura`: 12 s, máximo 6, recomeço só após 1 s e
+  5 m — um salto de ruído em 700 ms não reinicia) e a
   média é a mesma `consolidarLeituras`. A qualidade sai da precisão gravada
   (`classificarQualidadeGps`): **boa** até 10 m, **média** até 25 m, **fraca**
   até 50 m. A ficha mostra a precisão e a classe.
@@ -447,8 +448,11 @@ passa unidade ativa e conhecidas).
   12 s (`consolidarLeituras` / `juntarLeitura`, no `gpsCore`). É o MESMO
   procedimento da leitura do ativo no inventário. O erro mostrado nunca é menor
   do que metade do melhor erro lido (leituras seguidas do mesmo sensor não são
-  independentes) nem menor do que 2 m. Um salto de mais de 5 m entre leituras é
-  o operador a andar: a média recomeça na leitura nova.
+  independentes) nem menor do que 2 m. Um salto de mais de 5 m entre leituras
+  só é o operador a andar se tiver havido tempo para isso
+  (`TEMPO_MINIMO_PARA_RECOMEÇAR_MS`, 1 s): aí a média recomeça na leitura nova.
+  Abaixo de 1 s o salto é ruído do sensor e a janela continua — as 3 leituras
+  da âncora e as 5 do ativo ficam dentro desse tempo.
 - **Área útil do mapa**: o ecrã não tem cartão grande, botões empilhados nem
   linhas de leituras antigas. Sobram a faixa do roteiro, três botões de mapa
   numa coluna à direita (centrar, desfazer, recomeçar), a base do mapa em baixo

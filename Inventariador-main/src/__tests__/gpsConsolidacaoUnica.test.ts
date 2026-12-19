@@ -110,6 +110,31 @@ describe('consolidação única das leituras de GPS', () => {
     expect(ancora?.accuracy).toBeCloseTo(Math.max(esperado!.accuracy, ancora!.dispersaoM), 9);
   });
 
+  it('a âncora aceita leituras com salto de ruído em 0,3 s (a janela não recomeça)', async () => {
+    // Três leituras com um salto de 12 m entre elas, a 150 ms (o intervalo do
+    // botão «Minha Posição»). O salto é ruído: 12 m em 150 ms seria 80 m/s.
+    estado.respostas = [
+      { lat: -16.7, lng: -49.1, accuracy: 10 },
+      { lat: -16.7001, lng: -49.1, accuracy: 10 },
+      { lat: -16.7, lng: -49.1, accuracy: 10 }
+    ];
+    estado.chamadas = 0;
+
+    const ancora = await getAveragedLocation({
+      leituras: 3,
+      minimoDeLeituras: 2,
+      precisaoMaximaM: 50,
+      timeoutMs: 50,
+      pausaMs: 0
+    });
+
+    expect(ancora).not.toBeNull();
+    expect(ancora?.leituras).toBe(3);
+    expect(ancora?.lat).toBeCloseTo(-16.7, 4);
+    // A dispersão entra na precisão: a âncora mostra ±N m honesto.
+    expect(ancora!.accuracy).toBeGreaterThanOrEqual(ancora!.dispersaoM);
+  });
+
   it('só existe uma implementação: o contorno reexporta a do núcleo', () => {
     const contorno = ler('utils/contornoDoEndereco.ts');
     expect(contorno).toMatch(/export \{[\s\S]*consolidarLeituras[\s\S]*\} from '\.\/gpsCore'/);

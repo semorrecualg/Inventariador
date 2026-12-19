@@ -9,6 +9,8 @@ import {
   mediaDeLeiturasGps,
   classificarQualidadeGps,
   GPS_QUALITY,
+  juntarLeitura,
+  MAXIMO_DE_LEITURAS,
 } from '../utils/gpsCore';
 
 const CURITIBA = { lat: -25.4284, lng: -49.2733 };
@@ -205,6 +207,38 @@ describe('gpsCore — média de leituras', () => {
       leitura(-16.7, -49.1, 10)
     ], { minimo: 2 });
     expect(media?.leituras).toBe(2);
+  });
+});
+
+describe('gpsCore — janela da média', () => {
+  const leituraEm = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat, lng, accuracy, em
+  });
+
+  it('um salto de 12 m entre leituras próximas é ruído: a janela continua', () => {
+    const janela = juntarLeitura(
+      [leituraEm(-16.7075, -49.1068, 8, 0)],
+      leituraEm(-16.70761, -49.1068, 8, 300)
+    );
+    expect(janela).toHaveLength(2);
+  });
+
+  it('um salto de 12 m ao fim de 3 s é caminhada: a janela recomeça', () => {
+    const janela = juntarLeitura(
+      [leituraEm(-16.7075, -49.1068, 8, 0)],
+      leituraEm(-16.70761, -49.1068, 8, 3000)
+    );
+    expect(janela).toHaveLength(1);
+    expect(janela[0].lat).toBeCloseTo(-16.70761, 6);
+  });
+
+  it('a leitura nova fica no fim da janela e o máximo é respeitado', () => {
+    let janela = [leituraEm(-16.7075, -49.1068, 8, 0)];
+    for (let i = 1; i <= MAXIMO_DE_LEITURAS + 2; i += 1) {
+      janela = juntarLeitura(janela, leituraEm(-16.7075, -49.1068, 8, i * 300));
+    }
+    expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
+    expect(janela[janela.length - 1].em).toBe((MAXIMO_DE_LEITURAS + 2) * 300);
   });
 });
 
