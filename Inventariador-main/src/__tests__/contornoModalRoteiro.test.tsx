@@ -161,6 +161,20 @@ const cantoArrastavel = (numero: number) =>
     (m) => !m.removido() && m.element.dataset.papel === 'canto' && m.element.dataset.canto === String(numero)
   );
 
+/**
+ * Uma só leitura e depois silêncio: a média das leituras seguintes não muda o
+ * número que o teste fixa.
+ */
+const lerUmaVez = (lat: number, lng: number, accuracy: number) => {
+  let entregue = false;
+  getCurrentLocation.mockImplementation(async (forcar?: boolean) => {
+    if (!forcar) return null;
+    if (entregue) return new Promise<null>(() => undefined);
+    entregue = true;
+    return { lat, lng, accuracy, altitude: null };
+  });
+};
+
 const abrir = (onGravar = vi.fn()) => {
   render(
     <ContornoDoEnderecoModal
@@ -217,17 +231,12 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
   });
 
   it('mostra a precisão ao vivo, marca o canto e avança para o canto seguinte', async () => {
-    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
-      forcar
-        ? { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 6, altitude: null }
-        : null
-    );
+    lerUmaVez(CANTOS[0][0], CANTOS[0][1], 6);
     abrir();
 
     await waitFor(() => {
       expect(screen.getByText(/GPS ±6 m · BOA/i)).toBeTruthy();
     });
-    expect(screen.getByText(/melhor ±6 m/i)).toBeTruthy();
     expect(botaoDeMarcar().disabled).toBe(false);
     expect(botaoDeMarcar().textContent).toContain('Marcar canto 1');
 
@@ -253,9 +262,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
   });
 
   it('avisa com precisão fraca (acima de 25 m) e deixa o auditor decidir', async () => {
-    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
-      forcar ? { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 30, altitude: null } : null
-    );
+    lerUmaVez(CANTOS[0][0], CANTOS[0][1], 30);
     abrir();
 
     await waitFor(() => {
@@ -350,9 +357,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
   });
 
   it('avisa quando a precisão do canto passa de metade do menor lado', async () => {
-    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
-      forcar ? { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 8, altitude: null } : null
-    );
+    lerUmaVez(CANTOS[0][0], CANTOS[0][1], 8);
     abrir();
 
     await waitFor(() => {

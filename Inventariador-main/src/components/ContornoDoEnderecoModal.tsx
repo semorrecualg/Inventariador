@@ -8,7 +8,6 @@ import {
   Loader2,
   LocateFixed,
   Map as MapIcon,
-  MousePointerClick,
   RotateCcw,
   Satellite,
   Undo2,
@@ -21,13 +20,16 @@ import {
   ROTULO_DA_PRECISAO_DO_CANTO,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
+  consolidarLeituras,
   contornoDeCantos,
   distanciaEntrePontosM,
+  juntarLeitura,
   nivelDaPrecisaoDoCanto,
   precisaoDoNivelMarcavel,
   rotuloDoCanto,
   type CantoMarcado,
   type ContornoDoEndereco,
+  type LeituraDoSensor,
   type NivelDePrecisaoDoCanto
 } from '../utils/contornoDoEndereco';
 
@@ -156,16 +158,17 @@ const escreverFonte = (
  * e o número azul mostra o canto que falta marcar.
  */
 const RoteiroDeLeitura: React.FC<{ marcados: number }> = ({ marcados }) => {
+  // Uma linha só: gasta 26 px de altura e deixa o mapa livre.
   const cantos = [
-    { n: 1, x: 16, y: 80 },
-    { n: 2, x: 80, y: 80 },
-    { n: 3, x: 80, y: 16 },
-    { n: 4, x: 16, y: 16 }
+    { n: 1, x: 10 },
+    { n: 2, x: 38 },
+    { n: 3, x: 66 },
+    { n: 4, x: 94 }
   ];
   return (
     <svg
-      viewBox="0 0 96 96"
-      className="w-[84px] h-[84px] shrink-0"
+      viewBox="0 0 104 26"
+      className="w-[76px] h-[19px] shrink-0"
       role="img"
       aria-label="Roteiro de leitura: canto 1 porta, canto 2 parede da direita, canto 3 fundo à direita, canto 4 fundo à esquerda"
     >
@@ -175,18 +178,17 @@ const RoteiroDeLeitura: React.FC<{ marcados: number }> = ({ marcados }) => {
           viewBox="0 0 10 10"
           refX="8"
           refY="5"
-          markerWidth="5"
-          markerHeight="5"
+          markerWidth="4"
+          markerHeight="4"
           orient="auto-start-reverse"
         >
           <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748B" />
         </marker>
       </defs>
-      {/* Setas no sentido do roteiro: 1 → 2 → 3 → 4 → 1. */}
-      <line x1="29" y1="80" x2="66" y2="80" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
-      <line x1="80" y1="67" x2="80" y2="30" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
-      <line x1="67" y1="16" x2="30" y2="16" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
-      <line x1="16" y1="29" x2="16" y2="66" stroke="#64748B" strokeWidth="2.5" markerEnd="url(#seta-do-roteiro)" />
+      {/* Setas no sentido do roteiro: 1 → 2 → 3 → 4. */}
+      <line x1="20" y1="13" x2="28" y2="13" stroke="#64748B" strokeWidth="1.5" markerEnd="url(#seta-do-roteiro)" />
+      <line x1="48" y1="13" x2="56" y2="13" stroke="#64748B" strokeWidth="1.5" markerEnd="url(#seta-do-roteiro)" />
+      <line x1="76" y1="13" x2="84" y2="13" stroke="#64748B" strokeWidth="1.5" markerEnd="url(#seta-do-roteiro)" />
       {cantos.map((canto) => {
         const feito = canto.n <= marcados;
         const proximo = canto.n === marcados + 1;
@@ -197,18 +199,18 @@ const RoteiroDeLeitura: React.FC<{ marcados: number }> = ({ marcados }) => {
           <g key={canto.n}>
             <circle
               cx={canto.x}
-              cy={canto.y}
-              r="10.5"
+              cy="13"
+              r="9"
               fill={preenchimento}
               stroke={corDaBorda}
               strokeWidth="1.5"
             />
             <text
               x={canto.x}
-              y={canto.y}
+              y="13"
               dy="0.35em"
               textAnchor="middle"
-              fontSize="11"
+              fontSize="10"
               fontWeight="800"
               fill={corDoTexto}
             >
@@ -260,23 +262,26 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   onGravar
 }) => {
   const caixaDoMapa = useRef<HTMLDivElement | null>(null);
+  const observadorRef = useRef<ResizeObserver | null>(null);
   const mapaRef = useRef<maplibregl.Map | null>(null);
   const marcadoresRef = useRef<maplibregl.Marker[]>([]);
   const rascunhoRef = useRef<maplibregl.Marker | null>(null);
   const vivoRef = useRef<maplibregl.Marker | null>(null);
   const qtdCantosRef = useRef(0);
+  const centroDoContornoRef = useRef<{ lat: number; lng: number } | null>(null);
   const colocarNoMapaRef = useRef<(lat: number, lng: number) => void>(() => undefined);
 
   const [mapaPronto, setMapaPronto] = useState(false);
   const [versaoDoEstilo, setVersaoDoEstilo] = useState(0);
   const [baseMapa, setBaseMapa] = useState<BaseDoMapa>(lerBaseDoMapa);
   const baseAtualRef = useRef<BaseDoMapa>(baseMapa);
-  const [cantos, setCantos] = useState<CantoMarcado[]>([]);
+  // Abre já com os cantos gravados, sem um instante de ecrã vazio.
+  const [cantos, setCantos] = useState<CantoMarcado[]>(() => contornoExistente?.cantos ?? []);
   const [rascunho, setRascunho] = useState<CantoMarcado | null>(null);
   const [aoVivo, setAoVivo] = useState<LeituraAoVivo | null>(null);
   const [seguirGps, setSeguirGps] = useState(true);
-  const [melhorPrecisao, setMelhorPrecisao] = useState<number | null>(null);
   const [aProcurar, setAProcurar] = useState(false);
+  const leiturasRef = useRef<LeituraDoSensor[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -287,7 +292,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setRascunho(null);
     setSeguirGps(true);
     setAoVivo(null);
-    setMelhorPrecisao(null);
+    leiturasRef.current = [];
     setErro(null);
     setAviso(null);
   }, [aberto, endereco, contornoExistente]);
@@ -295,6 +300,18 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   useEffect(() => {
     qtdCantosRef.current = cantos.length;
   }, [cantos]);
+
+  // Abrir um contorno já gravado tem de pôr a vista sobre ele: o auditor vai
+  // corrigir cantos, não começar do zero no meio da cidade.
+  useEffect(() => {
+    const lista = contornoExistente?.cantos ?? [];
+    centroDoContornoRef.current = lista.length
+      ? {
+          lat: lista.reduce((soma, canto) => soma + canto.lat, 0) / lista.length,
+          lng: lista.reduce((soma, canto) => soma + canto.lng, 0) / lista.length
+        }
+      : null;
+  }, [contornoExistente, aberto]);
 
   /**
    * PINO AO VIVO — leitura fresca, sem memória e sem segundo watch.
@@ -314,7 +331,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       try {
         const local = await getCurrentLocation(true, {
           permitirMemoria: false,
-          timeoutMs: 5000
+          // 8 s dão ao sensor tempo de passar da primeira posição (rede/Wi-Fi,
+          // 10–15 m) para a posição de satélite, que é a que interessa no canto.
+          timeoutMs: 8000
         });
         if (cancelado) return;
         const lat = Number(local?.lat);
@@ -331,8 +350,16 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           accuracy > 0 &&
           accuracy <= PRECISAO_MAXIMA_AO_VIVO_M;
         if (utilizavel) {
-          setAoVivo({ lat, lng, accuracy, em: Date.now() });
-          setMelhorPrecisao((atual) => (atual === null || accuracy < atual ? accuracy : atual));
+          // Média ponderada das últimas leituras: baixa o ruído do pino e o
+          // erro indicado sem abrir um segundo watch.
+          leiturasRef.current = juntarLeitura(leiturasRef.current, {
+            lat,
+            lng,
+            accuracy,
+            em: Date.now()
+          });
+          const consolidada = consolidarLeituras(leiturasRef.current) ?? { lat, lng, accuracy };
+          setAoVivo({ ...consolidada, em: Date.now() });
         }
         setAProcurar(false);
       } catch (falha) {
@@ -527,6 +554,29 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         colocarNoMapaRef.current(evento.lngLat.lat, evento.lngLat.lng);
       });
 
+      // O raio do contentor pode mudar (rodapé, teclado, rotação): o MapLibre
+      // tem de recalcular o tamanho, senão a atribuição e os pinos saem do sítio.
+      try {
+        const observador = new ResizeObserver(() => {
+          try {
+            mapa.resize();
+          } catch {
+            /* mapa já removido */
+          }
+        });
+        observador.observe(caixaDoMapa.current as HTMLElement);
+        observadorRef.current = observador;
+      } catch {
+        /* aparelho sem ResizeObserver */
+      }
+
+      // Contorno já gravado: a vista abre sobre ele.
+      const centro = centroDoContornoRef.current;
+      if (centro) {
+        mapa.setCenter([centro.lng, centro.lat]);
+        return;
+      }
+
       // A vista abre onde o operador está, para ele reconhecer as paredes.
       // Só recentra se ainda não há canto marcado: mover o mapa depois do
       // primeiro toque deslocaria a referência visual do auditor.
@@ -550,6 +600,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
     return () => {
       cancelado = true;
+      observadorRef.current?.disconnect();
+      observadorRef.current = null;
       for (const marcador of marcadoresRef.current) marcador.remove();
       marcadoresRef.current = [];
       rascunhoRef.current?.remove();
@@ -871,12 +923,12 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       className="fixed inset-0 z-[600] flex flex-col bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
     >
       <div className="flex-1 min-h-0 flex flex-col bg-bg-main">
-        <div className="shrink-0 bg-surface border-b border-border px-4 py-4 flex items-start gap-3">
+        <div className="shrink-0 bg-surface border-b border-border px-3 py-2 flex items-center gap-2">
           <div className="flex-1 min-w-0">
-            <p className="text-[9px] font-black text-accent uppercase tracking-widest leading-none">
+            <p className="text-[8px] font-black text-accent uppercase tracking-widest leading-none">
               {corrigir ? 'Corrigir contorno' : 'Mapear contorno'}
             </p>
-            <h2 className="text-[12px] font-black text-ink uppercase tracking-wide leading-snug break-words mt-1">
+            <h2 className="text-[11px] font-black text-ink uppercase tracking-wide leading-tight truncate mt-0.5">
               {endereco}
             </h2>
           </div>
@@ -884,9 +936,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             type="button"
             aria-label="Fechar"
             onClick={onFechar}
-            className="shrink-0 h-10 w-10 rounded-xl bg-bg-main border border-border flex items-center justify-center text-ink-muted active:scale-95 transition-all"
+            className="shrink-0 h-9 w-9 rounded-xl bg-bg-main border border-border flex items-center justify-center text-ink-muted active:scale-95 transition-all"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
@@ -901,35 +953,61 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
           />
 
-          <div className="pointer-events-none absolute top-3 left-3 right-3">
-            <div className="pointer-events-auto bg-surface/95 border border-border rounded-2xl px-4 py-3 shadow-lg">
-              <div className="flex items-start gap-3">
-                <RoteiroDeLeitura marcados={cantos.length} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest">
-                    {cartao.titulo}
-                  </p>
-                  <p className="text-[11px] font-black text-ink uppercase tracking-wide mt-0.5">
-                    {cartao.destaque}
-                  </p>
-                  <p className="text-[9px] font-bold text-ink-muted uppercase leading-snug mt-1 flex items-start gap-1.5">
-                    <MousePointerClick size={12} className="shrink-0 mt-0.5" />
-                    {cartao.dica}
-                  </p>
-                  {corrigir && (
-                    <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug mt-1">
-                      Contorno atual no mapa. Use «Recomeçar» para marcar tudo de novo;
-                      o desenho gravado substitui o antigo.
-                    </p>
-                  )}
-                </div>
+          {/* Faixa fina no topo: roteiro, estado e nada mais. O mapa é o
+              objeto de trabalho e fica com o resto do ecrã. */}
+          <div className="pointer-events-none absolute top-2 left-2 right-2">
+            <div className="pointer-events-auto bg-surface/95 border border-border rounded-xl px-2.5 py-1.5 shadow-md flex items-center gap-2">
+              <RoteiroDeLeitura marcados={cantos.length} />
+              <div className="flex-1 min-w-0">
+                <p className="text-[8px] font-black text-ink-muted uppercase tracking-widest leading-none">
+                  {cartao.titulo}
+                </p>
+                <p className="text-[11px] font-black text-ink uppercase tracking-wide leading-tight truncate mt-0.5">
+                  {cartao.destaque}
+                </p>
               </div>
             </div>
           </div>
 
+          {/* Comandos do mapa: uma coluna de ícones à direita, fora do rodapé. */}
+          <div className="absolute top-1/2 -translate-y-1/2 right-2 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (aoVivo) centrarNoPonto(aoVivo.lat, aoVivo.lng);
+              }}
+              disabled={!aoVivo}
+              aria-label="Centrar em mim"
+              title="Centrar em mim"
+              className="h-10 w-10 rounded-xl border border-border bg-surface/95 shadow-md text-ink flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
+            >
+              <LocateFixed size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={desfazerUltimo}
+              disabled={cantos.length === 0}
+              className="h-10 w-10 rounded-xl border border-border bg-surface/95 shadow-md text-ink-muted flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
+              aria-label="Desfazer último canto"
+              title="Desfazer último canto"
+            >
+              <Undo2 size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={recomecar}
+              disabled={cantos.length === 0}
+              className="h-10 w-10 rounded-xl border border-border bg-surface/95 shadow-md text-ink-muted flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
+              aria-label="Recomeçar contorno"
+              title="Recomeçar contorno"
+            >
+              <RotateCcw size={16} />
+            </button>
+          </div>
+
           {/* Base do mapa: satélite (imagem real) ou ruas. Fica acima da
               atribuição (canto inferior direito) para não se sobreporem. */}
-          <div className="absolute bottom-10 left-3 flex rounded-xl overflow-hidden border border-border shadow-lg bg-surface/95">
+          <div className="absolute bottom-8 left-2 flex rounded-xl overflow-hidden border border-border shadow-md bg-surface/95">
             {BASES_DO_MAPA.map(({ base, rotulo, aria, Icone }) => (
               <button
                 key={base}
@@ -937,7 +1015,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                 aria-label={aria}
                 aria-pressed={baseMapa === base}
                 onClick={() => escolherBase(base)}
-                className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 active:scale-95 transition-all ${
+                className={`px-2.5 py-1.5 text-[9px] font-black uppercase tracking-widest flex items-center gap-1 active:scale-95 transition-all ${
                   baseMapa === base ? 'bg-[#2563EB] text-white' : 'text-ink-muted bg-transparent'
                 }`}
               >
@@ -951,14 +1029,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             <button
               type="button"
               onClick={voltarAoSeguirGps}
-              className="absolute bottom-10 right-3 px-3 py-2 rounded-xl bg-[#22D3EE] text-[#0F172A] border border-border shadow-lg text-[9px] font-black uppercase tracking-widest active:scale-95 transition-all"
+              className="absolute bottom-8 right-2 px-2.5 py-1.5 rounded-xl bg-[#22D3EE] text-[#0F172A] border border-border shadow-md text-[9px] font-black uppercase tracking-widest active:scale-95 transition-all"
             >
               Voltar ao GPS
             </button>
           )}
         </div>
 
-        <div className="shrink-0 bg-surface border-t border-border px-4 pt-3 pb-4 space-y-2.5">
+        <div className="shrink-0 bg-surface border-t border-border px-3 pt-2 pb-3 space-y-1.5">
+          {/* Uma linha de números: cantos, área e precisão do pino. */}
           <div className="flex items-center gap-2 text-[9px] font-mono font-bold uppercase flex-wrap">
             <span className="text-ink-muted">{cantos.length} canto(s) marcado(s)</span>
             {contorno && <span className="text-emerald-600">{contorno.areaM2} m²</span>}
@@ -969,32 +1048,50 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             >
               {textoDoPino}
             </span>
-            {melhorPrecisao !== null && (
-              <span className="text-ink-muted">melhor ±{Math.round(melhorPrecisao)} m</span>
-            )}
           </div>
 
-          {rascunho && (
-            <div className="flex items-center gap-2 text-[9px] font-mono font-bold text-ink-muted uppercase flex-wrap">
-              {Number.isFinite(distanciaAnteriorM) && (
-                <span>
-                  {distanciaAnteriorM < 1000
-                    ? `${Math.round(distanciaAnteriorM)} m`
-                    : `${(distanciaAnteriorM / 1000).toFixed(1).replace('.', ',')} km`}{' '}
-                  do canto anterior
-                </span>
-              )}
-              {Number.isFinite(distanciaAoPrimeiroM) && (
-                <span className={distanciaAoPrimeiroM < 1 ? 'text-emerald-600' : ''}>
-                  {distanciaAoPrimeiroM < 1
-                    ? 'Fecha o desenho no canto 1'
-                    : `${Math.round(distanciaAoPrimeiroM)} m do canto 1`}
-                </span>
-              )}
-              {!marcavel && rascunho.origem === 'gps' && (
-                <span className="text-red-600">espere o sinal ou ajuste no mapa</span>
-              )}
-            </div>
+          {rascunho &&
+            (Number.isFinite(distanciaAnteriorM) ||
+              Number.isFinite(distanciaAoPrimeiroM) ||
+              (!marcavel && rascunho.origem === 'gps')) && (
+              <p className="text-[9px] font-mono font-bold text-ink-muted uppercase truncate">
+                {Number.isFinite(distanciaAnteriorM) && (
+                  <span>
+                    {distanciaAnteriorM < 1000
+                      ? `${Math.round(distanciaAnteriorM)} m`
+                      : `${(distanciaAnteriorM / 1000).toFixed(1).replace('.', ',')} km`}{' '}
+                    do canto anterior
+                  </span>
+                )}
+                {Number.isFinite(distanciaAnteriorM) && Number.isFinite(distanciaAoPrimeiroM) && ' · '}
+                {Number.isFinite(distanciaAoPrimeiroM) && (
+                  <span>
+                    {distanciaAoPrimeiroM < 1
+                      ? 'fecha no canto 1'
+                      : `${Math.round(distanciaAoPrimeiroM)} m do canto 1`}
+                  </span>
+                )}
+                {!marcavel && rascunho.origem === 'gps' && (
+                  <span className="text-red-600"> · espere o sinal ou ajuste no mapa</span>
+                )}
+              </p>
+            )}
+
+          {cruzou && (
+            <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug">{cartao.dica}</p>
+          )}
+
+          {/* Instrução só antes do primeiro canto: depois disso o roteiro do
+              topo já diz onde está o auditor. */}
+          {cantos.length === 0 && !cruzou && (
+            <p className="text-[9px] font-bold text-ink-muted uppercase leading-snug">{cartao.dica}</p>
+          )}
+
+          {corrigir && (
+            <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug">
+              Contorno atual no mapa. Use «Recomeçar» para marcar tudo de novo; o desenho gravado
+              substitui o antigo.
+            </p>
           )}
 
           {avisosDePrecisao.map((avisoDePrecisao) => (
@@ -1042,59 +1139,19 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             )}
           </button>
 
-          <div className="flex gap-2">
+          {/* Gravar só aparece quando há desenho para gravar: antes disso
+              seria uma linha desativada a roubar espaço ao mapa. */}
+          {cantos.length >= MINIMO_DE_CANTOS && (
             <button
               type="button"
-              onClick={() => {
-                if (aoVivo) centrarNoPonto(aoVivo.lat, aoVivo.lng);
-              }}
-              disabled={!aoVivo}
-              className="flex-1 py-3 rounded-xl border border-border bg-bg-main text-ink font-black uppercase text-[9px] tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-40"
+              onClick={gravar}
+              disabled={!contorno}
+              className="w-full py-3 rounded-xl bg-[#2563EB] disabled:bg-slate-300 text-white font-black uppercase text-[11px] tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-accent/20 active:scale-95 transition-all"
             >
-              <LocateFixed size={14} />
-              Centrar em mim
+              <Check size={16} />
+              {corrigir ? 'Gravar contorno corrigido' : 'Gravar contorno e abrir inventário'}
             </button>
-            <button
-              type="button"
-              onClick={desfazerUltimo}
-              disabled={cantos.length === 0}
-              className="px-4 py-3 rounded-xl border border-border bg-bg-main text-ink-muted active:scale-95 transition-all disabled:opacity-40"
-              aria-label="Desfazer último canto"
-            >
-              <Undo2 size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={recomecar}
-              disabled={cantos.length === 0}
-              className="px-4 py-3 rounded-xl border border-border bg-bg-main text-ink-muted active:scale-95 transition-all disabled:opacity-40"
-              aria-label="Recomeçar contorno"
-            >
-              <RotateCcw size={16} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={gravar}
-            disabled={!contorno}
-            className="w-full py-4 rounded-xl bg-[#2563EB] disabled:bg-slate-300 text-white font-black uppercase text-[11px] tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-accent/20 active:scale-95 transition-all"
-          >
-            <Check size={16} />
-            {!contorno
-              ? 'Marque 3 cantos para gravar'
-              : corrigir
-                ? 'Gravar contorno corrigido'
-                : 'Gravar contorno e abrir inventário'}
-          </button>
-
-          <button
-            type="button"
-            onClick={onFechar}
-            className="w-full py-3 rounded-xl bg-bg-main text-ink-muted font-black uppercase text-[9px] tracking-widest active:scale-95 transition-all"
-          >
-            Agora não
-          </button>
+          )}
         </div>
       </div>
     </div>
