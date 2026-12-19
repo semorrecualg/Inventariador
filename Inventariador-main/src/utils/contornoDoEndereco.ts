@@ -47,6 +47,58 @@ export const PRECISAO_MAXIMA_DO_CANTO_M = 25;
 /** Chave do armazenamento local dos contornos. */
 export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
 
+/**
+ * NÍVEL DA LEITURA AO VIVO
+ * ============================================================================
+ * O ecrã mostra a precisão em metros e um rótulo, para o auditor decidir quando
+ * marcar o canto. Os limites são os mesmos do resto do GPS (`GPS_QUALITY`):
+ * até 5 m é excelente, até 10 m é boa, até 25 m é aceitável (o limite do
+ * canto) e acima disso é fraca — nesse caso o caminho é esperar o sinal ou
+ * ajustar o pino no mapa.
+ */
+export type NivelDePrecisaoDoCanto = 'sem_sinal' | 'excelente' | 'boa' | 'aceitavel' | 'fraca';
+
+export const nivelDaPrecisaoDoCanto = (
+  accuracy: number | null | undefined
+): NivelDePrecisaoDoCanto => {
+  const valor = Number(accuracy);
+  if (!Number.isFinite(valor) || valor <= 0) return 'sem_sinal';
+  if (valor <= 5) return 'excelente';
+  if (valor <= 10) return 'boa';
+  if (valor <= PRECISAO_MAXIMA_DO_CANTO_M) return 'aceitavel';
+  return 'fraca';
+};
+
+/** Rótulo curto do nível, para o rodapé do ecrã de contorno. */
+export const ROTULO_DA_PRECISAO_DO_CANTO: Record<NivelDePrecisaoDoCanto, string> = {
+  sem_sinal: 'SEM SINAL',
+  excelente: 'EXCELENTE',
+  boa: 'BOA',
+  aceitavel: 'ACEITÁVEL',
+  fraca: 'FRACA'
+};
+
+/** O nível deixa marcar sem aviso adicional (até 25 m). */
+export const precisaoDoNivelMarcavel = (nivel: NivelDePrecisaoDoCanto): boolean =>
+  nivel === 'excelente' || nivel === 'boa' || nivel === 'aceitavel';
+
+/** Distância em metros entre dois pontos com par válido. */
+export const distanciaEntrePontosM = (
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number => {
+  const parValido = (p: { lat: number; lng: number }): boolean =>
+    Number.isFinite(p.lat) &&
+    Number.isFinite(p.lng) &&
+    Math.abs(p.lat) <= 90 &&
+    Math.abs(p.lng) <= 180 &&
+    !(p.lat === 0 && p.lng === 0);
+  if (!parValido(a) || !parValido(b)) return Number.POSITIVE_INFINITY;
+  return turf.distance(turf.point([a.lng, a.lat]), turf.point([b.lng, b.lat]), {
+    units: 'meters'
+  });
+};
+
 export type OrigemDoCanto = 'mapa' | 'gps';
 
 /** Canto marcado pelo operador. `accuracy` só existe na leitura do sensor. */

@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 // src/__tests__/contornoModalRoteiro.test.tsx
-// O ecrã de mapear contorno tinha dois problemas: o quadrado marcado em 4
-// cantos continuava a pedir «CANTO 5 / PAREDE DA ESQUERDA» e o auditor não
-// via imagem real para tocar nos cantos. Este teste fixa o roteiro com setas,
-// o fecho em 4 cantos, a base satélite (com troca para ruas) e a recusa de
-// leitura GPS imprecisa.
+// O ecrã de mapear contorno passou a ter UM só modo de marcação: pino ao vivo
+// com círculo de erro, precisão em metros visível, botão «Marcar canto N» que
+// grava e avança, toque no mapa e arrastar o pino (ou um canto) para corrigir.
+// Os dois botões de GPS repetidos foram removidos.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
@@ -15,13 +14,19 @@ const controle = vi.hoisted(() => {
       disparar: (evento: string, payload?: unknown) => void;
       setStyle: ReturnType<typeof vi.fn>;
       setCenter: ReturnType<typeof vi.fn>;
+      flyTo: ReturnType<typeof vi.fn>;
     }>;
-  } = { mapas: [] };
+    marcadores: Array<{
+      element: HTMLElement;
+      draggable: boolean;
+      arrastarPara: (lat: number, lng: number) => void;
+      removido: () => boolean;
+    }>;
+  } = { mapas: [], marcadores: [] };
   return estado;
 });
 
 const getCurrentLocation = vi.hoisted(() => vi.fn());
-const getAveragedLocation = vi.hoisted(() => vi.fn());
 
 vi.mock('maplibre-gl', () => {
   class MapaFalso {
@@ -30,6 +35,8 @@ vi.mock('maplibre-gl', () => {
     private camadas = new Set<string>();
     setStyle = vi.fn();
     setCenter = vi.fn();
+    flyTo = vi.fn();
+    getZoom = vi.fn(() => 18);
     remove = vi.fn();
     attributionControl = { compact: true };
     touchZoomRotate = { disableRotation: vi.fn() };
@@ -40,7 +47,8 @@ vi.mock('maplibre-gl', () => {
           for (const cb of this.handlers.get(evento) ?? []) cb(payload);
         },
         setStyle: this.setStyle,
-        setCenter: this.setCenter
+        setCenter: this.setCenter,
+        flyTo: this.flyTo
       });
     }
 
@@ -67,20 +75,52 @@ vi.mock('maplibre-gl', () => {
     }
   }
   class MarcadorFalso {
-    setLngLat() {
+    private handlers = new Map<string, Array<() => void>>();
+    private pos = { lat: 0, lng: 0 };
+    private foiRemovido = false;
+    private element: HTMLElement;
+
+    constructor(opcoes?: { element?: HTMLElement; draggable?: boolean }) {
+      this.element = opcoes?.element ?? document.createElement('div');
+      controle.marcadores.push({
+        element: this.element,
+        draggable: opcoes?.draggable === true,
+        arrastarPara: (lat, lng) => {
+          this.pos = { lat, lng };
+          for (const cb of this.handlers.get('dragend') ?? []) cb();
+        },
+        removido: () => this.foiRemovido
+      });
+    }
+    setLngLat(pos: [number, number] | { lat: number; lng: number }) {
+      if (Array.isArray(pos)) this.pos = { lat: pos[1], lng: pos[0] };
+      else this.pos = { lat: pos.lat, lng: pos.lng };
+      return this;
+    }
+    getLngLat() {
+      return this.pos;
+    }
+    getElement() {
+      return this.element;
+    }
+    on(evento: string, cb: () => void) {
+      const lista = this.handlers.get(evento) ?? [];
+      lista.push(cb);
+      this.handlers.set(evento, lista);
       return this;
     }
     addTo() {
       return this;
     }
-    remove() {}
+    remove() {
+      this.foiRemovido = true;
+    }
   }
   return { default: { Map: MapaFalso, Marker: MarcadorFalso } };
 });
 
 vi.mock('../utils/gpsUtils', () => ({
-  getCurrentLocation: (...args: unknown[]) => getCurrentLocation(...args),
-  getAveragedLocation: (...args: unknown[]) => getAveragedLocation(...args)
+  getCurrentLocation: (...args: unknown[]) => getCurrentLocation(...args)
 }));
 
 vi.mock('../utils/logger', () => ({
@@ -108,6 +148,19 @@ const tocar = (lat: number, lng: number) => {
   });
 };
 
+const botaoDeMarcar = () =>
+  screen.getAllByRole('button', { name: /Marcar canto \d+/ })[0] as HTMLButtonElement;
+
+const marcar = () => fireEvent.click(botaoDeMarcar());
+
+const marcadorAtivo = (papel: string) =>
+  controle.marcadores.find((m) => !m.removido() && m.element.dataset.papel === papel);
+
+const cantoArrastavel = (numero: number) =>
+  controle.marcadores.find(
+    (m) => !m.removido() && m.element.dataset.papel === 'canto' && m.element.dataset.canto === String(numero)
+  );
+
 const abrir = (onGravar = vi.fn()) => {
   render(
     <ContornoDoEnderecoModal
@@ -121,20 +174,27 @@ const abrir = (onGravar = vi.fn()) => {
   return onGravar;
 };
 
+/** Coloca e marca os quatro cantos pelo toque no mapa. */
+const marcarQuatroCantosNoMapa = () => {
+  for (const [lat, lng] of CANTOS) {
+    tocar(lat, lng);
+    marcar();
+  }
+};
+
 beforeEach(() => {
   controle.mapas.length = 0;
+  controle.marcadores.length = 0;
   getCurrentLocation.mockReset();
   getCurrentLocation.mockResolvedValue(null);
-  getAveragedLocation.mockReset();
-  getAveragedLocation.mockResolvedValue(null);
   window.localStorage.clear();
 });
 
 afterEach(cleanup);
 
-describe('mapear contorno — roteiro, fecho e base de satélite', () => {
-  it('abre com o roteiro (1 → 2 → 3 → 4), satélite por omissão e grava com 4 cantos', () => {
-    const onGravar = abrir();
+describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
+  it('abre com o roteiro, satélite e um só botão de marcar (sem botões de GPS repetidos)', () => {
+    abrir();
 
     expect(screen.getByText('CANTO 1')).toBeTruthy();
     expect(screen.getByText('PORTA / ENTRADA')).toBeTruthy();
@@ -148,32 +208,166 @@ describe('mapear contorno — roteiro, fecho e base de satélite', () => {
       'false'
     );
 
-    // Quatro toques no mapa, na ordem do roteiro.
-    for (const [lat, lng] of CANTOS) {
-      tocar(lat, lng);
-    }
+    // Um só botão de marcar canto; já não existe «Marcar com GPS».
+    expect(screen.getAllByRole('button', { name: /Marcar canto/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Marcar com GPS/i })).toBeNull();
+    expect(screen.queryByText(/Marcar com GPS/i)).toBeNull();
+    // Sem leitura e sem pino no mapa, não há o que marcar.
+    expect(botaoDeMarcar().disabled).toBe(true);
+  });
 
-    // O quadrado fecha em 4 cantos: já não pede «CANTO 5 / PAREDE DA ESQUERDA».
+  it('mostra a precisão ao vivo, marca o canto e avança para o canto seguinte', async () => {
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
+      forcar
+        ? { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 6, altitude: null }
+        : null
+    );
+    abrir();
+
+    await waitFor(() => {
+      expect(screen.getByText(/GPS ±6 m · BOA/i)).toBeTruthy();
+    });
+    expect(screen.getByText(/melhor ±6 m/i)).toBeTruthy();
+    expect(botaoDeMarcar().disabled).toBe(false);
+    expect(botaoDeMarcar().textContent).toContain('Marcar canto 1');
+
+    // O pino do canto aparece no mapa, arrastável.
+    await waitFor(() => {
+      expect(marcadorAtivo('rascunho')).toBeTruthy();
+    });
+    expect(marcadorAtivo('rascunho')?.draggable).toBe(true);
+
+    marcar();
+
+    expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    expect(screen.getByText('CANTO 2')).toBeTruthy();
+    expect(botaoDeMarcar().textContent).toContain('Marcar canto 2');
+    // O roteiro avança e o mapa recentra no operador.
+    expect(screen.getByText(/Canto 1 marcado\. Siga para o canto 2/i)).toBeTruthy();
+    expect(mapaAtual().flyTo).toHaveBeenCalled();
+    // A leitura ao vivo usa a porta única do GPS, sem memória.
+    expect(getCurrentLocation).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ permitirMemoria: false })
+    );
+  });
+
+  it('avisa com precisão fraca (acima de 25 m) e deixa o auditor decidir', async () => {
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
+      forcar ? { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 30, altitude: null } : null
+    );
+    abrir();
+
+    await waitFor(() => {
+      expect(screen.getByText(/GPS ±30 m · FRACA/i)).toBeTruthy();
+    });
+    expect(screen.getByText(/espere o sinal ou ajuste no mapa/i)).toBeTruthy();
+    expect(botaoDeMarcar().disabled).toBe(false);
+
+    marcar();
+    expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+  });
+
+  it('sem sinal GPS o botão fica bloqueado e o toque no mapa coloca o pino', () => {
+    abrir();
+    expect(botaoDeMarcar().disabled).toBe(true);
+
+    tocar(CANTOS[0][0], CANTOS[0][1]);
+    expect(botaoDeMarcar().disabled).toBe(false);
+    expect(screen.getByText(/Pino no mapa/i)).toBeTruthy();
+    expect(marcadorAtivo('rascunho')?.draggable).toBe(true);
+
+    marcar();
+    expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    // O próximo canto recomeça sem pino: espera GPS ou novo toque.
+    expect(botaoDeMarcar().disabled).toBe(true);
+  });
+
+  it('arrastar o pino ao vivo corrige o canto antes de marcar', async () => {
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
+      forcar ? { lat: -16.70509, lng: -49.09119, accuracy: 5, altitude: null } : null
+    );
+    const onGravar = abrir();
+
+    await waitFor(() => {
+      expect(marcadorAtivo('rascunho')).toBeTruthy();
+    });
+    // A leitura do sensor estava ~1,5 m fora do canto: o auditor arrasta o pino.
+    act(() => {
+      marcadorAtivo('rascunho')?.arrastarPara(CANTOS[0][0], CANTOS[0][1]);
+    });
+    expect(screen.getByText(/Pino no mapa/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Voltar ao GPS/i })).toBeTruthy();
+    marcar();
+
+    // Os restantes cantos são colocados no mapa.
+    for (const [lat, lng] of CANTOS.slice(1)) {
+      tocar(lat, lng);
+      marcar();
+    }
     expect(screen.getByText('CONTORNO PRONTO')).toBeTruthy();
-    expect(screen.queryByText('PAREDE DA ESQUERDA')).toBeNull();
-    expect(screen.getByText('4 canto(s) marcado(s)')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Gravar contorno e abrir inventário/i }));
     expect(onGravar).toHaveBeenCalledTimes(1);
     const contorno = onGravar.mock.calls[0][0];
     expect(contorno.cantos).toHaveLength(4);
+    // O primeiro canto ficou no ponto arrastado, como ponto de mapa.
+    expect(contorno.cantos[0].lat).toBeCloseTo(CANTOS[0][0], 6);
+    expect(contorno.cantos[0].lng).toBeCloseTo(CANTOS[0][1], 6);
+    expect(contorno.cantos[0].origem).toBe('mapa');
+    expect(contorno.cantos[0].accuracy).toBeUndefined();
     expect(contorno.areaM2).toBeGreaterThan(60);
     expect(contorno.areaM2).toBeLessThan(200);
   });
 
+  it('arrastar um canto numerado corrige o desenho gravado', () => {
+    const onGravar = abrir();
+    marcarQuatroCantosNoMapa();
+    expect(screen.getByText('4 canto(s) marcado(s)')).toBeTruthy();
+
+    // O canto 1 estava errado: o auditor arrasta o número 1 para o lugar certo.
+    const novo = { lat: -16.70505, lng: -49.09125 };
+    act(() => {
+      cantoArrastavel(1)?.arrastarPara(novo.lat, novo.lng);
+    });
+    expect(screen.getByText(/Canto 1 ajustado à mão/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Gravar contorno e abrir inventário/i }));
+    const contorno = onGravar.mock.calls[0][0];
+    expect(contorno.cantos[0].lat).toBeCloseTo(novo.lat, 6);
+    expect(contorno.cantos[0].lng).toBeCloseTo(novo.lng, 6);
+    expect(contorno.cantos[0].origem).toBe('mapa');
+  });
+
   it('volta ao primeiro canto fecha o desenho sem criar um quinto ponto sobreposto', () => {
     abrir();
-    for (const [lat, lng] of CANTOS) {
-      tocar(lat, lng);
-    }
+    marcarQuatroCantosNoMapa();
     // Toque a ~0,4 m da porta: fecha, não conta como canto novo.
     tocar(-16.705104, -49.0912);
+    marcar();
     expect(screen.getByText('4 canto(s) marcado(s)')).toBeTruthy();
+    expect(screen.getByText(/já fecha no primeiro canto/i)).toBeTruthy();
+  });
+
+  it('avisa quando a precisão do canto passa de metade do menor lado', async () => {
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
+      forcar ? { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 8, altitude: null } : null
+    );
+    abrir();
+
+    await waitFor(() => {
+      expect(botaoDeMarcar().disabled).toBe(false);
+    });
+    marcar();
+    expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    // Um canto só ainda não tem lado: sem aviso.
+    expect(screen.queryByRole('status')).toBeNull();
+
+    tocar(CANTOS[1][0], CANTOS[1][1]);
+    marcar();
+    const aviso = await screen.findByRole('status');
+    expect(aviso.textContent).toContain('Canto 1 com GPS ±8 m');
+    expect(aviso.textContent).toContain('metade do menor lado');
   });
 
   it('troca a base do mapa entre satélite e ruas e guarda a escolha', () => {
@@ -193,86 +387,5 @@ describe('mapear contorno — roteiro, fecho e base de satélite', () => {
     };
     expect(JSON.stringify(estilo.sources)).toContain('World_Imagery/MapServer/tile');
     expect(window.localStorage.getItem('gbr_contorno_basemapa_v1')).toBe('satelite');
-  });
-
-  it('recusa canto com GPS fraco e aceita a média de leituras até 25 m', async () => {
-    abrir();
-
-    getAveragedLocation.mockResolvedValueOnce(null);
-    fireEvent.click(screen.getByRole('button', { name: /Marcar com GPS/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('até 25 m');
-    });
-    expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
-
-    getAveragedLocation.mockResolvedValueOnce({
-      lat: -16.7051,
-      lng: -49.0912,
-      accuracy: 8,
-      leituras: 3,
-      dispersaoM: 1
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Marcar com GPS/i }));
-    await waitFor(() => {
-      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
-    });
-    expect(screen.getByText('GPS ±8 m')).toBeTruthy();
-    // A leitura para o canto usa média de 3 leituras frescas e recusa acima de 25 m.
-    expect(getAveragedLocation).toHaveBeenLastCalledWith(
-      expect.objectContaining({ leituras: 3, minimoDeLeituras: 2, precisaoMaximaM: 25 })
-    );
-  });
-
-  it('mostra o botão grande «Marcar canto N» e usa a leitura de GPS do próximo canto', async () => {
-    abrir();
-
-    const botaoCanto1 = screen.getByRole('button', { name: 'Marcar canto 1 com GPS' });
-    expect(botaoCanto1.textContent).toContain('Marcar canto 1');
-
-    getAveragedLocation.mockResolvedValueOnce({
-      lat: -16.7051,
-      lng: -49.0912,
-      accuracy: 8,
-      leituras: 3,
-      dispersaoM: 1
-    });
-    fireEvent.click(botaoCanto1);
-    await waitFor(() => {
-      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
-    });
-    // O botão passa a apontar para o canto seguinte do roteiro.
-    expect(screen.getByRole('button', { name: 'Marcar canto 2 com GPS' }).textContent).toContain(
-      'Marcar canto 2'
-    );
-  });
-
-  it('avisa quando a precisão do canto passa de metade do menor lado', async () => {
-    abrir();
-    // Quadrado de ~11 m: metade do lado fica em ~5,5 m. O canto lido com
-    // ±8 m passa disso e o ecrã avisa; os cantos de mapa não têm precisão.
-    const gps = { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 8, leituras: 3, dispersaoM: 1 };
-    getAveragedLocation.mockResolvedValueOnce(gps);
-    fireEvent.click(screen.getByRole('button', { name: 'Marcar canto 1 com GPS' }));
-    await waitFor(() => {
-      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
-    });
-    // Um canto só ainda não tem lado: sem aviso.
-    expect(screen.queryByRole('status')).toBeNull();
-
-    tocar(CANTOS[1][0], CANTOS[1][1]);
-    const aviso = await screen.findByRole('status');
-    expect(aviso.textContent).toContain('Canto 1 com GPS ±8 m');
-    expect(aviso.textContent).toContain('metade do menor lado');
-
-    // Sinal bom (±3 m, abaixo da metade do lado): o aviso desaparece.
-    fireEvent.click(screen.getByRole('button', { name: /Desfazer último canto/i }));
-    getAveragedLocation.mockResolvedValueOnce({ ...gps, accuracy: 3 });
-    fireEvent.click(screen.getByRole('button', { name: 'Recomeçar contorno' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Marcar canto 1 com GPS' }));
-    await waitFor(() => {
-      expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
-    });
-    tocar(CANTOS[1][0], CANTOS[1][1]);
-    expect(screen.queryByRole('status')).toBeNull();
   });
 });

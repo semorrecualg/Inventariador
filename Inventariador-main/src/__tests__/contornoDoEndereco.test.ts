@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import {
   CHAVE_DOS_CONTORNOS,
   MINIMO_DE_CANTOS,
+  ROTULO_DA_PRECISAO_DO_CANTO,
   apagarContorno,
   areaDoContornoM2,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
@@ -17,11 +18,14 @@ import {
   contornoDoLocal,
   contornoParaFeature,
   contarAtivosNoContorno,
+  distanciaEntrePontosM,
   gravarContorno,
   localIdDoEndereco,
   menorLadoDoContornoM,
+  nivelDaPrecisaoDoCanto,
   pontoDentroDoContorno,
   precisaoDoCantoAceitavel,
+  precisaoDoNivelMarcavel,
   procurarContorno,
   procurarContornoDaUnidade,
   rotuloDoCanto,
@@ -301,6 +305,45 @@ describe('orientação dos cantos', () => {
   });
 });
 
+describe('precisão ao vivo do canto (pino ao vivo)', () => {
+  it('classifica a leitura em metros: excelente, boa, aceitável e fraca', () => {
+    expect(nivelDaPrecisaoDoCanto(3)).toBe('excelente');
+    expect(nivelDaPrecisaoDoCanto(5)).toBe('excelente');
+    expect(nivelDaPrecisaoDoCanto(5.1)).toBe('boa');
+    expect(nivelDaPrecisaoDoCanto(10)).toBe('boa');
+    expect(nivelDaPrecisaoDoCanto(10.1)).toBe('aceitavel');
+    expect(nivelDaPrecisaoDoCanto(25)).toBe('aceitavel');
+    expect(nivelDaPrecisaoDoCanto(25.1)).toBe('fraca');
+    expect(nivelDaPrecisaoDoCanto(60)).toBe('fraca');
+    expect(nivelDaPrecisaoDoCanto(null)).toBe('sem_sinal');
+    expect(nivelDaPrecisaoDoCanto(undefined)).toBe('sem_sinal');
+    expect(nivelDaPrecisaoDoCanto(0)).toBe('sem_sinal');
+    expect(nivelDaPrecisaoDoCanto(Number.NaN)).toBe('sem_sinal');
+  });
+
+  it('tem rótulo curto e só a leitura fraca pede aviso', () => {
+    expect(ROTULO_DA_PRECISAO_DO_CANTO.excelente).toBe('EXCELENTE');
+    expect(ROTULO_DA_PRECISAO_DO_CANTO.boa).toBe('BOA');
+    expect(ROTULO_DA_PRECISAO_DO_CANTO.aceitavel).toBe('ACEITÁVEL');
+    expect(ROTULO_DA_PRECISAO_DO_CANTO.fraca).toBe('FRACA');
+    expect(precisaoDoNivelMarcavel('excelente')).toBe(true);
+    expect(precisaoDoNivelMarcavel('boa')).toBe(true);
+    expect(precisaoDoNivelMarcavel('aceitavel')).toBe(true);
+    expect(precisaoDoNivelMarcavel('fraca')).toBe(false);
+    expect(precisaoDoNivelMarcavel('sem_sinal')).toBe(false);
+  });
+
+  it('mede a distância entre o pino e o canto anterior em metros', () => {
+    const a = { lat: -16.7051, lng: -49.0912 };
+    const b = { lat: -16.7051, lng: -49.0911 };
+    const d = distanciaEntrePontosM(a, b);
+    expect(d).toBeGreaterThan(9);
+    expect(d).toBeLessThan(12);
+    expect(distanciaEntrePontosM(a, a)).toBeCloseTo(0, 5);
+    expect(distanciaEntrePontosM(a, { lat: 0, lng: 0 })).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
 describe('precisão do canto lido com GPS', () => {
   it('aceita leitura fresca até 25 m e recusa acima disso ou sem precisão', () => {
     expect(precisaoDoCantoAceitavel(8)).toBe(true);
@@ -369,8 +412,11 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('RoteiroDeLeitura');
     expect(fonte).toContain('seta-do-roteiro');
     expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
-    // Botão grande do próximo canto e aviso de precisão acima de metade do menor lado.
+    // Modo único: pino ao vivo, botão único «Marcar canto N» e arrastar para corrigir.
     expect(fonte).toContain('Marcar canto {cantos.length + 1}');
+    expect(fonte).not.toContain('Marcar com GPS');
+    expect(fonte).toContain('draggable: true');
+    expect(fonte).toContain('nivelDaPrecisaoDoCanto');
     expect(fonte).toContain('cantosComPrecisaoAcimaDeMetadeDoMenorLado');
   });
 });
