@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import maplibregl, { type StyleSpecification } from 'maplibre-gl';
+import * as turf from '@turf/turf';
+import type { Feature, FeatureCollection } from 'geojson';
 import {
   Check,
   Crosshair,
   Loader2,
+  LocateFixed,
   Map as MapIcon,
   MousePointerClick,
   RotateCcw,
@@ -11,18 +14,21 @@ import {
   Undo2,
   X
 } from 'lucide-react';
-import { getAveragedLocation, getCurrentLocation } from '../utils/gpsUtils';
+import { getCurrentLocation } from '../utils/gpsUtils';
 import { logger } from '../utils/logger';
 import {
   MINIMO_DE_CANTOS,
-  PRECISAO_MAXIMA_DO_CANTO_M,
+  ROTULO_DA_PRECISAO_DO_CANTO,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
   contornoDeCantos,
-  precisaoDoCantoAceitavel,
+  distanciaEntrePontosM,
+  nivelDaPrecisaoDoCanto,
+  precisaoDoNivelMarcavel,
   rotuloDoCanto,
   type CantoMarcado,
-  type ContornoDoEndereco
+  type ContornoDoEndereco,
+  type NivelDePrecisaoDoCanto
 } from '../utils/contornoDoEndereco';
 
 interface ContornoDoEnderecoModalProps {
@@ -41,6 +47,14 @@ interface ContornoDoEnderecoModalProps {
 }
 
 type BaseDoMapa = 'satelite' | 'ruas';
+
+/** Leitura do sensor já aceite para desenhar o pino ao vivo. */
+interface LeituraAoVivo {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  em: number;
+}
 
 /** Mapa de ruas, sem token: o mesmo estilo público do cartão de calor. */
 const ESTILO_RUAS = 'https://tiles.openfreemap.org/styles/positron';
@@ -66,10 +80,18 @@ const ESTILO_SATELITE: StyleSpecification = {
 const CENTRO_INICIAL: [number, number] = [-49.2602, -16.6798];
 
 const FONTE_DESENHO = 'contorno-desenho-source';
+const FONTE_PRECISAO = 'contorno-precisao-source';
+const FONTE_GUIA = 'contorno-guia-source';
 
 const CHAVE_BASE_DO_MAPA = 'gbr_contorno_basemapa_v1';
 
-const lerBaseDoMapa = (): BaseDoMapa => {
+/** Ritmo da leitura fresca que alimenta o pino ao vivo (ms). */
+const RITMO_DA_LEITURA_MS = 1200;
+
+/** Precisão acima da qual o pino não é uma leitura utilizável de canto (m). */
+const PRECISAO_MAXIMA_AO_VIVO_M = 150;
+
+export const lerBaseDoMapa = (): BaseDoMapa => {
   if (typeof window === 'undefined' || !window.localStorage) return 'satelite';
   try {
     return window.localStorage.getItem(CHAVE_BASE_DO_MAPA) === 'ruas' ? 'ruas' : 'satelite';
@@ -94,6 +116,37 @@ const BASES_DO_MAPA: Array<{ base: BaseDoMapa; rotulo: string; aria: string; Ico
   { base: 'satelite', rotulo: 'Satélite', aria: 'Mapa de satélite', Icone: Satellite },
   { base: 'ruas', rotulo: 'Ruas', aria: 'Mapa de ruas', Icone: MapIcon }
 ];
+
+/** Vibração curta no aparelho: confirma o canto sem obrigar a olhar para o ecrã. */
+const vibrar = (): void => {
+  try {
+    navigator.vibrate?.(40);
+  } catch {
+    /* aparelho sem vibração */
+  }
+};
+
+/** Fonte GeoJSON criada uma vez e atualizada depois de cada troca de base. */
+const definirFonte = (
+  mapa: maplibregl.Map,
+  id: string,
+  dados: FeatureCollection | Feature
+): void => {
+  const fonte = mapa.getSource(id) as maplibregl.GeoJSONSource | undefined;
+  const data = dados as unknown as maplibregl.GeoJSONSourceSpecification['data'];
+  if (fonte) fonte.setData(data);
+  else mapa.addSource(id, { type: 'geojson', data });
+};
+
+const escreverFonte = (
+  mapa: maplibregl.Map,
+  id: string,
+  camadas: maplibregl.LayerSpecification[]
+): void => {
+  for (const camada of camadas) {
+    if (!mapa.getLayer(camada.id)) mapa.addLayer(camada);
+  }
+};
 
 /**
  * ROTEIRO DE LEITURA
@@ -168,17 +221,34 @@ const RoteiroDeLeitura: React.FC<{ marcados: number }> = ({ marcados }) => {
   );
 };
 
+/** Cores do rótulo de precisão no rodapé. */
+const COR_DA_PRECISAO: Record<NivelDePrecisaoDoCanto, string> = {
+  sem_sinal: 'text-ink-muted',
+  excelente: 'text-emerald-600',
+  boa: 'text-emerald-600',
+  aceitavel: 'text-amber-600',
+  fraca: 'text-red-600'
+};
+
 /**
- * MARCAR OS CANTOS DO ENDEREÇO
+ * MARCAR OS CANTOS DO ENDEREÇO — UM SÓ MODO
  * ============================================================================
- * O GPS dentro da sala não desenha paredes. Aqui o operador marca os cantos,
- * um a um, no mapa, sobre a imagem de satélite: cada toque grava a coordenada
- * daquele canto. Quem prefere o sensor pode usar «MARCAR COM GPS» parado no
- * canto — mas a leitura só entra com precisão de até 25 m.
+ * O GPS dentro da sala não desenha paredes, e quatro leituras de ±10 m dentro
+ * de um galpão de 50 m² não formam um quadrado. O ecrã agora trabalha com UM
+ * pino ao vivo:
  *
- * O ecrã mostra o roteiro (1 porta → 2 direita → 3 fundo → 4 esquerda) e só
- * deixa gravar com 3 cantos que fechem área. A matemática vive em
- * `utils/contornoDoEndereco.ts`.
+ *   1. o pino segue a leitura fresca do sensor e mostra o círculo do erro e a
+ *      precisão em metros (excelente ≤ 5 m, boa ≤ 10 m, aceitável ≤ 25 m);
+ *   2. o auditor vai até ao canto, espera a precisão melhorar e toca em
+ *      «Marcar canto N» quando aceitar a leitura;
+ *   3. o canto fica gravado, o aparelho vibra e o roteiro avança para o canto
+ *      seguinte, com o pino a seguir o operador;
+ *   4. para acertar numa parede, arrasta o pino (ou o canto já marcado) ou toca
+ *      no mapa; esse canto passa a ser um ponto de mapa, sem precisão de sensor;
+ *   5. «Voltar ao GPS» repõe o pino na leitura do sensor.
+ *
+ * Não abre um segundo `watchPosition`: a leitura fresca usa a porta única do
+ * GPS (`getCurrentLocation(true, { permitirMemoria: false })`).
  */
 const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   aberto,
@@ -192,83 +262,227 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const caixaDoMapa = useRef<HTMLDivElement | null>(null);
   const mapaRef = useRef<maplibregl.Map | null>(null);
   const marcadoresRef = useRef<maplibregl.Marker[]>([]);
+  const rascunhoRef = useRef<maplibregl.Marker | null>(null);
+  const vivoRef = useRef<maplibregl.Marker | null>(null);
   const qtdCantosRef = useRef(0);
+  const colocarNoMapaRef = useRef<(lat: number, lng: number) => void>(() => undefined);
+
   const [mapaPronto, setMapaPronto] = useState(false);
   const [versaoDoEstilo, setVersaoDoEstilo] = useState(0);
   const [baseMapa, setBaseMapa] = useState<BaseDoMapa>(lerBaseDoMapa);
-  // Base que o mapa está a mostrar agora (para não repetir setStyle).
   const baseAtualRef = useRef<BaseDoMapa>(baseMapa);
   const [cantos, setCantos] = useState<CantoMarcado[]>([]);
+  const [rascunho, setRascunho] = useState<CantoMarcado | null>(null);
+  const [aoVivo, setAoVivo] = useState<LeituraAoVivo | null>(null);
+  const [seguirGps, setSeguirGps] = useState(true);
+  const [melhorPrecisao, setMelhorPrecisao] = useState<number | null>(null);
+  const [aProcurar, setAProcurar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [aLerGps, setALerGps] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   // Cada abertura recomeça do contorno gravado (ou vazio).
   useEffect(() => {
     if (!aberto) return;
     setCantos(contornoExistente?.cantos ?? []);
+    setRascunho(null);
+    setSeguirGps(true);
+    setAoVivo(null);
+    setMelhorPrecisao(null);
     setErro(null);
+    setAviso(null);
   }, [aberto, endereco, contornoExistente]);
 
   useEffect(() => {
     qtdCantosRef.current = cantos.length;
   }, [cantos]);
 
-  const adicionarCanto = useCallback((canto: CantoMarcado) => {
-    setCantos((anteriores) => cantosUtilizaveis([...anteriores, canto]));
-    setErro(null);
+  /**
+   * PINO AO VIVO — leitura fresca, sem memória e sem segundo watch.
+   * O laço para quando o ecrã fecha. Uma leitura falhada não apaga a última:
+   * o pino fica onde estava até chegar uma nova.
+   */
+  useEffect(() => {
+    if (!aberto) return;
+    let cancelado = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const agendar = () => {
+      if (!cancelado) timer = setTimeout(() => void ler(), RITMO_DA_LEITURA_MS);
+    };
+
+    const ler = async () => {
+      try {
+        const local = await getCurrentLocation(true, {
+          permitirMemoria: false,
+          timeoutMs: 5000
+        });
+        if (cancelado) return;
+        const lat = Number(local?.lat);
+        const lng = Number(local?.lng);
+        const accuracy = Number(local?.accuracy);
+        const utilizavel =
+          !!local &&
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          Math.abs(lat) <= 90 &&
+          Math.abs(lng) <= 180 &&
+          !(lat === 0 && lng === 0) &&
+          Number.isFinite(accuracy) &&
+          accuracy > 0 &&
+          accuracy <= PRECISAO_MAXIMA_AO_VIVO_M;
+        if (utilizavel) {
+          setAoVivo({ lat, lng, accuracy, em: Date.now() });
+          setMelhorPrecisao((atual) => (atual === null || accuracy < atual ? accuracy : atual));
+        }
+        setAProcurar(false);
+      } catch (falha) {
+        logger.warn('>>> [CONTORNO] Leitura ao vivo falhou; repito no próximo ciclo:', falha);
+        if (!cancelado) setAProcurar(false);
+      } finally {
+        agendar();
+      }
+    };
+
+    setAProcurar(true);
+    void ler();
+
+    return () => {
+      cancelado = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [aberto]);
+
+  // O pino segue a leitura do sensor enquanto o auditor não o colocar à mão.
+  useEffect(() => {
+    if (!seguirGps || !aoVivo) return;
+    setRascunho({
+      lat: aoVivo.lat,
+      lng: aoVivo.lng,
+      accuracy: aoVivo.accuracy,
+      origem: 'gps',
+      lidoEm: new Date(aoVivo.em).toISOString()
+    });
+  }, [aoVivo, seguirGps]);
+
+  const centrarNoPonto = useCallback((lat: number, lng: number) => {
+    const mapa = mapaRef.current;
+    if (!mapa || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    try {
+      const zoom = Number(mapa.getZoom?.() ?? 18);
+      const alvo = Math.max(Number.isFinite(zoom) ? zoom : 18, 18);
+      if (typeof mapa.flyTo === 'function') {
+        mapa.flyTo({ center: [lng, lat], zoom: alvo, duration: 500 });
+      } else {
+        mapa.setCenter([lng, lat]);
+      }
+    } catch (falha) {
+      logger.warn('>>> [CONTORNO] Falha ao centrar o mapa:', falha);
+    }
   }, []);
+
+  /** Coloca o pino no mapa (toque) e passa a ser um ponto ajustado à mão. */
+  const colocarNoMapa = useCallback((lat: number, lng: number) => {
+    setSeguirGps(false);
+    setRascunho({
+      lat,
+      lng,
+      origem: 'mapa',
+      lidoEm: new Date().toISOString()
+    });
+    setErro(null);
+    setAviso('Pino colocado no mapa. Arraste-o para acertar na parede.');
+  }, []);
+
+  useEffect(() => {
+    colocarNoMapaRef.current = colocarNoMapa;
+  }, [colocarNoMapa]);
+
+  const moverCanto = useCallback((indice: number, lat: number, lng: number) => {
+    setCantos((atuais) =>
+      atuais.map((canto, i) =>
+        i === indice
+          ? { lat, lng, origem: 'mapa', lidoEm: new Date().toISOString() }
+          : canto
+      )
+    );
+    setAviso(`Canto ${indice + 1} ajustado à mão.`);
+  }, []);
+
+  const voltarAoSeguirGps = useCallback(() => {
+    setSeguirGps(true);
+    setErro(null);
+    setAviso(null);
+    if (aoVivo) {
+      setRascunho({
+        lat: aoVivo.lat,
+        lng: aoVivo.lng,
+        accuracy: aoVivo.accuracy,
+        origem: 'gps',
+        lidoEm: new Date(aoVivo.em).toISOString()
+      });
+      centrarNoPonto(aoVivo.lat, aoVivo.lng);
+    }
+  }, [aoVivo, centrarNoPonto]);
+
+  /** Grava o canto do pino e avança o roteiro. */
+  const marcarCanto = () => {
+    const ponto =
+      rascunho ??
+      (aoVivo
+        ? {
+            lat: aoVivo.lat,
+            lng: aoVivo.lng,
+            accuracy: aoVivo.accuracy,
+            origem: 'gps' as const,
+            lidoEm: new Date(aoVivo.em).toISOString()
+          }
+        : null);
+
+    if (!ponto) {
+      setErro('Sem leitura de GPS. Toque no mapa no canto físico e marque.');
+      return;
+    }
+
+    const novos = cantosUtilizaveis([...cantos, ponto]);
+    if (novos.length === cantos.length) {
+      setAviso(
+        cantos.length >= MINIMO_DE_CANTOS
+          ? 'O desenho já fecha no primeiro canto. Pode gravar ou marcar outro ponto.'
+          : 'Canto repetido. Afaste o pino do canto anterior e marque outra vez.'
+      );
+      return;
+    }
+
+    vibrar();
+    setCantos(novos);
+    setErro(null);
+    setAviso(`Canto ${novos.length} marcado. Siga para o canto ${novos.length + 1} ou grave.`);
+    setSeguirGps(true);
+    if (aoVivo) {
+      setRascunho({
+        lat: aoVivo.lat,
+        lng: aoVivo.lng,
+        accuracy: aoVivo.accuracy,
+        origem: 'gps',
+        lidoEm: new Date(aoVivo.em).toISOString()
+      });
+      centrarNoPonto(aoVivo.lat, aoVivo.lng);
+    } else {
+      setRascunho(null);
+    }
+  };
 
   const desfazerUltimo = () => {
     setCantos((anteriores) => anteriores.slice(0, -1));
     setErro(null);
+    setAviso(null);
   };
 
   const recomecar = () => {
     setCantos([]);
     setErro(null);
-  };
-
-  const marcarComGps = async () => {
-    if (aLerGps) return;
-    setALerGps(true);
-    setErro(null);
-    try {
-      // Média de 3 leituras frescas: cada leitura fraca é recusada dentro da
-      // média e o canto só entra com precisão de até 25 m.
-      const local = await getAveragedLocation({
-        leituras: 3,
-        minimoDeLeituras: 2,
-        precisaoMaximaM: PRECISAO_MAXIMA_DO_CANTO_M,
-        timeoutMs: 4000
-      });
-      if (!local) {
-        setErro(
-          `Sem leitura de GPS precisa (média de 3 leituras, até ${PRECISAO_MAXIMA_DO_CANTO_M} m). Aguarde o sinal ou marque o canto com um toque no mapa.`
-        );
-        return;
-      }
-      const precisao = Number(local.accuracy);
-      if (!precisaoDoCantoAceitavel(precisao)) {
-        setErro(
-          Number.isFinite(precisao)
-            ? `GPS com precisão de ${Math.round(precisao)} m. O canto precisa de até ${PRECISAO_MAXIMA_DO_CANTO_M} m. Aguarde o sinal ou toque no mapa.`
-            : `GPS sem precisão declarada. O canto precisa de até ${PRECISAO_MAXIMA_DO_CANTO_M} m. Aguarde o sinal ou toque no mapa.`
-        );
-        return;
-      }
-      adicionarCanto({
-        lat: Number(local.lat),
-        lng: Number(local.lng),
-        accuracy: precisao,
-        origem: 'gps',
-        lidoEm: new Date().toISOString()
-      });
-    } catch (falha) {
-      logger.warn('>>> [CONTORNO] Falha ao ler o GPS para marcar o canto:', falha);
-      setErro('Falha ao ler o GPS. Marque o canto com um toque no mapa.');
-    } finally {
-      setALerGps(false);
-    }
+    setAviso(null);
+    setSeguirGps(true);
   };
 
   // Mapa: nasce uma vez por abertura e é removido ao fechar.
@@ -308,14 +522,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         if (!cancelado) setVersaoDoEstilo((versao) => versao + 1);
       });
 
-      // Toque no mapa = posição daquele canto do endereço.
+      // Toque no mapa = colocar/ajustar o pino do canto atual.
       mapa.on('click', (evento) => {
-        adicionarCanto({
-          lat: evento.lngLat.lat,
-          lng: evento.lngLat.lng,
-          origem: 'mapa',
-          lidoEm: new Date().toISOString()
-        });
+        colocarNoMapaRef.current(evento.lngLat.lat, evento.lngLat.lng);
       });
 
       // A vista abre onde o operador está, para ele reconhecer as paredes.
@@ -335,21 +544,25 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           /* sem sensor a vista fica no centro da operação */
         });
     } catch (falha) {
-      logger.warn('>>> [CONTORNO] MapLibre indisponível; só o GPS marca cantos:', falha);
-      setErro('O mapa não abriu neste aparelho. Use «MARCAR COM GPS» em cada canto.');
+      logger.warn('>>> [CONTORNO] MapLibre indisponível; só o pino do GPS marca cantos:', falha);
+      setErro('O mapa não abriu neste aparelho. Use o pino ao vivo para marcar os cantos.');
     }
 
     return () => {
       cancelado = true;
       for (const marcador of marcadoresRef.current) marcador.remove();
       marcadoresRef.current = [];
+      rascunhoRef.current?.remove();
+      rascunhoRef.current = null;
+      vivoRef.current?.remove();
+      vivoRef.current = null;
       if (mapaRef.current) {
         mapaRef.current.remove();
         mapaRef.current = null;
       }
       setMapaPronto(false);
     };
-  }, [aberto, adicionarCanto]);
+  }, [aberto]);
 
   // Troca a base do mapa: satélite (imagem real) ↔ ruas.
   useEffect(() => {
@@ -368,7 +581,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     gravarBaseDoMapa(base);
   };
 
-  // Desenho: linha/polígono entre os cantos + número de cada canto.
+  // Desenho do contorno fechado + cantos numerados (arrastáveis para corrigir).
   useEffect(() => {
     const mapa = mapaRef.current;
     if (!mapaPronto || !mapa) return;
@@ -395,31 +608,25 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             }
           : null;
 
-    const dadosDesenho = {
-      type: 'FeatureCollection' as const,
-      features: desenho ? [desenho] : []
-    } as unknown as maplibregl.GeoJSONSourceSpecification['data'];
     try {
-      const fonteDesenho = mapa.getSource(FONTE_DESENHO) as maplibregl.GeoJSONSource | undefined;
-      if (fonteDesenho) fonteDesenho.setData(dadosDesenho);
-      else mapa.addSource(FONTE_DESENHO, { type: 'geojson', data: dadosDesenho });
-
-      if (!mapa.getLayer('contorno-area')) {
-        mapa.addLayer({
+      definirFonte(mapa, FONTE_DESENHO, {
+        type: 'FeatureCollection',
+        features: desenho ? [desenho] : []
+      });
+      escreverFonte(mapa, FONTE_DESENHO, [
+        {
           id: 'contorno-area',
           type: 'fill',
           source: FONTE_DESENHO,
           paint: { 'fill-color': '#2563EB', 'fill-opacity': 0.18 }
-        });
-      }
-      if (!mapa.getLayer('contorno-borda')) {
-        mapa.addLayer({
+        },
+        {
           id: 'contorno-borda',
           type: 'line',
           source: FONTE_DESENHO,
           paint: { 'line-color': '#2563EB', 'line-width': 3 }
-        });
-      }
+        }
+      ]);
     } catch (falha) {
       logger.warn('>>> [CONTORNO] Falha ao desenhar os cantos:', falha);
     }
@@ -432,27 +639,191 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       try {
         const elemento = document.createElement('div');
         elemento.textContent = String(indice + 1);
+        elemento.dataset.papel = 'canto';
+        elemento.dataset.canto = String(indice + 1);
+        elemento.title = `Canto ${indice + 1} — arraste para corrigir`;
         elemento.style.cssText =
-          'width:22px;height:22px;border-radius:9999px;background:#2563EB;border:2px solid #FFFFFF;' +
-          'color:#FFFFFF;font:800 11px/18px system-ui,sans-serif;text-align:center;' +
-          'box-shadow:0 1px 4px rgba(0,0,0,0.45);pointer-events:none;';
-        const marcador = new maplibregl.Marker({ element: elemento, anchor: 'center' })
+          'width:26px;height:26px;border-radius:9999px;background:#2563EB;border:2px solid #FFFFFF;' +
+          'color:#FFFFFF;font:800 12px/22px system-ui,sans-serif;text-align:center;' +
+          'box-shadow:0 1px 6px rgba(0,0,0,0.5);touch-action:none;';
+        const marcador = new maplibregl.Marker({
+          element: elemento,
+          anchor: 'center',
+          draggable: true
+        })
           .setLngLat([canto.lng, canto.lat])
           .addTo(mapa);
+        marcador.on('dragend', () => {
+          const posicao = marcador.getLngLat();
+          moverCanto(indice, Number(posicao.lat), Number(posicao.lng));
+        });
         marcadoresRef.current.push(marcador);
       } catch (falha) {
         logger.warn('>>> [CONTORNO] Falha ao marcar o número do canto:', falha);
       }
     });
-  }, [cantos, mapaPronto, versaoDoEstilo]);
+  }, [cantos, mapaPronto, versaoDoEstilo, moverCanto]);
+
+  // Pino do canto atual: segue o GPS, ou fica onde o auditor o arrastou.
+  useEffect(() => {
+    const mapa = mapaRef.current;
+    if (!mapaPronto || !mapa) return;
+
+    // Linha-guia do canto anterior até ao pino: mostra a parede que vai nascer.
+    try {
+      const anterior = cantos[cantos.length - 1];
+      const guia =
+        anterior && rascunho
+          ? {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'LineString' as const,
+                coordinates: [
+                  [anterior.lng, anterior.lat],
+                  [rascunho.lng, rascunho.lat]
+                ]
+              }
+            }
+          : null;
+      definirFonte(mapa, FONTE_GUIA, {
+        type: 'FeatureCollection',
+        features: guia ? [guia] : []
+      });
+      escreverFonte(mapa, FONTE_GUIA, [
+        {
+          id: 'contorno-guia',
+          type: 'line',
+          source: FONTE_GUIA,
+          paint: {
+            'line-color': '#F59E0B',
+            'line-width': 2,
+            'line-dasharray': [2, 1.5]
+          }
+        }
+      ]);
+    } catch (falha) {
+      logger.warn('>>> [CONTORNO] Falha ao desenhar a linha-guia:', falha);
+    }
+
+    // Círculo do erro: o auditor vê o tamanho da dúvida antes de marcar.
+    try {
+      const comPrecisao =
+        rascunho?.origem === 'gps' &&
+        rascunho.accuracy !== undefined &&
+        Number.isFinite(Number(rascunho.accuracy)) &&
+        Number(rascunho.accuracy) > 0;
+      const circulo = comPrecisao
+        ? turf.circle([rascunho.lng, rascunho.lat], Number(rascunho.accuracy) / 1000, {
+            steps: 64,
+            units: 'kilometers',
+            properties: {}
+          })
+        : null;
+      definirFonte(mapa, FONTE_PRECISAO, {
+        type: 'FeatureCollection',
+        features: circulo ? [circulo] : []
+      });
+      escreverFonte(mapa, FONTE_PRECISAO, [
+        {
+          id: 'contorno-precisao-area',
+          type: 'fill',
+          source: FONTE_PRECISAO,
+          paint: { 'fill-color': '#2563EB', 'fill-opacity': 0.1 }
+        },
+        {
+          id: 'contorno-precisao-borda',
+          type: 'line',
+          source: FONTE_PRECISAO,
+          paint: { 'line-color': '#60A5FA', 'line-width': 1.5, 'line-opacity': 0.8 }
+        }
+      ]);
+    } catch (falha) {
+      logger.warn('>>> [CONTORNO] Falha ao desenhar o círculo de precisão:', falha);
+    }
+
+    if (!rascunho) {
+      rascunhoRef.current?.remove();
+      rascunhoRef.current = null;
+      return;
+    }
+
+    try {
+      if (!rascunhoRef.current) {
+        const elemento = document.createElement('div');
+        elemento.dataset.papel = 'rascunho';
+        elemento.title = 'Arraste para acertar no canto';
+        elemento.style.cssText =
+          'width:34px;height:34px;border-radius:9999px;background:#F59E0B;border:3px solid #FFFFFF;' +
+          'color:#0F172A;font:900 13px/28px system-ui,sans-serif;text-align:center;' +
+          'box-shadow:0 0 0 6px rgba(245,158,11,0.35),0 2px 8px rgba(0,0,0,0.5);touch-action:none;';
+        const marcador = new maplibregl.Marker({
+          element: elemento,
+          anchor: 'center',
+          draggable: true
+        })
+          .setLngLat([rascunho.lng, rascunho.lat])
+          .addTo(mapa);
+        marcador.on('dragend', () => {
+          const posicao = marcador.getLngLat();
+          colocarNoMapaRef.current(Number(posicao.lat), Number(posicao.lng));
+        });
+        rascunhoRef.current = marcador;
+      } else {
+        rascunhoRef.current.getElement().textContent = String(cantos.length + 1);
+        rascunhoRef.current.setLngLat([rascunho.lng, rascunho.lat]);
+      }
+      rascunhoRef.current.getElement().textContent = String(cantos.length + 1);
+    } catch (falha) {
+      logger.warn('>>> [CONTORNO] Falha ao desenhar o pino do canto:', falha);
+    }
+  }, [rascunho, cantos, mapaPronto, versaoDoEstilo]);
+
+  // Ponto real do GPS quando o pino foi ajustado à mão: dá para comparar.
+  useEffect(() => {
+    const mapa = mapaRef.current;
+    if (!mapaPronto || !mapa || !aoVivo || seguirGps) {
+      vivoRef.current?.remove();
+      vivoRef.current = null;
+      return;
+    }
+    try {
+      if (!vivoRef.current) {
+        const elemento = document.createElement('div');
+        elemento.dataset.papel = 'ao-vivo';
+        elemento.title = 'Posição atual do GPS';
+        elemento.style.cssText =
+          'width:14px;height:14px;border-radius:9999px;background:#22D3EE;border:2px solid #FFFFFF;' +
+          'box-shadow:0 1px 4px rgba(0,0,0,0.45);pointer-events:none;';
+        vivoRef.current = new maplibregl.Marker({ element: elemento, anchor: 'center' })
+          .setLngLat([aoVivo.lng, aoVivo.lat])
+          .addTo(mapa);
+      } else {
+        vivoRef.current.setLngLat([aoVivo.lng, aoVivo.lat]);
+      }
+    } catch (falha) {
+      logger.warn('>>> [CONTORNO] Falha ao marcar a posição atual do GPS:', falha);
+    }
+  }, [aoVivo, seguirGps, mapaPronto]);
 
   if (!aberto) return null;
 
   const contorno = contornoDeCantos(endereco, unidade, cantos);
   const cruzou = cantos.length >= MINIMO_DE_CANTOS && contorno === null;
   const prontoParaFechar = cantos.length >= 4 && contorno !== null;
-  const ultimoGps = [...cantos].reverse().find((canto) => canto.origem === 'gps');
   const avisosDePrecisao = cantosComPrecisaoAcimaDeMetadeDoMenorLado(cantos);
+  const nivel = nivelDaPrecisaoDoCanto(aoVivo?.accuracy);
+  const marcavel = precisaoDoNivelMarcavel(nivel);
+  const anterior = cantos[cantos.length - 1];
+  const distanciaAnteriorM =
+    anterior && rascunho
+      ? distanciaEntrePontosM(anterior, rascunho)
+      : Number.POSITIVE_INFINITY;
+  const distanciaAoPrimeiroM =
+    cantos.length >= MINIMO_DE_CANTOS && rascunho
+      ? distanciaEntrePontosM(cantos[0], rascunho)
+      : Number.POSITIVE_INFINITY;
+
   const cartao = cruzou
     ? {
         titulo: 'CANTOS CRUZADOS',
@@ -462,13 +833,13 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     : prontoParaFechar
       ? {
           titulo: 'CONTORNO PRONTO',
-          destaque: 'TOQUE EM GRAVAR PARA FECHAR',
+          destaque: `${contorno.areaM2} m² · PODE GRAVAR`,
           dica: 'Local com mais cantos? Continue na mesma direção. Senão, grave.'
         }
       : {
           titulo: `CANTO ${cantos.length + 1}`,
           destaque: rotuloDoCanto(cantos.length),
-          dica: 'Toque no mapa no canto físico, na ordem e direção do roteiro (1 → 2 → 3 → 4).'
+          dica: 'Vá até ao canto físico, na ordem e direção do roteiro (1 → 2 → 3 → 4). Aguarde a precisão melhorar e marque. Também pode arrastar o pino ou tocar no mapa.'
         };
 
   const gravar = async () => {
@@ -485,6 +856,14 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       setErro('Não foi possível gravar o contorno neste aparelho.');
     }
   };
+
+  const textoDoPino = rascunho
+    ? rascunho.origem === 'gps'
+      ? `GPS ±${Math.round(Number(rascunho.accuracy ?? 0))} m · ${ROTULO_DA_PRECISAO_DO_CANTO[nivel]}`
+      : 'Pino no mapa · ajuste à mão'
+    : aProcurar
+      ? 'A procurar sinal GPS…'
+      : 'Sem leitura de GPS · toque no mapa';
 
   return (
     <div
@@ -543,20 +922,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                       o desenho gravado substitui o antigo.
                     </p>
                   )}
-                  <button
-                    type="button"
-                    onClick={marcarComGps}
-                    disabled={aLerGps}
-                    aria-label={`Marcar canto ${cantos.length + 1} com GPS`}
-                    className="mt-2 w-full min-h-[56px] rounded-xl bg-[#2563EB] text-white font-black uppercase text-[12px] tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-accent/20 active:scale-95 transition-all disabled:opacity-50"
-                  >
-                    {aLerGps ? (
-                      <Loader2 size={18} className="animate-spin" />
-                    ) : (
-                      <Crosshair size={18} />
-                    )}
-                    Marcar canto {cantos.length + 1}
-                  </button>
                 </div>
               </div>
             </div>
@@ -581,29 +946,74 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               </button>
             ))}
           </div>
+
+          {!seguirGps && aoVivo && (
+            <button
+              type="button"
+              onClick={voltarAoSeguirGps}
+              className="absolute bottom-10 right-3 px-3 py-2 rounded-xl bg-[#22D3EE] text-[#0F172A] border border-border shadow-lg text-[9px] font-black uppercase tracking-widest active:scale-95 transition-all"
+            >
+              Voltar ao GPS
+            </button>
+          )}
         </div>
 
         <div className="shrink-0 bg-surface border-t border-border px-4 pt-3 pb-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-[9px] font-mono font-bold text-ink-muted uppercase flex-wrap">
-            <span>{cantos.length} canto(s) marcado(s)</span>
+          <div className="flex items-center gap-2 text-[9px] font-mono font-bold uppercase flex-wrap">
+            <span className="text-ink-muted">{cantos.length} canto(s) marcado(s)</span>
             {contorno && <span className="text-emerald-600">{contorno.areaM2} m²</span>}
-            {aLerGps && <span>A ler GPS · média de 3 leituras…</span>}
-            {ultimoGps?.accuracy !== undefined && (
-              <span>GPS ±{Math.round(Number(ultimoGps.accuracy))} m</span>
+            <span
+              className={`${COR_DA_PRECISAO[nivel]} ${
+                rascunho?.origem === 'mapa' ? 'text-ink-muted' : ''
+              }`}
+            >
+              {textoDoPino}
+            </span>
+            {melhorPrecisao !== null && (
+              <span className="text-ink-muted">melhor ±{Math.round(melhorPrecisao)} m</span>
             )}
           </div>
 
-          {avisosDePrecisao.map((aviso) => (
+          {rascunho && (
+            <div className="flex items-center gap-2 text-[9px] font-mono font-bold text-ink-muted uppercase flex-wrap">
+              {Number.isFinite(distanciaAnteriorM) && (
+                <span>
+                  {distanciaAnteriorM < 1000
+                    ? `${Math.round(distanciaAnteriorM)} m`
+                    : `${(distanciaAnteriorM / 1000).toFixed(1).replace('.', ',')} km`}{' '}
+                  do canto anterior
+                </span>
+              )}
+              {Number.isFinite(distanciaAoPrimeiroM) && (
+                <span className={distanciaAoPrimeiroM < 1 ? 'text-emerald-600' : ''}>
+                  {distanciaAoPrimeiroM < 1
+                    ? 'Fecha o desenho no canto 1'
+                    : `${Math.round(distanciaAoPrimeiroM)} m do canto 1`}
+                </span>
+              )}
+              {!marcavel && rascunho.origem === 'gps' && (
+                <span className="text-red-600">espere o sinal ou ajuste no mapa</span>
+              )}
+            </div>
+          )}
+
+          {avisosDePrecisao.map((avisoDePrecisao) => (
             <p
-              key={aviso.indice}
+              key={avisoDePrecisao.indice}
               role="status"
               className="text-[9px] font-bold text-amber-600 uppercase leading-snug"
             >
-              Canto {aviso.indice} com GPS ±{Math.round(aviso.accuracy)} m passa de metade do
-              menor lado ({aviso.limiteM.toFixed(1).replace('.', ',')} m). Repita a leitura ou
-              toque no canto sobre o satélite.
+              Canto {avisoDePrecisao.indice} com GPS ±{Math.round(avisoDePrecisao.accuracy)} m passa de metade do
+              menor lado ({avisoDePrecisao.limiteM.toFixed(1).replace('.', ',')} m). Repita a leitura ou
+              ajuste o pino sobre o satélite.
             </p>
           ))}
+
+          {aviso && (
+            <p aria-live="polite" className="text-[9px] font-bold text-ink-muted uppercase leading-snug">
+              {aviso}
+            </p>
+          )}
 
           {erro && (
             <p role="alert" className="text-[9px] font-bold text-red-600 uppercase leading-snug">
@@ -611,15 +1021,38 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             </p>
           )}
 
+          <button
+            type="button"
+            onClick={marcarCanto}
+            disabled={!rascunho}
+            className={`w-full min-h-[58px] rounded-xl text-white font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all disabled:opacity-50 ${
+              marcavel ? 'bg-[#2563EB]' : 'bg-amber-600'
+            }`}
+          >
+            {aProcurar && !rascunho ? (
+              <Loader2 size={20} className="animate-spin" />
+            ) : (
+              <Crosshair size={20} />
+            )}
+            <span className="text-[13px]">Marcar canto {cantos.length + 1}</span>
+            {rascunho?.origem === 'gps' && (
+              <span className="text-[10px] font-bold opacity-80">
+                ±{Math.round(Number(rascunho.accuracy ?? 0))} m
+              </span>
+            )}
+          </button>
+
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={marcarComGps}
-              disabled={aLerGps}
-              className="flex-1 py-3 rounded-xl border border-border bg-bg-main text-ink font-black uppercase text-[9px] tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50"
+              onClick={() => {
+                if (aoVivo) centrarNoPonto(aoVivo.lat, aoVivo.lng);
+              }}
+              disabled={!aoVivo}
+              className="flex-1 py-3 rounded-xl border border-border bg-bg-main text-ink font-black uppercase text-[9px] tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-40"
             >
-              {aLerGps ? <Loader2 size={14} className="animate-spin" /> : <Crosshair size={14} />}
-              Marcar com GPS
+              <LocateFixed size={14} />
+              Centrar em mim
             </button>
             <button
               type="button"

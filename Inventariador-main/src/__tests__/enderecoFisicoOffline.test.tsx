@@ -10,7 +10,6 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 
 const getLocationsWithStats = vi.hoisted(() => vi.fn());
 const getCurrentLocation = vi.hoisted(() => vi.fn());
-const getAveragedLocation = vi.hoisted(() => vi.fn());
 
 const controle = vi.hoisted(() => ({ mapas: [] as Array<{ disparar: (evento: string, payload?: unknown) => void }> }));
 
@@ -21,6 +20,8 @@ vi.mock('maplibre-gl', () => {
     private camadas = new Set<string>();
     setStyle = vi.fn();
     setCenter = vi.fn();
+    flyTo = vi.fn();
+    getZoom = vi.fn(() => 18);
     remove = vi.fn();
     attributionControl = { compact: true };
     touchZoomRotate = { disableRotation: vi.fn() };
@@ -56,7 +57,20 @@ vi.mock('maplibre-gl', () => {
     }
   }
   class MarcadorFalso {
+    private element: HTMLElement;
+    constructor(opcoes?: { element?: HTMLElement }) {
+      this.element = opcoes?.element ?? document.createElement('div');
+    }
     setLngLat() {
+      return this;
+    }
+    getLngLat() {
+      return { lat: 0, lng: 0 };
+    }
+    getElement() {
+      return this.element;
+    }
+    on() {
       return this;
     }
     addTo() {
@@ -72,8 +86,7 @@ vi.mock('../services/localDbService', () => ({
 }));
 
 vi.mock('../utils/gpsUtils', () => ({
-  getCurrentLocation: (...args: unknown[]) => getCurrentLocation(...args),
-  getAveragedLocation: (...args: unknown[]) => getAveragedLocation(...args)
+  getCurrentLocation: (...args: unknown[]) => getCurrentLocation(...args)
 }));
 
 vi.mock('../utils/logger', () => ({
@@ -131,8 +144,6 @@ beforeEach(() => {
   ]);
   getCurrentLocation.mockReset();
   getCurrentLocation.mockResolvedValue(null);
-  getAveragedLocation.mockReset();
-  getAveragedLocation.mockResolvedValue(null);
 
   // O pior caso de campo: modo nuvem gravado, aparelho sem rede e pedidos a falhar.
   semRede();
@@ -224,7 +235,11 @@ describe('ENDEREÇO FÍSICO offline com âncora local', () => {
 
     // Abre o ecrã de marcar cantos, offline.
     expect(await screen.findByText('Mapear contorno')).toBeTruthy();
-    for (const [lat, lng] of CANTOS) tocarNoMapa(lat, lng);
+    // Um só modo: tocar no mapa coloca o pino e «Marcar canto N» grava e avança.
+    for (const [lat, lng] of CANTOS) {
+      tocarNoMapa(lat, lng);
+      fireEvent.click(screen.getByRole('button', { name: /Marcar canto \d+/ }));
+    }
     expect(screen.getByText('CONTORNO PRONTO')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Gravar contorno e abrir inventário/i }));

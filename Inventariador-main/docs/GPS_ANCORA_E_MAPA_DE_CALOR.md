@@ -413,11 +413,11 @@ passa unidade ativa e conhecidas).
   histórico (`AJUSTE MANUAL DE POSIÇÃO`). O ponto manual entra no mapa de calor
   e a lista mostra «Pino manual». Enquanto o ponto for manual, editar a ficha
   não volta a pedir GPS ao sensor (`temPontoManual`).
-- **Endereços**: «Marcar com GPS» no contorno usa a média de 3 leituras com
-  precisão até 25 m por leitura; o rodapé mostra «GPS ±N m» do último canto lido.
-  O contorno marcado decide dentro/fora; o mapa e a colcha H3 aceitam o ativo
-  dentro do polígono mesmo com precisão acima de 150 m / 20 m. A âncora/geocerca
-  da filial não é substituída pelo contorno.
+- **Endereços**: o contorno usa o pino ao vivo do GPS (leitura fresca, sem
+  memória, precisão visível em metros) e o auditor marca o canto quando aceita a
+  leitura. O contorno marcado decide dentro/fora; o mapa e a colcha H3 aceitam o
+  ativo dentro do polígono mesmo com precisão acima de 150 m / 20 m. A
+  âncora/geocerca da filial não é substituída pelo contorno.
 
 ### 3.12 Marcar os cantos do endereço (satélite, roteiro e GPS)
 
@@ -433,20 +433,38 @@ passa unidade ativa e conhecidas).
   marcados) fecha o desenho e não cria um ponto sobreposto na porta.
 - **Mapa estável**: sem rotação, sem duplo-toque de zoom e sem recentrar depois
   do primeiro canto — o mapa não pode deslocar a referência visual do auditor.
-- **Canto lido com GPS**: só entra leitura fresca (`forceRefresh`, sem memória)
-  com precisão de até 25 m (`PRECISAO_MAXIMA_DO_CANTO_M`). Acima disso o ecrã
-  mostra a precisão lida e pede para aguardar o sinal ou tocar no mapa.
+- **Pino ao vivo**: o ecrã tem UM só pino de canto (o número do próximo canto),
+  alimentado por leitura fresca do sensor a cada 1,2 s
+  (`getCurrentLocation(true, { permitirMemoria: false })`, sem abrir um segundo
+  `watchPosition`). Em volta do pino aparece o círculo do erro e o rodapé mostra
+  `GPS ±N m` com o nível: excelente (≤ 5 m), boa (≤ 10 m), aceitável (≤ 25 m)
+  ou fraca (> 25 m). O ecrã guarda também a melhor precisão da sessão.
+- **Marcar e avançar**: um só botão grande «Marcar canto N» fica no rodapé
+  (os dois botões de GPS repetidos foram removidos). O toque grava a posição
+  do pino, vibra, avança o roteiro para o canto N+1 e recentra o mapa no
+  operador. Com precisão fraca o botão fica âmbar e avisa; o auditor pode
+  esperar ou ajustar o pino. A gravação continua bloqueada sem leitura e sem
+  toque no mapa.
+- **Ajustar o pino**: tocar no mapa coloca o pino nesse ponto (passa a ponto de
+  mapa, sem precisão de sensor); arrastar o pino ou qualquer canto numerado
+  corrige a posição. Um canto arrastado passa a `origem: 'mapa'`. O botão
+  «Voltar ao GPS» repõe o pino na leitura do sensor e o ponto real fica
+  visível enquanto o pino está à mão.
+- **Linha-guia e distâncias**: uma linha tracejada liga o último canto ao pino,
+  e o rodapé mostra a distância ao canto anterior e ao canto 1 (avisa quando o
+  pino está a menos de 1 m da porta, onde o desenho fecha).
+- **Leitura ao vivo**: aceita precisão de até 150 m para desenhar o pino; o
+  nível `fraca` (> 25 m, `PRECISAO_MAXIMA_DO_CANTO_M`) pede para aguardar o
+  sinal ou ajustar no mapa.
 - **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
   pede para desfazer o último canto e seguir o roteiro.
-- **Botão grande «Marcar canto N»**: fica no cartão do roteiro, no topo, e
-  aponta o próximo canto (N = cantos marcados + 1). O toque faz a mesma
-  leitura de GPS do canto (média de 3 leituras frescas, até 25 m).
 - **Aviso de precisão acima de metade do menor lado**: quando um canto lido com
   GPS tem precisão maior do que metade do menor lado do contorno (arestas entre
   cantos seguidos, com a aresta de fecho), o ecrã avisa e pede para repetir a
-  leitura ou marcar o canto no satélite. O aviso não bloqueia a gravação. O
+  leitura ou ajustar o pino sobre o satélite. O aviso não bloqueia a gravação. O
   cálculo vive em `menorLadoDoContornoM` e
-  `cantosComPrecisaoAcimaDeMetadeDoMenorLado` (`utils/contornoDoEndereco.ts`).
+  `cantosComPrecisaoAcimaDeMetadeDoMenorLado`; o nível da leitura vive em
+  `nivelDaPrecisaoDoCanto` (`utils/contornoDoEndereco.ts`).
 
 ### 3.13 Porta única do GPS e um só `watchPosition`
 
