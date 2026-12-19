@@ -394,3 +394,78 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(window.localStorage.getItem('gbr_contorno_basemapa_v1')).toBe('satelite');
   });
 });
+
+describe('mapear contorno — correção do desvio do GPS', () => {
+  // Caso medido em campo: o pino ficou 15 a 18 m do operador e não se
+  // aproximou. O toque no mapa diz onde o operador está de pé, e a app passa a
+  // somar essa diferença às leituras do sensor.
+  const sensor = { lat: CANTOS[0][0], lng: CANTOS[0][1] };
+  const dePe = { lat: sensor.lat + 0.00015, lng: sensor.lng };
+
+  it('mede o desvio no mapa e grava o canto já corrigido', async () => {
+    lerUmaVez(sensor.lat, sensor.lng, 7);
+    const onGravar = abrir();
+
+    await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
+    expect(screen.getByText(/GPS ±7 m · BOA/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
+    // O modo de referência escreve a instrução no aviso e no rodapé.
+    expect(screen.getAllByText(/Toque no mapa no ponto onde estás de pé/i).length).toBeGreaterThan(0);
+    tocar(dePe.lat, dePe.lng);
+
+    // O aviso e a linha do desvio dizem quanto foi corrigido.
+    expect(screen.getAllByText(/Desvio de 17 m corrigido/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/GPS ±7 m · BOA · desvio 17 m/i)).toBeTruthy();
+
+    marcar();
+    for (const [lat, lng] of CANTOS.slice(1)) {
+      tocar(lat, lng);
+      marcar();
+    }
+    expect(screen.getByText('CONTORNO PRONTO')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Gravar contorno e abrir inventário/i }));
+    const contorno = onGravar.mock.calls[0][0];
+    // O canto 1 ficou no ponto onde o operador está, não nos 17 m do sensor.
+    expect(contorno.cantos[0].lat).toBeCloseTo(dePe.lat, 6);
+    expect(contorno.cantos[0].lng).toBeCloseTo(dePe.lng, 6);
+    expect(contorno.cantos[0].origem).toBe('gps');
+    // O registo diz que houve correção e de quanto foi.
+    expect(contorno.cantos[0].desvioM).toBeCloseTo(16.7, 0);
+  });
+
+  it('recusa um toque de referência longe demais e pede outro toque', async () => {
+    lerUmaVez(sensor.lat, sensor.lng, 7);
+    abrir();
+
+    await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
+
+    // ~100 m a norte: dedo a escorregar no mapa, não um ponto de pé.
+    tocar(sensor.lat + 0.0009, sensor.lng);
+    expect(screen.getByRole('alert').textContent).toContain('longe demais para um desvio');
+    expect(screen.queryByText(/desvio 100 m/i)).toBeNull();
+    // O modo de referência continua ligado à espera do toque certo.
+    expect(
+      screen.getByRole('button', { name: 'Corrigir desvio do GPS' }).getAttribute('aria-pressed')
+    ).toBe('true');
+
+    tocar(dePe.lat, dePe.lng);
+    expect(screen.getByText(/GPS ±7 m · BOA · desvio 17 m/i)).toBeTruthy();
+  });
+
+  it('«Sem correção» devolve o pino à leitura crua do sensor', async () => {
+    lerUmaVez(sensor.lat, sensor.lng, 7);
+    abrir();
+
+    await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
+    tocar(dePe.lat, dePe.lng);
+    expect(screen.getByText(/desvio 17 m/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Sem correção/i }));
+    expect(screen.queryByText(/desvio 17 m/i)).toBeNull();
+    expect(screen.getByText(/Correção retirada/i)).toBeTruthy();
+  });
+});

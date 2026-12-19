@@ -10,6 +10,7 @@ import {
   Map as MapIcon,
   RotateCcw,
   Satellite,
+  Target,
   Undo2,
   X
 } from 'lucide-react';
@@ -18,17 +19,23 @@ import { logger } from '../utils/logger';
 import {
   MINIMO_DE_CANTOS,
   ROTULO_DA_PRECISAO_DO_CANTO,
+  aplicarDesvio,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
   consolidarLeituras,
   contornoDeCantos,
+  desvioAteReferencia,
+  desvioDeReferenciaAceitavel,
   distanciaEntrePontosM,
   juntarLeitura,
+  leituraDentroDaNuvem,
   nivelDaPrecisaoDoCanto,
+  precisaoDaJanela,
   precisaoDoNivelMarcavel,
   rotuloDoCanto,
   type CantoMarcado,
   type ContornoDoEndereco,
+  type DesvioDoPontoDeReferencia,
   type LeituraDoSensor,
   type NivelDePrecisaoDoCanto
 } from '../utils/contornoDoEndereco';
@@ -92,6 +99,16 @@ const RITMO_DA_LEITURA_MS = 1200;
 
 /** Precisão acima da qual o pino não é uma leitura utilizável de canto (m). */
 const PRECISAO_MAXIMA_AO_VIVO_M = 150;
+
+/**
+ * Leituras seguidas fora da nuvem que trocam a nuvem inteira.
+ *
+ * Uma leitura isolada 15 m fora do ponto médio é um fix de rede/Wi-Fi e não
+ * entra. Mas se todas as leituras seguintes ficam fora, é a nuvem que estava
+ * errada (o primeiro fix era mau): a janela recomeça em vez de travar o pino
+ * no ponto errado durante todo o mapeamento.
+ */
+const LEITURAS_FORA_DA_NUVEM_PARA_TROCAR = 3;
 
 export const lerBaseDoMapa = (): BaseDoMapa => {
   if (typeof window === 'undefined' || !window.localStorage) return 'satelite';
@@ -281,7 +298,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const [aoVivo, setAoVivo] = useState<LeituraAoVivo | null>(null);
   const [seguirGps, setSeguirGps] = useState(true);
   const [aProcurar, setAProcurar] = useState(false);
+  /** Desvio fixo medido com um ponto de referência no mapa (m). */
+  const [desvio, setDesvio] = useState<DesvioDoPontoDeReferencia | null>(null);
+  /** O próximo toque no mapa marca o ponto onde o operador está de pé. */
+  const [aMarcarReferencia, setAMarcarReferencia] = useState(false);
   const leiturasRef = useRef<LeituraDoSensor[]>([]);
+  const rejeitadasRef = useRef(0);
+  const aoVivoRef = useRef<LeituraAoVivo | null>(null);
+  const aMarcarReferenciaRef = useRef(false);
+  const marcarReferenciaRef = useRef<(lat: number, lng: number) => void>(() => undefined);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -293,6 +318,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setSeguirGps(true);
     setAoVivo(null);
     leiturasRef.current = [];
+    rejeitadasRef.current = 0;
+    // O desvio é do lugar: abrir outro endereço recomeça sem correção.
+    setDesvio(null);
+    setAMarcarReferencia(false);
     setErro(null);
     setAviso(null);
   }, [aberto, endereco, contornoExistente]);
@@ -300,6 +329,14 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   useEffect(() => {
     qtdCantosRef.current = cantos.length;
   }, [cantos]);
+
+  useEffect(() => {
+    aoVivoRef.current = aoVivo;
+  }, [aoVivo]);
+
+  useEffect(() => {
+    aMarcarReferenciaRef.current = aMarcarReferencia;
+  }, [aMarcarReferencia]);
 
   // Abrir um contorno já gravado tem de pôr a vista sobre ele: o auditor vai
   // corrigir cantos, não começar do zero no meio da cidade.
@@ -350,16 +387,38 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           accuracy > 0 &&
           accuracy <= PRECISAO_MAXIMA_AO_VIVO_M;
         if (utilizavel) {
-          // Média ponderada das últimas leituras: baixa o ruído do pino e o
-          // erro indicado sem abrir um segundo watch.
-          leiturasRef.current = juntarLeitura(leiturasRef.current, {
-            lat,
-            lng,
-            accuracy,
-            em: Date.now()
-          });
-          const consolidada = consolidarLeituras(leiturasRef.current) ?? { lat, lng, accuracy };
-          setAoVivo({ ...consolidada, em: Date.now() });
+          const leitura: LeituraDoSensor = { lat, lng, accuracy, em: Date.now() };
+          const nuvem = consolidarLeituras(leiturasRef.current);
+          let aceita = true;
+          if (!leituraDentroDaNuvem(nuvem, leitura)) {
+            rejeitadasRef.current += 1;
+            if (rejeitadasRef.current < LEITURAS_FORA_DA_NUVEM_PARA_TROCAR) {
+              // Um fix de rede/Wi-Fi a 15 m não move o pino: era isto que o
+              // fazia pulsar com o operador parado.
+              aceita = false;
+              logger.warn('>>> [CONTORNO] Leitura fora da nuvem descartada.');
+            } else {
+              leiturasRef.current = [];
+              rejeitadasRef.current = 0;
+            }
+          } else {
+            rejeitadasRef.current = 0;
+          }
+          if (aceita) {
+            // Média ponderada das últimas leituras: baixa o ruído do pino e o
+            // erro indicado sem abrir um segundo watch.
+            leiturasRef.current = juntarLeitura(leiturasRef.current, leitura);
+            const consolidada = consolidarLeituras(leiturasRef.current) ?? leitura;
+            // A média baixa o erro indicado; o ecrã nunca mostra um rigor
+            // melhor do que o sensor declarou.
+            const declarada = precisaoDaJanela(leiturasRef.current) ?? consolidada.accuracy;
+            setAoVivo({
+              lat: consolidada.lat,
+              lng: consolidada.lng,
+              accuracy: Math.max(consolidada.accuracy, declarada),
+              em: leitura.em
+            });
+          }
         }
         setAProcurar(false);
       } catch (falha) {
@@ -380,16 +439,26 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   }, [aberto]);
 
   // O pino segue a leitura do sensor enquanto o auditor não o colocar à mão.
+  /** Pino do sensor já com o desvio do ponto de referência, quando existe. */
+  const lerPinoDoSensor = useCallback(
+    (leitura: LeituraAoVivo): CantoMarcado => {
+      const ponto = aplicarDesvio({ lat: leitura.lat, lng: leitura.lng }, desvio);
+      return {
+        lat: ponto.lat,
+        lng: ponto.lng,
+        accuracy: leitura.accuracy,
+        origem: 'gps',
+        lidoEm: new Date(leitura.em).toISOString(),
+        desvioM: desvio ? Number(desvio.distanciaM.toFixed(1)) : undefined
+      };
+    },
+    [desvio]
+  );
+
   useEffect(() => {
     if (!seguirGps || !aoVivo) return;
-    setRascunho({
-      lat: aoVivo.lat,
-      lng: aoVivo.lng,
-      accuracy: aoVivo.accuracy,
-      origem: 'gps',
-      lidoEm: new Date(aoVivo.em).toISOString()
-    });
-  }, [aoVivo, seguirGps]);
+    setRascunho(lerPinoDoSensor(aoVivo));
+  }, [aoVivo, seguirGps, lerPinoDoSensor]);
 
   const centrarNoPonto = useCallback((lat: number, lng: number) => {
     const mapa = mapaRef.current;
@@ -406,6 +475,55 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       logger.warn('>>> [CONTORNO] Falha ao centrar o mapa:', falha);
     }
   }, []);
+
+  /**
+   * PONTO DE REFERÊNCIA — corrige um desvio fixo de GPS
+   * ==========================================================================
+   * Medido em campo: o pino ficou 15 a 18 m do operador e nunca se aproximou,
+   * com a app a declarar ±7 m. Se a nuvem de leituras inteira está deslocada
+   * (posição de rede/Wi-Fi ou imagem de satélite desalinhada), nenhuma média a
+   * corrige: o operador toca no mapa onde está de pé e a app soma essa
+   * diferença às leituras seguintes. A correção é visível, datada no aviso e
+   * reversível com «Sem correção».
+   */
+  const marcarReferencia = useCallback(
+    (lat: number, lng: number) => {
+      const atual = aoVivoRef.current;
+      if (!atual) {
+        setErro('Sem leitura de GPS para calcular o desvio. Espere o sinal e toque outra vez.');
+        return;
+      }
+      const novo = desvioAteReferencia({ lat: atual.lat, lng: atual.lng }, { lat, lng });
+      if (!novo) {
+        setErro('Ponto de referência inválido. Toque no mapa outra vez.');
+        return;
+      }
+      if (!desvioDeReferenciaAceitavel(novo)) {
+        // Dedo a escorregar ou mapa arrastado sem querer: um desvio enorme
+        // deslocaria todos os cantos. O modo fica ligado à espera do toque certo.
+        setAMarcarReferencia(true);
+        setErro(
+          `Toque a ${Math.round(novo.distanciaM)} m do pino — longe demais para um desvio. Toque outra vez no ponto onde estás de pé.`
+        );
+        return;
+      }
+      setDesvio(novo);
+      setAMarcarReferencia(false);
+      setSeguirGps(true);
+      setErro(null);
+      setAviso(
+        novo.distanciaM < 0.5
+          ? 'O pino já estava sobre o teu ponto: sem desvio a corrigir.'
+          : `Desvio de ${Math.round(novo.distanciaM)} m corrigido. O pino passa a marcar o teu ponto real.`
+      );
+      centrarNoPonto(lat, lng);
+    },
+    [centrarNoPonto]
+  );
+
+  useEffect(() => {
+    marcarReferenciaRef.current = marcarReferencia;
+  }, [marcarReferencia]);
 
   /** Coloca o pino no mapa (toque) e passa a ser um ponto ajustado à mão. */
   const colocarNoMapa = useCallback((lat: number, lng: number) => {
@@ -440,30 +558,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setErro(null);
     setAviso(null);
     if (aoVivo) {
-      setRascunho({
-        lat: aoVivo.lat,
-        lng: aoVivo.lng,
-        accuracy: aoVivo.accuracy,
-        origem: 'gps',
-        lidoEm: new Date(aoVivo.em).toISOString()
-      });
-      centrarNoPonto(aoVivo.lat, aoVivo.lng);
+      const pino = lerPinoDoSensor(aoVivo);
+      setRascunho(pino);
+      centrarNoPonto(pino.lat, pino.lng);
     }
-  }, [aoVivo, centrarNoPonto]);
+  }, [aoVivo, centrarNoPonto, lerPinoDoSensor]);
 
   /** Grava o canto do pino e avança o roteiro. */
   const marcarCanto = () => {
-    const ponto =
-      rascunho ??
-      (aoVivo
-        ? {
-            lat: aoVivo.lat,
-            lng: aoVivo.lng,
-            accuracy: aoVivo.accuracy,
-            origem: 'gps' as const,
-            lidoEm: new Date(aoVivo.em).toISOString()
-          }
-        : null);
+    const ponto = rascunho ?? (aoVivo ? lerPinoDoSensor(aoVivo) : null);
 
     if (!ponto) {
       setErro('Sem leitura de GPS. Toque no mapa no canto físico e marque.');
@@ -486,14 +589,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setAviso(`Canto ${novos.length} marcado. Siga para o canto ${novos.length + 1} ou grave.`);
     setSeguirGps(true);
     if (aoVivo) {
-      setRascunho({
-        lat: aoVivo.lat,
-        lng: aoVivo.lng,
-        accuracy: aoVivo.accuracy,
-        origem: 'gps',
-        lidoEm: new Date(aoVivo.em).toISOString()
-      });
-      centrarNoPonto(aoVivo.lat, aoVivo.lng);
+      const pino = lerPinoDoSensor(aoVivo);
+      setRascunho(pino);
+      centrarNoPonto(pino.lat, pino.lng);
     } else {
       setRascunho(null);
     }
@@ -549,8 +647,13 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         if (!cancelado) setVersaoDoEstilo((versao) => versao + 1);
       });
 
-      // Toque no mapa = colocar/ajustar o pino do canto atual.
+      // Toque no mapa = colocar/ajustar o pino do canto atual. No modo de
+      // ponto de referência, o mesmo toque diz onde o operador está de pé.
       mapa.on('click', (evento) => {
+        if (aMarcarReferenciaRef.current) {
+          marcarReferenciaRef.current(evento.lngLat.lat, evento.lngLat.lng);
+          return;
+        }
         colocarNoMapaRef.current(evento.lngLat.lat, evento.lngLat.lng);
       });
 
@@ -843,7 +946,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       if (!vivoRef.current) {
         const elemento = document.createElement('div');
         elemento.dataset.papel = 'ao-vivo';
-        elemento.title = 'Posição atual do GPS';
+        // É a leitura crua do sensor: com o desvio corrigido, é o ponto que
+        // ele ainda mostra antes da correção.
+        elemento.title = 'Posição do GPS (sem a correção)';
         elemento.style.cssText =
           'width:14px;height:14px;border-radius:9999px;background:#22D3EE;border:2px solid #FFFFFF;' +
           'box-shadow:0 1px 4px rgba(0,0,0,0.45);pointer-events:none;';
@@ -911,7 +1016,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
   const textoDoPino = rascunho
     ? rascunho.origem === 'gps'
-      ? `GPS ±${Math.round(Number(rascunho.accuracy ?? 0))} m · ${ROTULO_DA_PRECISAO_DO_CANTO[nivel]}`
+      ? `GPS ±${Math.round(Number(rascunho.accuracy ?? 0))} m · ${ROTULO_DA_PRECISAO_DO_CANTO[nivel]}${
+          desvio ? ` · desvio ${Math.round(desvio.distanciaM)} m` : ''
+        }`
       : 'Pino no mapa · ajuste à mão'
     : aProcurar
       ? 'A procurar sinal GPS…'
@@ -982,6 +1089,28 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               className="h-10 w-10 rounded-xl border border-border bg-surface/95 shadow-md text-ink flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
             >
               <LocateFixed size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAMarcarReferencia((ativo) => !ativo);
+                setAviso(
+                  aMarcarReferencia
+                    ? null
+                    : 'Toque no mapa no ponto onde estás de pé. A app mede o desvio do GPS e corrige os próximos cantos.'
+                );
+              }}
+              disabled={!aoVivo}
+              aria-label="Corrigir desvio do GPS"
+              aria-pressed={aMarcarReferencia}
+              title="Corrigir desvio do GPS: toque no mapa onde estás de pé"
+              className={`h-10 w-10 rounded-xl border shadow-md flex items-center justify-center active:scale-95 transition-all disabled:opacity-40 ${
+                aMarcarReferencia
+                  ? 'bg-[#F59E0B] border-amber-500 text-[#0F172A]'
+                  : 'bg-surface/95 border-border text-ink'
+              }`}
+            >
+              <Target size={16} />
             </button>
             <button
               type="button"
@@ -1110,6 +1239,33 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             <p aria-live="polite" className="text-[9px] font-bold text-ink-muted uppercase leading-snug">
               {aviso}
             </p>
+          )}
+
+          {(desvio || aMarcarReferencia) && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {desvio && (
+                <>
+                  <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase">
+                    Desvio de {Math.round(desvio.distanciaM)} m corrigido no mapa
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDesvio(null);
+                      setAviso('Correção retirada: o pino volta à leitura do sensor.');
+                    }}
+                    className="text-[9px] font-black text-ink-muted uppercase underline"
+                  >
+                    Sem correção
+                  </button>
+                </>
+              )}
+              {aMarcarReferencia && (
+                <span className="text-[9px] font-bold text-amber-600 uppercase">
+                  Toque no mapa no ponto onde estás de pé.
+                </span>
+              )}
+            </div>
           )}
 
           {erro && (

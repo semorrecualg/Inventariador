@@ -13,6 +13,7 @@ import {
   MINIMO_DE_CANTOS,
   ROTULO_DA_PRECISAO_DO_CANTO,
   apagarContorno,
+  aplicarDesvio,
   areaDoContornoM2,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   carregarContorno,
@@ -21,6 +22,9 @@ import {
   contornoDoLocal,
   contornoParaFeature,
   contarAtivosNoContorno,
+  DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M,
+  desvioAteReferencia,
+  desvioDeReferenciaAceitavel,
   distanciaEntrePontosM,
   gravarContorno,
   juntarLeitura,
@@ -493,5 +497,44 @@ describe('consolidação das leituras do sensor', () => {
       janela = juntarLeitura(janela, leitura(-16.7051, -49.0912, 12, i * 1000));
     }
     expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
+  });
+});
+
+describe('contornoDoEndereco — desvio do ponto de referência', () => {
+  // O caso medido em campo: nuvem de leituras 15 a 18 m deslocada do operador.
+  const sensor = { lat: -16.7051, lng: -49.0912 };
+  const dePe = { lat: sensor.lat + 0.00015, lng: sensor.lng };
+
+  it('mede o desvio entre a leitura do sensor e o ponto onde o operador está', () => {
+    const desvio = desvioAteReferencia(sensor, dePe);
+    expect(desvio?.distanciaM).toBeCloseTo(16.7, 0);
+    expect(desvio?.dLat).toBeCloseTo(0.00015, 6);
+    expect(desvio?.dLng).toBeCloseTo(0, 9);
+  });
+
+  it('aplica o desvio à leitura e não mexe na longitude quando o desvio é só de latitude', () => {
+    const desvio = desvioAteReferencia(sensor, dePe);
+    const ponto = aplicarDesvio(sensor, desvio);
+    expect(ponto.lat).toBeCloseTo(dePe.lat, 6);
+    expect(ponto.lng).toBeCloseTo(sensor.lng, 9);
+  });
+
+  it('recusa o desvio grande demais, que seria um toque por engano', () => {
+    const perto = desvioAteReferencia(sensor, dePe);
+    expect(desvioDeReferenciaAceitavel(perto)).toBe(true);
+    expect(DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M).toBe(50);
+
+    // ~200 m ao norte: dedo a escorregar ou mapa arrastado, não um ponto de pé.
+    const longe = desvioAteReferencia(sensor, { lat: sensor.lat + 0.0018, lng: sensor.lng });
+    expect(longe?.distanciaM).toBeGreaterThan(DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M);
+    expect(desvioDeReferenciaAceitavel(longe)).toBe(false);
+    expect(desvioDeReferenciaAceitavel(null)).toBe(false);
+  });
+
+  it('sem desvio o ponto fica igual e coordenada inválida não gera correção', () => {
+    expect(aplicarDesvio(sensor, null)).toEqual(sensor);
+    expect(aplicarDesvio(sensor, undefined)).toEqual(sensor);
+    expect(desvioAteReferencia(sensor, { lat: 0, lng: 0 })).toBeNull();
+    expect(desvioAteReferencia({ lat: Number.NaN, lng: 0 }, dePe)).toBeNull();
   });
 });

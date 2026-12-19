@@ -455,6 +455,28 @@ passa unidade ativa e conhecidas).
   delas. Medido com ruído de ±3 m e o operador parado, o reinício antigo
   disparava a cada ~8 leituras. Um conjunto espalhado é recusado pela
   dispersão da média (`dispersaoMaximaM`), não por reinício da janela.
+- **Poda da janela**: uma leitura que fica fora da nuvem não entra na média.
+  O limite é a maior distância entre 10 m e o dobro do erro que a própria
+  leitura declara (`leituraDentroDaNuvem`, no `gpsCore`). Medido em campo: com
+  o operador parado, o pino pulsava a cada 1,2 s e nunca se aproximou; a nuvem
+  misturava posição de satélite com posição de rede/Wi-Fi. Três leituras
+  seguidas fora da nuvem trocam a nuvem inteira, para um primeiro fix mau não
+  prender o pino no ponto errado.
+- **Precisão nunca melhor do que o sensor declarou**: a média baixa o erro
+  indicado (1/√n), mas leituras seguidas do mesmo sensor não são
+  independentes. O número mostrado tem como piso a melhor precisão declarada
+  na janela (`precisaoDaJanela`), não o erro da média.
+- **Correção do desvio com ponto de referência**: desvio fixo (medido: 15 a
+  18 m com a app a declarar ±7 m) não sai com média nenhuma. O botão
+  «Corrigir desvio do GPS» pede um toque no mapa onde o operador está de pé;
+  a app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
+  às leituras seguintes (`aplicarDesvio`) e grava o canto com `desvioM`, para o
+  registo dizer que houve correção. Desvio acima de 50 m é recusado com aviso
+  e pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no
+  mapa deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
+  não fere a regra 1 do § 4: não inventa coordenada — parte de uma leitura
+  real do sensor e de um toque explícito do operador, e a correção é visível e
+  reversível.
 - **Área útil do mapa**: o ecrã não tem cartão grande, botões empilhados nem
   linhas de leituras antigas. Sobram a faixa do roteiro, três botões de mapa
   numa coluna à direita (centrar, desfazer, recomeçar), a base do mapa em baixo

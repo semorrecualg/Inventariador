@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — pino ao vivo do contorno: pulsação e desvio fixo do GPS
+
+- Teste de campo: com o operador parado, o pino pulsava a cada 1,2 s e ficou
+  entre 15 e 18 m da posição real, com a app a declarar ±7 m. Duas causas: a
+  janela da média misturava leituras de nuvens diferentes e a média prometia
+  precisão melhor do que o sensor declarou.
+- **Poda da janela**: `leituraDentroDaNuvem` recusa a leitura que fica a mais
+  de 10 m ou a mais de 2× o erro declarado do ponto médio. Três leituras
+  seguidas fora da nuvem trocam a nuvem, para um primeiro fix de rede/Wi-Fi
+  não prender o pino. O número mostrado tem como piso a melhor precisão
+  declarada na janela (`precisaoDaJanela`).
+- **Correção do desvio**: o botão «Corrigir desvio do GPS» pede um toque no
+  mapa no ponto onde o operador está de pé; `desvioAteReferencia` mede a
+  diferença, `aplicarDesvio` corrige as leituras do sensor e o canto é gravado
+  com `desvioM`. «Sem correção» volta à leitura crua. Um toque de referência
+  com desvio acima de 50 m é recusado com aviso e pede outro toque
+  (`desvioDeReferenciaAceitavel`): é dedo a escorregar, não um ponto de pé.
+  Testes:
+  `gpsCore.test.ts`, `contornoDoEndereco.test.ts`,
+  `contornoModalRoteiro.test.tsx`.
+
 ### Adicionado — rota de retorno pelos pontos fracos
 
 - A secção **Pontos fracos** do mapa de calor mostra agora a **rota de
