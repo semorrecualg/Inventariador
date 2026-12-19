@@ -107,10 +107,68 @@ export const distanciaEntrePontosM = (
 export {
   consolidarLeituras,
   juntarLeitura,
+  leituraDentroDaNuvem,
+  precisaoDaJanela,
+  DISTANCIA_MINIMA_FORA_DA_NUVEM_M,
   JANELA_DA_MEDIA_MS,
   MAXIMO_DE_LEITURAS,
   type LeituraDoSensor
 } from './gpsCore';
+
+/**
+ * DESVIO ATÉ AO PONTO DE REFERÊNCIA
+ * ============================================================================
+ * Medido em campo: o pino ficou 15 a 18 m do operador e não se aproximou, com
+ * a app a declarar ±7 m. A nuvem de leituras inteira estava deslocada (posição
+ * de rede/Wi-Fi em vez de satélite, ou imagem de satélite desalinhada). Nenhuma
+ * média corrige um desvio constante: o que corrige é o operador dizer onde está
+ * de pé, uma vez, e a app aplicar essa diferença.
+ *
+ * Regras de honestidade:
+ *  - o desvio sai SEMPRE de uma leitura real do sensor e de um toque do
+ *    operador no mapa; nunca é inventado;
+ *  - só se aplica a leituras do sensor (`origem: 'gps'`), nunca a pontos que o
+ *    operador já colocou à mão;
+ *  - o canto gravado leva `desvioM`, para o registo dizer que houve correção;
+ *  - é reversível: «Sem correção» volta à leitura crua do sensor.
+ */
+export interface DesvioDoPontoDeReferencia {
+  /** Graus a somar à latitude de cada leitura. */
+  dLat: number;
+  /** Graus a somar à longitude de cada leitura. */
+  dLng: number;
+  /** Tamanho do desvio corrigido (m), como o auditor o via no mapa. */
+  distanciaM: number;
+}
+
+const parNoPlaneta = (p: { lat: number; lng: number }): boolean =>
+  Number.isFinite(p.lat) &&
+  Number.isFinite(p.lng) &&
+  Math.abs(p.lat) <= 90 &&
+  Math.abs(p.lng) <= 180 &&
+  !(p.lat === 0 && p.lng === 0);
+
+/** Desvio entre a leitura do sensor e o ponto onde o operador está de pé. */
+export const desvioAteReferencia = (
+  leitura: { lat: number; lng: number },
+  referencia: { lat: number; lng: number }
+): DesvioDoPontoDeReferencia | null => {
+  if (!parNoPlaneta(leitura) || !parNoPlaneta(referencia)) return null;
+  const distancia = distanciaEntrePontosM(leitura, referencia);
+  if (!Number.isFinite(distancia)) return null;
+  return {
+    dLat: referencia.lat - leitura.lat,
+    dLng: referencia.lng - leitura.lng,
+    distanciaM: distancia
+  };
+};
+
+/** Aplica o desvio a um ponto; sem desvio devolve o mesmo ponto. */
+export const aplicarDesvio = <T extends { lat: number; lng: number }>(
+  ponto: T,
+  desvio: DesvioDoPontoDeReferencia | null | undefined
+): T =>
+  desvio ? { ...ponto, lat: ponto.lat + desvio.dLat, lng: ponto.lng + desvio.dLng } : ponto;
 
 export type OrigemDoCanto = 'mapa' | 'gps';
 
@@ -121,6 +179,11 @@ export interface CantoMarcado {
   accuracy?: number;
   origem: OrigemDoCanto;
   lidoEm: string;
+  /**
+   * Desvio (m) que foi somado à leitura do GPS com o ponto de referência do
+   * operador. Só existe quando o canto foi corrigido no ecrã do contorno.
+   */
+  desvioM?: number;
 }
 
 /** Contorno gravado de um endereço. */

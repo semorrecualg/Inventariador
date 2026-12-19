@@ -11,9 +11,43 @@ import {
   GPS_QUALITY,
   juntarLeitura,
   MAXIMO_DE_LEITURAS,
+  leituraDentroDaNuvem,
+  precisaoDaJanela,
 } from '../utils/gpsCore';
 
 const CURITIBA = { lat: -25.4284, lng: -49.2733 };
+
+describe('gpsCore — poda da janela e precisão declarada', () => {
+  const base = { lat: -16.7051, lng: -49.0912, em: 0 };
+
+  it('aceita a leitura dentro da nuvem e recusa a que salta para fora', () => {
+    expect(leituraDentroDaNuvem(base, { lat: base.lat + 0.00002, lng: base.lng, accuracy: 7 })).toBe(
+      true
+    );
+    // ~17 m ao norte com erro declarado de 7 m: não entra na média.
+    expect(
+      leituraDentroDaNuvem(base, { lat: base.lat + 0.00015, lng: base.lng, accuracy: 7 })
+    ).toBe(false);
+  });
+
+  it('quem declara erro grande tem folga de 2× o erro declarado', () => {
+    expect(
+      leituraDentroDaNuvem(base, { lat: base.lat + 0.00015, lng: base.lng, accuracy: 20 })
+    ).toBe(true);
+  });
+
+  it('sem nuvem tudo entra: não há contra o que comparar', () => {
+    expect(
+      leituraDentroDaNuvem(null, { lat: base.lat + 0.01, lng: base.lng, accuracy: 7 })
+    ).toBe(true);
+  });
+
+  it('precisão da janela é a melhor DECLARADA pelo sensor, não a da média', () => {
+    expect(precisaoDaJanela([{ ...base, accuracy: 7 }, { ...base, accuracy: 12 }])).toBe(7);
+    expect(precisaoDaJanela([{ ...base, accuracy: 0 }])).toBeNull();
+    expect(precisaoDaJanela([])).toBeNull();
+  });
+});
 
 describe('gpsCore — isValidCoordinate', () => {
   it('aceita coordenada real', () => {

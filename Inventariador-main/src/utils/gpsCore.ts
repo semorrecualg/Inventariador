@@ -265,6 +265,54 @@ export const juntarLeitura = (
   return [...recentes, nova].slice(-MAXIMO_DE_LEITURAS);
 };
 
+/**
+ * PODA DA JANELA — leitura fora da nuvem não entra na média
+ * ============================================================================
+ * O sensor de telemóvel não salta sozinho 15 m num segundo e volta: quando o
+ * pino "pulsa" com o operador parado, há duas nuvens de leituras (satélite e
+ * rede/Wi-Fi, por exemplo) e a média oscila entre elas. Uma leitura que fica
+ * fora da nuvem atual é descartada em vez de arrastar o ponto médio.
+ *
+ * O limite é a distância maior entre `DISTANCIA_MINIMA_FORA_DA_NUVEM_M` e o
+ * dobro do erro que a própria leitura declara: quem diz que duvida de 30 m não
+ * pode ser recusado por estar a 20 m do centro.
+ */
+export const DISTANCIA_MINIMA_FORA_DA_NUVEM_M = 10;
+
+/**
+ * A leitura está dentro da nuvem que forma o ponto médio?
+ * Sem nuvem (janela vazia) tudo entra: não há contra o que comparar.
+ */
+export const leituraDentroDaNuvem = (
+  consolidada: { lat: number; lng: number } | null | undefined,
+  leitura: { lat: number; lng: number; accuracy?: number },
+  opcoes: { minimoM?: number } = {}
+): boolean => {
+  if (!consolidada) return true;
+  const minimo = opcoes.minimoM ?? DISTANCIA_MINIMA_FORA_DA_NUVEM_M;
+  const erro = Number(leitura.accuracy);
+  const limite = Math.max(minimo, Number.isFinite(erro) && erro > 0 ? 2 * erro : minimo);
+  return distanceMeters(consolidada, leitura) <= limite;
+};
+
+/**
+ * Melhor precisão DECLARADA pelo sensor na janela (m), ou `null`.
+ *
+ * A média baixa o erro indicado (1/√n), mas leituras seguidas do mesmo sensor
+ * não são independentes: mostrar 3 m quando o sensor nunca declarou menos de
+ * 7 m promete ao auditor um rigor que ele não tem. O ecrã usa este valor como
+ * piso da precisão mostrada.
+ */
+export const precisaoDaJanela = (leituras: LeituraDoSensor[]): number | null => {
+  let melhor = Number.POSITIVE_INFINITY;
+  for (const leitura of leituras) {
+    const erro = Number(leitura.accuracy);
+    if (!Number.isFinite(erro) || erro <= 0) continue;
+    melhor = Math.min(melhor, erro);
+  }
+  return Number.isFinite(melhor) ? melhor : null;
+};
+
 interface JitterOptions {
   /** Precisão máxima aceita (m). Default: `GPS_ACCURACY.COLLECT`. */
   maxAccuracyM?: number;
