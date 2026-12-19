@@ -25,6 +25,7 @@ import {
   consolidarLeituras,
   contornoDeCantos,
   desvioAteReferencia,
+  desvioDeReferenciaAceitavel,
   distanciaEntrePontosM,
   juntarLeitura,
   leituraDentroDaNuvem,
@@ -495,6 +496,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       const novo = desvioAteReferencia({ lat: atual.lat, lng: atual.lng }, { lat, lng });
       if (!novo) {
         setErro('Ponto de referência inválido. Toque no mapa outra vez.');
+        return;
+      }
+      if (!desvioDeReferenciaAceitavel(novo)) {
+        // Dedo a escorregar ou mapa arrastado sem querer: um desvio enorme
+        // deslocaria todos os cantos. O modo fica ligado à espera do toque certo.
+        setAMarcarReferencia(true);
+        setErro(
+          `Toque a ${Math.round(novo.distanciaM)} m do pino — longe demais para um desvio. Toque outra vez no ponto onde estás de pé.`
+        );
         return;
       }
       setDesvio(novo);

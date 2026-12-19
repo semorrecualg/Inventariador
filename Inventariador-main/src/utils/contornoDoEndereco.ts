@@ -148,6 +148,9 @@ const parNoPlaneta = (p: { lat: number; lng: number }): boolean =>
   Math.abs(p.lng) <= 180 &&
   !(p.lat === 0 && p.lng === 0);
 
+/** Desvio máximo aceite num ponto de referência (m). */
+export const DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M = 50;
+
 /** Desvio entre a leitura do sensor e o ponto onde o operador está de pé. */
 export const desvioAteReferencia = (
   leitura: { lat: number; lng: number },
@@ -162,6 +165,19 @@ export const desvioAteReferencia = (
     distanciaM: distancia
   };
 };
+
+/**
+ * O desvio só vale se for plausível: um toque com o dedo a escorregar ou o mapa
+ * arrastado sem querer daria dezenas de metros e deslocaria todos os cantos.
+ * Acima de `DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M` o ecrã avisa e pede outro
+ * toque, em vez de aceitar a correção.
+ */
+export const desvioDeReferenciaAceitavel = (
+  desvio: DesvioDoPontoDeReferencia | null | undefined
+): boolean =>
+  !!desvio &&
+  Number.isFinite(desvio.distanciaM) &&
+  desvio.distanciaM <= DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M;
 
 /** Aplica o desvio a um ponto; sem desvio devolve o mesmo ponto. */
 export const aplicarDesvio = <T extends { lat: number; lng: number }>(

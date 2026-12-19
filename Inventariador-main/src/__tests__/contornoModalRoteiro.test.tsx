@@ -435,6 +435,26 @@ describe('mapear contorno — correção do desvio do GPS', () => {
     expect(contorno.cantos[0].desvioM).toBeCloseTo(16.7, 0);
   });
 
+  it('recusa um toque de referência longe demais e pede outro toque', async () => {
+    lerUmaVez(sensor.lat, sensor.lng, 7);
+    abrir();
+
+    await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
+
+    // ~100 m a norte: dedo a escorregar no mapa, não um ponto de pé.
+    tocar(sensor.lat + 0.0009, sensor.lng);
+    expect(screen.getByRole('alert').textContent).toContain('longe demais para um desvio');
+    expect(screen.queryByText(/desvio 100 m/i)).toBeNull();
+    // O modo de referência continua ligado à espera do toque certo.
+    expect(
+      screen.getByRole('button', { name: 'Corrigir desvio do GPS' }).getAttribute('aria-pressed')
+    ).toBe('true');
+
+    tocar(dePe.lat, dePe.lng);
+    expect(screen.getByText(/GPS ±7 m · BOA · desvio 17 m/i)).toBeTruthy();
+  });
+
   it('«Sem correção» devolve o pino à leitura crua do sensor', async () => {
     lerUmaVez(sensor.lat, sensor.lng, 7);
     abrir();

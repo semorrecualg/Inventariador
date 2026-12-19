@@ -21,7 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Correção do desvio**: o botão «Corrigir desvio do GPS» pede um toque no
   mapa no ponto onde o operador está de pé; `desvioAteReferencia` mede a
   diferença, `aplicarDesvio` corrige as leituras do sensor e o canto é gravado
-  com `desvioM`. «Sem correção» volta à leitura crua. Testes:
+  com `desvioM`. «Sem correção» volta à leitura crua. Um toque de referência
+  com desvio acima de 50 m é recusado com aviso e pede outro toque
+  (`desvioDeReferenciaAceitavel`): é dedo a escorregar, não um ponto de pé.
+  Testes:
   `gpsCore.test.ts`, `contornoDoEndereco.test.ts`,
   `contornoModalRoteiro.test.tsx`.
 

@@ -471,7 +471,9 @@ passa unidade ativa e conhecidas).
   «Corrigir desvio do GPS» pede um toque no mapa onde o operador está de pé;
   a app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
   às leituras seguintes (`aplicarDesvio`) e grava o canto com `desvioM`, para o
-  registo dizer que houve correção. «Sem correção» volta à leitura crua. Isto
+  registo dizer que houve correção. Desvio acima de 50 m é recusado com aviso
+  e pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no
+  mapa deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
   não fere a regra 1 do § 4: não inventa coordenada — parte de uma leitura
   real do sensor e de um toque explícito do operador, e a correção é visível e
   reversível.

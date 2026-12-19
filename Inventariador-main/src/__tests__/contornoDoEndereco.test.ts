@@ -22,7 +22,9 @@ import {
   contornoDoLocal,
   contornoParaFeature,
   contarAtivosNoContorno,
+  DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M,
   desvioAteReferencia,
+  desvioDeReferenciaAceitavel,
   distanciaEntrePontosM,
   gravarContorno,
   juntarLeitura,
@@ -515,6 +517,18 @@ describe('contornoDoEndereco — desvio do ponto de referência', () => {
     const ponto = aplicarDesvio(sensor, desvio);
     expect(ponto.lat).toBeCloseTo(dePe.lat, 6);
     expect(ponto.lng).toBeCloseTo(sensor.lng, 9);
+  });
+
+  it('recusa o desvio grande demais, que seria um toque por engano', () => {
+    const perto = desvioAteReferencia(sensor, dePe);
+    expect(desvioDeReferenciaAceitavel(perto)).toBe(true);
+    expect(DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M).toBe(50);
+
+    // ~200 m ao norte: dedo a escorregar ou mapa arrastado, não um ponto de pé.
+    const longe = desvioAteReferencia(sensor, { lat: sensor.lat + 0.0018, lng: sensor.lng });
+    expect(longe?.distanciaM).toBeGreaterThan(DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M);
+    expect(desvioDeReferenciaAceitavel(longe)).toBe(false);
+    expect(desvioDeReferenciaAceitavel(null)).toBe(false);
   });
 
   it('sem desvio o ponto fica igual e coordenada inválida não gera correção', () => {
