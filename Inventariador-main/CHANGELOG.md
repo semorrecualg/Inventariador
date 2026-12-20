@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lê no momento (`acordar`), sem esperar o ciclo de 1,2 s. Se a leitura da
   medição ainda estiver em curso, o pino espera que ela acabe: nunca há duas
   leituras ao mesmo tempo.
+- **Desvio do GPS é o passo 1 do contorno**: com o terreno a errar 11–23 m,
+  nenhum canto caía na parede e o operador arrastava os quatro à mão. Um
+  contorno novo abre agora no passo 1: pede três toques no ponto onde o
+  operador está de pé, usa a mediana e aplica esse desvio aos quatro cantos
+  (`aplicarDesvio`, `cantoMediano`, `lerPinoDoSensor`). O botão do canto fica
+  bloqueado até o passo 1 fechar, «Saltar esta correção» segue só com o GPS e
+  «Recomeçar» volta ao passo 1 quando não há correção.
 
 ### Corrigido — pino ao vivo do contorno: pulsação e desvio fixo do GPS
 

@@ -361,14 +361,23 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     rejeitadasRef.current = 0;
     // O desvio é do lugar: abrir outro endereço recomeça sem correção.
     setDesvio(null);
-    setAMarcarReferencia(false);
+    setToquesDeReferencia([]);
+    // Passo 1 do contorno: o GPS dentro da sala erra dezenas de metros, por isso
+    // a correção do desvio é pedida ANTES do canto 1. Sem contorno guardado o
+    // ecrã abre a pedir os três toques; «Saltar esta correção» segue só com o GPS.
+    const comecarComCorrecao = !(contornoExistente?.cantos?.length);
+    setAMarcarReferencia(comecarComCorrecao);
     setMedindoCanto(null);
     aMedirRef.current = false;
     cancelarMedicaoRef.current = false;
     aLerRef.current = false;
     aLerMedicaoRef.current = false;
     setErro(null);
-    setAviso(null);
+    setAviso(
+      comecarComCorrecao
+        ? `Passo 1: toque ${TOQUES_DE_REFERENCIA} vezes no ponto onde estás de pé. A mediana do desvio vale para os quatro cantos.`
+        : null
+    );
   }, [aberto, endereco, contornoExistente]);
 
   useEffect(() => {
@@ -660,6 +669,14 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
    */
   const marcarCanto = async () => {
     if (aMedirRef.current) return;
+    // No passo 1 o toque no mapa é o ponto onde o operador está de pé, não um
+    // canto: marcar agora gravaria o canto no lugar errado.
+    if (aMarcarReferencia) {
+      setAviso(
+        `Passo 1: toque ${TOQUES_DE_REFERENCIA} vezes no ponto onde estás de pé, ou use «Saltar esta correção».`
+      );
+      return;
+    }
     const pino = rascunho ?? (aoVivo ? lerPinoDoSensor(aoVivo) : null);
 
     if (!pino) {
@@ -762,8 +779,26 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const recomecar = () => {
     setCantos([]);
     setErro(null);
-    setAviso(null);
     setSeguirGps(true);
+    // Sem cantos e sem correção, o desenho recomeça no passo 1.
+    if (!desvio) {
+      setToquesDeReferencia([]);
+      setAMarcarReferencia(true);
+      setAviso(
+        `Passo 1: toque ${TOQUES_DE_REFERENCIA} vezes no ponto onde estás de pé. A mediana do desvio vale para os quatro cantos.`
+      );
+      return;
+    }
+    setAviso(null);
+  };
+
+  /** Segue sem correção: o GPS fica como está e o operador ajusta no mapa. */
+  const saltarCorrecao = () => {
+    setAMarcarReferencia(false);
+    setToquesDeReferencia([]);
+    setAviso(
+      'Correção saltada: o pino segue a leitura do GPS. Toque no mapa para acertar cada canto à mão.'
+    );
   };
 
   // Mapa: nasce uma vez por abertura e é removido ao fechar.
@@ -1141,7 +1176,14 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       ? distanciaEntrePontosM(cantos[0], rascunho)
       : Number.POSITIVE_INFINITY;
 
-  const cartao = cruzou
+  const cartao =
+    aMarcarReferencia && cantos.length === 0
+      ? {
+          titulo: 'PASSO 1 · GPS',
+          destaque: `TOQUE ${TOQUES_DE_REFERENCIA} VEZES ONDE ESTÁS DE PÉ`,
+          dica: 'Fique parado e toque no mapa no ponto onde está de pé. A mediana de três toques corrige o desvio do GPS e vale para os quatro cantos.'
+        }
+      : cruzou
     ? {
         titulo: 'CANTOS CRUZADOS',
         destaque: 'OS CANTOS CRUZAM AS PAREDES',
@@ -1434,6 +1476,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
           {(desvio || aMarcarReferencia) && (
             <div className="flex items-center gap-2 flex-wrap">
+              {aMarcarReferencia && !desvio && (
+                <button
+                  type="button"
+                  onClick={saltarCorrecao}
+                  className="text-[9px] font-black text-ink-muted uppercase underline"
+                >
+                  Saltar esta correção
+                </button>
+              )}
               {desvio && (
                 <>
                   <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase">
@@ -1472,7 +1523,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           <button
             type="button"
             onClick={() => void marcarCanto()}
-            disabled={!rascunho || medindoCanto !== null}
+            disabled={!rascunho || medindoCanto !== null || aMarcarReferencia}
             className={`w-full min-h-[58px] rounded-xl text-white font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all disabled:opacity-50 ${
               marcavel ? 'bg-[#2563EB]' : 'bg-amber-600'
             }`}
