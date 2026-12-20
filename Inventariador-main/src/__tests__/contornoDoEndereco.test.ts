@@ -16,6 +16,7 @@ import {
   aplicarDesvio,
   areaDoContornoM2,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
+  cantoMediano,
   carregarContorno,
   consolidarLeituras,
   contornoDeCantos,
@@ -30,8 +31,13 @@ import {
   distanciaEntrePontosM,
   gravarContorno,
   juntarLeitura,
+  LEITURAS_POR_CANTO,
+  LADO_MINIMO_DO_CONTORNO_M,
+  ladoCurtoDoContorno,
+  ladosDoContornoM,
   localIdDoEndereco,
   menorLadoDoContornoM,
+  operadorEmMovimento,
   nivelDaPrecisaoDoCanto,
   pontoDentroDoContorno,
   precisaoDoCantoAceitavel,
@@ -423,7 +429,7 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('seta-do-roteiro');
     expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
     // Modo único: pino ao vivo, botão único «Marcar canto N» e arrastar para corrigir.
-    expect(fonte).toContain('Marcar canto {cantos.length + 1}');
+    expect(fonte).toContain('Marcar canto ${cantos.length + 1}');
     expect(fonte).not.toContain('Marcar com GPS');
     expect(fonte).toContain('draggable: true');
     expect(fonte).toContain('nivelDaPrecisaoDoCanto');
@@ -499,6 +505,102 @@ describe('consolidação das leituras do sensor', () => {
       janela = juntarLeitura(janela, leitura(-16.7051, -49.0912, 12, i * 1000));
     }
     expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
+  });
+});
+
+describe('canto medido com leituras novas', () => {
+  const leitura = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat,
+    lng,
+    accuracy,
+    em
+  });
+
+  it('usa a mediana de cada eixo e ignora a leitura esquisita', () => {
+    // Ponto real: -16.7051, -49.0912. A segunda leitura salta ~30 m a norte.
+    const leituras = [
+      leitura(-16.7051, -49.0912, 8, 0),
+      leitura(-16.70537, -49.0912, 9, 1200),
+      leitura(-16.70511, -49.09119, 7, 2400),
+      leitura(-16.70509, -49.09121, 9, 3600),
+      leitura(-16.7051, -49.0912, 8, 4800)
+    ];
+    const medido = cantoMediano(leituras);
+
+    expect(LEITURAS_POR_CANTO).toBe(5);
+    expect(medido?.origem).toBe('gps');
+    // A média daria ~-16.70535; a mediana fica no canto real.
+    expect(medido?.lat).toBeCloseTo(-16.7051, 6);
+    expect(medido?.lng).toBeCloseTo(-49.0912, 6);
+    expect(medido?.accuracy).toBe(8);
+    expect(cantoMediano([])).toBeNull();
+    expect(cantoMediano([leitura(Number.NaN, -49.09, 8, 0)])).toBeNull();
+  });
+
+  it('aplica o desvio do ponto de referência e regista-o no canto', () => {
+    const medido = cantoMediano([leitura(-16.7051, -49.0912, 8, 0)], {
+      dLat: 0.00015,
+      dLng: 0,
+      distanciaM: 16.7
+    });
+    expect(medido?.lat).toBeCloseTo(-16.70495, 6);
+    expect(medido?.lng).toBeCloseTo(-49.0912, 6);
+    expect(medido?.desvioM).toBeCloseTo(16.7, 1);
+  });
+});
+
+describe('lado curto do contorno', () => {
+  it('lista os lados e não encontra lado curto num retângulo real', () => {
+    const lados = ladosDoContornoM(RETANGULO);
+    expect(lados).toHaveLength(4);
+    for (const lado of lados) expect(lado.metros).toBeGreaterThan(1);
+    expect(ladoCurtoDoContorno(RETANGULO)).toBeNull();
+    expect(ladosDoContornoM(RETANGULO.slice(0, 1))).toHaveLength(0);
+  });
+
+  it('encontra o lado abaixo de 1 m, que é o mesmo canto marcado duas vezes', () => {
+    const comLadoCurto = [
+      canto(-16.7051, -49.0912),
+      canto(-16.7051, -49.0911),
+      canto(-16.7051045, -49.0911)
+    ];
+    const lado = ladoCurtoDoContorno(comLadoCurto);
+    expect(LADO_MINIMO_DO_CONTORNO_M).toBe(1);
+    expect(lado?.indice).toBe(2);
+    expect(lado?.metros).toBeGreaterThan(0.4);
+    expect(lado?.metros).toBeLessThan(0.6);
+    // A geometria fecha: a recusa é na gravação, com o lado identificado.
+    expect(contornoDeCantos(ENDERECO, UNIDADE, comLadoCurto)).not.toBeNull();
+  });
+});
+
+describe('poda só com o operador parado', () => {
+  const leitura = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat,
+    lng,
+    accuracy,
+    em
+  });
+
+  it('reconhece a caminhada em linha reta até ao canto', () => {
+    // ~2,2 m por ciclo, sempre para norte: deslocamento igual ao percurso.
+    const aCaminhar = [
+      leitura(-16.7051, -49.0912, 10, 0),
+      leitura(-16.70512, -49.0912, 10, 1200),
+      leitura(-16.70514, -49.0912, 10, 2400)
+    ];
+    expect(operadorEmMovimento(aCaminhar, leitura(-16.70516, -49.0912, 10, 3600))).toBe(true);
+  });
+
+  it('o ruído de quem está parado não conta como caminhada', () => {
+    // Saltos de 7 a 14 m para lados diferentes: percurso longo, deslocamento nulo.
+    const parado = [
+      leitura(-16.7051, -49.0912, 12, 0),
+      leitura(-16.70507, -49.09126, 12, 1200),
+      leitura(-16.70513, -49.09114, 12, 2400)
+    ];
+    expect(operadorEmMovimento(parado, leitura(-16.7051, -49.0912, 12, 3600))).toBe(false);
+    expect(operadorEmMovimento([], leitura(-16.7051, -49.0912, 10, 0))).toBe(false);
   });
 });
 

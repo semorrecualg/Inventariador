@@ -17,9 +17,14 @@ import {
 import { getCurrentLocation } from '../utils/gpsUtils';
 import { logger } from '../utils/logger';
 import {
+  LADO_MINIMO_DO_CONTORNO_M,
+  LEITURAS_POR_CANTO,
   MINIMO_DE_CANTOS,
   ROTULO_DA_PRECISAO_DO_CANTO,
   aplicarDesvio,
+  cantoMediano,
+  ladoCurtoDoContorno,
+  operadorEmMovimento,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
   consolidarLeituras,
@@ -137,6 +142,22 @@ const BASES_DO_MAPA: Array<{ base: BaseDoMapa; rotulo: string; aria: string; Ico
   { base: 'satelite', rotulo: 'Satélite', aria: 'Mapa de satélite', Icone: Satellite },
   { base: 'ruas', rotulo: 'Ruas', aria: 'Mapa de ruas', Icone: MapIcon }
 ];
+
+/** Leitura fresca do sensor já validada para o contorno, ou `null`. */
+const leituraDoLocal = (
+  local: { lat?: number; lng?: number; accuracy?: number } | null | undefined
+): LeituraDoSensor | null => {
+  if (!local) return null;
+  const lat = Number(local.lat);
+  const lng = Number(local.lng);
+  const accuracy = Number(local.accuracy);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (lat === 0 && lng === 0) return null;
+  if (!Number.isFinite(accuracy) || accuracy <= 0) return null;
+  if (accuracy > PRECISAO_MAXIMA_AO_VIVO_M) return null;
+  return { lat, lng, accuracy, em: Date.now() };
+};
 
 /** Vibração curta no aparelho: confirma o canto sem obrigar a olhar para o ecrã. */
 const vibrar = (): void => {
@@ -300,6 +321,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const [aoVivo, setAoVivo] = useState<LeituraAoVivo | null>(null);
   const [seguirGps, setSeguirGps] = useState(true);
   const [aProcurar, setAProcurar] = useState(false);
+  /** Medição em curso do canto: índice da leitura (0 a `LEITURAS_POR_CANTO`). */
+  const [medindoCanto, setMedindoCanto] = useState<number | null>(null);
+  const aMedirRef = useRef(false);
   /** Desvio medido com pontos de referência no mapa (m). */
   const [desvio, setDesvio] = useState<DesvioDoPontoDeReferencia | null>(null);
   /** Toques já dados na correção em curso (mediana de 3 no fim). */
@@ -326,6 +350,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     // O desvio é do lugar: abrir outro endereço recomeça sem correção.
     setDesvio(null);
     setAMarcarReferencia(false);
+    setMedindoCanto(null);
+    aMedirRef.current = false;
     setErro(null);
     setAviso(null);
   }, [aberto, endereco, contornoExistente]);
@@ -377,28 +403,21 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           timeoutMs: 8000
         });
         if (cancelado) return;
-        const lat = Number(local?.lat);
-        const lng = Number(local?.lng);
-        const accuracy = Number(local?.accuracy);
-        const utilizavel =
-          !!local &&
-          Number.isFinite(lat) &&
-          Number.isFinite(lng) &&
-          Math.abs(lat) <= 90 &&
-          Math.abs(lng) <= 180 &&
-          !(lat === 0 && lng === 0) &&
-          Number.isFinite(accuracy) &&
-          accuracy > 0 &&
-          accuracy <= PRECISAO_MAXIMA_AO_VIVO_M;
-        if (utilizavel) {
-          const leitura: LeituraDoSensor = { lat, lng, accuracy, em: Date.now() };
+        const leitura = leituraDoLocal(local);
+        if (leitura) {
           const nuvem = consolidarLeituras(leiturasRef.current);
           let aceita = true;
-          if (!leituraDentroDaNuvem(nuvem, leitura)) {
+          if (operadorEmMovimento(leiturasRef.current, leitura)) {
+            // A andar até ao canto o deslocamento é real: a poda recusava estas
+            // leituras e congelava o pino atrás do operador. A nuvem recomeça no
+            // ponto novo em vez de recusar a leitura.
+            leiturasRef.current = [];
+            rejeitadasRef.current = 0;
+          } else if (!leituraDentroDaNuvem(nuvem, leitura)) {
+            // Parado, uma leitura 10 m fora da nuvem é um fix de rede/Wi-Fi: não
+            // move o pino, senão ele pulsava sozinho.
             rejeitadasRef.current += 1;
             if (rejeitadasRef.current < LEITURAS_FORA_DA_NUVEM_PARA_TROCAR) {
-              // Um fix de rede/Wi-Fi a 15 m não move o pino: era isto que o
-              // fazia pulsar com o operador parado.
               aceita = false;
               logger.warn('>>> [CONTORNO] Leitura fora da nuvem descartada.');
             } else {
@@ -582,13 +601,57 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     }
   }, [aoVivo, centrarNoPonto, lerPinoDoSensor]);
 
-  /** Grava o canto do pino e avança o roteiro. */
-  const marcarCanto = () => {
-    const ponto = rascunho ?? (aoVivo ? lerPinoDoSensor(aoVivo) : null);
+  /**
+   * CANTO MEDIDO NO SÍTIO — leituras novas e a mediana
+   * ==========================================================================
+   * O pino ao vivo é uma média em movimento: a andar até ao canto, ele fica
+   * metros atrás do operador. Por isso o canto marcado com GPS não usa o pino:
+   * recolhe `LEITURAS_POR_CANTO` leituras novas com o operador já parado no
+   * canto e fica com a mediana de cada eixo. O canto posto no mapa com o dedo
+   * entra logo, sem espera — o operador já disse onde está a parede.
+   */
+  const marcarCanto = async () => {
+    if (aMedirRef.current) return;
+    const pino = rascunho ?? (aoVivo ? lerPinoDoSensor(aoVivo) : null);
 
-    if (!ponto) {
+    if (!pino) {
       setErro('Sem leitura de GPS. Toque no mapa no canto físico e marque.');
       return;
+    }
+
+    let ponto = pino;
+    if (pino.origem === 'gps') {
+      aMedirRef.current = true;
+      setMedindoCanto(0);
+      setErro(null);
+      const leituras: LeituraDoSensor[] = [];
+      try {
+        for (let i = 0; i < LEITURAS_POR_CANTO; i += 1) {
+          setMedindoCanto(i);
+          try {
+            const local = await getCurrentLocation(true, {
+              permitirMemoria: false,
+              timeoutMs: 8000
+            });
+            const leitura = leituraDoLocal(local);
+            if (leitura) leituras.push(leitura);
+          } catch (falha) {
+            logger.warn('>>> [CONTORNO] Leitura do canto falhou:', falha);
+          }
+        }
+      } finally {
+        aMedirRef.current = false;
+        setMedindoCanto(null);
+      }
+      const medido = cantoMediano(leituras, desvio);
+      if (!medido) {
+        setErro(
+          'Sem leitura fresca no canto. Espere o sinal, fique parado no canto e marque outra vez.'
+        );
+        return;
+      }
+      ponto = medido;
+      setRascunho(medido);
     }
 
     const novos = cantosUtilizaveis([...cantos, ponto]);
@@ -607,9 +670,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setAviso(`Canto ${novos.length} marcado. Siga para o canto ${novos.length + 1} ou grave.`);
     setSeguirGps(true);
     if (aoVivo) {
-      const pino = lerPinoDoSensor(aoVivo);
-      setRascunho(pino);
-      centrarNoPonto(pino.lat, pino.lng);
+      const pinoAoVivo = lerPinoDoSensor(aoVivo);
+      setRascunho(pinoAoVivo);
+      centrarNoPonto(pinoAoVivo.lat, pinoAoVivo.lng);
     } else {
       setRascunho(null);
     }
@@ -987,6 +1050,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const cruzou = cantos.length >= MINIMO_DE_CANTOS && contorno === null;
   const prontoParaFechar = cantos.length >= 4 && contorno !== null;
   const avisosDePrecisao = cantosComPrecisaoAcimaDeMetadeDoMenorLado(cantos);
+  // Um lado abaixo do mínimo é o mesmo canto marcado duas vezes: não se grava.
+  const ladoCurto = ladoCurtoDoContorno(cantos);
   const nivel = nivelDaPrecisaoDoCanto(aoVivo?.accuracy);
   const marcavel = precisaoDoNivelMarcavel(nivel);
   const anterior = cantos[cantos.length - 1];
@@ -1021,6 +1086,12 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     if (!contorno) {
       setErro(
         `Marque pelo menos ${MINIMO_DE_CANTOS} cantos, na ordem do roteiro (1 → 2 → 3 → 4), sem cruzar paredes.`
+      );
+      return;
+    }
+    if (ladoCurto) {
+      setErro(
+        `Lado ${ladoCurto.indice} com ${ladoCurto.metros.toFixed(1).replace('.', ',')} m — mínimo ${LADO_MINIMO_DO_CONTORNO_M} m. Desfaça o canto repetido e marque outra vez.`
       );
       return;
     }
@@ -1300,24 +1371,39 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
           <button
             type="button"
-            onClick={marcarCanto}
-            disabled={!rascunho}
+            onClick={() => void marcarCanto()}
+            disabled={!rascunho || medindoCanto !== null}
             className={`w-full min-h-[58px] rounded-xl text-white font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all disabled:opacity-50 ${
               marcavel ? 'bg-[#2563EB]' : 'bg-amber-600'
             }`}
           >
-            {aProcurar && !rascunho ? (
+            {medindoCanto !== null || (aProcurar && !rascunho) ? (
               <Loader2 size={20} className="animate-spin" />
             ) : (
               <Crosshair size={20} />
             )}
-            <span className="text-[13px]">Marcar canto {cantos.length + 1}</span>
-            {rascunho?.origem === 'gps' && (
+            <span className="text-[13px]">
+              {medindoCanto !== null
+                ? `A medir canto ${cantos.length + 1} · ${medindoCanto + 1} de ${LEITURAS_POR_CANTO}`
+                : `Marcar canto ${cantos.length + 1}`}
+            </span>
+            {medindoCanto === null && rascunho?.origem === 'gps' && (
               <span className="text-[10px] font-bold opacity-80">
                 ±{Math.round(Number(rascunho.accuracy ?? 0))} m
               </span>
             )}
           </button>
+
+          {/* Lado curto: o desenho não serve para gravar, e o ecrã diz qual é. */}
+          {ladoCurto && (
+            <p
+              role="status"
+              className="text-[9px] font-bold text-red-600 uppercase leading-snug"
+            >
+              Lado {ladoCurto.indice} com {ladoCurto.metros.toFixed(1).replace('.', ',')} m: mínimo{' '}
+              {LADO_MINIMO_DO_CONTORNO_M} m para gravar. Desfaça o canto repetido e marque outra vez.
+            </p>
+          )}
 
           {/* Gravar só aparece quando há desenho para gravar: antes disso
               seria uma linha desativada a roubar espaço ao mapa. */}
@@ -1325,7 +1411,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
             <button
               type="button"
               onClick={gravar}
-              disabled={!contorno}
+              disabled={!contorno || ladoCurto !== null}
               className="w-full py-3 rounded-xl bg-[#2563EB] disabled:bg-slate-300 text-white font-black uppercase text-[11px] tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-accent/20 active:scale-95 transition-all"
             >
               <Check size={16} />

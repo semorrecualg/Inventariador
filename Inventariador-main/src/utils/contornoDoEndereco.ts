@@ -21,12 +21,30 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
+import type { LeituraDoSensor } from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
 
 /** Dois toques a menos disto são o mesmo canto (m). */
 export const DISTANCIA_MINIMA_ENTRE_CANTOS_M = 0.2;
+
+/**
+ * Leituras frescas recolhidas no canto, com o operador parado.
+ *
+ * Medido em campo: uma leitura só do sensor, no mesmo ponto, pode sair 9 ou 39
+ * m fora. O canto passa a usar a mediana de cinco leituras novas, por eixo.
+ */
+export const LEITURAS_POR_CANTO = 5;
+
+/**
+ * Lado mínimo para o contorno poder ser gravado (m).
+ *
+ * Um lado de centímetros é o mesmo canto marcado duas vezes: o desenho não tem
+ * parede ali e a área não serve. O ecrã recusa gravar enquanto houver um lado
+ * abaixo deste valor.
+ */
+export const LADO_MINIMO_DO_CONTORNO_M = 1;
 
 /**
  * Toque a menos disto do primeiro canto (com 3 ou mais já marcados) fecha o
@@ -108,6 +126,9 @@ export {
   consolidarLeituras,
   juntarLeitura,
   leituraDentroDaNuvem,
+  operadorEmMovimento,
+  DESLOCAMENTO_MINIMO_DE_CAMINHADA_M,
+  INDICE_DE_RETA_DA_CAMINHADA,
   precisaoDaJanela,
   DISTANCIA_MINIMA_FORA_DA_NUVEM_M,
   JANELA_DA_MEDIA_MS,
@@ -264,6 +285,45 @@ export interface ContornoDoEndereco {
   atualizadoEm: string;
 }
 
+/**
+ * CANTO MEDIDO — mediana de leituras novas, um valor por eixo
+ * ============================================================================
+ * O pino ao vivo é uma média em movimento: a andar até ao canto, ele fica
+ * metros atrás do operador. Por isso o canto não usa o pino: recolhe leituras
+ * novas já parado no canto e fica com a mediana de cada eixo. Um valor esquisito
+ * fica de fora, e o canto não herda o atraso da caminhada.
+ */
+export const cantoMediano = (
+  leituras: LeituraDoSensor[],
+  desvio?: DesvioDoPontoDeReferencia | null,
+  lidoEm: Date = new Date()
+): CantoMarcado | null => {
+  const validas = leituras.filter(
+    (leitura) =>
+      Number.isFinite(leitura.lat) &&
+      Number.isFinite(leitura.lng) &&
+      Number.isFinite(leitura.accuracy) &&
+      leitura.accuracy > 0
+  );
+  if (validas.length === 0) return null;
+  const ponto = aplicarDesvio(
+    {
+      lat: mediana(validas.map((leitura) => leitura.lat)),
+      lng: mediana(validas.map((leitura) => leitura.lng))
+    },
+    desvio ?? null
+  );
+  return {
+    lat: ponto.lat,
+    lng: ponto.lng,
+    // A mediana dos erros declarados: não promete um rigor que o sensor não deu.
+    accuracy: mediana(validas.map((leitura) => leitura.accuracy)),
+    origem: 'gps',
+    lidoEm: lidoEm.toISOString(),
+    desvioM: desvio ? Number(desvio.distanciaM.toFixed(1)) : undefined
+  };
+};
+
 const cantoValido = (canto: CantoMarcado): boolean =>
   Number.isFinite(canto.lat) &&
   Number.isFinite(canto.lng) &&
@@ -338,25 +398,44 @@ export interface AvisoDePrecisaoDoCanto {
   limiteM: number;
 }
 
+/** Lado do contorno: o número do lado e o comprimento em metros. */
+export interface LadoDoContorno {
+  /** 1 = canto 1 → 2; o último lado fecha no canto 1. */
+  indice: number;
+  metros: number;
+}
+
 /**
- * Menor lado do contorno em metros: arestas entre cantos seguidos, com a
- * aresta de fecho quando o anel já existe (3 ou mais cantos).
+ * Lados do contorno em metros: arestas entre cantos seguidos, com a aresta de
+ * fecho quando o anel já existe (3 ou mais cantos).
  */
-export const menorLadoDoContornoM = (cantos: CantoMarcado[]): number | null => {
+export const ladosDoContornoM = (cantos: CantoMarcado[]): LadoDoContorno[] => {
   const uteis = cantosUtilizaveis(cantos);
-  if (uteis.length < 2) return null;
-  const arestas: Array<[CantoMarcado, CantoMarcado]> = [];
-  for (let i = 1; i < uteis.length; i += 1) arestas.push([uteis[i - 1], uteis[i]]);
+  if (uteis.length < 2) return [];
+  const lados: LadoDoContorno[] = [];
+  for (let i = 1; i < uteis.length; i += 1) {
+    lados.push({ indice: i, metros: distanciaM(uteis[i - 1], uteis[i]) });
+  }
   if (uteis.length >= MINIMO_DE_CANTOS) {
-    arestas.push([uteis[uteis.length - 1], uteis[0]]);
+    lados.push({ indice: uteis.length, metros: distanciaM(uteis[uteis.length - 1], uteis[0]) });
   }
-  let menor = Number.POSITIVE_INFINITY;
-  for (const [a, b] of arestas) {
-    const distancia = distanciaM(a, b);
-    if (distancia < menor) menor = distancia;
-  }
+  return lados;
+};
+
+/** Menor lado do contorno em metros, ou `null` sem dois cantos. */
+export const menorLadoDoContornoM = (cantos: CantoMarcado[]): number | null => {
+  const lados = ladosDoContornoM(cantos);
+  if (lados.length === 0) return null;
+  const menor = Math.min(...lados.map((lado) => lado.metros));
   return Number.isFinite(menor) && menor > 0 ? menor : null;
 };
+
+/**
+ * Primeiro lado abaixo do mínimo gravável, ou `null` quando todos servem.
+ * O ecrã usa-o para recusar a gravação e dizer qual é o lado curto.
+ */
+export const ladoCurtoDoContorno = (cantos: CantoMarcado[]): LadoDoContorno | null =>
+  ladosDoContornoM(cantos).find((lado) => lado.metros < LADO_MINIMO_DO_CONTORNO_M) ?? null;
 
 /**
  * Cantos lidos com GPS cuja precisão passa de metade do menor lado.
