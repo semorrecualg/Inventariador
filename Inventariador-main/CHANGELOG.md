@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Alterado — leitor nativo ML Kit passa a ser o leitor por omissão no Android
+
+- **Fase 8 da agenda do leitor**: no Android, o leitor nativo ML Kit
+  (`NativeScanner.tsx`) abre por omissão. O leitor web (html5-qrcode + ZXing)
+  passa a ser o recuo: abre quando o leitor nativo falha (módulo ausente, sem
+  permissão ou erro de arranque) e volta a poder ser o leitor principal pelo
+  botão do Diagnóstico de Leitura.
+- **Marca local com nova regra** (`mlkitScanner.ts`): a marca
+  `gbr_scanner_nativo_mlkit` guarda só a recusa (`'0'`). Sem marca, o leitor
+  nativo está ligado. O botão «Leitor nativo (ML Kit): LIGADO/DESLIGADO» grava
+  a recusa e vale no próximo leitor que abrir. Nada disto toca na rede.
+- Na web e no iOS nada muda: continua só o leitor web. Testes:
+  `mlkitLeitorNativo.test.tsx`.
+
 ### Corrigido — canto do contorno medido com leituras novas e lados guardados
 
 - Teste de campo: a área continuou errada (lados 1,56 / 1,57 / 0,06 / 2,06 m,

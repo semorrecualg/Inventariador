@@ -1,10 +1,10 @@
 // src/utils/mlkitScanner.ts
-// Leitor nativo Android (ML Kit) — opção de teste em campo (agenda, fases 6–8).
+// Leitor nativo Android (ML Kit) — leitor por omissão desde a fase 8 da agenda.
 //
-// O leitor web (html5-qrcode + ZXing) continua a ser o leitor por omissão: a
-// fase 8 só substitui o leitor antigo se o teste no aparelho mostrar ganho
-// real. Até lá, o leitor nativo liga-se por uma marca local no aparelho
-// (Gestor de Base → Diagnóstico de Leitura). Nada aqui toca na rede.
+// A partir da fase 8, no Android o leitor nativo ML Kit abre por omissão. O
+// leitor web (html5-qrcode + ZXing) passa a ser o recuo: abre quando o leitor
+// nativo falha e volta a poder ser o leitor principal com uma marca local no
+// aparelho (Gestor de Base → Diagnóstico de Leitura). Nada aqui toca na rede.
 
 export const MLKIT_READER_FLAG_KEY = 'gbr_scanner_nativo_mlkit';
 
@@ -18,12 +18,15 @@ const defaultStorage = (): StorageLike | null => {
   }
 };
 
-/** Marca local: o leitor nativo ML Kit só corre quando está ligada. */
+/**
+ * Marca local: só guarda a recusa. Sem marca (ou sem armazenamento) o leitor
+ * nativo ML Kit está ligado e é ele que abre no Android.
+ */
 export const isMlKitReaderEnabled = (storage: StorageLike | null = defaultStorage()): boolean => {
   try {
-    return storage?.getItem(MLKIT_READER_FLAG_KEY) === '1';
+    return storage?.getItem(MLKIT_READER_FLAG_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 };
 
@@ -33,16 +36,17 @@ export const setMlKitReaderEnabled = (
 ): void => {
   try {
     if (!storage) return;
-    if (enabled) storage.setItem(MLKIT_READER_FLAG_KEY, '1');
-    else storage.removeItem(MLKIT_READER_FLAG_KEY);
+    if (enabled) storage.removeItem(MLKIT_READER_FLAG_KEY);
+    else storage.setItem(MLKIT_READER_FLAG_KEY, '0');
   } catch {
-    // Sem armazenamento a marca não persiste; o leitor web continua a abrir.
+    // Sem armazenamento a marca não persiste; o leitor nativo continua a abrir.
   }
 };
 
 /**
  * Regra única de escolha do leitor. O nativo só existe no Android (Capacitor)
- * e só quando a marca local está ligada; qualquer outro caso usa o leitor web.
+ * e só quando a marca local não guarda a recusa; qualquer outro caso usa o
+ * leitor web, que também é o recuo quando o nativo falha.
  */
 export const shouldUseNativeReader = (params: {
   isNative: boolean;

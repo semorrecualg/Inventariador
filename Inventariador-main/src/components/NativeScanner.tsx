@@ -6,9 +6,9 @@
 // classe `barcode-scanner-active`; a camada do leitor (`.native-scanner-layer`)
 // continua visível e mostra a caixa azul, os botões e os avisos.
 //
-// O leitor web (html5-qrcode + ZXing) continua a existir e é o caminho de
-// omissão. Este componente é a opção de teste ligada no Gestor de Base; se o
-// arranque falhar, o botão «Usar leitor antigo» devolve o controlo ao leitor web.
+// O leitor web (html5-qrcode + ZXing) continua a existir como recuo. Desde a
+// fase 8 este componente é o leitor por omissão no Android; se o arranque
+// falhar, o botão «Usar leitor antigo» devolve o controlo ao leitor web.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';

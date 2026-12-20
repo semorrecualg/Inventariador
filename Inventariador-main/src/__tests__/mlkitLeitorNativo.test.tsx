@@ -80,16 +80,17 @@ afterEach(() => {
 });
 
 describe('mlkitScanner — escolha do leitor e formatos', () => {
-  it('a marca local nasce desligada e liga/desliga sem rede', () => {
-    expect(isMlKitReaderEnabled()).toBe(false);
-    setMlKitReaderEnabled(true);
-    expect(localStorage.getItem(MLKIT_READER_FLAG_KEY)).toBe('1');
+  it('a marca local nasce ligada e liga/desliga sem rede', () => {
     expect(isMlKitReaderEnabled()).toBe(true);
     setMlKitReaderEnabled(false);
+    expect(localStorage.getItem(MLKIT_READER_FLAG_KEY)).toBe('0');
     expect(isMlKitReaderEnabled()).toBe(false);
+    setMlKitReaderEnabled(true);
+    expect(localStorage.getItem(MLKIT_READER_FLAG_KEY)).toBeNull();
+    expect(isMlKitReaderEnabled()).toBe(true);
   });
 
-  it('só usa o leitor nativo no Android com a marca ligada', () => {
+  it('só usa o leitor nativo no Android sem a marca de recusa', () => {
     expect(shouldUseNativeReader({ isNative: true, platform: 'android', enabled: true })).toBe(true);
     expect(shouldUseNativeReader({ isNative: true, platform: 'android', enabled: false })).toBe(false);
     expect(shouldUseNativeReader({ isNative: false, platform: 'web', enabled: true })).toBe(false);
