@@ -426,6 +426,32 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(contorno.cantos[1].origem).toBe('mapa');
   });
 
+  it('deixa cancelar a medição do canto sem gravar meio canto', async () => {
+    let chamadas = 0;
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) => {
+      if (!forcar) return null;
+      chamadas += 1;
+      // A primeira leitura põe o pino; as seguintes nunca respondem.
+      if (chamadas === 1) {
+        return { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 7, altitude: null };
+      }
+      return new Promise<null>(() => undefined);
+    });
+    abrir();
+
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+    fireEvent.click(botaoDeMarcar());
+    expect(screen.getByText(/A medir canto 1 · 1 de 5/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar medição/i }));
+
+    // Nada foi marcado e o ecrã volta a pedir o canto 1.
+    expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
+    expect(screen.getByText(/Medição cancelada/i)).toBeTruthy();
+    expect(botaoDeMarcar().textContent).toContain('Marcar canto 1');
+    expect(screen.queryByRole('button', { name: /Cancelar medição/i })).toBeNull();
+  });
+
   it('recusa gravar quando um lado fica abaixo de 1 m', async () => {
     abrir();
     // Triângulo com o canto 3 a 50 cm do canto 2: é o mesmo canto duas vezes.

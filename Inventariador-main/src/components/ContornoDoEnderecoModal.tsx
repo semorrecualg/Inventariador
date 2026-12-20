@@ -20,10 +20,12 @@ import {
   LADO_MINIMO_DO_CONTORNO_M,
   LEITURAS_POR_CANTO,
   MINIMO_DE_CANTOS,
+  TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS,
   ROTULO_DA_PRECISAO_DO_CANTO,
   aplicarDesvio,
   cantoMediano,
   ladoCurtoDoContorno,
+  medirCantoComLimite,
   operadorEmMovimento,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
@@ -324,6 +326,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   /** Medição em curso do canto: índice da leitura (0 a `LEITURAS_POR_CANTO`). */
   const [medindoCanto, setMedindoCanto] = useState<number | null>(null);
   const aMedirRef = useRef(false);
+  /** O operador cancelou a medição em curso. */
+  const cancelarMedicaoRef = useRef(false);
+  /** Há uma leitura ao vivo em curso (impede duas leituras ao mesmo tempo). */
+  const aLerRef = useRef(false);
   /** Desvio medido com pontos de referência no mapa (m). */
   const [desvio, setDesvio] = useState<DesvioDoPontoDeReferencia | null>(null);
   /** Toques já dados na correção em curso (mediana de 3 no fim). */
@@ -352,6 +358,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setAMarcarReferencia(false);
     setMedindoCanto(null);
     aMedirRef.current = false;
+    cancelarMedicaoRef.current = false;
+    aLerRef.current = false;
     setErro(null);
     setAviso(null);
   }, [aberto, endereco, contornoExistente]);
@@ -395,6 +403,13 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     };
 
     const ler = async () => {
+      // Durante a medição do canto o pino não lê: só a medição usa o sensor,
+      // para as duas leituras não competirem pelo mesmo sinal.
+      if (aMedirRef.current || aLerRef.current) {
+        agendar();
+        return;
+      }
+      aLerRef.current = true;
       try {
         const local = await getCurrentLocation(true, {
           permitirMemoria: false,
@@ -448,6 +463,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         logger.warn('>>> [CONTORNO] Leitura ao vivo falhou; repito no próximo ciclo:', falha);
         if (!cancelado) setAProcurar(false);
       } finally {
+        aLerRef.current = false;
         agendar();
       }
     };
@@ -622,31 +638,39 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     let ponto = pino;
     if (pino.origem === 'gps') {
       aMedirRef.current = true;
+      cancelarMedicaoRef.current = false;
       setMedindoCanto(0);
       setErro(null);
-      const leituras: LeituraDoSensor[] = [];
+      let resultado: Awaited<ReturnType<typeof medirCantoComLimite>>;
       try {
-        for (let i = 0; i < LEITURAS_POR_CANTO; i += 1) {
-          setMedindoCanto(i);
-          try {
+        resultado = await medirCantoComLimite(
+          async (restanteMs) => {
             const local = await getCurrentLocation(true, {
               permitirMemoria: false,
-              timeoutMs: 8000
+              // A leitura não pode esperar mais do que o tempo que resta.
+              timeoutMs: Math.max(2000, Math.min(8000, restanteMs))
             });
-            const leitura = leituraDoLocal(local);
-            if (leitura) leituras.push(leitura);
-          } catch (falha) {
-            logger.warn('>>> [CONTORNO] Leitura do canto falhou:', falha);
+            return leituraDoLocal(local);
+          },
+          {
+            cancelado: () => cancelarMedicaoRef.current,
+            aoLer: (recolhidas) => setMedindoCanto(recolhidas - 1)
           }
-        }
+        );
       } finally {
         aMedirRef.current = false;
         setMedindoCanto(null);
       }
-      const medido = cantoMediano(leituras, desvio);
+      if (resultado.cancelado) {
+        setAviso('Medição cancelada. O pino volta a seguir o GPS.');
+        return;
+      }
+      const medido = cantoMediano(resultado.leituras, desvio);
       if (!medido) {
         setErro(
-          'Sem leitura fresca no canto. Espere o sinal, fique parado no canto e marque outra vez.'
+          `Sem leitura fresca em ${
+            TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS / 1000
+          } s. Espere o sinal, fique parado no canto e marque outra vez, ou toque no mapa.`
         );
         return;
       }
@@ -676,6 +700,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     } else {
       setRascunho(null);
     }
+  };
+
+  /** Cancelar a medição em curso: o ecrã responde já, sem esperar o sensor. */
+  const cancelarMedicao = () => {
+    cancelarMedicaoRef.current = true;
+    aMedirRef.current = false;
+    setMedindoCanto(null);
+    setErro(null);
+    setAviso('Medição cancelada. O pino volta a seguir o GPS.');
   };
 
   const desfazerUltimo = () => {
@@ -1393,6 +1426,17 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               </span>
             )}
           </button>
+
+          {/* Cancelar: a medição tem 12 s; o operador não fica preso no canto. */}
+          {medindoCanto !== null && (
+            <button
+              type="button"
+              onClick={cancelarMedicao}
+              className="w-full py-2 rounded-xl border border-border bg-bg-main text-ink font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all"
+            >
+              Cancelar medição
+            </button>
+          )}
 
           {/* Lado curto: o desenho não serve para gravar, e o ecrã diz qual é. */}
           {ladoCurto && (

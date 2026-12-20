@@ -38,6 +38,15 @@ export const DISTANCIA_MINIMA_ENTRE_CANTOS_M = 0.2;
 export const LEITURAS_POR_CANTO = 5;
 
 /**
+ * Tempo máximo de medição de um canto (ms).
+ *
+ * Com sinal fraco o operador ficaria parado no canto à espera de cinco
+ * leituras. A medição para ao fim deste tempo e usa as leituras que tiver; sem
+ * nenhuma, o ecrã pede outro canto ou um ponto no mapa.
+ */
+export const TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS = 12000;
+
+/**
  * Lado mínimo para o contorno poder ser gravado (m).
  *
  * Um lado de centímetros é o mesmo canto marcado duas vezes: o desenho não tem
@@ -322,6 +331,76 @@ export const cantoMediano = (
     lidoEm: lidoEm.toISOString(),
     desvioM: desvio ? Number(desvio.distanciaM.toFixed(1)) : undefined
   };
+};
+
+/** Opções da medição de um canto. */
+export interface OpcoesDaMedicaoDoCanto {
+  /** Leituras novas que se quer juntar. Default: `LEITURAS_POR_CANTO`. */
+  leituras?: number;
+  /** Tempo máximo da medição (ms). Default: `TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS`. */
+  limiteMs?: number;
+  /** Relógio em ms, para o teste não esperar 12 s. Default: `Date.now`. */
+  agora?: () => number;
+  /** O operador pediu para cancelar. */
+  cancelado?: () => boolean;
+  /** Aviso de cada leitura recolhida (1 = primeira). */
+  aoLer?: (recolhidas: number) => void;
+}
+
+export interface ResultadoDaMedicaoDoCanto {
+  leituras: LeituraDoSensor[];
+  cancelado: boolean;
+  /** O tempo acabou antes de juntar todas as leituras. */
+  esgotouTempo: boolean;
+}
+
+/** Falhas seguidas do sensor que terminam a medição em vez de esperar o limite. */
+export const FALHAS_SEGUIDAS_DA_MEDICAO = 3;
+
+/**
+ * MEDIÇÃO DO CANTO COM LIMITE DE TEMPO — cinco leituras novas, no máximo 12 s
+ * ============================================================================
+ * A medição é a única leitura do sensor que corre no ecrã enquanto o operador
+ * está parado no canto. Ela para por três razões: juntou as leituras, o tempo
+ * acabou, ou o sensor falhou três vezes seguidas. Se o operador cancelar, a
+ * função devolve o que já tem e o ecrã não grava canto nenhum.
+ *
+ * O tempo que resta é entregue a quem lê, para a leitura seguinte não começar
+ * outra espera de 8 s quando já não há tempo.
+ */
+export const medirCantoComLimite = async (
+  ler: (restanteMs: number) => Promise<LeituraDoSensor | null>,
+  opcoes: OpcoesDaMedicaoDoCanto = {}
+): Promise<ResultadoDaMedicaoDoCanto> => {
+  const alvo = opcoes.leituras ?? LEITURAS_POR_CANTO;
+  const limiteMs = opcoes.limiteMs ?? TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS;
+  const agora = opcoes.agora ?? Date.now;
+  const inicio = agora();
+  const leituras: LeituraDoSensor[] = [];
+  let falhasSeguidas = 0;
+
+  while (leituras.length < alvo) {
+    if (opcoes.cancelado?.()) return { leituras, cancelado: true, esgotouTempo: false };
+    const restante = limiteMs - (agora() - inicio);
+    if (restante <= 0) break;
+    opcoes.aoLer?.(leituras.length + 1);
+    let leitura: LeituraDoSensor | null = null;
+    try {
+      leitura = await ler(restante);
+    } catch {
+      leitura = null;
+    }
+    if (opcoes.cancelado?.()) return { leituras, cancelado: true, esgotouTempo: false };
+    if (leitura) {
+      leituras.push(leitura);
+      falhasSeguidas = 0;
+    } else {
+      falhasSeguidas += 1;
+      if (falhasSeguidas >= FALHAS_SEGUIDAS_DA_MEDICAO) break;
+    }
+  }
+
+  return { leituras, cancelado: false, esgotouTempo: leituras.length < alvo };
 };
 
 const cantoValido = (canto: CantoMarcado): boolean =>

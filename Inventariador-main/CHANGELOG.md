@@ -25,7 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lado abaixo de 1 m não grava** (`ladoCurtoDoContorno`,
   `LADO_MINIMO_DO_CONTORNO_M = 1`): o ecrã mostra o lado curto em metros,
   desativa «Gravar contorno» e pede para desfazer o canto repetido.
-  Testes: `contornoDoEndereco.test.ts`, `contornoModalRoteiro.test.tsx`.
+- **Medição com limite de tempo** (`medirCantoComLimite`,
+  `TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS = 12000`): o canto junta no máximo 5
+  leituras em 12 s e usa as que tiver; três falhas seguidas do sensor também
+  terminam a medição. O botão «Cancelar medição» responde já e não grava
+  canto nenhum. Durante a medição o pino ao vivo não lê, para as duas leituras
+  não competirem pelo mesmo sinal, e cada leitura recebe o tempo que resta
+  como limite de espera. Testes: `contornoDoEndereco.test.ts`,
+  `contornoModalRoteiro.test.tsx`.
 
 ### Corrigido — pino ao vivo do contorno: pulsação e desvio fixo do GPS
 

@@ -33,6 +33,9 @@ import {
   juntarLeitura,
   LEITURAS_POR_CANTO,
   LADO_MINIMO_DO_CONTORNO_M,
+  TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS,
+  FALHAS_SEGUIDAS_DA_MEDICAO,
+  medirCantoComLimite,
   ladoCurtoDoContorno,
   ladosDoContornoM,
   localIdDoEndereco,
@@ -435,9 +438,15 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('nivelDaPrecisaoDoCanto');
     expect(fonte).toContain('cantosComPrecisaoAcimaDeMetadeDoMenorLado');
     // Leitura fresca com tempo para o sensor assentar e sem segundo watch.
-    expect(fonte).toContain('timeoutMs: 8000');
+    expect(fonte).toContain('timeoutMs: Math.max(2000, Math.min(8000, restanteMs))');
     expect(fonte).toContain('consolidarLeituras');
     expect(fonte).not.toContain('watchPosition(');
+    // A medição do canto tem limite de tempo e o operador pode cancelar.
+    expect(fonte).toContain('medirCantoComLimite');
+    expect(fonte).toContain('TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS');
+    expect(fonte).toContain('Cancelar medição');
+    // O pino ao vivo não lê durante a medição.
+    expect(fonte).toContain('aMedirRef.current || aLerRef.current');
   });
 });
 
@@ -546,6 +555,85 @@ describe('canto medido com leituras novas', () => {
     expect(medido?.lat).toBeCloseTo(-16.70495, 6);
     expect(medido?.lng).toBeCloseTo(-49.0912, 6);
     expect(medido?.desvioM).toBeCloseTo(16.7, 1);
+  });
+});
+
+describe('medição do canto com limite de tempo', () => {
+  const leitura = (accuracy = 8) => ({ lat: -16.7051, lng: -49.0912, accuracy, em: 0 });
+
+  it('junta as cinco leituras novas e para sozinha', async () => {
+    let chamadas = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        chamadas += 1;
+        return leitura();
+      },
+      { agora: () => 0 }
+    );
+    expect(resultado.leituras).toHaveLength(LEITURAS_POR_CANTO);
+    expect(resultado.cancelado).toBe(false);
+    expect(resultado.esgotouTempo).toBe(false);
+    expect(chamadas).toBe(LEITURAS_POR_CANTO);
+  });
+
+  it('para aos 12 s e usa as leituras que tiver', async () => {
+    let agoraMs = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        agoraMs += 8000;
+        return leitura();
+      },
+      { agora: () => agoraMs }
+    );
+    expect(TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS).toBe(12000);
+    // Duas leituras de 8 s cabem em 12 s; a terceira já não começa.
+    expect(resultado.leituras).toHaveLength(2);
+    expect(resultado.esgotouTempo).toBe(true);
+  });
+
+  it('desiste ao fim de três falhas seguidas do sensor', async () => {
+    let chamadas = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        chamadas += 1;
+        return null;
+      },
+      { agora: () => 0 }
+    );
+    expect(chamadas).toBe(FALHAS_SEGUIDAS_DA_MEDICAO);
+    expect(resultado.leituras).toHaveLength(0);
+    expect(resultado.esgotouTempo).toBe(true);
+  });
+
+  it('cancelar devolve o que já tinha e não espera o limite', async () => {
+    let chamadas = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        chamadas += 1;
+        return leitura();
+      },
+      // O operador cancela enquanto a terceira leitura está em curso.
+      { agora: () => 0, cancelado: () => chamadas >= 3 }
+    );
+    expect(resultado.cancelado).toBe(true);
+    // A leitura em curso ao cancelar é deitada fora: fica com as duas anteriores.
+    expect(resultado.leituras).toHaveLength(2);
+    expect(chamadas).toBe(3);
+  });
+
+  it('entrega o tempo que resta a cada leitura', async () => {
+    const restantes: number[] = [];
+    await medirCantoComLimite(
+      async (restanteMs) => {
+        restantes.push(restanteMs);
+        return leitura();
+      },
+      { agora: () => 0, leituras: 2 }
+    );
+    expect(restantes).toEqual([
+      TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS,
+      TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS
+    ]);
   });
 });
 
