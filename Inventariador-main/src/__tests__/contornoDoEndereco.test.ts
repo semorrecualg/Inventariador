@@ -25,6 +25,8 @@ import {
   DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M,
   desvioAteReferencia,
   desvioDeReferenciaAceitavel,
+  desvioMediano,
+  TOQUES_DE_REFERENCIA,
   distanciaEntrePontosM,
   gravarContorno,
   juntarLeitura,
@@ -517,6 +519,20 @@ describe('contornoDoEndereco — desvio do ponto de referência', () => {
     const ponto = aplicarDesvio(sensor, desvio);
     expect(ponto.lat).toBeCloseTo(dePe.lat, 6);
     expect(ponto.lng).toBeCloseTo(sensor.lng, 9);
+  });
+
+  it('a mediana de três toques resiste a um toque mau', () => {
+    const base = sensor.lat;
+    const dezassete = desvioAteReferencia(sensor, dePe);
+    const trintaSete = desvioAteReferencia(sensor, { lat: sensor.lat + 0.00033, lng: sensor.lng });
+    const mediano = desvioMediano([dezassete, trintaSete, dezassete], base);
+    expect(mediano).not.toBeNull();
+    // A média daria ~23,6 m; a mediana devolve os 16,7 m dos dois toques bons.
+    expect(mediano?.distanciaM).toBeCloseTo(16.7, 0);
+    expect(mediano?.dLat).toBeCloseTo(dePe.lat - sensor.lat, 9);
+    expect(TOQUES_DE_REFERENCIA).toBe(3);
+    expect(desvioMediano([], base)).toBeNull();
+    expect(desvioMediano([null, undefined], base)).toBeNull();
   });
 
   it('recusa o desvio grande demais, que seria um toque por engano', () => {

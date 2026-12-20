@@ -26,6 +26,8 @@ import {
   contornoDeCantos,
   desvioAteReferencia,
   desvioDeReferenciaAceitavel,
+  desvioMediano,
+  TOQUES_DE_REFERENCIA,
   distanciaEntrePontosM,
   juntarLeitura,
   leituraDentroDaNuvem,
@@ -298,8 +300,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const [aoVivo, setAoVivo] = useState<LeituraAoVivo | null>(null);
   const [seguirGps, setSeguirGps] = useState(true);
   const [aProcurar, setAProcurar] = useState(false);
-  /** Desvio fixo medido com um ponto de referência no mapa (m). */
+  /** Desvio medido com pontos de referência no mapa (m). */
   const [desvio, setDesvio] = useState<DesvioDoPontoDeReferencia | null>(null);
+  /** Toques já dados na correção em curso (mediana de 3 no fim). */
+  const [toquesDeReferencia, setToquesDeReferencia] = useState<DesvioDoPontoDeReferencia[]>([]);
   /** O próximo toque no mapa marca o ponto onde o operador está de pé. */
   const [aMarcarReferencia, setAMarcarReferencia] = useState(false);
   const leiturasRef = useRef<LeituraDoSensor[]>([]);
@@ -480,11 +484,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
    * PONTO DE REFERÊNCIA — corrige um desvio fixo de GPS
    * ==========================================================================
    * Medido em campo: o pino ficou 15 a 18 m do operador e nunca se aproximou,
-   * com a app a declarar ±7 m. Se a nuvem de leituras inteira está deslocada
-   * (posição de rede/Wi-Fi ou imagem de satélite desalinhada), nenhuma média a
-   * corrige: o operador toca no mapa onde está de pé e a app soma essa
-   * diferença às leituras seguintes. A correção é visível, datada no aviso e
-   * reversível com «Sem correção».
+   * com a app a declarar ±7 m. Medido depois: no mesmo ponto o desvio variou
+   * entre 9 e 39 m de leitura para leitura. Por isso a correção pede TRÊS toques
+   * no mesmo ponto e usa a mediana: um toque mau fica de fora. A correção é
+   * visível, datada no aviso e reversível com «Sem correção».
    */
   const marcarReferencia = useCallback(
     (lat: number, lng: number) => {
@@ -500,25 +503,40 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       }
       if (!desvioDeReferenciaAceitavel(novo)) {
         // Dedo a escorregar ou mapa arrastado sem querer: um desvio enorme
-        // deslocaria todos os cantos. O modo fica ligado à espera do toque certo.
+        // deslocaria todos os cantos. O toque não conta e o modo fica ligado.
         setAMarcarReferencia(true);
         setErro(
           `Toque a ${Math.round(novo.distanciaM)} m do pino — longe demais para um desvio. Toque outra vez no ponto onde estás de pé.`
         );
         return;
       }
-      setDesvio(novo);
-      setAMarcarReferencia(false);
+      const toques = [...toquesDeReferencia, novo].slice(-TOQUES_DE_REFERENCIA);
+      const mediano = desvioMediano(toques, atual.lat);
+      setToquesDeReferencia(toques);
       setSeguirGps(true);
       setErro(null);
+      if (!mediano) return;
+      setDesvio(mediano);
+      if (toques.length < TOQUES_DE_REFERENCIA) {
+        // Correção provisória: o pino já mostra a mediana destes toques.
+        setAMarcarReferencia(true);
+        setAviso(
+          `Toque ${toques.length + 1} de ${TOQUES_DE_REFERENCIA}: desvio provisório de ${Math.round(
+            mediano.distanciaM
+          )} m. Toque outra vez no mesmo ponto.`
+        );
+        return;
+      }
+      setToquesDeReferencia([]);
+      setAMarcarReferencia(false);
       setAviso(
-        novo.distanciaM < 0.5
+        mediano.distanciaM < 0.5
           ? 'O pino já estava sobre o teu ponto: sem desvio a corrigir.'
-          : `Desvio de ${Math.round(novo.distanciaM)} m corrigido. O pino passa a marcar o teu ponto real.`
+          : `Desvio de ${Math.round(mediano.distanciaM)} m corrigido com a mediana de ${TOQUES_DE_REFERENCIA} toques. O pino passa a marcar o teu ponto real.`
       );
       centrarNoPonto(lat, lng);
     },
-    [centrarNoPonto]
+    [centrarNoPonto, toquesDeReferencia]
   );
 
   useEffect(() => {
@@ -1094,10 +1112,12 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               type="button"
               onClick={() => {
                 setAMarcarReferencia((ativo) => !ativo);
+                setToquesDeReferencia([]);
+                setErro(null);
                 setAviso(
                   aMarcarReferencia
                     ? null
-                    : 'Toque no mapa no ponto onde estás de pé. A app mede o desvio do GPS e corrige os próximos cantos.'
+                    : `Toque ${TOQUES_DE_REFERENCIA} vezes no mesmo ponto onde estás de pé. A app usa a mediana e corrige os próximos cantos.`
                 );
               }}
               disabled={!aoVivo}
@@ -1246,12 +1266,15 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               {desvio && (
                 <>
                   <span className="text-[9px] font-mono font-bold text-emerald-600 uppercase">
-                    Desvio de {Math.round(desvio.distanciaM)} m corrigido no mapa
+                    {aMarcarReferencia
+                      ? `Desvio provisório de ${Math.round(desvio.distanciaM)} m (${toquesDeReferencia.length} de ${TOQUES_DE_REFERENCIA})`
+                      : `Desvio de ${Math.round(desvio.distanciaM)} m corrigido no mapa`}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setDesvio(null);
+                      setToquesDeReferencia([]);
                       setAviso('Correção retirada: o pino volta à leitura do sensor.');
                     }}
                     className="text-[9px] font-black text-ink-muted uppercase underline"
@@ -1262,7 +1285,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               )}
               {aMarcarReferencia && (
                 <span className="text-[9px] font-bold text-amber-600 uppercase">
-                  Toque no mapa no ponto onde estás de pé.
+                  Toque {Math.min(toquesDeReferencia.length + 1, TOQUES_DE_REFERENCIA)} de{' '}
+                  {TOQUES_DE_REFERENCIA} no ponto onde estás de pé.
                 </span>
               )}
             </div>

@@ -128,6 +128,7 @@ vi.mock('../utils/logger', () => ({
 }));
 
 import ContornoDoEnderecoModal from '../components/ContornoDoEnderecoModal';
+import { TOQUES_DE_REFERENCIA } from '../utils/contornoDoEndereco';
 
 const UNIDADE = '010101 CICOPAL GO';
 const ENDERECO = 'SALA 101';
@@ -402,6 +403,11 @@ describe('mapear contorno — correção do desvio do GPS', () => {
   const sensor = { lat: CANTOS[0][0], lng: CANTOS[0][1] };
   const dePe = { lat: sensor.lat + 0.00015, lng: sensor.lng };
 
+  /** A correção pede três toques no mesmo ponto; a mediana fecha a conta. */
+  const tocarTresVezes = (lat: number, lng: number) => {
+    for (let i = 0; i < TOQUES_DE_REFERENCIA; i += 1) tocar(lat, lng);
+  };
+
   it('mede o desvio no mapa e grava o canto já corrigido', async () => {
     lerUmaVez(sensor.lat, sensor.lng, 7);
     const onGravar = abrir();
@@ -411,8 +417,19 @@ describe('mapear contorno — correção do desvio do GPS', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
     // O modo de referência escreve a instrução no aviso e no rodapé.
-    expect(screen.getAllByText(/Toque no mapa no ponto onde estás de pé/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/Toque 3 vezes no mesmo ponto onde estás de pé/i).length
+    ).toBeGreaterThan(0);
     tocar(dePe.lat, dePe.lng);
+
+    // Um toque ainda não fecha a correção: o ecrã pede o segundo.
+    expect(screen.getAllByText(/Toque 2 de 3/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole('button', { name: 'Corrigir desvio do GPS' }).getAttribute('aria-pressed')
+    ).toBe('true');
+
+    // Segundos e terceiro toques no mesmo ponto fecham a mediana.
+    for (let i = 1; i < TOQUES_DE_REFERENCIA; i += 1) tocar(dePe.lat, dePe.lng);
 
     // O aviso e a linha do desvio dizem quanto foi corrigido.
     expect(screen.getAllByText(/Desvio de 17 m corrigido/i).length).toBeGreaterThan(0);
@@ -451,8 +468,25 @@ describe('mapear contorno — correção do desvio do GPS', () => {
       screen.getByRole('button', { name: 'Corrigir desvio do GPS' }).getAttribute('aria-pressed')
     ).toBe('true');
 
-    tocar(dePe.lat, dePe.lng);
+    tocarTresVezes(dePe.lat, dePe.lng);
     expect(screen.getByText(/GPS ±7 m · BOA · desvio 17 m/i)).toBeTruthy();
+  });
+
+  it('usa a mediana e não a média: um toque mau não arrasta a correção', async () => {
+    lerUmaVez(sensor.lat, sensor.lng, 9);
+    abrir();
+
+    await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
+
+    // 17 m, depois um toque a 37 m (leitura esquisita), outra vez 17 m.
+    tocar(dePe.lat, dePe.lng);
+    tocar(sensor.lat + 0.00033, sensor.lng);
+    tocar(dePe.lat, dePe.lng);
+
+    // A média daria ~23 m; a mediana devolve os 17 m dos dois toques bons.
+    expect(screen.getByText(/GPS ±9 m · BOA · desvio 17 m/i)).toBeTruthy();
+    expect(screen.getAllByText(/Desvio de 17 m corrigido com a mediana/i).length).toBeGreaterThan(0);
   });
 
   it('«Sem correção» devolve o pino à leitura crua do sensor', async () => {
@@ -461,7 +495,7 @@ describe('mapear contorno — correção do desvio do GPS', () => {
 
     await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Corrigir desvio do GPS' }));
-    tocar(dePe.lat, dePe.lng);
+    tocarTresVezes(dePe.lat, dePe.lng);
     expect(screen.getByText(/desvio 17 m/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Sem correção/i }));
