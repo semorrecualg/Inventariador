@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lado abaixo de 1 m não grava** (`ladoCurtoDoContorno`,
   `LADO_MINIMO_DO_CONTORNO_M = 1`): o ecrã mostra o lado curto em metros,
   desativa «Gravar contorno» e pede para desfazer o canto repetido.
+- **Medida de cada lado no ecrã**: o rodapé do contorno mostra as paredes
+  (`1→2`, `2→3`, `3→4` e `4→1`) com os metros de cada uma (`ladosDoContornoM`,
+  `rotuloDoLado`). O lado abaixo de 1 m fica a vermelho, para o operador ver
+  logo qual parede repetir.
 - **Medição com limite de tempo** (`medirCantoComLimite`,
   `TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS = 12000`): o canto junta no máximo 5
   leituras em 12 s e usa as que tiver; três falhas seguidas do sensor também

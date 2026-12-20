@@ -426,6 +426,28 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(contorno.cantos[1].origem).toBe('mapa');
   });
 
+  it('mostra a medida de cada lado ao lado do desenho', async () => {
+    abrir();
+    // Com um canto só ainda não há lado para medir.
+    tocar(CANTOS[0][0], CANTOS[0][1]);
+    await marcar(1);
+    expect(screen.queryByLabelText('Lados do contorno em metros')).toBeNull();
+
+    for (let i = 1; i < CANTOS.length; i += 1) {
+      tocar(CANTOS[i][0], CANTOS[i][1]);
+      await marcar(i + 1);
+    }
+
+    const lados = screen.getByLabelText('Lados do contorno em metros');
+    const texto = lados.textContent ?? '';
+    // Quatro paredes, cada uma com o seu comprimento em metros.
+    expect(texto).toContain('1→2');
+    expect(texto).toContain('2→3');
+    expect(texto).toContain('3→4');
+    expect(texto).toContain('4→1');
+    expect(texto.match(/\d+,\d m/g)).toHaveLength(4);
+  });
+
   it('deixa cancelar a medição do canto sem gravar meio canto', async () => {
     let chamadas = 0;
     getCurrentLocation.mockImplementation(async (forcar?: boolean) => {

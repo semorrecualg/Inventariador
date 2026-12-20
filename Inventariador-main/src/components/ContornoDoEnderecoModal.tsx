@@ -25,7 +25,9 @@ import {
   aplicarDesvio,
   cantoMediano,
   ladoCurtoDoContorno,
+  ladosDoContornoM,
   medirCantoComLimite,
+  rotuloDoLado,
   operadorEmMovimento,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
   cantosUtilizaveis,
@@ -1085,6 +1087,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const avisosDePrecisao = cantosComPrecisaoAcimaDeMetadeDoMenorLado(cantos);
   // Um lado abaixo do mínimo é o mesmo canto marcado duas vezes: não se grava.
   const ladoCurto = ladoCurtoDoContorno(cantos);
+  // Cada parede em metros, ao lado do desenho: mostra logo qual ficou errada.
+  const lados = ladosDoContornoM(cantos);
   const nivel = nivelDaPrecisaoDoCanto(aoVivo?.accuracy);
   const marcavel = precisaoDoNivelMarcavel(nivel);
   const anterior = cantos[cantos.length - 1];
@@ -1302,6 +1306,29 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               {textoDoPino}
             </span>
           </div>
+
+          {lados.length > 0 && (
+            <p
+              aria-label="Lados do contorno em metros"
+              className="text-[9px] font-mono font-bold uppercase leading-snug flex flex-wrap gap-x-2 gap-y-0.5"
+            >
+              <span className="text-ink-muted">Lados</span>
+              {lados.map((lado) => {
+                const curto = lado.metros < LADO_MINIMO_DO_CONTORNO_M;
+                return (
+                  <span
+                    key={lado.indice}
+                    className={curto ? 'text-red-600' : 'text-ink'}
+                    title={`Lado do canto ${lado.indice} ao canto ${
+                      lado.indice >= lados.length ? 1 : lado.indice + 1
+                    }`}
+                  >
+                    {rotuloDoLado(lado.indice, lados.length)} {lado.metros.toFixed(1).replace('.', ',')} m
+                  </span>
+                );
+              })}
+            </p>
+          )}
 
           {rascunho &&
             (Number.isFinite(distanciaAnteriorM) ||

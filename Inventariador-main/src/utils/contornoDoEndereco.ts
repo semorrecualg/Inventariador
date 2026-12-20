@@ -510,6 +510,16 @@ export const menorLadoDoContornoM = (cantos: CantoMarcado[]): number | null => {
 };
 
 /**
+ * Nome curto do lado para o ecrã: `1→2`, `2→3`, e o último fecha no canto 1.
+ * O operador lê o lado errado e sabe que parede repetir.
+ */
+export const rotuloDoLado = (indice: number, total: number): string => {
+  // Só o anel fechado volta ao canto 1: com dois cantos há uma parede só.
+  const fecha = total >= MINIMO_DE_CANTOS && indice >= total;
+  return `${indice}→${fecha ? 1 : indice + 1}`;
+};
+
+/**
  * Primeiro lado abaixo do mínimo gravável, ou `null` quando todos servem.
  * O ecrã usa-o para recusar a gravação e dizer qual é o lado curto.
  */

@@ -48,6 +48,7 @@ import {
   procurarContorno,
   procurarContornoDaUnidade,
   rotuloDoCanto,
+  rotuloDoLado,
   type CantoMarcado
 } from '../utils/contornoDoEndereco';
 import { aceitarPontosDoContorno } from '../utils/h3InventoryProcessor';
@@ -644,6 +645,13 @@ describe('lado curto do contorno', () => {
     for (const lado of lados) expect(lado.metros).toBeGreaterThan(1);
     expect(ladoCurtoDoContorno(RETANGULO)).toBeNull();
     expect(ladosDoContornoM(RETANGULO.slice(0, 1))).toHaveLength(0);
+  });
+
+  it('dá o nome de cada lado para o ecrã e fecha no canto 1', () => {
+    expect(rotuloDoLado(1, 4)).toBe('1→2');
+    expect(rotuloDoLado(3, 4)).toBe('3→4');
+    expect(rotuloDoLado(4, 4)).toBe('4→1');
+    expect(rotuloDoLado(1, 1)).toBe('1→2');
   });
 
   it('encontra o lado abaixo de 1 m, que é o mesmo canto marcado duas vezes', () => {
