@@ -181,7 +181,12 @@ const lerSempre = (lat: number, lng: number, accuracy: number) => {
   );
 };
 
-const abrir = (onGravar = vi.fn()) => {
+/**
+ * Abre o ecrã. Um contorno novo começa no passo 1 (correção do desvio do GPS),
+ * por isso os testes que marcam cantos saltam essa correção; `comPasso1` fica-o
+ * no passo 1 para o testar.
+ */
+const abrir = (onGravar = vi.fn(), opcoes: { comPasso1?: boolean } = {}) => {
   render(
     <ContornoDoEnderecoModal
       aberto
@@ -191,6 +196,9 @@ const abrir = (onGravar = vi.fn()) => {
       onGravar={onGravar}
     />
   );
+  if (!opcoes.comPasso1) {
+    fireEvent.click(screen.getByRole('button', { name: /Saltar esta correção/i }));
+  }
   return onGravar;
 };
 
@@ -595,6 +603,56 @@ describe('mapear contorno — correção do desvio do GPS', () => {
     expect(contorno.cantos[0].origem).toBe('gps');
     // O registo diz que houve correção e de quanto foi.
     expect(contorno.cantos[0].desvioM).toBeCloseTo(16.7, 0);
+  });
+
+  it('é o passo 1: pede os três toques antes de deixar marcar o canto 1', async () => {
+    lerSempre(sensor.lat, sensor.lng, 7);
+    const onGravar = abrir(vi.fn(), { comPasso1: true });
+
+    expect(screen.getByText('PASSO 1 · GPS')).toBeTruthy();
+    expect(screen.getByText(/TOQUE 3 VEZES ONDE ESTÁS DE PÉ/i)).toBeTruthy();
+    await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
+    // Com o passo 1 aberto o botão do canto não grava nada.
+    expect(botaoDeMarcar().disabled).toBe(true);
+
+    tocarTresVezes(dePe.lat, dePe.lng);
+
+    // A mediana fica aplicada e o canto 1 já nasce corrigido.
+    expect(screen.getByText(/GPS ±7 m · BOA · desvio 17 m/i)).toBeTruthy();
+    expect(botaoDeMarcar().disabled).toBe(false);
+    await marcar(1);
+
+    for (let i = 1; i < CANTOS.length; i += 1) {
+      tocar(CANTOS[i][0], CANTOS[i][1]);
+      await marcar(i + 1);
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Gravar contorno e abrir inventário/i }));
+    const contorno = onGravar.mock.calls[0][0];
+    expect(contorno.cantos[0].lat).toBeCloseTo(dePe.lat, 6);
+    expect(contorno.cantos[0].lng).toBeCloseTo(dePe.lng, 6);
+    expect(contorno.cantos[0].desvioM).toBeCloseTo(16.7, 0);
+  });
+
+  it('«Saltar esta correção» deixa seguir só com o GPS', () => {
+    abrir(vi.fn(), { comPasso1: true });
+    expect(screen.getByText('PASSO 1 · GPS')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Saltar esta correção/i }));
+
+    expect(screen.queryByText('PASSO 1 · GPS')).toBeNull();
+    expect(screen.getByText('CANTO 1')).toBeTruthy();
+    expect(screen.getByText(/Correção saltada/i)).toBeTruthy();
+  });
+
+  it('«Recomeçar» volta ao passo 1 quando ainda não há correção', async () => {
+    abrir();
+    tocar(CANTOS[0][0], CANTOS[0][1]);
+    await marcar(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recomeçar contorno' }));
+
+    expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
+    expect(screen.getByText('PASSO 1 · GPS')).toBeTruthy();
   });
 
   it('recusa um toque de referência longe demais e pede outro toque', async () => {

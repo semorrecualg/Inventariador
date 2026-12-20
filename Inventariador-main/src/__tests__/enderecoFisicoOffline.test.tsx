@@ -235,6 +235,9 @@ describe('ENDEREÇO FÍSICO offline com âncora local', () => {
 
     // Abre o ecrã de marcar cantos, offline.
     expect(await screen.findByText('Mapear contorno')).toBeTruthy();
+    // O contorno novo abre no passo 1 (correção do desvio do GPS); sem leitura
+    // de sensor neste teste, salta-se a correção e marcam-se os cantos.
+    fireEvent.click(screen.getByRole('button', { name: /Saltar esta correção/i }));
     // Um só modo: tocar no mapa coloca o pino e «Marcar canto N» grava e avança.
     for (const [lat, lng] of CANTOS) {
       tocarNoMapa(lat, lng);
