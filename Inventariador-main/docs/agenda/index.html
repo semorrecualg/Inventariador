@@ -107,13 +107,13 @@
 <main>
   <header>
     <h1>Agenda — GBR KARDEK Inventariador</h1>
-    <p class="sub">Trilha de desenvolvimento e acompanhamento · atualizada em 18/12/2026</p>
+    <p class="sub">Trilha de desenvolvimento e acompanhamento · atualizada em 20/12/2026</p>
   </header>
 
   <section class="cards">
     <div class="card"><div class="k">Leitor (PR #398)</div><div class="v">Integrado em main</div></div>
     <div class="card"><div class="k">Checklist de campo (PR #399)</div><div class="v">Integrado em main</div></div>
-    <div class="card"><div class="k">Próxima etapa</div><div class="v">Validar o APK em campo</div></div>
+    <div class="card"><div class="k">Próxima etapa</div><div class="v">Validar o APK em campo e comparar o ML Kit</div></div>
   </section>
 
   <h2>Fases</h2>
@@ -159,6 +159,7 @@
         <td>5</td>
         <td>Teste de campo dos critérios acima e validação do APK
           <div class="note">Checklist: <code>Inventariador-main/docs/CHECKLIST_TESTE_CAMPO_SCANNER.md</code> · PR #399 <code>a08c899</code> · merge <code>569b30d</code></div>
+          <div class="note">20/12/2026: APK de v3.1.2 em teste no aparelho. Testes SC e TH ainda em aberto no checklist.</div>
         </td>
         <td><span class="badge now">Em andamento</span></td>
       </tr>
@@ -166,15 +167,17 @@
         <td>6</td>
         <td>Leitura nativa ML Kit (plugin 6.x, <code>NativeScanner.tsx</code>, manifest no workflow, ciclo de vida e camada transparente)
           <div class="note">Código pronto: <code>NativeScanner.tsx</code>, plugin 6.2.0, manifesto e ciclo de vida · opção no Diagnóstico de Leitura · falta o teste no aparelho</div>
+          <div class="note">20/12/2026: em andamento. Ligar o leitor nativo no Diagnóstico de Leitura e correr TL-01 a TL-03.</div>
         </td>
-        <td><span class="badge now">Código pronto · falta teste no aparelho</span></td>
+        <td><span class="badge now">Em andamento · falta teste no aparelho</span></td>
       </tr>
       <tr>
         <td>7</td>
         <td>Atualizar foco/lanterna e diagnóstico de câmara
           <div class="note">Foco automático do ML Kit, lanterna e zoom pelo plugin, linha de diagnóstico no painel e no export · falta o teste no aparelho</div>
+          <div class="note">20/12/2026: em andamento. Corre com a fase 6 no mesmo teste do aparelho (TL-03).</div>
         </td>
-        <td><span class="badge now">Código pronto · falta teste no aparelho</span></td>
+        <td><span class="badge now">Em andamento · falta teste no aparelho</span></td>
       </tr>
       <tr>
         <td>8</td>
@@ -182,6 +185,31 @@
           <div class="note">O leitor nativo é uma opção (marca local no Diagnóstico de Leitura); o leitor antigo continua a abrir por omissão até o teste comparativo em campo</div>
         </td>
         <td><span class="badge todo">Pendente · depende do teste</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Registos de campo</h2>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Registo</th><th class="col-state">Estado</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>SB-01</td>
+        <td>Busca offline de <code>CICOPAL</code> · APK de #408
+          <div class="note">18/12/2026: mensagem «COORDENADAS LOCAIS ENCONTRADAS» correta, mas o pino ficou em Anápolis (<code>-16.333283, -48.952576</code>). Causa: a busca usava também a filial e aplicava o GPS de um ativo.</div>
+          <div class="note">Correção no PR #409 (<code>aad330e</code>). Falta re-testar com o APK gerado depois do #409.</div>
+        </td>
+        <td><span class="badge now">FAIL · à espera de re-teste (#409)</span></td>
+      </tr>
+      <tr>
+        <td>SB-04</td>
+        <td>Lugar inexistente na base local, sem rede
+          <div class="note">18/12/2026: a mensagem «NÃO ESTÁ NA BASE LOCAL» está correta, mas o pino ficou em Anápolis em vez de voltar para Brasília.</div>
+          <div class="note">Falta confirmar a correção do pino com o APK gerado depois do #409.</div>
+        </td>
+        <td><span class="badge now">FAIL · à espera de re-teste (#409)</span></td>
       </tr>
     </tbody>
   </table>
@@ -204,9 +232,15 @@
     <div>
       <p class="note">Decisões e preparos seguintes</p>
       <ul class="check" id="next">
-        <li><input type="checkbox" id="n1"><label for="n1">Obter o rascunho <code>NativeScanner.tsx</code></label></li>
-        <li><input type="checkbox" id="n2"><label for="n2">Decidir como editar o <code>AndroidManifest.xml</code> no workflow</label></li>
-        <li><input type="checkbox" id="n3"><label for="n3">Preparar a fase 6 (ML Kit) e o teste no aparelho</label></li>
+        <li class="done-item"><span class="badge done">Feito</span><span><code>NativeScanner.tsx</code> no repositório
+          <span class="note" style="display:block">Componente do leitor nativo pronto em <code>src/components/NativeScanner.tsx</code>.</span>
+        </span></li>
+        <li class="done-item"><span class="badge done">Feito</span><span>Manifesto editado pelo workflow
+          <span class="note" style="display:block">O <code>android-build.yml</code> aplica a permissão da câmara e o plugin 6.2.0 no <code>AndroidManifest.xml</code>.</span>
+        </span></li>
+        <li class="done-item"><span class="badge done">Feito</span><span>Fase 6 (ML Kit) preparada
+          <span class="note" style="display:block">Código pronto; falta só o teste no aparelho (TL-01 a TL-03).</span>
+        </span></li>
         <li><input type="checkbox" id="n4"><label for="n4">Comparar ganho real do ML Kit com o leitor atual antes da fase 8</label></li>
       </ul>
       <p class="note" style="margin-top:14px">
