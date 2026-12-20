@@ -332,6 +332,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
   const cancelarMedicaoRef = useRef(false);
   /** Há uma leitura ao vivo em curso (impede duas leituras ao mesmo tempo). */
   const aLerRef = useRef(false);
+  /** Há uma leitura da medição em curso. */
+  const aLerMedicaoRef = useRef(false);
+  /** Acorda o pino ao vivo já, em vez de esperar o próximo ciclo. */
+  const acordarPinoRef = useRef<(() => void) | null>(null);
   /** Desvio medido com pontos de referência no mapa (m). */
   const [desvio, setDesvio] = useState<DesvioDoPontoDeReferencia | null>(null);
   /** Toques já dados na correção em curso (mediana de 3 no fim). */
@@ -362,6 +366,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     aMedirRef.current = false;
     cancelarMedicaoRef.current = false;
     aLerRef.current = false;
+    aLerMedicaoRef.current = false;
     setErro(null);
     setAviso(null);
   }, [aberto, endereco, contornoExistente]);
@@ -399,15 +404,38 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     if (!aberto) return;
     let cancelado = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let timerDoAcordar: ReturnType<typeof setTimeout> | null = null;
 
+    // Um só ciclo de cada vez: agendar de novo substitui o ciclo pendente.
     const agendar = () => {
-      if (!cancelado) timer = setTimeout(() => void ler(), RITMO_DA_LEITURA_MS);
+      if (cancelado) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void ler(), RITMO_DA_LEITURA_MS);
     };
+
+    /**
+     * Voltar a ler agora, sem esperar o ciclo. Se a medição tiver uma leitura
+     * em curso, espera que ela acabe: nunca há duas leituras ao mesmo tempo.
+     */
+    const acordar = () => {
+      if (cancelado) return;
+      if (aMedirRef.current || aLerRef.current || aLerMedicaoRef.current) {
+        if (timerDoAcordar) clearTimeout(timerDoAcordar);
+        timerDoAcordar = setTimeout(acordar, 200);
+        return;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      void ler();
+    };
+    acordarPinoRef.current = acordar;
 
     const ler = async () => {
       // Durante a medição do canto o pino não lê: só a medição usa o sensor,
       // para as duas leituras não competirem pelo mesmo sinal.
-      if (aMedirRef.current || aLerRef.current) {
+      if (aMedirRef.current || aLerRef.current || aLerMedicaoRef.current) {
         agendar();
         return;
       }
@@ -475,7 +503,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
     return () => {
       cancelado = true;
+      acordarPinoRef.current = null;
       if (timer) clearTimeout(timer);
+      if (timerDoAcordar) clearTimeout(timerDoAcordar);
     };
   }, [aberto]);
 
@@ -647,12 +677,17 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       try {
         resultado = await medirCantoComLimite(
           async (restanteMs) => {
-            const local = await getCurrentLocation(true, {
-              permitirMemoria: false,
-              // A leitura não pode esperar mais do que o tempo que resta.
-              timeoutMs: Math.max(2000, Math.min(8000, restanteMs))
-            });
-            return leituraDoLocal(local);
+            aLerMedicaoRef.current = true;
+            try {
+              const local = await getCurrentLocation(true, {
+                permitirMemoria: false,
+                // A leitura não pode esperar mais do que o tempo que resta.
+                timeoutMs: Math.max(2000, Math.min(8000, restanteMs))
+              });
+              return leituraDoLocal(local);
+            } finally {
+              aLerMedicaoRef.current = false;
+            }
           },
           {
             cancelado: () => cancelarMedicaoRef.current,
@@ -662,6 +697,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       } finally {
         aMedirRef.current = false;
         setMedindoCanto(null);
+        // O pino volta a ler já, e não no próximo ciclo de 1,2 s.
+        acordarPinoRef.current?.();
       }
       if (resultado.cancelado) {
         setAviso('Medição cancelada. O pino volta a seguir o GPS.');
@@ -711,6 +748,9 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     setMedindoCanto(null);
     setErro(null);
     setAviso('Medição cancelada. O pino volta a seguir o GPS.');
+    // A leitura da medição ainda pode estar em curso: o pino só começa quando
+    // ela acaba, e nunca ao mesmo tempo.
+    acordarPinoRef.current?.();
   };
 
   const desfazerUltimo = () => {

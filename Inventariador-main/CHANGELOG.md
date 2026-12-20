@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   não competirem pelo mesmo sinal, e cada leitura recebe o tempo que resta
   como limite de espera. Testes: `contornoDoEndereco.test.ts`,
   `contornoModalRoteiro.test.tsx`.
+- **Pino volta a ler logo**: ao terminar ou ao cancelar a medição o pino ao vivo
+  lê no momento (`acordar`), sem esperar o ciclo de 1,2 s. Se a leitura da
+  medição ainda estiver em curso, o pino espera que ela acabe: nunca há duas
+  leituras ao mesmo tempo.
 
 ### Corrigido — pino ao vivo do contorno: pulsação e desvio fixo do GPS
 

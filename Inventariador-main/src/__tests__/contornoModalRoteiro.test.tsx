@@ -128,7 +128,7 @@ vi.mock('../utils/logger', () => ({
 }));
 
 import ContornoDoEnderecoModal from '../components/ContornoDoEnderecoModal';
-import { TOQUES_DE_REFERENCIA } from '../utils/contornoDoEndereco';
+import { LEITURAS_POR_CANTO, TOQUES_DE_REFERENCIA } from '../utils/contornoDoEndereco';
 
 const UNIDADE = '010101 CICOPAL GO';
 const ENDERECO = 'SALA 101';
@@ -424,6 +424,52 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(contorno.cantos[0].lng).toBeCloseTo(CANTOS[0][1], 6);
     // Os cantos postos no mapa entram logo, sem medição.
     expect(contorno.cantos[1].origem).toBe('mapa');
+  });
+
+  /** Sensor que demora 30 ms por leitura e conta as leituras ao mesmo tempo. */
+  const sensorQueDemora = () => {
+    const estado = { chamadas: 0, emCurso: 0, maximo: 0 };
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) => {
+      if (!forcar) return null;
+      estado.chamadas += 1;
+      estado.emCurso += 1;
+      estado.maximo = Math.max(estado.maximo, estado.emCurso);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      estado.emCurso -= 1;
+      return { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 6, altitude: null };
+    });
+    return estado;
+  };
+
+  it('volta a ler o pino logo depois de terminar a medição, sem leituras ao mesmo tempo', async () => {
+    const sensor = sensorQueDemora();
+    abrir();
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+
+    const antes = sensor.chamadas;
+    fireEvent.click(botaoDeMarcar());
+    // Cinco leituras da medição e mais uma do pino, antes do ciclo de 1,2 s.
+    await waitFor(() => expect(sensor.chamadas).toBeGreaterThan(antes + LEITURAS_POR_CANTO), {
+      timeout: 1000
+    });
+    expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    expect(sensor.maximo).toBe(1);
+  });
+
+  it('volta a ler o pino depois de cancelar, sem leituras ao mesmo tempo', async () => {
+    const sensor = sensorQueDemora();
+    abrir();
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+
+    fireEvent.click(botaoDeMarcar());
+    expect(screen.getByText(/A medir canto 1 · 1 de 5/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar medição/i }));
+
+    const antes = sensor.chamadas;
+    // A leitura da medição ainda corria: o pino só começa depois de ela acabar.
+    await waitFor(() => expect(sensor.chamadas).toBeGreaterThan(antes), { timeout: 1000 });
+    expect(sensor.maximo).toBe(1);
+    expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
   });
 
   it('mostra a medida de cada lado ao lado do desenho', async () => {
