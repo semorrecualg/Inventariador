@@ -128,7 +128,7 @@ vi.mock('../utils/logger', () => ({
 }));
 
 import ContornoDoEnderecoModal from '../components/ContornoDoEnderecoModal';
-import { TOQUES_DE_REFERENCIA } from '../utils/contornoDoEndereco';
+import { LEITURAS_POR_CANTO, TOQUES_DE_REFERENCIA } from '../utils/contornoDoEndereco';
 
 const UNIDADE = '010101 CICOPAL GO';
 const ENDERECO = 'SALA 101';
@@ -152,7 +152,16 @@ const tocar = (lat: number, lng: number) => {
 const botaoDeMarcar = () =>
   screen.getAllByRole('button', { name: /Marcar canto \d+/ })[0] as HTMLButtonElement;
 
-const marcar = () => fireEvent.click(botaoDeMarcar());
+/**
+ * Marca o canto. Com GPS o ecrã mede cinco leituras novas antes de gravar; o
+ * canto posto no mapa entra logo, por isso a espera também serve para ele.
+ */
+const marcar = async (esperados: number) => {
+  fireEvent.click(botaoDeMarcar());
+  await waitFor(() =>
+    expect(screen.getByText(`${esperados} canto(s) marcado(s)`)).toBeTruthy()
+  );
+};
 
 const marcadorAtivo = (papel: string) =>
   controle.marcadores.find((m) => !m.removido() && m.element.dataset.papel === papel);
@@ -163,17 +172,13 @@ const cantoArrastavel = (numero: number) =>
   );
 
 /**
- * Uma só leitura e depois silêncio: a média das leituras seguintes não muda o
- * número que o teste fixa.
+ * Leitura fixa: todas as leituras devolvem o mesmo ponto, para o pino e a
+ * mediana do canto darem exatamente o número que o teste fixa.
  */
-const lerUmaVez = (lat: number, lng: number, accuracy: number) => {
-  let entregue = false;
-  getCurrentLocation.mockImplementation(async (forcar?: boolean) => {
-    if (!forcar) return null;
-    if (entregue) return new Promise<null>(() => undefined);
-    entregue = true;
-    return { lat, lng, accuracy, altitude: null };
-  });
+const lerSempre = (lat: number, lng: number, accuracy: number) => {
+  getCurrentLocation.mockImplementation(async (forcar?: boolean) =>
+    forcar ? { lat, lng, accuracy, altitude: null } : null
+  );
 };
 
 const abrir = (onGravar = vi.fn()) => {
@@ -189,11 +194,11 @@ const abrir = (onGravar = vi.fn()) => {
   return onGravar;
 };
 
-/** Coloca e marca os quatro cantos pelo toque no mapa. */
-const marcarQuatroCantosNoMapa = () => {
-  for (const [lat, lng] of CANTOS) {
-    tocar(lat, lng);
-    marcar();
+/** Coloca e marca os quatro cantos pelo toque no mapa (entram logo). */
+const marcarQuatroCantosNoMapa = async () => {
+  for (let i = 0; i < CANTOS.length; i += 1) {
+    tocar(CANTOS[i][0], CANTOS[i][1]);
+    await marcar(i + 1);
   }
 };
 
@@ -232,7 +237,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
   });
 
   it('mostra a precisão ao vivo, marca o canto e avança para o canto seguinte', async () => {
-    lerUmaVez(CANTOS[0][0], CANTOS[0][1], 6);
+    lerSempre(CANTOS[0][0], CANTOS[0][1], 6);
     abrir();
 
     await waitFor(() => {
@@ -247,7 +252,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     });
     expect(marcadorAtivo('rascunho')?.draggable).toBe(true);
 
-    marcar();
+    await marcar(1);
 
     expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
     expect(screen.getByText('CANTO 2')).toBeTruthy();
@@ -263,7 +268,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
   });
 
   it('avisa com precisão fraca (acima de 25 m) e deixa o auditor decidir', async () => {
-    lerUmaVez(CANTOS[0][0], CANTOS[0][1], 30);
+    lerSempre(CANTOS[0][0], CANTOS[0][1], 30);
     abrir();
 
     await waitFor(() => {
@@ -272,11 +277,11 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(screen.getByText(/espere o sinal ou ajuste no mapa/i)).toBeTruthy();
     expect(botaoDeMarcar().disabled).toBe(false);
 
-    marcar();
+    await marcar(1);
     expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
   });
 
-  it('sem sinal GPS o botão fica bloqueado e o toque no mapa coloca o pino', () => {
+  it('sem sinal GPS o botão fica bloqueado e o toque no mapa coloca o pino', async () => {
     abrir();
     expect(botaoDeMarcar().disabled).toBe(true);
 
@@ -285,7 +290,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(screen.getByText(/Pino no mapa/i)).toBeTruthy();
     expect(marcadorAtivo('rascunho')?.draggable).toBe(true);
 
-    marcar();
+    await marcar(1);
     expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
     // O próximo canto recomeça sem pino: espera GPS ou novo toque.
     expect(botaoDeMarcar().disabled).toBe(true);
@@ -306,12 +311,12 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     });
     expect(screen.getByText(/Pino no mapa/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Voltar ao GPS/i })).toBeTruthy();
-    marcar();
+    await marcar(1);
 
     // Os restantes cantos são colocados no mapa.
-    for (const [lat, lng] of CANTOS.slice(1)) {
-      tocar(lat, lng);
-      marcar();
+    for (let i = 1; i < CANTOS.length; i += 1) {
+      tocar(CANTOS[i][0], CANTOS[i][1]);
+      await marcar(i + 1);
     }
     expect(screen.getByText('CONTORNO PRONTO')).toBeTruthy();
 
@@ -328,9 +333,9 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(contorno.areaM2).toBeLessThan(200);
   });
 
-  it('arrastar um canto numerado corrige o desenho gravado', () => {
+  it('arrastar um canto numerado corrige o desenho gravado', async () => {
     const onGravar = abrir();
-    marcarQuatroCantosNoMapa();
+    await marcarQuatroCantosNoMapa();
     expect(screen.getByText('4 canto(s) marcado(s)')).toBeTruthy();
 
     // O canto 1 estava errado: o auditor arrasta o número 1 para o lugar certo.
@@ -347,30 +352,30 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(contorno.cantos[0].origem).toBe('mapa');
   });
 
-  it('volta ao primeiro canto fecha o desenho sem criar um quinto ponto sobreposto', () => {
+  it('volta ao primeiro canto fecha o desenho sem criar um quinto ponto sobreposto', async () => {
     abrir();
-    marcarQuatroCantosNoMapa();
+    await marcarQuatroCantosNoMapa();
     // Toque a ~0,4 m da porta: fecha, não conta como canto novo.
     tocar(-16.705104, -49.0912);
-    marcar();
+    await marcar(4);
     expect(screen.getByText('4 canto(s) marcado(s)')).toBeTruthy();
     expect(screen.getByText(/já fecha no primeiro canto/i)).toBeTruthy();
   });
 
   it('avisa quando a precisão do canto passa de metade do menor lado', async () => {
-    lerUmaVez(CANTOS[0][0], CANTOS[0][1], 8);
+    lerSempre(CANTOS[0][0], CANTOS[0][1], 8);
     abrir();
 
     await waitFor(() => {
       expect(botaoDeMarcar().disabled).toBe(false);
     });
-    marcar();
+    await marcar(1);
     expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
     // Um canto só ainda não tem lado: sem aviso.
     expect(screen.queryByRole('status')).toBeNull();
 
     tocar(CANTOS[1][0], CANTOS[1][1]);
-    marcar();
+    await marcar(2);
     const aviso = await screen.findByRole('status');
     expect(aviso.textContent).toContain('Canto 1 com GPS ±8 m');
     expect(aviso.textContent).toContain('metade do menor lado');
@@ -394,6 +399,146 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(JSON.stringify(estilo.sources)).toContain('World_Imagery/MapServer/tile');
     expect(window.localStorage.getItem('gbr_contorno_basemapa_v1')).toBe('satelite');
   });
+
+  it('mede o canto com leituras novas, com o operador já parado no canto', async () => {
+    lerSempre(CANTOS[0][0], CANTOS[0][1], 6);
+    const onGravar = abrir();
+
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+    fireEvent.click(botaoDeMarcar());
+    // O botão mostra a medição em curso: cinco leituras novas, uma a uma.
+    expect(screen.getByText(/A medir canto 1 · 1 de 5/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy());
+
+    for (let i = 1; i < CANTOS.length; i += 1) {
+      tocar(CANTOS[i][0], CANTOS[i][1]);
+      await marcar(i + 1);
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Gravar contorno e abrir inventário/i }));
+
+    const contorno = onGravar.mock.calls[0][0];
+    // O canto medido é do sensor e traz a precisão que a mediana declarou.
+    expect(contorno.cantos[0].origem).toBe('gps');
+    expect(contorno.cantos[0].accuracy).toBe(6);
+    expect(contorno.cantos[0].lat).toBeCloseTo(CANTOS[0][0], 6);
+    expect(contorno.cantos[0].lng).toBeCloseTo(CANTOS[0][1], 6);
+    // Os cantos postos no mapa entram logo, sem medição.
+    expect(contorno.cantos[1].origem).toBe('mapa');
+  });
+
+  /** Sensor que demora 30 ms por leitura e conta as leituras ao mesmo tempo. */
+  const sensorQueDemora = () => {
+    const estado = { chamadas: 0, emCurso: 0, maximo: 0 };
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) => {
+      if (!forcar) return null;
+      estado.chamadas += 1;
+      estado.emCurso += 1;
+      estado.maximo = Math.max(estado.maximo, estado.emCurso);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      estado.emCurso -= 1;
+      return { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 6, altitude: null };
+    });
+    return estado;
+  };
+
+  it('volta a ler o pino logo depois de terminar a medição, sem leituras ao mesmo tempo', async () => {
+    const sensor = sensorQueDemora();
+    abrir();
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+
+    const antes = sensor.chamadas;
+    fireEvent.click(botaoDeMarcar());
+    // Cinco leituras da medição e mais uma do pino, antes do ciclo de 1,2 s.
+    await waitFor(() => expect(sensor.chamadas).toBeGreaterThan(antes + LEITURAS_POR_CANTO), {
+      timeout: 1000
+    });
+    expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
+    expect(sensor.maximo).toBe(1);
+  });
+
+  it('volta a ler o pino depois de cancelar, sem leituras ao mesmo tempo', async () => {
+    const sensor = sensorQueDemora();
+    abrir();
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+
+    fireEvent.click(botaoDeMarcar());
+    expect(screen.getByText(/A medir canto 1 · 1 de 5/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar medição/i }));
+
+    const antes = sensor.chamadas;
+    // A leitura da medição ainda corria: o pino só começa depois de ela acabar.
+    await waitFor(() => expect(sensor.chamadas).toBeGreaterThan(antes), { timeout: 1000 });
+    expect(sensor.maximo).toBe(1);
+    expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
+  });
+
+  it('mostra a medida de cada lado ao lado do desenho', async () => {
+    abrir();
+    // Com um canto só ainda não há lado para medir.
+    tocar(CANTOS[0][0], CANTOS[0][1]);
+    await marcar(1);
+    expect(screen.queryByLabelText('Lados do contorno em metros')).toBeNull();
+
+    for (let i = 1; i < CANTOS.length; i += 1) {
+      tocar(CANTOS[i][0], CANTOS[i][1]);
+      await marcar(i + 1);
+    }
+
+    const lados = screen.getByLabelText('Lados do contorno em metros');
+    const texto = lados.textContent ?? '';
+    // Quatro paredes, cada uma com o seu comprimento em metros.
+    expect(texto).toContain('1→2');
+    expect(texto).toContain('2→3');
+    expect(texto).toContain('3→4');
+    expect(texto).toContain('4→1');
+    expect(texto.match(/\d+,\d m/g)).toHaveLength(4);
+  });
+
+  it('deixa cancelar a medição do canto sem gravar meio canto', async () => {
+    let chamadas = 0;
+    getCurrentLocation.mockImplementation(async (forcar?: boolean) => {
+      if (!forcar) return null;
+      chamadas += 1;
+      // A primeira leitura põe o pino; as seguintes nunca respondem.
+      if (chamadas === 1) {
+        return { lat: CANTOS[0][0], lng: CANTOS[0][1], accuracy: 7, altitude: null };
+      }
+      return new Promise<null>(() => undefined);
+    });
+    abrir();
+
+    await waitFor(() => expect(botaoDeMarcar().disabled).toBe(false));
+    fireEvent.click(botaoDeMarcar());
+    expect(screen.getByText(/A medir canto 1 · 1 de 5/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar medição/i }));
+
+    // Nada foi marcado e o ecrã volta a pedir o canto 1.
+    expect(screen.getByText('0 canto(s) marcado(s)')).toBeTruthy();
+    expect(screen.getByText(/Medição cancelada/i)).toBeTruthy();
+    expect(botaoDeMarcar().textContent).toContain('Marcar canto 1');
+    expect(screen.queryByRole('button', { name: /Cancelar medição/i })).toBeNull();
+  });
+
+  it('recusa gravar quando um lado fica abaixo de 1 m', async () => {
+    abrir();
+    // Triângulo com o canto 3 a 50 cm do canto 2: é o mesmo canto duas vezes.
+    const curtos: Array<[number, number]> = [
+      [-16.7051, -49.0912],
+      [-16.7051, -49.0911],
+      [-16.7051045, -49.0911]
+    ];
+    for (let i = 0; i < curtos.length; i += 1) {
+      tocar(curtos[i][0], curtos[i][1]);
+      await marcar(i + 1);
+    }
+
+    expect(screen.getByText(/Lado 2 com 0,5 m: mínimo 1 m para gravar/i)).toBeTruthy();
+    const gravar = screen.getByRole('button', {
+      name: /Gravar contorno e abrir inventário/i
+    }) as HTMLButtonElement;
+    expect(gravar.disabled).toBe(true);
+  });
 });
 
 describe('mapear contorno — correção do desvio do GPS', () => {
@@ -409,7 +554,7 @@ describe('mapear contorno — correção do desvio do GPS', () => {
   };
 
   it('mede o desvio no mapa e grava o canto já corrigido', async () => {
-    lerUmaVez(sensor.lat, sensor.lng, 7);
+    lerSempre(sensor.lat, sensor.lng, 7);
     const onGravar = abrir();
 
     await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
@@ -435,10 +580,10 @@ describe('mapear contorno — correção do desvio do GPS', () => {
     expect(screen.getAllByText(/Desvio de 17 m corrigido/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/GPS ±7 m · BOA · desvio 17 m/i)).toBeTruthy();
 
-    marcar();
-    for (const [lat, lng] of CANTOS.slice(1)) {
-      tocar(lat, lng);
-      marcar();
+    await marcar(1);
+    for (let i = 1; i < CANTOS.length; i += 1) {
+      tocar(CANTOS[i][0], CANTOS[i][1]);
+      await marcar(i + 1);
     }
     expect(screen.getByText('CONTORNO PRONTO')).toBeTruthy();
 
@@ -453,7 +598,7 @@ describe('mapear contorno — correção do desvio do GPS', () => {
   });
 
   it('recusa um toque de referência longe demais e pede outro toque', async () => {
-    lerUmaVez(sensor.lat, sensor.lng, 7);
+    lerSempre(sensor.lat, sensor.lng, 7);
     abrir();
 
     await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
@@ -473,7 +618,7 @@ describe('mapear contorno — correção do desvio do GPS', () => {
   });
 
   it('usa a mediana e não a média: um toque mau não arrasta a correção', async () => {
-    lerUmaVez(sensor.lat, sensor.lng, 9);
+    lerSempre(sensor.lat, sensor.lng, 9);
     abrir();
 
     await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());
@@ -490,7 +635,7 @@ describe('mapear contorno — correção do desvio do GPS', () => {
   });
 
   it('«Sem correção» devolve o pino à leitura crua do sensor', async () => {
-    lerUmaVez(sensor.lat, sensor.lng, 7);
+    lerSempre(sensor.lat, sensor.lng, 7);
     abrir();
 
     await waitFor(() => expect(marcadorAtivo('rascunho')).toBeTruthy());

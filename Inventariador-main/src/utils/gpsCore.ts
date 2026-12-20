@@ -296,6 +296,54 @@ export const leituraDentroDaNuvem = (
 };
 
 /**
+ * PODA SÓ COM O OPERADOR PARADO
+ * ============================================================================
+ * A poda da nuvem existe para o pino não pulsar com o operador parado. A andar
+ * até ao canto, o deslocamento é real: podar recusava 2 leituras e congelava o
+ * pino a metros do canto. Com o operador em movimento a nuvem recomeça, em vez
+ * de recusar a leitura.
+ */
+
+/**
+ * Deslocamento líquido mínimo para falar de caminhada (m). Abaixo disto o
+ * operador está parado ou o sensor só tremeu.
+ */
+export const DESLOCAMENTO_MINIMO_DE_CAMINHADA_M = 3;
+
+/**
+ * Índice de reta: deslocamento líquido dividido pelo percurso percorrido.
+ *
+ * Quem anda em direção ao canto faz um caminho quase reto (índice perto de 1).
+ * O ruído do sensor com o operador parado salta de um lado para o outro: o
+ * percurso é longo e o deslocamento líquido é curto (índice baixo). Uma
+ * leitura isolada nunca decide; a janela inteira decide.
+ */
+export const INDICE_DE_RETA_DA_CAMINHADA = 0.5;
+
+/** A janela de leituras mostra o operador a andar até ao canto? */
+export const operadorEmMovimento = (
+  ultimas: LeituraDoSensor[],
+  leitura: { lat: number; lng: number; em: number },
+  opcoes: { deslocamentoMinimoM?: number; indice?: number } = {}
+): boolean => {
+  const validas = ultimas
+    .filter((candidata) => Number.isFinite(candidata.lat) && Number.isFinite(candidata.lng))
+    .sort((a, b) => a.em - b.em);
+  if (validas.length < 2) return false;
+  const pontos = [...validas, leitura];
+  const deslocamento = distanceMeters(pontos[0], pontos[pontos.length - 1]);
+  if (deslocamento < (opcoes.deslocamentoMinimoM ?? DESLOCAMENTO_MINIMO_DE_CAMINHADA_M)) {
+    return false;
+  }
+  let percurso = 0;
+  for (let i = 1; i < pontos.length; i += 1) {
+    percurso += distanceMeters(pontos[i - 1], pontos[i]);
+  }
+  if (percurso <= 0) return false;
+  return deslocamento / percurso >= (opcoes.indice ?? INDICE_DE_RETA_DA_CAMINHADA);
+};
+
+/**
  * Melhor precisão DECLARADA pelo sensor na janela (m), ou `null`.
  *
  * A média baixa o erro indicado (1/√n), mas leituras seguidas do mesmo sensor

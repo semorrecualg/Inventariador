@@ -21,12 +21,39 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
+import type { LeituraDoSensor } from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
 
 /** Dois toques a menos disto são o mesmo canto (m). */
 export const DISTANCIA_MINIMA_ENTRE_CANTOS_M = 0.2;
+
+/**
+ * Leituras frescas recolhidas no canto, com o operador parado.
+ *
+ * Medido em campo: uma leitura só do sensor, no mesmo ponto, pode sair 9 ou 39
+ * m fora. O canto passa a usar a mediana de cinco leituras novas, por eixo.
+ */
+export const LEITURAS_POR_CANTO = 5;
+
+/**
+ * Tempo máximo de medição de um canto (ms).
+ *
+ * Com sinal fraco o operador ficaria parado no canto à espera de cinco
+ * leituras. A medição para ao fim deste tempo e usa as leituras que tiver; sem
+ * nenhuma, o ecrã pede outro canto ou um ponto no mapa.
+ */
+export const TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS = 12000;
+
+/**
+ * Lado mínimo para o contorno poder ser gravado (m).
+ *
+ * Um lado de centímetros é o mesmo canto marcado duas vezes: o desenho não tem
+ * parede ali e a área não serve. O ecrã recusa gravar enquanto houver um lado
+ * abaixo deste valor.
+ */
+export const LADO_MINIMO_DO_CONTORNO_M = 1;
 
 /**
  * Toque a menos disto do primeiro canto (com 3 ou mais já marcados) fecha o
@@ -108,6 +135,9 @@ export {
   consolidarLeituras,
   juntarLeitura,
   leituraDentroDaNuvem,
+  operadorEmMovimento,
+  DESLOCAMENTO_MINIMO_DE_CAMINHADA_M,
+  INDICE_DE_RETA_DA_CAMINHADA,
   precisaoDaJanela,
   DISTANCIA_MINIMA_FORA_DA_NUVEM_M,
   JANELA_DA_MEDIA_MS,
@@ -264,6 +294,115 @@ export interface ContornoDoEndereco {
   atualizadoEm: string;
 }
 
+/**
+ * CANTO MEDIDO — mediana de leituras novas, um valor por eixo
+ * ============================================================================
+ * O pino ao vivo é uma média em movimento: a andar até ao canto, ele fica
+ * metros atrás do operador. Por isso o canto não usa o pino: recolhe leituras
+ * novas já parado no canto e fica com a mediana de cada eixo. Um valor esquisito
+ * fica de fora, e o canto não herda o atraso da caminhada.
+ */
+export const cantoMediano = (
+  leituras: LeituraDoSensor[],
+  desvio?: DesvioDoPontoDeReferencia | null,
+  lidoEm: Date = new Date()
+): CantoMarcado | null => {
+  const validas = leituras.filter(
+    (leitura) =>
+      Number.isFinite(leitura.lat) &&
+      Number.isFinite(leitura.lng) &&
+      Number.isFinite(leitura.accuracy) &&
+      leitura.accuracy > 0
+  );
+  if (validas.length === 0) return null;
+  const ponto = aplicarDesvio(
+    {
+      lat: mediana(validas.map((leitura) => leitura.lat)),
+      lng: mediana(validas.map((leitura) => leitura.lng))
+    },
+    desvio ?? null
+  );
+  return {
+    lat: ponto.lat,
+    lng: ponto.lng,
+    // A mediana dos erros declarados: não promete um rigor que o sensor não deu.
+    accuracy: mediana(validas.map((leitura) => leitura.accuracy)),
+    origem: 'gps',
+    lidoEm: lidoEm.toISOString(),
+    desvioM: desvio ? Number(desvio.distanciaM.toFixed(1)) : undefined
+  };
+};
+
+/** Opções da medição de um canto. */
+export interface OpcoesDaMedicaoDoCanto {
+  /** Leituras novas que se quer juntar. Default: `LEITURAS_POR_CANTO`. */
+  leituras?: number;
+  /** Tempo máximo da medição (ms). Default: `TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS`. */
+  limiteMs?: number;
+  /** Relógio em ms, para o teste não esperar 12 s. Default: `Date.now`. */
+  agora?: () => number;
+  /** O operador pediu para cancelar. */
+  cancelado?: () => boolean;
+  /** Aviso de cada leitura recolhida (1 = primeira). */
+  aoLer?: (recolhidas: number) => void;
+}
+
+export interface ResultadoDaMedicaoDoCanto {
+  leituras: LeituraDoSensor[];
+  cancelado: boolean;
+  /** O tempo acabou antes de juntar todas as leituras. */
+  esgotouTempo: boolean;
+}
+
+/** Falhas seguidas do sensor que terminam a medição em vez de esperar o limite. */
+export const FALHAS_SEGUIDAS_DA_MEDICAO = 3;
+
+/**
+ * MEDIÇÃO DO CANTO COM LIMITE DE TEMPO — cinco leituras novas, no máximo 12 s
+ * ============================================================================
+ * A medição é a única leitura do sensor que corre no ecrã enquanto o operador
+ * está parado no canto. Ela para por três razões: juntou as leituras, o tempo
+ * acabou, ou o sensor falhou três vezes seguidas. Se o operador cancelar, a
+ * função devolve o que já tem e o ecrã não grava canto nenhum.
+ *
+ * O tempo que resta é entregue a quem lê, para a leitura seguinte não começar
+ * outra espera de 8 s quando já não há tempo.
+ */
+export const medirCantoComLimite = async (
+  ler: (restanteMs: number) => Promise<LeituraDoSensor | null>,
+  opcoes: OpcoesDaMedicaoDoCanto = {}
+): Promise<ResultadoDaMedicaoDoCanto> => {
+  const alvo = opcoes.leituras ?? LEITURAS_POR_CANTO;
+  const limiteMs = opcoes.limiteMs ?? TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS;
+  const agora = opcoes.agora ?? Date.now;
+  const inicio = agora();
+  const leituras: LeituraDoSensor[] = [];
+  let falhasSeguidas = 0;
+
+  while (leituras.length < alvo) {
+    if (opcoes.cancelado?.()) return { leituras, cancelado: true, esgotouTempo: false };
+    const restante = limiteMs - (agora() - inicio);
+    if (restante <= 0) break;
+    opcoes.aoLer?.(leituras.length + 1);
+    let leitura: LeituraDoSensor | null = null;
+    try {
+      leitura = await ler(restante);
+    } catch {
+      leitura = null;
+    }
+    if (opcoes.cancelado?.()) return { leituras, cancelado: true, esgotouTempo: false };
+    if (leitura) {
+      leituras.push(leitura);
+      falhasSeguidas = 0;
+    } else {
+      falhasSeguidas += 1;
+      if (falhasSeguidas >= FALHAS_SEGUIDAS_DA_MEDICAO) break;
+    }
+  }
+
+  return { leituras, cancelado: false, esgotouTempo: leituras.length < alvo };
+};
+
 const cantoValido = (canto: CantoMarcado): boolean =>
   Number.isFinite(canto.lat) &&
   Number.isFinite(canto.lng) &&
@@ -338,25 +477,54 @@ export interface AvisoDePrecisaoDoCanto {
   limiteM: number;
 }
 
+/** Lado do contorno: o número do lado e o comprimento em metros. */
+export interface LadoDoContorno {
+  /** 1 = canto 1 → 2; o último lado fecha no canto 1. */
+  indice: number;
+  metros: number;
+}
+
 /**
- * Menor lado do contorno em metros: arestas entre cantos seguidos, com a
- * aresta de fecho quando o anel já existe (3 ou mais cantos).
+ * Lados do contorno em metros: arestas entre cantos seguidos, com a aresta de
+ * fecho quando o anel já existe (3 ou mais cantos).
  */
-export const menorLadoDoContornoM = (cantos: CantoMarcado[]): number | null => {
+export const ladosDoContornoM = (cantos: CantoMarcado[]): LadoDoContorno[] => {
   const uteis = cantosUtilizaveis(cantos);
-  if (uteis.length < 2) return null;
-  const arestas: Array<[CantoMarcado, CantoMarcado]> = [];
-  for (let i = 1; i < uteis.length; i += 1) arestas.push([uteis[i - 1], uteis[i]]);
+  if (uteis.length < 2) return [];
+  const lados: LadoDoContorno[] = [];
+  for (let i = 1; i < uteis.length; i += 1) {
+    lados.push({ indice: i, metros: distanciaM(uteis[i - 1], uteis[i]) });
+  }
   if (uteis.length >= MINIMO_DE_CANTOS) {
-    arestas.push([uteis[uteis.length - 1], uteis[0]]);
+    lados.push({ indice: uteis.length, metros: distanciaM(uteis[uteis.length - 1], uteis[0]) });
   }
-  let menor = Number.POSITIVE_INFINITY;
-  for (const [a, b] of arestas) {
-    const distancia = distanciaM(a, b);
-    if (distancia < menor) menor = distancia;
-  }
+  return lados;
+};
+
+/** Menor lado do contorno em metros, ou `null` sem dois cantos. */
+export const menorLadoDoContornoM = (cantos: CantoMarcado[]): number | null => {
+  const lados = ladosDoContornoM(cantos);
+  if (lados.length === 0) return null;
+  const menor = Math.min(...lados.map((lado) => lado.metros));
   return Number.isFinite(menor) && menor > 0 ? menor : null;
 };
+
+/**
+ * Nome curto do lado para o ecrã: `1→2`, `2→3`, e o último fecha no canto 1.
+ * O operador lê o lado errado e sabe que parede repetir.
+ */
+export const rotuloDoLado = (indice: number, total: number): string => {
+  // Só o anel fechado volta ao canto 1: com dois cantos há uma parede só.
+  const fecha = total >= MINIMO_DE_CANTOS && indice >= total;
+  return `${indice}→${fecha ? 1 : indice + 1}`;
+};
+
+/**
+ * Primeiro lado abaixo do mínimo gravável, ou `null` quando todos servem.
+ * O ecrã usa-o para recusar a gravação e dizer qual é o lado curto.
+ */
+export const ladoCurtoDoContorno = (cantos: CantoMarcado[]): LadoDoContorno | null =>
+  ladosDoContornoM(cantos).find((lado) => lado.metros < LADO_MINIMO_DO_CONTORNO_M) ?? null;
 
 /**
  * Cantos lidos com GPS cuja precisão passa de metade do menor lado.

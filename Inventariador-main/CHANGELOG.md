@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — canto do contorno medido com leituras novas e lados guardados
+
+- Teste de campo: a área continuou errada (lados 1,56 / 1,57 / 0,06 / 2,06 m,
+  área 1,26 m² numa sala de 160 m²). O erro estava no lugar dos cantos: o canto
+  usava o pino ao vivo, que é uma média em movimento e fica metros atrás de
+  quem anda até ao canto.
+- **Canto medido no sítio** (`cantoMediano`, `LEITURAS_POR_CANTO = 5`):
+  «Marcar canto N» recolhe cinco leituras novas com o operador parado no canto
+  e fica com a mediana de cada eixo. Uma leitura esquisita não move o canto e o
+  canto não herda o atraso da caminhada. O botão mostra «A medir canto N · x de
+  5». O canto posto no mapa com o dedo entra logo, sem medição.
+- **Poda só com o operador parado** (`operadorEmMovimento`): a leitura só é
+  recusada quando a janela mostra o operador parado (índice de reta abaixo de
+  0,5 e deslocamento abaixo de 3 m). A andar até ao canto a nuvem recomeça e a
+  leitura entra, em vez de ficar recusada e de congelar o pino.
+- **Lado abaixo de 1 m não grava** (`ladoCurtoDoContorno`,
+  `LADO_MINIMO_DO_CONTORNO_M = 1`): o ecrã mostra o lado curto em metros,
+  desativa «Gravar contorno» e pede para desfazer o canto repetido.
+- **Medida de cada lado no ecrã**: o rodapé do contorno mostra as paredes
+  (`1→2`, `2→3`, `3→4` e `4→1`) com os metros de cada uma (`ladosDoContornoM`,
+  `rotuloDoLado`). O lado abaixo de 1 m fica a vermelho, para o operador ver
+  logo qual parede repetir.
+- **Medição com limite de tempo** (`medirCantoComLimite`,
+  `TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS = 12000`): o canto junta no máximo 5
+  leituras em 12 s e usa as que tiver; três falhas seguidas do sensor também
+  terminam a medição. O botão «Cancelar medição» responde já e não grava
+  canto nenhum. Durante a medição o pino ao vivo não lê, para as duas leituras
+  não competirem pelo mesmo sinal, e cada leitura recebe o tempo que resta
+  como limite de espera. Testes: `contornoDoEndereco.test.ts`,
+  `contornoModalRoteiro.test.tsx`.
+- **Pino volta a ler logo**: ao terminar ou ao cancelar a medição o pino ao vivo
+  lê no momento (`acordar`), sem esperar o ciclo de 1,2 s. Se a leitura da
+  medição ainda estiver em curso, o pino espera que ela acabe: nunca há duas
+  leituras ao mesmo tempo.
+
 ### Corrigido — pino ao vivo do contorno: pulsação e desvio fixo do GPS
 
 - Teste de campo: com o operador parado, o pino pulsava a cada 1,2 s e ficou

@@ -16,6 +16,7 @@ import {
   aplicarDesvio,
   areaDoContornoM2,
   cantosComPrecisaoAcimaDeMetadeDoMenorLado,
+  cantoMediano,
   carregarContorno,
   consolidarLeituras,
   contornoDeCantos,
@@ -30,8 +31,16 @@ import {
   distanciaEntrePontosM,
   gravarContorno,
   juntarLeitura,
+  LEITURAS_POR_CANTO,
+  LADO_MINIMO_DO_CONTORNO_M,
+  TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS,
+  FALHAS_SEGUIDAS_DA_MEDICAO,
+  medirCantoComLimite,
+  ladoCurtoDoContorno,
+  ladosDoContornoM,
   localIdDoEndereco,
   menorLadoDoContornoM,
+  operadorEmMovimento,
   nivelDaPrecisaoDoCanto,
   pontoDentroDoContorno,
   precisaoDoCantoAceitavel,
@@ -39,6 +48,7 @@ import {
   procurarContorno,
   procurarContornoDaUnidade,
   rotuloDoCanto,
+  rotuloDoLado,
   type CantoMarcado
 } from '../utils/contornoDoEndereco';
 import { aceitarPontosDoContorno } from '../utils/h3InventoryProcessor';
@@ -423,15 +433,21 @@ describe('ecrã de mapear contorno', () => {
     expect(fonte).toContain('seta-do-roteiro');
     expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
     // Modo único: pino ao vivo, botão único «Marcar canto N» e arrastar para corrigir.
-    expect(fonte).toContain('Marcar canto {cantos.length + 1}');
+    expect(fonte).toContain('Marcar canto ${cantos.length + 1}');
     expect(fonte).not.toContain('Marcar com GPS');
     expect(fonte).toContain('draggable: true');
     expect(fonte).toContain('nivelDaPrecisaoDoCanto');
     expect(fonte).toContain('cantosComPrecisaoAcimaDeMetadeDoMenorLado');
     // Leitura fresca com tempo para o sensor assentar e sem segundo watch.
-    expect(fonte).toContain('timeoutMs: 8000');
+    expect(fonte).toContain('timeoutMs: Math.max(2000, Math.min(8000, restanteMs))');
     expect(fonte).toContain('consolidarLeituras');
     expect(fonte).not.toContain('watchPosition(');
+    // A medição do canto tem limite de tempo e o operador pode cancelar.
+    expect(fonte).toContain('medirCantoComLimite');
+    expect(fonte).toContain('TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS');
+    expect(fonte).toContain('Cancelar medição');
+    // O pino ao vivo não lê durante a medição.
+    expect(fonte).toContain('aMedirRef.current || aLerRef.current');
   });
 });
 
@@ -499,6 +515,188 @@ describe('consolidação das leituras do sensor', () => {
       janela = juntarLeitura(janela, leitura(-16.7051, -49.0912, 12, i * 1000));
     }
     expect(janela).toHaveLength(MAXIMO_DE_LEITURAS);
+  });
+});
+
+describe('canto medido com leituras novas', () => {
+  const leitura = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat,
+    lng,
+    accuracy,
+    em
+  });
+
+  it('usa a mediana de cada eixo e ignora a leitura esquisita', () => {
+    // Ponto real: -16.7051, -49.0912. A segunda leitura salta ~30 m a norte.
+    const leituras = [
+      leitura(-16.7051, -49.0912, 8, 0),
+      leitura(-16.70537, -49.0912, 9, 1200),
+      leitura(-16.70511, -49.09119, 7, 2400),
+      leitura(-16.70509, -49.09121, 9, 3600),
+      leitura(-16.7051, -49.0912, 8, 4800)
+    ];
+    const medido = cantoMediano(leituras);
+
+    expect(LEITURAS_POR_CANTO).toBe(5);
+    expect(medido?.origem).toBe('gps');
+    // A média daria ~-16.70535; a mediana fica no canto real.
+    expect(medido?.lat).toBeCloseTo(-16.7051, 6);
+    expect(medido?.lng).toBeCloseTo(-49.0912, 6);
+    expect(medido?.accuracy).toBe(8);
+    expect(cantoMediano([])).toBeNull();
+    expect(cantoMediano([leitura(Number.NaN, -49.09, 8, 0)])).toBeNull();
+  });
+
+  it('aplica o desvio do ponto de referência e regista-o no canto', () => {
+    const medido = cantoMediano([leitura(-16.7051, -49.0912, 8, 0)], {
+      dLat: 0.00015,
+      dLng: 0,
+      distanciaM: 16.7
+    });
+    expect(medido?.lat).toBeCloseTo(-16.70495, 6);
+    expect(medido?.lng).toBeCloseTo(-49.0912, 6);
+    expect(medido?.desvioM).toBeCloseTo(16.7, 1);
+  });
+});
+
+describe('medição do canto com limite de tempo', () => {
+  const leitura = (accuracy = 8) => ({ lat: -16.7051, lng: -49.0912, accuracy, em: 0 });
+
+  it('junta as cinco leituras novas e para sozinha', async () => {
+    let chamadas = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        chamadas += 1;
+        return leitura();
+      },
+      { agora: () => 0 }
+    );
+    expect(resultado.leituras).toHaveLength(LEITURAS_POR_CANTO);
+    expect(resultado.cancelado).toBe(false);
+    expect(resultado.esgotouTempo).toBe(false);
+    expect(chamadas).toBe(LEITURAS_POR_CANTO);
+  });
+
+  it('para aos 12 s e usa as leituras que tiver', async () => {
+    let agoraMs = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        agoraMs += 8000;
+        return leitura();
+      },
+      { agora: () => agoraMs }
+    );
+    expect(TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS).toBe(12000);
+    // Duas leituras de 8 s cabem em 12 s; a terceira já não começa.
+    expect(resultado.leituras).toHaveLength(2);
+    expect(resultado.esgotouTempo).toBe(true);
+  });
+
+  it('desiste ao fim de três falhas seguidas do sensor', async () => {
+    let chamadas = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        chamadas += 1;
+        return null;
+      },
+      { agora: () => 0 }
+    );
+    expect(chamadas).toBe(FALHAS_SEGUIDAS_DA_MEDICAO);
+    expect(resultado.leituras).toHaveLength(0);
+    expect(resultado.esgotouTempo).toBe(true);
+  });
+
+  it('cancelar devolve o que já tinha e não espera o limite', async () => {
+    let chamadas = 0;
+    const resultado = await medirCantoComLimite(
+      async () => {
+        chamadas += 1;
+        return leitura();
+      },
+      // O operador cancela enquanto a terceira leitura está em curso.
+      { agora: () => 0, cancelado: () => chamadas >= 3 }
+    );
+    expect(resultado.cancelado).toBe(true);
+    // A leitura em curso ao cancelar é deitada fora: fica com as duas anteriores.
+    expect(resultado.leituras).toHaveLength(2);
+    expect(chamadas).toBe(3);
+  });
+
+  it('entrega o tempo que resta a cada leitura', async () => {
+    const restantes: number[] = [];
+    await medirCantoComLimite(
+      async (restanteMs) => {
+        restantes.push(restanteMs);
+        return leitura();
+      },
+      { agora: () => 0, leituras: 2 }
+    );
+    expect(restantes).toEqual([
+      TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS,
+      TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS
+    ]);
+  });
+});
+
+describe('lado curto do contorno', () => {
+  it('lista os lados e não encontra lado curto num retângulo real', () => {
+    const lados = ladosDoContornoM(RETANGULO);
+    expect(lados).toHaveLength(4);
+    for (const lado of lados) expect(lado.metros).toBeGreaterThan(1);
+    expect(ladoCurtoDoContorno(RETANGULO)).toBeNull();
+    expect(ladosDoContornoM(RETANGULO.slice(0, 1))).toHaveLength(0);
+  });
+
+  it('dá o nome de cada lado para o ecrã e fecha no canto 1', () => {
+    expect(rotuloDoLado(1, 4)).toBe('1→2');
+    expect(rotuloDoLado(3, 4)).toBe('3→4');
+    expect(rotuloDoLado(4, 4)).toBe('4→1');
+    expect(rotuloDoLado(1, 1)).toBe('1→2');
+  });
+
+  it('encontra o lado abaixo de 1 m, que é o mesmo canto marcado duas vezes', () => {
+    const comLadoCurto = [
+      canto(-16.7051, -49.0912),
+      canto(-16.7051, -49.0911),
+      canto(-16.7051045, -49.0911)
+    ];
+    const lado = ladoCurtoDoContorno(comLadoCurto);
+    expect(LADO_MINIMO_DO_CONTORNO_M).toBe(1);
+    expect(lado?.indice).toBe(2);
+    expect(lado?.metros).toBeGreaterThan(0.4);
+    expect(lado?.metros).toBeLessThan(0.6);
+    // A geometria fecha: a recusa é na gravação, com o lado identificado.
+    expect(contornoDeCantos(ENDERECO, UNIDADE, comLadoCurto)).not.toBeNull();
+  });
+});
+
+describe('poda só com o operador parado', () => {
+  const leitura = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat,
+    lng,
+    accuracy,
+    em
+  });
+
+  it('reconhece a caminhada em linha reta até ao canto', () => {
+    // ~2,2 m por ciclo, sempre para norte: deslocamento igual ao percurso.
+    const aCaminhar = [
+      leitura(-16.7051, -49.0912, 10, 0),
+      leitura(-16.70512, -49.0912, 10, 1200),
+      leitura(-16.70514, -49.0912, 10, 2400)
+    ];
+    expect(operadorEmMovimento(aCaminhar, leitura(-16.70516, -49.0912, 10, 3600))).toBe(true);
+  });
+
+  it('o ruído de quem está parado não conta como caminhada', () => {
+    // Saltos de 7 a 14 m para lados diferentes: percurso longo, deslocamento nulo.
+    const parado = [
+      leitura(-16.7051, -49.0912, 12, 0),
+      leitura(-16.70507, -49.09126, 12, 1200),
+      leitura(-16.70513, -49.09114, 12, 2400)
+    ];
+    expect(operadorEmMovimento(parado, leitura(-16.7051, -49.0912, 12, 3600))).toBe(false);
+    expect(operadorEmMovimento([], leitura(-16.7051, -49.0912, 10, 0))).toBe(false);
   });
 });
 
