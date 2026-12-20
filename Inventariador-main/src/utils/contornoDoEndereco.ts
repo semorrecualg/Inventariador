@@ -179,6 +179,53 @@ export const desvioDeReferenciaAceitavel = (
   Number.isFinite(desvio.distanciaM) &&
   desvio.distanciaM <= DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M;
 
+/**
+ * Toques no mapa que formam a correção.
+ *
+ * Medido em campo: no mesmo ponto o desvio variou entre 9 e 39 m de leitura para
+ * leitura. Um só toque apanha um instante e pode apanhar o pior. Três toques, com
+ * a mediana, ignoram o valor esquisito do meio.
+ */
+export const TOQUES_DE_REFERENCIA = 3;
+
+/** Metros por grau de latitude (valor médio, bom para poucas dezenas de metros). */
+const METROS_POR_GRAU = 111_320;
+
+/** Mediana de uma lista de números; lista vazia devolve `NaN`. */
+const mediana = (valores: number[]): number => {
+  if (valores.length === 0) return Number.NaN;
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2 === 1
+    ? ordenados[meio]
+    : (ordenados[meio - 1] + ordenados[meio]) / 2;
+};
+
+/**
+ * Desvio mediano de vários toques: um valor por eixo (lat/lng), não a média das
+ * distâncias. `latitudeBase` serve só para converter graus em metros na conta da
+ * distância mostrada.
+ */
+export const desvioMediano = (
+  desvios: Array<DesvioDoPontoDeReferencia | null | undefined>,
+  latitudeBase: number
+): DesvioDoPontoDeReferencia | null => {
+  const validos = desvios.filter(
+    (desvio): desvio is DesvioDoPontoDeReferencia =>
+      !!desvio && Number.isFinite(desvio.dLat) && Number.isFinite(desvio.dLng)
+  );
+  if (validos.length === 0) return null;
+  const dLat = mediana(validos.map((desvio) => desvio.dLat));
+  const dLng = mediana(validos.map((desvio) => desvio.dLng));
+  const metrosPorGrauDeLongitude =
+    METROS_POR_GRAU * Math.max(Math.cos((Number(latitudeBase) * Math.PI) / 180), 0.01);
+  return {
+    dLat,
+    dLng,
+    distanciaM: Math.hypot(dLat * METROS_POR_GRAU, dLng * metrosPorGrauDeLongitude)
+  };
+};
+
 /** Aplica o desvio a um ponto; sem desvio devolve o mesmo ponto. */
 export const aplicarDesvio = <T extends { lat: number; lng: number }>(
   ponto: T,
