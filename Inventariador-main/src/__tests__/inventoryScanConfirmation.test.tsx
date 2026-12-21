@@ -161,7 +161,7 @@ const renderInventory = (
     qrCodeFields: [],
     ...overrides
   };
-  return { onUpdateAsset, ...render(<Inventory {...props} />) };
+  return { onUpdateAsset, onSelectAsset: props.onSelectAsset, ...render(<Inventory {...props} />) };
 };
 
 describe('Inventory — integração do caminho de gravação da confirmação', () => {
@@ -580,7 +580,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(logs).toHaveLength(1);
   });
 
-  it('não grava um ativo já conferido e mostra «Já conferido»', async () => {
+  it('pergunta antes de regravar um ativo já inventariado no mesmo endereço', async () => {
     const jaConferido = {
       ...baseAsset,
       id: 'AT-JA-CONF',
@@ -603,9 +603,76 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       desfecho = await onScanCapturado!('JACONF');
     });
 
+    // Sem toque, nada é gravado: a janela abre e pergunta.
     expect(desfecho).toBe(false);
     expect(onUpdateAsset).not.toHaveBeenCalled();
-    expect(screen.getByTestId('scanner-scan-confirmation').textContent).toContain('Já conferido');
+    expect(await screen.findByText('Item já Conferido')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Atualizar dados/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Ficha do ativo/i })).toBeTruthy();
+  });
+
+  it('ao confirmar, sobrescreve o ativo já inventariado no mesmo endereço', async () => {
+    const jaConferido = {
+      ...baseAsset,
+      id: 'AT-JA-CONF-2',
+      primarykey: 'AT-JA-CONF-2',
+      etiqueta: 'JACONF2',
+      _conferido: 1,
+      status: 'CONFERIDO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([jaConferido as never]);
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [jaConferido],
+      allAssets: [jaConferido]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!('JACONF2');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Atualizar dados/i }));
+
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    expect(onUpdateAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'AT-JA-CONF-2', status: 'CONFERIDO', _localMaster: 'SALA 1' })
+    );
+
+    const noDexie = await localDb.assets.scanAsset('JACONF2', 'F1');
+    expect(noDexie?.status).toBe('CONFERIDO');
+    expect(noDexie?._localMaster).toBe('SALA 1');
+
+    // A regravação fica registada na auditoria com o motivo próprio.
+    const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'RECONFERENCIA');
+    expect(logs).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Atualizar dados/i })).toBeNull();
+  });
+
+  it('«Ficha do ativo» abre a ficha do item já inventariado', async () => {
+    const jaConferido = {
+      ...baseAsset,
+      id: 'AT-JA-CONF-3',
+      primarykey: 'AT-JA-CONF-3',
+      etiqueta: 'JACONF3',
+      _conferido: 1,
+      status: 'CONFERIDO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([jaConferido as never]);
+    const { onSelectAsset } = renderInventory(undefined, {
+      assets: [jaConferido],
+      allAssets: [jaConferido]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!('JACONF3');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Ficha do ativo/i }));
+
+    expect(onSelectAsset).toHaveBeenCalledWith(expect.objectContaining({ id: 'AT-JA-CONF-3' }));
   });
 
   it('com a janela de resolução aberta, uma leitura nova não grava', async () => {

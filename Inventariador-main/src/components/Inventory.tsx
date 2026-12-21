@@ -78,7 +78,8 @@ import {
   Settings2,
   ChevronDown,
   Thermometer,
-  BatteryFull
+  BatteryFull,
+  FileText
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -573,6 +574,8 @@ const Inventory: React.FC<InventoryProps> = ({
     paused: false
   });
   const [duplicateAsset, setDuplicateAsset] = useState<Asset | null>(null);
+  // Gravação de novo de um ativo já inventariado neste endereço (sobrescreve).
+  const [reconferindo, setReconferindo] = useState(false);
 
   // Conferência em lote disparada pelo clique no item (plaqueta repetida).
   const [batchGroup, setBatchGroup] = useState<Asset[]>([]);
@@ -924,11 +927,22 @@ const Inventory: React.FC<InventoryProps> = ({
           setIsHierarchyLoading(false);
           setCommittedSearch('');
           setDisplayValue('');
-          setSreNotification({
-            type: 'info',
-            message: 'Já conferido',
-            subText: `Etiqueta ${extractedEtiqueta} já foi conferida.`
-          });
+          // Já inventariado: no MESMO endereço a leitura abre a janela que
+          // pergunta se o operador quer gravar de novo (sobrescrever). Fora
+          // do endereço do inventário só se informa — ali não há o que
+          // atualizar sem mexer no relatório De/Para.
+          const localDoInventariado = normalizeKey(
+            foundAsset._localMaster || foundAsset.endereco || ''
+          );
+          if (localDoInventariado && localDoInventariado === normalizeKey(selectedLocationRef.current || '')) {
+            setDuplicateAsset(foundAsset);
+          } else {
+            setSreNotification({
+              type: 'info',
+              message: 'Já conferido',
+              subText: `Etiqueta ${extractedEtiqueta} já foi conferida.`
+            });
+          }
           return false;
         }
 
@@ -1951,6 +1965,79 @@ const Inventory: React.FC<InventoryProps> = ({
     }
   }, [filteredAssets, committedSearch]);
 
+  // Ativo já inventariado NESTE endereço: o operador confirmou gravar de novo.
+  // Segue as regras da leitura: BAIXADO permanece, a TAG é recalculada e a
+  // área entra carimbada. Os dados do registro são sobrescritos por inteiro.
+  const handleReconfirmarConferido = useCallback(async (asset: Asset) => {
+    if (reconferindo) return;
+    setReconferindo(true);
+    try {
+      const id = String(asset.id || asset.primarykey);
+      const isBaixado = String(asset.status || '').toUpperCase().includes('BAIXA') || !!asset.databaixa;
+      const auditLocation = localDoLote(asset, selectedLocation);
+      const auditTag = resolvePersistedTag(
+        { ...asset, ...marcarConferido() },
+        auditLocation,
+        selectedUnit
+      );
+      const atualizado = cleanAndCapitalizeAsset({
+        ...asset,
+        ...marcarConferido(),
+        ...(isBaixado ? {} : { status: 'CONFERIDO' }),
+        TAG_INVENTARIO: auditTag,
+        _localMaster: auditLocation,
+        ...marcarAlteracaoLocal()
+      });
+
+      await localDb.assets.update(
+        id,
+        {
+          ...marcarConferido(),
+          ...(isBaixado ? {} : { status: 'CONFERIDO' }),
+          TAG_INVENTARIO: auditTag,
+          _localMaster: auditLocation,
+          ...carimboDaArea(),
+          ...marcarAlteracaoLocal()
+        },
+        user?.email || 'operador'
+      );
+      await localDb.auditLogs.add({
+        timestamp: new Date().toISOString(),
+        user: user?.email || 'operador',
+        action: 'RECONFERENCIA',
+        table_name: 'local_assets',
+        record_id: id,
+        details: `Ativo já inventariado neste endereço gravado de novo: ${formatEtiqueta(asset.etiqueta)}`,
+        tenantid: user?.tenantid || ''
+      });
+
+      await handleUpdateAssetWithBackup(atualizado);
+      setDuplicateAsset(null);
+      setSreNotification({
+        type: 'success',
+        message: 'Ativo Atualizado',
+        subText: `Etiqueta ${formatEtiqueta(asset.etiqueta)} sobrescrita neste endereço.`
+      });
+    } catch (err) {
+      logger.error('>>> [Inventory] Falha ao gravar de novo um ativo já conferido:', err);
+      setSreNotification({
+        type: 'error',
+        message: 'Falha ao atualizar',
+        subText: 'O registro anterior foi mantido.'
+      });
+    } finally {
+      setReconferindo(false);
+    }
+  }, [
+    reconferindo,
+    selectedLocation,
+    selectedUnit,
+    user,
+    carimboDaArea,
+    cleanAndCapitalizeAsset,
+    handleUpdateAssetWithBackup
+  ]);
+
   // Helper para renderizar os modais de confirmação/erro de leitura
   const renderConfirmationModals = () => {
     return (
@@ -1966,7 +2053,7 @@ const Inventory: React.FC<InventoryProps> = ({
                 <X size={20} />
               </button>
               {(() => {
-                const isSameLocation = normalizeKey(duplicateAsset._localMaster || "") === normalizeKey(selectedLocation || "");
+                const isSameLocation = normalizeKey(duplicateAsset._localMaster || duplicateAsset.endereco || "") === normalizeKey(selectedLocation || "");
                 const isAlreadyChecked = isConferido(duplicateAsset);
                 return (
                   <React.Fragment>
@@ -2004,16 +2091,37 @@ const Inventory: React.FC<InventoryProps> = ({
                           {!isAlreadyChecked
                             ? "Este item já existe na base com a mesma etiqueta e os mesmos dados. O primeiro registro foi mantido para não duplicar o cadastro."
                             : isSameLocation 
-                              ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
+                              ? "Este item já foi inventariado neste endereço. Pode gravar de novo e sobrescrever a conferência, ou abrir a ficha para ver todos os dados."
                               : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
                           }
                         </p>
                       </div>
 
-                      <div className="pt-2">
+                      <div className="pt-2 space-y-2">
+                        {isAlreadyChecked && isSameLocation && (
+                          <button
+                            onClick={() => handleReconfirmarConferido(duplicateAsset)}
+                            disabled={reconferindo}
+                            className="w-full py-4 bg-success text-white rounded-xl font-black uppercase text-xs tracking-widest shadow-lg active:scale-95 transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+                          >
+                            {reconferindo ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                            {reconferindo ? 'A gravar…' : 'Atualizar dados'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            const alvo = duplicateAsset;
+                            setDuplicateAsset(null);
+                            onSelectAsset(alvo);
+                          }}
+                          className="w-full py-4 bg-accent-soft text-ink border border-border rounded-xl font-black uppercase text-xs tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2"
+                        >
+                          <FileText size={16} />
+                          Ficha do ativo
+                        </button>
                         <button 
                           onClick={() => setDuplicateAsset(null)} 
-                          className={`w-full py-4 ${isSameLocation ? 'bg-success' : 'bg-accent'} text-white rounded-xl font-black uppercase text-xs tracking-widest shadow-lg active:scale-95 transition-all`}
+                          className="w-full py-3 text-ink-muted rounded-xl font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all"
                         >
                           Entendido
                         </button>

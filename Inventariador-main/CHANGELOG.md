@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — ativo já inventariado no mesmo endereço: perguntar antes de regravar
+
+- Ler (ou tocar) um ativo já conferido **no mesmo endereço do inventário** já
+  não mostra só «Já conferido». Abre a janela «Item já Conferido», que diz que
+  o item está inventariado naquele endereço e oferece:
+  - **Atualizar dados** — grava de novo e sobrescreve a conferência do
+    registro (mesmas regras da leitura: BAIXADO permanece, TAG recalculada,
+    área carimbada). Fica um log `RECONFERENCIA` na auditoria local.
+  - **Ficha do ativo** — abre o ativo completo, para consulta, sem gravar.
+  - **Entendido** — fecha sem mexer em nada.
+- **Leitura** (`Inventory.tsx`): o ramo de «já conferido» passa a abrir a
+  janela quando o endereço do registro é o endereço escolhido. Fora desse
+  endereço mantém-se o aviso, porque ali não há o que atualizar sem mexer no
+  relatório De/Para.
+- **Mesmo endereço sem `_localMaster`** (`Inventory.tsx`): a comparação passa a
+  usar também `endereco` quando o registro ainda não tem local auditado.
+- Testes: `inventoryScanConfirmation.test.tsx` (pergunta, sobrescreve, abre a
+  ficha).
+
 ### Adicionado — contador de leituras na linha de diagnóstico do leitor nativo
 
 - Teste de campo precisa de separar «o leitor não leu» de «leu e a confirmação

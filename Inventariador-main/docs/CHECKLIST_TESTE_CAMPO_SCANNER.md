@@ -152,18 +152,24 @@ copiado anexado ao registo.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado:**
 
-### SC-03 — Ativo já conferido não é gravado de novo
+### SC-03 — Ativo já conferido no mesmo endereço pergunta antes de regravar
 
 - **Obrigatório:** Sim.
 - **Passos:**
-  1. Confirmar que **C** está CONFERIDO na campanha/filial e anotar o contador
-     Conferidos.
+  1. Confirmar que **C** está CONFERIDO no endereço do inventário e anotar o
+     contador Conferidos.
   2. Abrir o leitor e apontar para **C**.
 - **Aceitação:**
-  - Aparece o aviso azul **«Já conferido»** com «Etiqueta C já foi conferida.»
+  - Abre a janela **«Item já Conferido»**, com «Atualizar dados», «Ficha do
+    ativo» e «Entendido». Nada é gravado sem toque.
   - **Não** aparece «Lido!»; **não** há som de sucesso nem vibração de sucesso.
-  - O contador Conferidos **não muda**; o ativo C não é gravado de novo e não
-    nasce outro registo de conferência para C.
+  - O contador Conferidos **não muda**; não nasce outro registo de conferência
+    para C.
+  - Em **«Atualizar dados»**, o registro é gravado de novo e a auditoria local
+    ganha um log `RECONFERENCIA`.
+  - Em **«Ficha do ativo»**, abre a ficha completa do ativo, sem gravar.
+  - Se **C** estiver conferido noutro endereço, mantém-se o aviso «Já conferido»
+    e nada é gravado.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado:**
 
