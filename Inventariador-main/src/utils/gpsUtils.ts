@@ -1,6 +1,7 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { logger } from './logger';
 import { canonicalRole } from './roles';
+import { lerGpsSatelite } from './gpsSatelite';
 import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, juntarLeitura, mediaDeLeiturasGps, toGpsFix, type LeituraDoSensor } from './gpsCore';
 import { AppScreen } from '../types';
 
@@ -505,7 +506,30 @@ export const getCurrentLocation = async (
   }
 
   try {
-    // Tenta Capacitor (Nativo) primeiro
+    // SATÉLITE PURO primeiro (só no APK Android com a ponte): com dados e
+    // Wi-Fi ligados o plugin devolve pontos de rede que caem dezenas de metros.
+    // A ponte escuta só o GPS_PROVIDER. Sem ponte, ou sem ponto fresco dentro do
+    // tempo, segue a via de sempre — nada muda no web nem nos testes.
+    const doSatelite = await lerGpsSatelite(
+      Math.min(opcoes.timeoutMs ?? 10000, 10000)
+    ).catch(() => null);
+    if (doSatelite) {
+      const fixSatelite = { lat: doSatelite.lat, lng: doSatelite.lng, accuracy: doSatelite.accuracy };
+      if (isPreciseFix(fixSatelite, GPS_ACCURACY.DISCARD)) {
+        const satelite: GpsLocation = {
+          lat: fixSatelite.lat,
+          lng: fixSatelite.lng,
+          accuracy: fixSatelite.accuracy,
+          altitude: doSatelite.altitude
+        };
+        lastLocation = satelite;
+        lastTimestamp = Date.now();
+        return satelite;
+      }
+      logger.warn('>>> [GPS satélite] Leitura fora do contrato de precisão; segue o plugin.');
+    }
+
+    // Capacitor (Nativo)
     const coordinates = await Geolocation.getCurrentPosition({
       enableHighAccuracy: true,
       timeout: opcoes.timeoutMs ?? 10000,

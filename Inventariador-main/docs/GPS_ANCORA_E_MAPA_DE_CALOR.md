@@ -10,12 +10,28 @@ Complementa `docs/ARCHITECTURE.md`.
 
 ## 1. Mapa do estado atual
 
+### 1.0 Satélite puro vs rede
+
+O plugin `@capacitor/geolocation` (v6) não escolhe o fornecedor: no Android usa
+`FusedLocationProvider` com `PRIORITY_HIGH_ACCURACY`, que mistura satélite,
+Wi-Fi e antena de telemóvel. Com dados ligados, o telemóvel aceita um ponto de
+Wi-Fi e o pino cai dezenas de metros. Em modo avião não há rede e sobra o
+satélite — foi essa a condição das leituras de campo boas (21/12/2026).
+
+A ponte `window.GpsSateliteModule` (casco Android) escuta apenas
+`LocationManager.GPS_PROVIDER`. `getCurrentLocation` pede primeiro ao satélite
+puro e só cai no plugin quando não há ponto fresco. A âncora e o desvio fixo
+**não** substituem isto: com Wi-Fi ligado o ponto salta entre fornecedores e o
+desvio deixa de ser estável.
+
 ### 1.1 Captura (sensor)
 
 | Arquivo | Papel |
 |---|---|
 | `src/utils/gpsCore.ts` | **Núcleo único** (novo): validação, faixas de precisão, filtro anti-jitter, suavização e conversão de leitura. Puro, sem React/Capacitor. |
 | `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` e `subscribeGpsLocation` (um só `watchPosition` partilhado), `calculateDistance`. |
+| `src/utils/gpsSatelite.ts` | **Satélite puro**: lê a ponte `window.GpsSateliteModule` do casco Android e devolve só pontos do `GPS_PROVIDER`, frescos. Sem ponte devolve `null` e a captura segue a via de sempre. |
+| `android-overlay/MainActivity.java` | Casco Android: expõe `window.ThermalModule` e `window.GpsSateliteModule`. A ponte de satélite escuta só o `GPS_PROVIDER` e fecha-se 60 s após o último pedido. |
 | `src/components/PermissionGate.tsx` | Pede a permissão de localização (`@capacitor/geolocation`). |
 | `src/services/permissionsService.ts` | Verifica/concede permissões de GPS no fluxo de onboarding. |
 

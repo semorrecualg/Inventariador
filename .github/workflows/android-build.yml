@@ -307,7 +307,7 @@ jobs:
       # caía sempre nos 35–42 °C simulados e a regra dos 48 °C nunca disparava.
       # A classe versionada em android-overlay/ substitui o MainActivity gerado
       # e regista a interface; sem este passo o APK sai a fingir que mede.
-      - name: Módulo térmico nativo (window.ThermalModule)
+      - name: Pontes nativas (window.ThermalModule e window.GpsSateliteModule)
         run: |
           set -euo pipefail
           MAIN="$(find android/app/src/main/java -name MainActivity.java | head -1)"
@@ -325,7 +325,9 @@ jobs:
           sed -i "s/^package .*;/package $PKG;/" "$MAIN"
           grep -q 'addJavascriptInterface' "$MAIN" || { echo "::error::A ponte não ficou no MainActivity (addJavascriptInterface ausente)."; exit 1; }
           grep -q '"ThermalModule"' "$MAIN" || { echo "::error::A ponte não ficou no MainActivity (ThermalModule ausente)."; exit 1; }
-          echo "window.ThermalModule instalado em $PKG.MainActivity"
+          grep -q '"GpsSateliteModule"' "$MAIN" || { echo "::error::A ponte de satélite não ficou no MainActivity."; exit 1; }
+          grep -q 'GPS_PROVIDER' "$MAIN" || { echo "::error::A ponte de satélite não escuta o GPS_PROVIDER."; exit 1; }
+          echo "window.ThermalModule e window.GpsSateliteModule instalados em $PKG.MainActivity"
 
       - name: Gradle Cache — Restore/Save com chave previsível
         uses: actions/cache@v4
