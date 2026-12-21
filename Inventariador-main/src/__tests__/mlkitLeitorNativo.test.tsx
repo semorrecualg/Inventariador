@@ -172,6 +172,24 @@ describe('NativeScanner — fase 6 (arranque, camada transparente e ciclo de vid
   });
 });
 
+describe('NativeScanner — confirmação visível (modal por cima do leitor)', () => {
+  it('pausa a leitura e devolve a app quando um modal cobre o leitor', async () => {
+    const { rerender } = render(<NativeScanner {...baseProps} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalledTimes(1));
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(true);
+    expect(screen.getByText('Modo Código de Barras')).toBeTruthy();
+
+    rerender(<NativeScanner {...baseProps} isCoveredByModal />);
+    await waitFor(() => expect(fake.plugin.stopScan).toHaveBeenCalled());
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(false);
+    expect(screen.queryByText('Modo Código de Barras')).toBeNull();
+
+    rerender(<NativeScanner {...baseProps} isCoveredByModal={false} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalledTimes(2));
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(true);
+  });
+});
+
 describe('NativeScanner — fase 7 (lanterna, zoom e diagnóstico de câmara)', () => {
   it('aplica o zoom pelo plugin, guarda o factor e liga a lanterna', async () => {
     const { rerender } = render(<NativeScanner {...baseProps} torch="off" onTorchToggle={vi.fn()} />);

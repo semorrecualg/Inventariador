@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — leitor nativo ML Kit não mostrava a confirmação da leitura
+
+- Teste de campo (21/12/2026): no leitor nativo a etiqueta era lida mas não
+  aparecia confirmação nenhuma — e, depois de «Digitar Código Manualmente», a
+  ficha do ativo aparecia sem nada ter sido digitado. A causa: a câmara nativa
+  fica por trás da WebView e a app está escondida; a ficha, o lote, o item
+  duplicado e a resolução global abriam **por baixo** da câmara. A partir daí
+  o guarda de modal descartava as leituras seguintes em silêncio.
+- **Leitor nativo pausa com um modal aberto** (`isCoveredByModal` em
+  `scannerTypes.ts`, `NativeScanner.tsx`, `Inventory.tsx`): a leitura para, a
+  classe `barcode-scanner-active` sai e o modal fica visível; quando o modal
+  fecha, a câmara abre outra vez. O leitor web não muda.
+
 ### Alterado — leitor nativo ML Kit passa a ser o leitor por omissão no Android
 
 - **Fase 8 da agenda do leitor**: no Android, o leitor nativo ML Kit

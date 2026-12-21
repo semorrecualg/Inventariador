@@ -58,6 +58,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   onManualInput,
   isInline = false,
   isPaused = false,
+  isCoveredByModal = false,
   children,
   scanFeedbackMode = ScanFeedbackMode.BOTH,
   batterySaver = false,
@@ -372,8 +373,13 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     }
   }, [mode, isInline, handleDecodedText, stopScanner]);
 
+  // A câmara nativa está POR TRÁS da WebView e a app fica escondida pela
+  // classe do body: um modal aberto pelo ecrã de origem (ficha, lote,
+  // divergência) não se veria e as leituras seguintes seriam descartadas pelo
+  // guarda de modal. Com um modal aberto a leitura para, a classe do body sai
+  // e a app volta a ser visível; quando o modal fecha, a câmara abre outra vez.
   useEffect(() => {
-    if (!isPaused && !isTabHidden && !isInactive) {
+    if (!isPaused && !isTabHidden && !isInactive && !isCoveredByModal) {
       void startScanner();
     } else {
       void stopScanner();
@@ -381,7 +387,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     return () => {
       void stopScanner();
     };
-  }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive]);
+  }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive, isCoveredByModal]);
 
   // Lanterna: a prop `torch` é controlada pelo ecrã de origem. O plugin só
   // aceita o comando depois do `startScan` ter corrido.
@@ -802,6 +808,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     return formatMlKitDiagnostic();
   }
 
+  // Com um modal por cima não há camada para mostrar: a app tem de estar
+  // visível e a câmara parada.
+  if (isCoveredByModal) return null;
   if (isInline) return scannerContent;
   return createPortal(scannerContent, document.body);
 };
