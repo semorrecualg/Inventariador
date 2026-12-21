@@ -638,6 +638,87 @@ const Inventory: React.FC<InventoryProps> = ({
   useEffect(() => { autoConfirmOnScanRef.current = autoConfirmOnScan; }, [autoConfirmOnScan]);
   useEffect(() => { scanFeedbackModeRef.current = scanFeedbackMode; }, [scanFeedbackMode]);
   
+  // PONTO ÚNICO DA CONFIRMAÇÃO DA LEITURA.
+  // A leitura normal e a regravação de um ativo já inventariado repetiam esta
+  // conta em separado e podiam divergir na TAG, na baixa e no carimbo da área.
+  // Aqui decide-se uma só vez. A TAG é calculada sobre o estado ANTERIOR (com o
+  // `_localMaster` antigo) para o RE-ADOTADO sair certo; BAIXA é permanente e o
+  // status não volta a CONFERIDO; a área do inventário entra carimbada.
+  const prepararConfirmacao = useCallback((
+    asset: Asset,
+    opcoes?: { adotarFilial?: boolean }
+  ) => {
+    const isBaixado = String(asset.status || '').toUpperCase().includes('BAIXA') || !!asset.databaixa;
+    const auditLocation = localDoLote(asset, selectedLocationRef.current || '');
+    const auditTag = resolvePersistedTag(
+      { ...asset, ...marcarConferido() },
+      auditLocation,
+      selectedUnit
+    );
+    const unidadeDoAtivo = normalizeKey(asset.filial || asset._unitid || '');
+    const unidadeAtual = normalizeKey(selectedUnit || '');
+    const adotaFilial = !!opcoes?.adotarFilial
+      && unidadeDoAtivo !== ''
+      && unidadeDoAtivo !== unidadeAtual;
+
+    // Campos que a confirmação escreve na linha local e no ativo.
+    const alteracoes: Partial<Asset> = {
+      ...marcarConferido(),
+      ...(isBaixado ? {} : { status: 'CONFERIDO' }),
+      TAG_INVENTARIO: auditTag,
+      _localMaster: auditLocation,
+      // INVENTÁRIO POR ÁREA: a linha local guarda a área logo na leitura.
+      ...carimboDaArea(),
+      ...marcarAlteracaoLocal()
+    };
+
+    const assetConfirmado = cleanAndCapitalizeAsset({
+      ...asset,
+      ...(adotaFilial ? { filial: selectedUnit || asset.filial } : {}),
+      ...alteracoes
+    });
+
+    return { alteracoes, assetConfirmado, isBaixado, auditLocation, auditTag };
+  }, [selectedUnit, carimboDaArea, cleanAndCapitalizeAsset]);
+
+  // A confirmação completa: linha local, log de auditoria e estado da app, na
+  // mesma ordem nos dois caminhos. `aoGravarFase` leva só a medida de tempo da
+  // captura 2c (gravação, auditoria e callback).
+  const confirmarLeitura = useCallback(async (
+    asset: Asset,
+    opcoes: {
+      acao: 'CONFERENCIA' | 'RECONFERENCIA';
+      detalhes: string;
+      adotarFilial?: boolean;
+      aoGravarFase?: (fase: 'write' | 'audit' | 'callback', duracaoMs: number) => void;
+    }
+  ) => {
+    const preparado = prepararConfirmacao(asset, opcoes);
+    const id = String(asset.id || asset.primarykey);
+
+    const inicioGravacao = Date.now();
+    await localDb.assets.update(id, preparado.alteracoes, user?.email || 'operador');
+    opcoes.aoGravarFase?.('write', Date.now() - inicioGravacao);
+
+    const inicioAuditoria = Date.now();
+    await localDb.auditLogs.add({
+      timestamp: new Date().toISOString(),
+      user: user?.email || 'operador',
+      action: opcoes.acao,
+      table_name: 'local_assets',
+      record_id: id,
+      details: opcoes.detalhes,
+      tenantid: user?.tenantid || ''
+    });
+    opcoes.aoGravarFase?.('audit', Date.now() - inicioAuditoria);
+
+    const inicioCallback = Date.now();
+    await handleUpdateAssetWithBackup(preparado.assetConfirmado);
+    opcoes.aoGravarFase?.('callback', Date.now() - inicioCallback);
+
+    return preparado;
+  }, [prepararConfirmacao, handleUpdateAssetWithBackup, user]);
+
   // Valor de render: além de travar a gravação, diz ao leitor nativo que há um
   // modal por cima. Sem isso a ficha abria por baixo da câmara e o operador
   // não a via (teste de campo de 21/12/2026).
@@ -959,72 +1040,26 @@ const Inventory: React.FC<InventoryProps> = ({
         }
 
         // 2. REGRAS DE VALIDAÇÃO E ATUALIZAÇÃO SRE & 3. ISOLAMENTO DE CONCORRÊNCIA (DEXIE)
-        // Ativo localizado: update atômico usando o serviço de banco local
-        const id = String(foundAsset.id || foundAsset.primarykey);
-
-        // REGRA DE OURO: BAIXADO é permanente e imutável — localizar o bem não
-        // apaga a baixa; apenas registra a conferência física.
-        const isBaixado = String(foundAsset.status || '').toUpperCase().includes('BAIXA') || !!foundAsset.databaixa;
-        const auditLocation = localDoLote(foundAsset, selectedLocationRef.current);
-        // TAG de auditoria calculada no ato e PERSISTIDA (coluna do arquivo de retorno).
-        // Avaliada sobre o estado ANTERIOR (com o `_localMaster` antigo) para detectar
-        // a movimentação em tempo real e marcar RE-ADOTADO corretamente.
-        const auditTag = resolvePersistedTag(
-          { ...foundAsset, ...marcarConferido() },
-          auditLocation,
-          currentUnit
-        );
-
+        // Ativo localizado: a confirmação inteira vem de `confirmarLeitura`
+        // (TAG, baixa permanente, área carimbada e registo pendente de envio).
         // Captura 2c — fases da confirmação, medidas no aparelho. Só este
         // caminho conta (a ficha à espera do toque e a divergência não gravam,
         // logo não têm confirmação — a mesma regra do total da 2b). A soma
         // pode ser menor que o total: há trabalho entre as fases.
         recordConfirmationPhase('lookup', lookupMs);
 
-        const writeStartedAt = Date.now();
-        await localDb.assets.update(id, {
-          ...marcarConferido(),
-          ...(isBaixado ? {} : { status: 'CONFERIDO' }),
-          TAG_INVENTARIO: auditTag,
-          _localMaster: auditLocation,
-          // INVENTÁRIO POR ÁREA: a linha local guarda a área logo na leitura.
-          ...carimboDaArea(),
-          ...marcarAlteracaoLocal()
-        }, user?.email || 'operador');
-        recordConfirmationPhase('write', Date.now() - writeStartedAt);
-
-        const auditStartedAt = Date.now();
-        // Adiciona um log de auditoria de conferência
-        await localDb.auditLogs.add({
-          timestamp: new Date().toISOString(),
-          user: user?.email || 'operador',
-          action: 'CONFERENCIA',
-          table_name: 'local_assets',
-          record_id: String(id),
-          details: `Ativo conferido via scanner: ${extractedEtiqueta}`,
-          tenantid: user?.tenantid || ''
+        const confirmado = await confirmarLeitura(foundAsset, {
+          acao: 'CONFERENCIA',
+          detalhes: `Ativo conferido via scanner: ${extractedEtiqueta}`,
+          aoGravarFase: recordConfirmationPhase
         });
-        recordConfirmationPhase('audit', Date.now() - auditStartedAt);
 
         setIsHierarchyLoading(false);
 
-        // Se tiver o callback onUpdateAsset da prop, notificamos o React para atualizar o state global do app
-        const cleanAsset = cleanAndCapitalizeAsset({
-          ...foundAsset,
-          ...marcarConferido(),
-          ...(isBaixado ? {} : { status: 'CONFERIDO' }),
-          TAG_INVENTARIO: auditTag,
-          ...marcarAlteracaoLocal(),
-          _localMaster: auditLocation
-        });
-        const callbackStartedAt = Date.now();
-        await onUpdateAssetRef.current(cleanAsset);
-        recordConfirmationPhase('callback', Date.now() - callbackStartedAt);
-
         setSreNotification({
-          type: isBaixado ? 'warning' : 'success',
-          message: isBaixado ? 'BAIXADO Registrado' : 'Ativo Conferido com Sucesso',
-          subText: `Etiqueta: ${extractedEtiqueta} | Status: ${isBaixado ? 'BAIXADO (permanente)' : auditTag}`
+          type: confirmado.isBaixado ? 'warning' : 'success',
+          message: confirmado.isBaixado ? 'BAIXADO Registrado' : 'Ativo Conferido com Sucesso',
+          subText: `Etiqueta: ${extractedEtiqueta} | Status: ${confirmado.isBaixado ? 'BAIXADO (permanente)' : confirmado.auditTag}`
         });
 
         // SEMPRE auto-confirma ativos conhecidos — sem modal, agilidade total
@@ -1097,7 +1132,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isThermalBlocked, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea]);
+  }, [isThermalBlocked, isPersistingScan, torch, user, currentCampaignId, confirmarLeitura]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
@@ -1972,46 +2007,10 @@ const Inventory: React.FC<InventoryProps> = ({
     if (reconferindo) return;
     setReconferindo(true);
     try {
-      const id = String(asset.id || asset.primarykey);
-      const isBaixado = String(asset.status || '').toUpperCase().includes('BAIXA') || !!asset.databaixa;
-      const auditLocation = localDoLote(asset, selectedLocation);
-      const auditTag = resolvePersistedTag(
-        { ...asset, ...marcarConferido() },
-        auditLocation,
-        selectedUnit
-      );
-      const atualizado = cleanAndCapitalizeAsset({
-        ...asset,
-        ...marcarConferido(),
-        ...(isBaixado ? {} : { status: 'CONFERIDO' }),
-        TAG_INVENTARIO: auditTag,
-        _localMaster: auditLocation,
-        ...marcarAlteracaoLocal()
+      await confirmarLeitura(asset, {
+        acao: 'RECONFERENCIA',
+        detalhes: `Ativo já inventariado neste endereço gravado de novo: ${formatEtiqueta(asset.etiqueta)}`
       });
-
-      await localDb.assets.update(
-        id,
-        {
-          ...marcarConferido(),
-          ...(isBaixado ? {} : { status: 'CONFERIDO' }),
-          TAG_INVENTARIO: auditTag,
-          _localMaster: auditLocation,
-          ...carimboDaArea(),
-          ...marcarAlteracaoLocal()
-        },
-        user?.email || 'operador'
-      );
-      await localDb.auditLogs.add({
-        timestamp: new Date().toISOString(),
-        user: user?.email || 'operador',
-        action: 'RECONFERENCIA',
-        table_name: 'local_assets',
-        record_id: id,
-        details: `Ativo já inventariado neste endereço gravado de novo: ${formatEtiqueta(asset.etiqueta)}`,
-        tenantid: user?.tenantid || ''
-      });
-
-      await handleUpdateAssetWithBackup(atualizado);
       setDuplicateAsset(null);
       setSreNotification({
         type: 'success',
@@ -2028,15 +2027,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setReconferindo(false);
     }
-  }, [
-    reconferindo,
-    selectedLocation,
-    selectedUnit,
-    user,
-    carimboDaArea,
-    cleanAndCapitalizeAsset,
-    handleUpdateAssetWithBackup
-  ]);
+  }, [reconferindo, confirmarLeitura]);
 
   // Helper para renderizar os modais de confirmação/erro de leitura
   const renderConfirmationModals = () => {
@@ -2323,35 +2314,12 @@ const Inventory: React.FC<InventoryProps> = ({
                       if (isPersistingScan) return;
                       setIsPersistingScan(true);
                       try {
-                        const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
-                        const currentCompKey = normalizeKey(selectedUnit || '');
-
-                        const auditLoc = localDoLote(scannedAsset, selectedLocation);
-                        const auditTag = resolvePersistedTag(
-                          { ...scannedAsset, ...marcarConferido() },
-                          auditLoc,
-                          selectedUnit
-                        );
-                        const updatedAsset: Asset = {
-                          ...scannedAsset,
-                          ...(assetCompKey !== "" && assetCompKey !== currentCompKey
-                            ? { filial: selectedUnit || scannedAsset.filial }
-                            : {}),
-                          ...marcarConferido(),
-                          ...(String(scannedAsset.status || '').toUpperCase().includes('BAIXA') || scannedAsset.databaixa
-                            ? {}
-                            : { status: 'CONFERIDO' }),
-                          TAG_INVENTARIO: auditTag,
-                          _localMaster: auditLoc,
-                          ...marcarAlteracaoLocal()
-                        };
-
-                        const cleanAsset = cleanAndCapitalizeAsset(updatedAsset);
-                        await handleUpdateAssetWithBackup(cleanAsset);
+                        const { assetConfirmado } = prepararConfirmacao(scannedAsset, { adotarFilial: true });
+                        await handleUpdateAssetWithBackup(assetConfirmado);
                         setScannedAsset(null);
                         setCommittedSearch('');
                         setDisplayValue('');
-                        onSelectAsset(cleanAsset); // Abre detalhes para foto
+                        onSelectAsset(assetConfirmado); // Abre detalhes para foto
                       } catch (err) {
                         logger.error('>>> Erro na persistência de ativo com foto:', err);
                         alert('Falha crítica na persistência: ' + (err instanceof Error ? err.message : String(err)));
@@ -2370,31 +2338,8 @@ const Inventory: React.FC<InventoryProps> = ({
                       if (isPersistingScan) return;
                       setIsPersistingScan(true);
                       try {
-                        const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
-                        const currentCompKey = normalizeKey(selectedUnit || '');
-
-                        const auditLoc = localDoLote(scannedAsset, selectedLocation);
-                        const auditTag = resolvePersistedTag(
-                          { ...scannedAsset, ...marcarConferido() },
-                          auditLoc,
-                          selectedUnit
-                        );
-                        const updatedAsset: Asset = {
-                          ...scannedAsset,
-                          ...(assetCompKey !== "" && assetCompKey !== currentCompKey
-                            ? { filial: selectedUnit || scannedAsset.filial }
-                            : {}),
-                          ...marcarConferido(),
-                          ...(String(scannedAsset.status || '').toUpperCase().includes('BAIXA') || scannedAsset.databaixa
-                            ? {}
-                            : { status: 'CONFERIDO' }),
-                          TAG_INVENTARIO: auditTag,
-                          _localMaster: auditLoc,
-                          ...marcarAlteracaoLocal()
-                        };
-                        
-                        const cleanAsset = cleanAndCapitalizeAsset(updatedAsset);
-                        await handleUpdateAssetWithBackup(cleanAsset);
+                        const { assetConfirmado } = prepararConfirmacao(scannedAsset, { adotarFilial: true });
+                        await handleUpdateAssetWithBackup(assetConfirmado);
                         setScannedAsset(null);
                         setCommittedSearch('');
                         setDisplayValue('');
@@ -2995,27 +2940,8 @@ const Inventory: React.FC<InventoryProps> = ({
                 </button>
                 <button 
                   onClick={() => {
-                    const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
-                    const currentCompKey = normalizeKey(selectedUnit || '');
-                    
-                    const auditLoc = localDoLote(scannedAsset, selectedLocation);
-                    const auditTag = resolvePersistedTag(
-                      { ...scannedAsset, ...marcarConferido() },
-                      auditLoc,
-                      selectedUnit
-                    );
-                    const updatedAsset: Asset = {
-                      ...scannedAsset,
-                      ...(assetCompKey !== "" && assetCompKey !== currentCompKey
-                        ? { filial: selectedUnit || scannedAsset.filial }
-                        : {}),
-                      ...marcarConferido(),
-                      TAG_INVENTARIO: auditTag,
-                      _localMaster: auditLoc
-                    };
-                    
-                    const cleanAsset = cleanAndCapitalizeAsset(updatedAsset);
-                    handleUpdateAssetWithBackup(cleanAsset);
+                    const { assetConfirmado } = prepararConfirmacao(scannedAsset, { adotarFilial: true });
+                    handleUpdateAssetWithBackup(assetConfirmado);
                     setScannedAsset(null);
                   }} 
                   className="flex-1 py-4 bg-accent text-white rounded-xl font-black uppercase text-xs tracking-widest shadow-lg shadow-accent/20 active:scale-95 transition-all"
