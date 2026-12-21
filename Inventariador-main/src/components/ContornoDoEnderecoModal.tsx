@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { getCurrentLocation } from '../utils/gpsUtils';
+import { assinarGpsSatelite, gpsSateliteDisponivel } from '../utils/gpsSatelite';
 import { logger } from '../utils/logger';
 import {
   LADO_MINIMO_DO_CONTORNO_M,
@@ -425,9 +426,12 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     /**
      * Voltar a ler agora, sem esperar o ciclo. Se a medição tiver uma leitura
      * em curso, espera que ela acabe: nunca há duas leituras ao mesmo tempo.
+     * Com a corrente de satélite não há ciclo a acordar: o próximo fix chega
+     * sozinho e é ele que move o pino.
      */
+    let aSeguirSatelite = false;
     const acordar = () => {
-      if (cancelado) return;
+      if (cancelado || aSeguirSatelite) return;
       if (aMedirRef.current || aLerRef.current || aLerMedicaoRef.current) {
         if (timerDoAcordar) clearTimeout(timerDoAcordar);
         timerDoAcordar = setTimeout(acordar, 200);
@@ -440,6 +444,49 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       void ler();
     };
     acordarPinoRef.current = acordar;
+
+    /**
+     * Aplica uma leitura do sensor ao pino ao vivo. É a MESMA conta para o
+     * satélite e para o plugin: nuvem, poda, média ponderada e erro declarado.
+     */
+    const aplicarLeitura = (leitura: LeituraDoSensor) => {
+      const nuvem = consolidarLeituras(leiturasRef.current);
+      let aceita = true;
+      if (operadorEmMovimento(leiturasRef.current, leitura)) {
+        // A andar até ao canto o deslocamento é real: a poda recusava estas
+        // leituras e congelava o pino atrás do operador. A nuvem recomeça no
+        // ponto novo em vez de recusar a leitura.
+        leiturasRef.current = [];
+        rejeitadasRef.current = 0;
+      } else if (!leituraDentroDaNuvem(nuvem, leitura)) {
+        // Parado, uma leitura 10 m fora da nuvem é um fix de rede/Wi-Fi: não
+        // move o pino, senão ele pulsava sozinho.
+        rejeitadasRef.current += 1;
+        if (rejeitadasRef.current < LEITURAS_FORA_DA_NUVEM_PARA_TROCAR) {
+          aceita = false;
+          logger.warn('>>> [CONTORNO] Leitura fora da nuvem descartada.');
+        } else {
+          leiturasRef.current = [];
+          rejeitadasRef.current = 0;
+        }
+      } else {
+        rejeitadasRef.current = 0;
+      }
+      if (!aceita) return;
+      // Média ponderada das últimas leituras: baixa o ruído do pino e o
+      // erro indicado sem abrir um segundo watch.
+      leiturasRef.current = juntarLeitura(leiturasRef.current, leitura);
+      const consolidada = consolidarLeituras(leiturasRef.current) ?? leitura;
+      // A média baixa o erro indicado; o ecrã nunca mostra um rigor
+      // melhor do que o sensor declarou.
+      const declarada = precisaoDaJanela(leiturasRef.current) ?? consolidada.accuracy;
+      setAoVivo({
+        lat: consolidada.lat,
+        lng: consolidada.lng,
+        accuracy: Math.max(consolidada.accuracy, declarada),
+        em: leitura.em
+      });
+    };
 
     const ler = async () => {
       // Durante a medição do canto o pino não lê: só a medição usa o sensor,
@@ -458,45 +505,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         });
         if (cancelado) return;
         const leitura = leituraDoLocal(local);
-        if (leitura) {
-          const nuvem = consolidarLeituras(leiturasRef.current);
-          let aceita = true;
-          if (operadorEmMovimento(leiturasRef.current, leitura)) {
-            // A andar até ao canto o deslocamento é real: a poda recusava estas
-            // leituras e congelava o pino atrás do operador. A nuvem recomeça no
-            // ponto novo em vez de recusar a leitura.
-            leiturasRef.current = [];
-            rejeitadasRef.current = 0;
-          } else if (!leituraDentroDaNuvem(nuvem, leitura)) {
-            // Parado, uma leitura 10 m fora da nuvem é um fix de rede/Wi-Fi: não
-            // move o pino, senão ele pulsava sozinho.
-            rejeitadasRef.current += 1;
-            if (rejeitadasRef.current < LEITURAS_FORA_DA_NUVEM_PARA_TROCAR) {
-              aceita = false;
-              logger.warn('>>> [CONTORNO] Leitura fora da nuvem descartada.');
-            } else {
-              leiturasRef.current = [];
-              rejeitadasRef.current = 0;
-            }
-          } else {
-            rejeitadasRef.current = 0;
-          }
-          if (aceita) {
-            // Média ponderada das últimas leituras: baixa o ruído do pino e o
-            // erro indicado sem abrir um segundo watch.
-            leiturasRef.current = juntarLeitura(leiturasRef.current, leitura);
-            const consolidada = consolidarLeituras(leiturasRef.current) ?? leitura;
-            // A média baixa o erro indicado; o ecrã nunca mostra um rigor
-            // melhor do que o sensor declarou.
-            const declarada = precisaoDaJanela(leiturasRef.current) ?? consolidada.accuracy;
-            setAoVivo({
-              lat: consolidada.lat,
-              lng: consolidada.lng,
-              accuracy: Math.max(consolidada.accuracy, declarada),
-              em: leitura.em
-            });
-          }
-        }
+        if (leitura) aplicarLeitura(leitura);
         setAProcurar(false);
       } catch (falha) {
         logger.warn('>>> [CONTORNO] Leitura ao vivo falhou; repito no próximo ciclo:', falha);
@@ -507,12 +516,27 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       }
     };
 
+    // SATÉLITE PURO: com a ponte do APK o pino ao vivo segue SÓ o
+    // `GPS_PROVIDER` e nunca cai no plugin que mistura Wi-Fi e antena. Sem
+    // ponte (web, testes, APK antigo) fica o ciclo de leitura de sempre.
+    const cancelarDoSatelite = gpsSateliteDisponivel()
+      ? assinarGpsSatelite((fix) => {
+          if (cancelado || aMedirRef.current || aLerMedicaoRef.current) return;
+          const leitura = leituraDoLocal(fix);
+          if (!leitura) return;
+          aplicarLeitura(leitura);
+          setAProcurar(false);
+        })
+      : null;
+    aSeguirSatelite = !!cancelarDoSatelite;
+
     setAProcurar(true);
-    void ler();
+    if (!aSeguirSatelite) void ler();
 
     return () => {
       cancelado = true;
       acordarPinoRef.current = null;
+      cancelarDoSatelite?.();
       if (timer) clearTimeout(timer);
       if (timerDoAcordar) clearTimeout(timerDoAcordar);
     };

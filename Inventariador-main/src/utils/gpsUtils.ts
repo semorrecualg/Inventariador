@@ -1,7 +1,7 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { logger } from './logger';
 import { canonicalRole } from './roles';
-import { lerGpsSatelite } from './gpsSatelite';
+import { assinarGpsSatelite, gpsSateliteDisponivel, lerGpsSatelite } from './gpsSatelite';
 import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, juntarLeitura, mediaDeLeiturasGps, toGpsFix, type LeituraDoSensor } from './gpsCore';
 import { AppScreen } from '../types';
 
@@ -276,6 +276,8 @@ export interface GpsLocation {
 let lastLocation: GpsLocation | null = null;
 let lastTimestamp: number = 0;
 let watchId: string | null = null;
+/** Assinatura da corrente de satélite puro, quando a ponte do APK existe. */
+let cancelarSatelite: (() => void) | null = null;
 let isReconnectingGps = false;
 /** O App pediu o rastreio contínuo (ecrãs de conferência). */
 let rastreioPedido = false;
@@ -320,9 +322,19 @@ const notificarAssinantes = (loc: GpsLocation) => {
 
 const pararWatchAutonomo = async () => {
   const id = watchId;
+  const cancelarDoSatelite = cancelarSatelite;
   watchId = null;
+  cancelarSatelite = null;
   watchAtivo = false;
   jitterFilter.reset();
+  if (cancelarDoSatelite) {
+    // A corrente do satélite entrega sozinha; a ponte fecha-se 60 s depois.
+    try {
+      cancelarDoSatelite();
+    } catch (e) {
+      logger.warn('Autônomo: falha ao largar a corrente do satélite:', e);
+    }
+  }
   if (id !== null) {
     try {
       await Geolocation.clearWatch({ id });
@@ -374,6 +386,44 @@ const tratarErroDoWatch = (err: { message?: string; code?: number } | null | und
  */
 const garantirWatchAutonomo = async () => {
   if (watchAtivo || !precisaDeWatch()) return;
+
+  // SATÉLITE PURO primeiro (só no APK com a ponte): o rastreio contínuo deixa
+  // de seguir o plugin, que com dados e Wi-Fi ligados devolve pontos de rede.
+  // Sem ponte, fica o `watchPosition` de sempre — nada muda no web nem nos
+  // testes.
+  if (gpsSateliteDisponivel()) {
+    watchAtivo = true;
+    logger.info('Iniciando rastreio contínuo por satélite puro (GPS_PROVIDER)...');
+    cancelarSatelite = assinarGpsSatelite((doSatelite) => {
+      const fix = toGpsFix(
+        {
+          latitude: doSatelite.lat,
+          longitude: doSatelite.lng,
+          accuracy: doSatelite.accuracy,
+          altitude: doSatelite.altitude
+        },
+        doSatelite.em
+      );
+      // O filtro continua a recusar precisão acima de 150 m e saltos
+      // fisicamente impossíveis; o satélite não tem a imprecisão da rede.
+      if (fix && jitterFilter.accept(fix)) {
+        lastLocation = {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          altitude: fix.altitude
+        };
+        lastTimestamp = Date.now();
+        notificarAssinantes(lastLocation);
+      } else {
+        logger.info('Autônomo: leitura de satélite descartada pelo filtro anti-jitter/precisão.');
+      }
+    });
+    if (!precisaDeWatch()) {
+      await pararWatchAutonomo();
+    }
+    return;
+  }
 
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     logger.warn('Autônomo: Geolocation desativado ou indisponível.');

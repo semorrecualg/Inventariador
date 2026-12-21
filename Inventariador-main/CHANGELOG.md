@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Captura** (`gpsUtils.ts`): `getCurrentLocation` lê o satélite puro primeiro
   e só cai no plugin de sempre quando a ponte não dá ponto. Web, testes e APK
   antigo ficam iguais — sem ponte, a via é a mesma de antes.
+- **Corrente do satélite** (`assinarGpsSatelite`): a ponte abre uma vez e é lida
+  a cada 500 ms; cada ponto novo chega a todos os assinantes. O **pino ao vivo**
+  do contorno e o **rastreio contínuo** do app passam a segui-la quando a ponte
+  existe, sem cair no `watchPosition` do plugin que mistura Wi-Fi. Sem ponte, os
+  dois ficam exatamente como estavam.
 - **Build** (`android-build.yml`): o passo que copia o casco passa a falhar se a
   ponte de satélite ou o `GPS_PROVIDER` não ficarem no `MainActivity`.
 
