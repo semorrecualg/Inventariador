@@ -80,16 +80,17 @@ afterEach(() => {
 });
 
 describe('mlkitScanner — escolha do leitor e formatos', () => {
-  it('a marca local nasce desligada e liga/desliga sem rede', () => {
-    expect(isMlKitReaderEnabled()).toBe(false);
-    setMlKitReaderEnabled(true);
-    expect(localStorage.getItem(MLKIT_READER_FLAG_KEY)).toBe('1');
+  it('a marca local nasce ligada e liga/desliga sem rede', () => {
     expect(isMlKitReaderEnabled()).toBe(true);
     setMlKitReaderEnabled(false);
+    expect(localStorage.getItem(MLKIT_READER_FLAG_KEY)).toBe('0');
     expect(isMlKitReaderEnabled()).toBe(false);
+    setMlKitReaderEnabled(true);
+    expect(localStorage.getItem(MLKIT_READER_FLAG_KEY)).toBeNull();
+    expect(isMlKitReaderEnabled()).toBe(true);
   });
 
-  it('só usa o leitor nativo no Android com a marca ligada', () => {
+  it('só usa o leitor nativo no Android sem a marca de recusa', () => {
     expect(shouldUseNativeReader({ isNative: true, platform: 'android', enabled: true })).toBe(true);
     expect(shouldUseNativeReader({ isNative: true, platform: 'android', enabled: false })).toBe(false);
     expect(shouldUseNativeReader({ isNative: false, platform: 'web', enabled: true })).toBe(false);
@@ -168,6 +169,56 @@ describe('NativeScanner — fase 6 (arranque, camada transparente e ciclo de vid
     expect(fake.plugin.startScan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Usar leitor antigo'));
     expect(onFallback).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NativeScanner — contador de leituras no diagnóstico', () => {
+  it('conta cada evento barcodesScanned e mostra o último texto lido', async () => {
+    const onScan = vi.fn(() => true);
+    render(<NativeScanner {...baseProps} onScan={onScan} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
+    expect(screen.getByText(/leituras 0/)).toBeTruthy();
+
+    await act(async () => {
+      fake.listeners.barcodesScanned?.({ barcodes: [{ rawValue: '7891234567890' }] });
+    });
+    await waitFor(() => expect(screen.getByText(/leituras 1/)).toBeTruthy());
+    expect(screen.getByText(/último: 7891234567890/)).toBeTruthy();
+    expect(getMlKitDiagnostic()?.leituras).toBe(1);
+    expect(getMlKitDiagnostic()?.ultimoTexto).toBe('7891234567890');
+
+    // A mesma etiqueta dentro da janela de repetição não grava outra vez, mas
+    // conta na mesma: o operador vê que o leitor leu.
+    await act(async () => {
+      fake.listeners.barcodesScanned?.({ barcodes: [{ rawValue: '7891234567890' }] });
+    });
+    await waitFor(() => expect(screen.getByText(/leituras 2/)).toBeTruthy());
+    expect(onScan).toHaveBeenCalledTimes(1);
+
+    // Um evento sem texto também conta e não apaga o último texto.
+    await act(async () => {
+      fake.listeners.barcodesScanned?.({ barcodes: [] });
+    });
+    await waitFor(() => expect(screen.getByText(/leituras 3/)).toBeTruthy());
+    expect(getMlKitDiagnostic()?.ultimoTexto).toBe('7891234567890');
+  });
+});
+
+describe('NativeScanner — confirmação visível (modal por cima do leitor)', () => {
+  it('pausa a leitura e devolve a app quando um modal cobre o leitor', async () => {
+    const { rerender } = render(<NativeScanner {...baseProps} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalledTimes(1));
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(true);
+    expect(screen.getByText('Modo Código de Barras')).toBeTruthy();
+
+    rerender(<NativeScanner {...baseProps} isCoveredByModal />);
+    await waitFor(() => expect(fake.plugin.stopScan).toHaveBeenCalled());
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(false);
+    expect(screen.queryByText('Modo Código de Barras')).toBeNull();
+
+    rerender(<NativeScanner {...baseProps} isCoveredByModal={false} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalledTimes(2));
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(true);
   });
 });
 

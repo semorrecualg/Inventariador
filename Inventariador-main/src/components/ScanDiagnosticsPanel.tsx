@@ -68,8 +68,9 @@ export const ScanDiagnosticsPanel: React.FC = () => {
   // verdade: `null` enquanto não se tentou, `false` quando o navegador recusou.
   const [exportText, setExportText] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null);
-  // Fase 6/8 — o leitor nativo ML Kit só substitui o leitor web quando esta
-  // marca local está ligada. Mudar aqui vale no próximo leitor que abrir.
+  // Fase 8 — o leitor nativo ML Kit é o leitor por omissão no Android. Este
+  // botão guarda a recusa e devolve o leitor antigo. Vale no próximo leitor
+  // que abrir.
   const [nativo, setNativo] = useState<boolean>(() => isMlKitReaderEnabled());
 
   const alternarNativo = useCallback(() => {
@@ -176,8 +177,8 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       </p>
 
       {/* Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (módulo,
-          permissão, lanterna e zoom). Também é aqui que o leitor nativo se
-          liga para o teste em campo (fase 8 decide se fica). */}
+          permissão, lanterna e zoom). Fase 8 — o leitor nativo é o leitor por
+          omissão no Android; este botão devolve o leitor antigo. */}
       <p id="scan-diagnostics-mlkit" className="text-[9px] font-mono text-slate-400 break-words">
         {state.mlkit}
       </p>

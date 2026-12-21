@@ -24,6 +24,15 @@ export interface ScannerProps {
   onManualInput?: () => void;
   isInline?: boolean;
   isPaused?: boolean;
+  /**
+   * Um modal do ecrã de origem está aberto por cima do leitor (ficha de
+   * confirmação, lote, item duplicado, resolução global, inclusão manual).
+   * No leitor nativo a câmara fica POR TRÁS da WebView e a camada do leitor
+   * esconde a app: sem parar a leitura o modal ficaria invisível e as leituras
+   * seguintes seriam descartadas em silêncio. O leitor web ignora esta prop
+   * (o modal já aparece por cima do vídeo).
+   */
+  isCoveredByModal?: boolean;
   children?: React.ReactNode;
   scanFeedbackMode?: ScanFeedbackMode;
   batterySaver?: boolean;

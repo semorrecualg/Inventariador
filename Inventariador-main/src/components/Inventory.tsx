@@ -635,27 +635,23 @@ const Inventory: React.FC<InventoryProps> = ({
   useEffect(() => { autoConfirmOnScanRef.current = autoConfirmOnScan; }, [autoConfirmOnScan]);
   useEffect(() => { scanFeedbackModeRef.current = scanFeedbackMode; }, [scanFeedbackMode]);
   
-  useEffect(() => {
-    isModalOpenRef.current = !!(
-      scannedAsset ||
-      scannedResult ||
-      duplicateAsset ||
-      isManualEntryOpen ||
-      showGlobalSearchResolution ||
-      fichaPreview ||
-      batchGroup.length > 0 ||
-      isSettingsOpen
-    );
-  }, [
-    scannedAsset,
-    scannedResult,
-    duplicateAsset,
-    isManualEntryOpen,
-    showGlobalSearchResolution,
-    fichaPreview,
-    batchGroup,
+  // Valor de render: além de travar a gravação, diz ao leitor nativo que há um
+  // modal por cima. Sem isso a ficha abria por baixo da câmara e o operador
+  // não a via (teste de campo de 21/12/2026).
+  const isModalAberto = !!(
+    scannedAsset ||
+    scannedResult ||
+    duplicateAsset ||
+    isManualEntryOpen ||
+    showGlobalSearchResolution ||
+    fichaPreview ||
+    batchGroup.length > 0 ||
     isSettingsOpen
-  ]);
+  );
+
+  useEffect(() => {
+    isModalOpenRef.current = isModalAberto;
+  }, [isModalAberto]);
 
   // Auto-close duplicate asset modal removed per user request to allow manual interaction
   useEffect(() => {
@@ -2750,6 +2746,7 @@ const Inventory: React.FC<InventoryProps> = ({
           // religar o sensor a cada modal — isso somava espera e podia deixar
           // o ecrã preto na volta.
           isPaused={isThermalBlocked}
+          isCoveredByModal={isModalAberto}
           scanFeedbackMode={scanFeedbackMode}
           batterySaver={batterySaver}
           torch={torch}

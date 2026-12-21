@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — contador de leituras na linha de diagnóstico do leitor nativo
+
+- Teste de campo precisa de separar «o leitor não leu» de «leu e a confirmação
+  não apareceu». A linha de diagnóstico do leitor nativo
+  (`#scanner-mlkit-diagnostic`) passa a mostrar o total de eventos
+  `barcodesScanned` recebidos e o início do último texto lido.
+- **Contador no estado do leitor** (`mlkitScanner.ts`, `NativeScanner.tsx`):
+  `MlKitDiagnostic` ganha `leituras` e `ultimoTexto`; a linha é guardada em
+  estado React para atualizar a cada evento, mesmo quando a leitura é recusada
+  e nada é gravado. O painel e o «Copiar diagnóstico» mostram os mesmos campos.
+
+### Corrigido — leitor nativo ML Kit não mostrava a confirmação da leitura
+
+- Teste de campo (21/12/2026): no leitor nativo a etiqueta era lida mas não
+  aparecia confirmação nenhuma — e, depois de «Digitar Código Manualmente», a
+  ficha do ativo aparecia sem nada ter sido digitado. A causa: a câmara nativa
+  fica por trás da WebView e a app está escondida; a ficha, o lote, o item
+  duplicado e a resolução global abriam **por baixo** da câmara. A partir daí
+  o guarda de modal descartava as leituras seguintes em silêncio.
+- **Leitor nativo pausa com um modal aberto** (`isCoveredByModal` em
+  `scannerTypes.ts`, `NativeScanner.tsx`, `Inventory.tsx`): a leitura para, a
+  classe `barcode-scanner-active` sai e o modal fica visível; quando o modal
+  fecha, a câmara abre outra vez. O leitor web não muda.
+
+### Alterado — leitor nativo ML Kit passa a ser o leitor por omissão no Android
+
+- **Fase 8 da agenda do leitor**: no Android, o leitor nativo ML Kit
+  (`NativeScanner.tsx`) abre por omissão. O leitor web (html5-qrcode + ZXing)
+  passa a ser o recuo: abre quando o leitor nativo falha (módulo ausente, sem
+  permissão ou erro de arranque) e volta a poder ser o leitor principal pelo
+  botão do Diagnóstico de Leitura.
+- **Marca local com nova regra** (`mlkitScanner.ts`): a marca
+  `gbr_scanner_nativo_mlkit` guarda só a recusa (`'0'`). Sem marca, o leitor
+  nativo está ligado. O botão «Leitor nativo (ML Kit): LIGADO/DESLIGADO» grava
+  a recusa e vale no próximo leitor que abrir. Nada disto toca na rede.
+- Na web e no iOS nada muda: continua só o leitor web. Testes:
+  `mlkitLeitorNativo.test.tsx`.
+
 ### Adicionado — desvio fixo do GPS corrigido no ponto do ativo
 
 - Teste de campo (21/12/2026, modo avião, só satélite, área livre): a app

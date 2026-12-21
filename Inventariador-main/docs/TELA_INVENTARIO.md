@@ -461,6 +461,12 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
 - **Camada transparente:** o plugin desenha a câmara por trás da WebView.
   O body recebe `barcode-scanner-active` (esconde a app e fica transparente) e
   a camada do leitor (`.native-scanner-layer`) fica visível por cima.
+- **Modal por cima do leitor:** a ficha de confirmação, o lote, o item
+  duplicado e a resolução global são modais do ecrã de origem. Como a app está
+  escondida, o leitor nativo recebe `isCoveredByModal`, para a câmara, tira a
+  classe do body e deixa o modal visível; ao fechar o modal a câmara abre
+  outra vez. Sem isto a ficha abria por baixo da câmara (teste de campo de
+  21/12/2026). O leitor web não muda: o modal já fica por cima do vídeo.
 - **Ciclo de vida:** a leitura pára e recomeça com pausa, segundo plano,
   inatividade, troca de modo, reinício e saída do ecrã; ao fechar, o plugin
   para (`stopScan`), os ouvintes saem e a classe do body é removida.
@@ -474,6 +480,12 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
 - **Diagnóstico de câmara (fase 7):** o painel e o «Copiar diagnóstico» mostram
   a linha do leitor nativo: ativo, módulo ML Kit, permissão, lanterna, zoom e
   último erro. Sem uso do leitor nativo, o export não muda.
+- **Contador de leituras:** a linha no fundo do leitor mostra o total de eventos
+  `barcodesScanned` recebidos (`leituras N`) e o início do último texto lido
+  (`último: …`). O contador sobe a cada evento, mesmo quando a app recusa a
+  leitura, e atualiza no ecrã de imediato. No teste de campo: `leituras 0` quer
+  dizer «o leitor não leu»; `leituras 1` com a ficha fechada quer dizer «leu e a
+  confirmação não apareceu».
 - **Manifesto:** o workflow `android-build.yml` declara
   `com.google.mlkit.vision.DEPENDENCIES = barcode_ui` no `AndroidManifest.xml`
   e falha se a linha faltar.

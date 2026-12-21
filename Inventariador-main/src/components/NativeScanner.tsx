@@ -6,9 +6,9 @@
 // classe `barcode-scanner-active`; a camada do leitor (`.native-scanner-layer`)
 // continua visível e mostra a caixa azul, os botões e os avisos.
 //
-// O leitor web (html5-qrcode + ZXing) continua a existir e é o caminho de
-// omissão. Este componente é a opção de teste ligada no Gestor de Base; se o
-// arranque falhar, o botão «Usar leitor antigo» devolve o controlo ao leitor web.
+// O leitor web (html5-qrcode + ZXing) continua a existir como recuo. Desde a
+// fase 8 este componente é o leitor por omissão no Android; se o arranque
+// falhar, o botão «Usar leitor antigo» devolve o controlo ao leitor web.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
@@ -23,8 +23,10 @@ import {
 } from '../utils/scanDiagnostics';
 import {
   formatMlKitDiagnostic,
+  getMlKitDiagnostic,
   mlkitFormatsFor,
   recordMlKitDiagnostic,
+  type MlKitDiagnostic,
   type MlKitModuleState
 } from '../utils/mlkitScanner';
 import type { ScannerProps } from './scannerTypes';
@@ -58,6 +60,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   onManualInput,
   isInline = false,
   isPaused = false,
+  isCoveredByModal = false,
   children,
   scanFeedbackMode = ScanFeedbackMode.BOTH,
   batterySaver = false,
@@ -90,6 +93,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const [isFlashing, setIsFlashing] = useState(false);
   const [isFailureFlashing, setIsFailureFlashing] = useState(false);
   const [scanFailure, setScanFailure] = useState<string | null>(null);
+  // A linha de diagnóstico é uma função do estado do módulo: guardada em estado
+  // próprio para o ecrã a mostrar de imediato a cada leitura (contador).
+  const [diagnosticLine, setDiagnosticLine] = useState<string>(() => formatMlKitDiagnostic());
   const [retainedRead, setRetainedRead] = useState<{ text: string; context: string } | null>(null);
   const retainedForContext = retainedRead && retainedRead.context === scanContext ? retainedRead : null;
 
@@ -119,6 +125,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const playBeep = useCallback(() => {
     playScanFeedback(scanFeedbackMode, batterySaver);
   }, [scanFeedbackMode, batterySaver]);
+
+  /** Uma só porta: regista o diagnóstico e atualiza a linha visível. */
+  const applyDiagnostic = useCallback((patch: Partial<MlKitDiagnostic>) => {
+    recordMlKitDiagnostic(patch);
+    if (isMounted.current) setDiagnosticLine(formatMlKitDiagnostic());
+  }, []);
 
   const resetInactivityTimeout = useCallback(() => {
     if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
@@ -209,11 +221,11 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       }, 700);
       setScanFailure(reason || 'O registro não foi gravado na base local.');
       setRetainedRead({ text: decodedText, context: scanContextRef.current });
-      recordMlKitDiagnostic({ ultimoErro: reason || 'gravação recusada' });
+      applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
     } finally {
       isHandlingScanRef.current = false;
     }
-  }, [playBeep, resetInactivityTimeout]);
+  }, [playBeep, resetInactivityTimeout, applyDiagnostic]);
 
   const stopScanner = useCallback(async () => {
     runningRef.current = false;
@@ -233,8 +245,8 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         logger.warn('NativeScanner stop error (might already be stopped)', err);
       }
     }
-    recordMlKitDiagnostic({ ativo: false });
-  }, [isInline]);
+    applyDiagnostic({ ativo: false });
+  }, [isInline, applyDiagnostic]);
 
   const startScanner = useCallback(async () => {
     if (isStartingRef.current) return;
@@ -258,7 +270,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       if (camera !== 'granted') {
         camera = (await plugin.requestPermissions().catch(() => ({ camera: 'denied' }))).camera;
       }
-      recordMlKitDiagnostic({ permissao: camera });
+      applyDiagnostic({ permissao: camera });
       if (camera !== 'granted') {
         throw new Error('Câmera bloqueada. Autorize o acesso nas permissões do aparelho e tente novamente.');
       }
@@ -273,15 +285,22 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
 
       pluginRef.current = plugin;
       const isBarcode = mode === ScannerMode.BARCODE;
+      // Contador de campo: distingue «o leitor não leu» de «leu e a confirmação
+      // não apareceu». Conta todos os eventos recebidos, mesmo sem texto.
       const barcodesHandle = await plugin.addListener('barcodesScanned', (event) => {
         const lista = event.barcodes ?? [];
         const texto = lista[0]?.rawValue || lista[0]?.displayValue || '';
+        const anterior = getMlKitDiagnostic();
+        applyDiagnostic({
+          leituras: (anterior?.leituras ?? 0) + 1,
+          ultimoTexto: texto || anterior?.ultimoTexto || null
+        });
         if (texto) void handleDecodedText(texto);
       });
       const scanErrorHandle = await plugin.addListener('scanError', (event) => {
         const mensagem = event.message?.trim() || 'Erro de leitura do ML Kit.';
         logger.warn('>>> [NativeScanner] Erro de leitura ML Kit:', mensagem);
-        recordMlKitDiagnostic({ ultimoErro: mensagem });
+        applyDiagnostic({ ultimoErro: mensagem });
         void (async () => {
           await stopScanner();
           if (!isMounted.current) return;
@@ -347,7 +366,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         setZoomReady(false);
       }
 
-      recordMlKitDiagnostic({
+      applyDiagnostic({
         ativo: true,
         modulo,
         permissao: camera,
@@ -365,15 +384,20 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         logger.error('NativeScanner start error', err);
         setError(errMsg || 'Erro ao abrir o leitor nativo ML Kit.');
         setIsLoading(false);
-        recordMlKitDiagnostic({ ativo: false, ultimoErro: errMsg || 'erro ao arrancar' });
+        applyDiagnostic({ ativo: false, ultimoErro: errMsg || 'erro ao arrancar' });
       }
     } finally {
       isStartingRef.current = false;
     }
-  }, [mode, isInline, handleDecodedText, stopScanner]);
+  }, [mode, isInline, handleDecodedText, stopScanner, applyDiagnostic]);
 
+  // A câmara nativa está POR TRÁS da WebView e a app fica escondida pela
+  // classe do body: um modal aberto pelo ecrã de origem (ficha, lote,
+  // divergência) não se veria e as leituras seguintes seriam descartadas pelo
+  // guarda de modal. Com um modal aberto a leitura para, a classe do body sai
+  // e a app volta a ser visível; quando o modal fecha, a câmara abre outra vez.
   useEffect(() => {
-    if (!isPaused && !isTabHidden && !isInactive) {
+    if (!isPaused && !isTabHidden && !isInactive && !isCoveredByModal) {
       void startScanner();
     } else {
       void stopScanner();
@@ -381,7 +405,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     return () => {
       void stopScanner();
     };
-  }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive]);
+  }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive, isCoveredByModal]);
 
   // Lanterna: a prop `torch` é controlada pelo ecrã de origem. O plugin só
   // aceita o comando depois do `startScan` ter corrido.
@@ -741,13 +765,13 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         </div>
       )}
 
-      {lastAttemptLine() && !isPaused && (
+      {diagnosticLine && !isPaused && (
         <div
           id="scanner-mlkit-diagnostic"
           className="absolute bottom-1 left-0 right-0 z-[60] flex justify-center pointer-events-none px-2"
         >
           <span className="text-[8px] font-bold uppercase tracking-widest text-white/50 text-center">
-            {lastAttemptLine()}
+            {diagnosticLine}
           </span>
         </div>
       )}
@@ -798,10 +822,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     </div>
   );
 
-  function lastAttemptLine(): string | null {
-    return formatMlKitDiagnostic();
-  }
-
+  // Com um modal por cima não há camada para mostrar: a app tem de estar
+  // visível e a câmara parada.
+  if (isCoveredByModal) return null;
   if (isInline) return scannerContent;
   return createPortal(scannerContent, document.body);
 };
