@@ -1,6 +1,7 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { logger } from './logger';
 import { canonicalRole } from './roles';
+import { assinarGpsSatelite, gpsSateliteDisponivel, lerGpsSatelite } from './gpsSatelite';
 import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, juntarLeitura, mediaDeLeiturasGps, toGpsFix, type LeituraDoSensor } from './gpsCore';
 import type { CalibracaoGps } from './calibracaoGps';
 import { AppScreen } from '../types';
@@ -276,6 +277,8 @@ export interface GpsLocation {
 let lastLocation: GpsLocation | null = null;
 let lastTimestamp: number = 0;
 let watchId: string | null = null;
+/** Assinatura da corrente de satélite puro, quando a ponte do APK existe. */
+let cancelarSatelite: (() => void) | null = null;
 let isReconnectingGps = false;
 /** O App pediu o rastreio contínuo (ecrãs de conferência). */
 let rastreioPedido = false;
@@ -320,9 +323,19 @@ const notificarAssinantes = (loc: GpsLocation) => {
 
 const pararWatchAutonomo = async () => {
   const id = watchId;
+  const cancelarDoSatelite = cancelarSatelite;
   watchId = null;
+  cancelarSatelite = null;
   watchAtivo = false;
   jitterFilter.reset();
+  if (cancelarDoSatelite) {
+    // A corrente do satélite entrega sozinha; a ponte fecha-se 60 s depois.
+    try {
+      cancelarDoSatelite();
+    } catch (e) {
+      logger.warn('Autônomo: falha ao largar a corrente do satélite:', e);
+    }
+  }
   if (id !== null) {
     try {
       await Geolocation.clearWatch({ id });
@@ -374,6 +387,44 @@ const tratarErroDoWatch = (err: { message?: string; code?: number } | null | und
  */
 const garantirWatchAutonomo = async () => {
   if (watchAtivo || !precisaDeWatch()) return;
+
+  // SATÉLITE PURO primeiro (só no APK com a ponte): o rastreio contínuo deixa
+  // de seguir o plugin, que com dados e Wi-Fi ligados devolve pontos de rede.
+  // Sem ponte, fica o `watchPosition` de sempre — nada muda no web nem nos
+  // testes.
+  if (gpsSateliteDisponivel()) {
+    watchAtivo = true;
+    logger.info('Iniciando rastreio contínuo por satélite puro (GPS_PROVIDER)...');
+    cancelarSatelite = assinarGpsSatelite((doSatelite) => {
+      const fix = toGpsFix(
+        {
+          latitude: doSatelite.lat,
+          longitude: doSatelite.lng,
+          accuracy: doSatelite.accuracy,
+          altitude: doSatelite.altitude
+        },
+        doSatelite.em
+      );
+      // O filtro continua a recusar precisão acima de 150 m e saltos
+      // fisicamente impossíveis; o satélite não tem a imprecisão da rede.
+      if (fix && jitterFilter.accept(fix)) {
+        lastLocation = {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          altitude: fix.altitude
+        };
+        lastTimestamp = Date.now();
+        notificarAssinantes(lastLocation);
+      } else {
+        logger.info('Autônomo: leitura de satélite descartada pelo filtro anti-jitter/precisão.');
+      }
+    });
+    if (!precisaDeWatch()) {
+      await pararWatchAutonomo();
+    }
+    return;
+  }
 
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     logger.warn('Autônomo: Geolocation desativado ou indisponível.');
@@ -506,7 +557,30 @@ export const getCurrentLocation = async (
   }
 
   try {
-    // Tenta Capacitor (Nativo) primeiro
+    // SATÉLITE PURO primeiro (só no APK Android com a ponte): com dados e
+    // Wi-Fi ligados o plugin devolve pontos de rede que caem dezenas de metros.
+    // A ponte escuta só o GPS_PROVIDER. Sem ponte, ou sem ponto fresco dentro do
+    // tempo, segue a via de sempre — nada muda no web nem nos testes.
+    const doSatelite = await lerGpsSatelite(
+      Math.min(opcoes.timeoutMs ?? 10000, 10000)
+    ).catch(() => null);
+    if (doSatelite) {
+      const fixSatelite = { lat: doSatelite.lat, lng: doSatelite.lng, accuracy: doSatelite.accuracy };
+      if (isPreciseFix(fixSatelite, GPS_ACCURACY.DISCARD)) {
+        const satelite: GpsLocation = {
+          lat: fixSatelite.lat,
+          lng: fixSatelite.lng,
+          accuracy: fixSatelite.accuracy,
+          altitude: doSatelite.altitude
+        };
+        lastLocation = satelite;
+        lastTimestamp = Date.now();
+        return satelite;
+      }
+      logger.warn('>>> [GPS satélite] Leitura fora do contrato de precisão; segue o plugin.');
+    }
+
+    // Capacitor (Nativo)
     const coordinates = await Geolocation.getCurrentPosition({
       enableHighAccuracy: true,
       timeout: opcoes.timeoutMs ?? 10000,
