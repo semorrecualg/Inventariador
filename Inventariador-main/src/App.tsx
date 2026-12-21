@@ -91,6 +91,7 @@ import GPSComplianceGuard from './components/GPSComplianceGuard';
 import Signature from './components/Signature';
 import localforage from 'localforage';
 import { capturarGpsDoAtivo, deveRastrearGpsContinuo, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { lerCalibracao } from './utils/calibracaoGps';
 import { temPontoManual } from './utils/assetGps';
 import AddressSelector from './components/AddressSelector';
 const Dashboard = React.lazy(() => import('./components/Dashboard'));
@@ -6386,7 +6387,7 @@ useEffect(() => {
       // qualquer operador; só o bypass explícito (`gbr_gps_bypass`) e a bateria
       // crítica dispensam a captura. E `persistableAssetGps` recusa qualquer
       // posição marcada como bypass (âncora), venha de onde vier.
-      let loc: import('./utils/gpsUtils').GpsLocation | null = null;
+      let loc: import('./utils/gpsUtils').GpsMediaLocation | null = null;
       if (shouldAttemptAssetGpsCapture({ bypassed: isGpsBypassed, battery: metrics.battery })) {
         // A captura corre DEPOIS do commit local, fora do caminho do toque: não
         // há razão para a cortar aos 3 s. `getCurrentLocation` já tem os seus
@@ -6396,7 +6397,9 @@ useEffect(() => {
         // `forceRefresh` = true: cada ativo conferido leva uma leitura nova do
         // sensor. Sem isto valia a memória de 30 s e vários ativos seguidos
         // ficavam com a coordenada do primeiro toque.
-        loc = await capturarGpsDoAtivo().catch(e => {
+        // O desvio fixo medido no endereço (três toques no ecrã do contorno)
+        // corrige o ponto: a média sozinha não tira um erro de sistema de 17 m.
+        loc = await capturarGpsDoAtivo(lerCalibracao(inventoryLocation || '')).catch(e => {
           logger.warn('>>> [GPS] Falha na captura; registro segue sem coordenada:', e);
           return null;
         });
@@ -6413,7 +6416,9 @@ useEffect(() => {
       if (lastIndex >= 0) {
         history[lastIndex] = {
           ...history[lastIndex],
-          details: `${history[lastIndex].details} [GPS: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}]`
+          details: `${history[lastIndex].details} [GPS: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${
+            loc.desvioM ? ` · desvio ${Math.round(loc.desvioM)} m corrigido` : ''
+          }]`
         };
       }
 
@@ -6457,7 +6462,7 @@ useEffect(() => {
       logger.warn('>>> [GPS] Captura em background falhou; envio do registro segue sem coordenadas:', e);
       queueCloudSync([baseAsset]);
     }
-  }, [queueCloudSync, user]);
+  }, [inventoryLocation, queueCloudSync, user]);
 
   const updateAsset = useCallback(async (updatedAsset: Asset) => {
     // ALERTA DE DUPLICIDADE DE ETIQUETA
@@ -6844,7 +6849,7 @@ useEffect(() => {
     try {
       const metrics = await telemetryService.getDeviceMetrics();
       if (metrics.battery > 5) {
-        const fix = await capturarGpsDoAtivo();
+        const fix = await capturarGpsDoAtivo(lerCalibracao(inventoryLocation || ''));
         gpsCoords = persistableAssetGps(fix);
         const acc = Number(fix?.accuracy);
         gpsAccuracy = Number.isFinite(acc) && acc > 0 ? acc : null;

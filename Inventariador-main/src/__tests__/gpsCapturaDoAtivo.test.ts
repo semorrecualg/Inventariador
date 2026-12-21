@@ -120,6 +120,26 @@ describe('captura de GPS do ativo', () => {
     expect(estado.chamadas).toBe(8);
   });
 
+  it('soma o desvio calibrado ao ponto médio e diz quanto corrigiu', async () => {
+    estado.respostas = [...BOAS];
+    const semCorrecao = await capturarGpsDoAtivo(null);
+    estado.respostas = [...BOAS];
+    const corrigido = await capturarGpsDoAtivo({
+      dLat: -0.0001,
+      dLng: 0.0001,
+      distanciaM: 17,
+      medidoEm: new Date().toISOString()
+    });
+
+    expect(semCorrecao).not.toBeNull();
+    expect(semCorrecao?.desvioM).toBeUndefined();
+    expect(corrigido).not.toBeNull();
+    expect(corrigido?.desvioM).toBe(17);
+    // O ponto é o mesmo do sensor, deslocado exatamente pelo desvio medido.
+    expect(Number(corrigido?.lat) - Number(semCorrecao?.lat)).toBeCloseTo(-0.0001, 8);
+    expect(Number(corrigido?.lng) - Number(semCorrecao?.lng)).toBeCloseTo(0.0001, 8);
+  });
+
   it('sem leitura utilizável devolve null (não inventa ponto)', async () => {
     estado.respostas = Array.from({ length: 8 }, () => ({
       lat: -16.7075,

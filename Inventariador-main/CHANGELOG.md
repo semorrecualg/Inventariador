@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — desvio fixo do GPS corrigido no ponto do ativo
+
+- Teste de campo (21/12/2026, modo avião, só satélite, área livre): a app
+  declarou ±7 m e o pino ficou 17 m fora. Média baixa o ruído, não um erro de
+  sistema. A mediana dos três toques do ecrã do contorno (ponto onde o operador
+  está de pé) passa a ser guardada por endereço em `gbr_calibracao_gps_v1`
+  (`calibracaoGps.ts`), com validade de duas horas e limite de 50 m.
+- **Ponto do ativo** (`gpsUtils.ts`, `App.tsx`): `capturarGpsDoAtivo` recebe a
+  calibração do endereço do inventário, soma o desvio ao ponto médio e devolve
+  `desvioM`; o histórico do ativo regista «desvio N m corrigido». Sem
+  calibração, o ponto continua a ser a leitura crua do sensor. «Sem correção»
+  no contorno apaga a calibração do endereço.
+
 ### Adicionado — leitura do GPS de satélite puro no APK Android
 
 - Teste de campo (21/12/2026): em modo avião as quatro leituras fecharam a 1,1 m

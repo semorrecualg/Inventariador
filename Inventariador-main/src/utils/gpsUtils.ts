@@ -3,6 +3,7 @@ import { logger } from './logger';
 import { canonicalRole } from './roles';
 import { assinarGpsSatelite, gpsSateliteDisponivel, lerGpsSatelite } from './gpsSatelite';
 import { GPS_ACCURACY, GpsJitterFilter, MINIMO_DE_LEITURAS_DA_MEDIA, PRECISAO_MAXIMA_DA_MEDIA_M, isPreciseFix, isValidCoordinate, juntarLeitura, mediaDeLeiturasGps, toGpsFix, type LeituraDoSensor } from './gpsCore';
+import type { CalibracaoGps } from './calibracaoGps';
 import { AppScreen } from '../types';
 
 /**
@@ -660,6 +661,11 @@ export interface GpsMediaLocation extends GpsLocation {
   leituras: number;
   /** Maior distância de uma leitura ao ponto médio (m). */
   dispersaoM: number;
+  /**
+   * Desvio fixo (m) somado ao ponto pela calibração do endereço. Só existe
+   * quando a captura recebeu uma calibração aplicável (`lerCalibracao`).
+   */
+  desvioM?: number;
 }
 
 /**
@@ -742,11 +748,28 @@ export const OPCOES_DE_CAPTURA_DO_ATIVO: OpcoesDeMediaGps = {
  * Captura a posição do ativo com a leitura longa; com sinal fraco, usa a
  * contingência curta (3 leituras, mínimo 2) para não deixar o ativo sem ponto.
  * Sem leitura utilizável nas duas tentativas devolve `null`.
+ *
+ * CORREÇÃO DO DESVIO (opcional): o desvio fixo do GPS do telemóvel não sai com
+ * média nenhuma — a média baixa o ruído, não o erro de sistema. Quando o
+ * endereço tem uma calibração medida em campo (`calibracaoGps`), ela é somada
+ * ao ponto médio e o resultado diz quanto foi corrigido (`desvioM`). Sem
+ * calibração, o ponto é a leitura crua do sensor.
  */
-export const capturarGpsDoAtivo = async (): Promise<GpsMediaLocation | null> => {
+export const capturarGpsDoAtivo = async (
+  calibracao?: CalibracaoGps | null
+): Promise<GpsMediaLocation | null> => {
   const longa = await getAveragedLocation(OPCOES_DE_CAPTURA_DO_ATIVO);
-  if (longa) return longa;
-  return getAveragedLocation({ leituras: 3, minimoDeLeituras: 2, timeoutMs: 2000, pausaMs: 200 });
+  const bruta =
+    longa ??
+    (await getAveragedLocation({ leituras: 3, minimoDeLeituras: 2, timeoutMs: 2000, pausaMs: 200 }));
+  if (!bruta) return null;
+  if (!calibracao) return bruta;
+  return {
+    ...bruta,
+    lat: bruta.lat + calibracao.dLat,
+    lng: bruta.lng + calibracao.dLng,
+    desvioM: calibracao.distanciaM
+  };
 };
 
 /**
