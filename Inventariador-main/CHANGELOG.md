@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — contador de leituras na linha de diagnóstico do leitor nativo
+
+- Teste de campo precisa de separar «o leitor não leu» de «leu e a confirmação
+  não apareceu». A linha de diagnóstico do leitor nativo
+  (`#scanner-mlkit-diagnostic`) passa a mostrar o total de eventos
+  `barcodesScanned` recebidos e o início do último texto lido.
+- **Contador no estado do leitor** (`mlkitScanner.ts`, `NativeScanner.tsx`):
+  `MlKitDiagnostic` ganha `leituras` e `ultimoTexto`; a linha é guardada em
+  estado React para atualizar a cada evento, mesmo quando a leitura é recusada
+  e nada é gravado. O painel e o «Copiar diagnóstico» mostram os mesmos campos.
+
 ### Corrigido — leitor nativo ML Kit não mostrava a confirmação da leitura
 
 - Teste de campo (21/12/2026): no leitor nativo a etiqueta era lida mas não

@@ -76,6 +76,10 @@ export type MlKitDiagnostic = {
   zoomMin: number | null;
   zoomMax: number | null;
   ultimoErro: string | null;
+  /** Total de eventos `barcodesScanned` recebidos do plugin. */
+  leituras: number;
+  /** Último texto devolvido pelo plugin (mesmo que a app o tenha recusado). */
+  ultimoTexto: string | null;
 };
 
 let diagnostico: MlKitDiagnostic | null = null;
@@ -89,6 +93,8 @@ export const recordMlKitDiagnostic = (patch: Partial<MlKitDiagnostic>): void => 
     zoomMin: null,
     zoomMax: null,
     ultimoErro: null,
+    leituras: 0,
+    ultimoTexto: null,
     ...diagnostico,
     ...patch
   };
@@ -103,6 +109,12 @@ export const resetMlKitDiagnostic = (): void => {
 const numberToText = (value: number | null): string =>
   value === null ? 'n/d' : `${Number.isInteger(value) ? value : value.toFixed(1)}x`;
 
+/** O texto lido pode ser longo: cabe na linha só o início. */
+const shortText = (value: string | null): string => {
+  if (!value) return 'nenhum';
+  return value.length > 22 ? `${value.slice(0, 22)}…` : value;
+};
+
 /** Linha de diagnóstico de câmara do leitor nativo, para o painel e o export. */
 export const formatMlKitDiagnostic = (diag: MlKitDiagnostic | null = diagnostico): string => {
   if (!diag) return 'Leitor nativo ML Kit: ainda não usado · leitor web (ZXing) ativo';
@@ -111,7 +123,9 @@ export const formatMlKitDiagnostic = (diag: MlKitDiagnostic | null = diagnostico
     `módulo ${diag.modulo === 'ok' ? 'ok' : diag.modulo === 'ausente' ? 'ausente' : diag.modulo === 'erro' ? 'erro' : 'n/d'}`,
     `permissão ${diag.permissao ?? 'n/d'}`,
     `lanterna ${diag.lanterna === null ? 'n/d' : diag.lanterna ? 'sim' : 'não'}`,
-    `zoom ${numberToText(diag.zoomMin)}–${numberToText(diag.zoomMax)}`
+    `zoom ${numberToText(diag.zoomMin)}–${numberToText(diag.zoomMax)}`,
+    `leituras ${diag.leituras ?? 0}`,
+    `último: ${shortText(diag.ultimoTexto ?? null)}`
   ];
   if (diag.ultimoErro) partes.push(`erro: ${diag.ultimoErro}`);
   return partes.join(' · ');

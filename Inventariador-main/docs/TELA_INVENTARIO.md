@@ -480,6 +480,12 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
 - **Diagnóstico de câmara (fase 7):** o painel e o «Copiar diagnóstico» mostram
   a linha do leitor nativo: ativo, módulo ML Kit, permissão, lanterna, zoom e
   último erro. Sem uso do leitor nativo, o export não muda.
+- **Contador de leituras:** a linha no fundo do leitor mostra o total de eventos
+  `barcodesScanned` recebidos (`leituras N`) e o início do último texto lido
+  (`último: …`). O contador sobe a cada evento, mesmo quando a app recusa a
+  leitura, e atualiza no ecrã de imediato. No teste de campo: `leituras 0` quer
+  dizer «o leitor não leu»; `leituras 1` com a ficha fechada quer dizer «leu e a
+  confirmação não apareceu».
 - **Manifesto:** o workflow `android-build.yml` declara
   `com.google.mlkit.vision.DEPENDENCIES = barcode_ui` no `AndroidManifest.xml`
   e falha se a linha faltar.

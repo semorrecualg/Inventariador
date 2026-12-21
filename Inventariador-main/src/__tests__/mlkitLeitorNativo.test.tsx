@@ -172,6 +172,38 @@ describe('NativeScanner — fase 6 (arranque, camada transparente e ciclo de vid
   });
 });
 
+describe('NativeScanner — contador de leituras no diagnóstico', () => {
+  it('conta cada evento barcodesScanned e mostra o último texto lido', async () => {
+    const onScan = vi.fn(() => true);
+    render(<NativeScanner {...baseProps} onScan={onScan} />);
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
+    expect(screen.getByText(/leituras 0/)).toBeTruthy();
+
+    await act(async () => {
+      fake.listeners.barcodesScanned?.({ barcodes: [{ rawValue: '7891234567890' }] });
+    });
+    await waitFor(() => expect(screen.getByText(/leituras 1/)).toBeTruthy());
+    expect(screen.getByText(/último: 7891234567890/)).toBeTruthy();
+    expect(getMlKitDiagnostic()?.leituras).toBe(1);
+    expect(getMlKitDiagnostic()?.ultimoTexto).toBe('7891234567890');
+
+    // A mesma etiqueta dentro da janela de repetição não grava outra vez, mas
+    // conta na mesma: o operador vê que o leitor leu.
+    await act(async () => {
+      fake.listeners.barcodesScanned?.({ barcodes: [{ rawValue: '7891234567890' }] });
+    });
+    await waitFor(() => expect(screen.getByText(/leituras 2/)).toBeTruthy());
+    expect(onScan).toHaveBeenCalledTimes(1);
+
+    // Um evento sem texto também conta e não apaga o último texto.
+    await act(async () => {
+      fake.listeners.barcodesScanned?.({ barcodes: [] });
+    });
+    await waitFor(() => expect(screen.getByText(/leituras 3/)).toBeTruthy());
+    expect(getMlKitDiagnostic()?.ultimoTexto).toBe('7891234567890');
+  });
+});
+
 describe('NativeScanner — confirmação visível (modal por cima do leitor)', () => {
   it('pausa a leitura e devolve a app quando um modal cobre o leitor', async () => {
     const { rerender } = render(<NativeScanner {...baseProps} />);
