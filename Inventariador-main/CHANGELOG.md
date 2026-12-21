@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — leitura do GPS de satélite puro no APK Android
+
+- Teste de campo (21/12/2026): em modo avião as quatro leituras fecharam a 1,1 m
+  de média num lado de 60 m medido à fita; com dados ligados o ponto piora. A
+  causa está no fornecedor: o plugin `@capacitor/geolocation` pede a posição ao
+  `FusedLocationProvider`, que mistura satélite, Wi-Fi e antena de telemóvel.
+- **Ponte nativa** (`android-overlay/MainActivity.java`, `window.GpsSateliteModule`):
+  escuta só o `LocationManager.GPS_PROVIDER`, informa precisão, altitude e
+  satélites a entrar no fix, e fecha a escuta 60 s depois do último pedido.
+- **Porta no JS** (`src/utils/gpsSatelite.ts`): `lerGpsSatelite` recusa leitura
+  anterior ao pedido, pede a permissão uma vez e devolve `null` quando não há
+  ponte, quando o GPS está desligado ou quando não fecha um ponto fresco.
+- **Captura** (`gpsUtils.ts`): `getCurrentLocation` lê o satélite puro primeiro
+  e só cai no plugin de sempre quando a ponte não dá ponto. Web, testes e APK
+  antigo ficam iguais — sem ponte, a via é a mesma de antes.
+- **Corrente do satélite** (`assinarGpsSatelite`): a ponte abre uma vez e é lida
+  a cada 500 ms; cada ponto novo chega a todos os assinantes. O **pino ao vivo**
+  do contorno e o **rastreio contínuo** do app passam a segui-la quando a ponte
+  existe, sem cair no `watchPosition` do plugin que mistura Wi-Fi. Sem ponte, os
+  dois ficam exatamente como estavam.
+- **Build** (`android-build.yml`): o passo que copia o casco passa a falhar se a
+  ponte de satélite ou o `GPS_PROVIDER` não ficarem no `MainActivity`.
+
 ### Corrigido — canto do contorno medido com leituras novas e lados guardados
 
 - Teste de campo: a área continuou errada (lados 1,56 / 1,57 / 0,06 / 2,06 m,
