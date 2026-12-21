@@ -135,7 +135,6 @@ const renderInventory = (
     assets: [baseAsset],
     allAssets: [baseAsset],
     onUpdateAsset,
-    onBulkUpdateAssets: vi.fn(async () => {}),
     onSelectAsset: vi.fn(),
     selectedLocation: 'SALA 1',
     selectedUnit: 'F1',

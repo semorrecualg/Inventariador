@@ -8665,7 +8665,6 @@ useEffect(() => {
                   assets={filteredAssetsByUnit}
                   allAssets={inventory.assets}
                   onUpdateAsset={updateAsset}
-                  onBulkUpdateAssets={bulkUpdateAssets}
                   onSelectAsset={handleSelectAsset}
                   selectedLocation={inventoryLocation}
                   selectedUnit={selectedUnit}

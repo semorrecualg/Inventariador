@@ -166,7 +166,6 @@ interface InventoryProps {
   assets: Asset[];
   allAssets: Asset[];
   onUpdateAsset: (asset: Asset) => void | Promise<void>;
-  onBulkUpdateAssets: (ids: string[], updates?: Partial<Asset>) => void | Promise<void>;
   onSelectAsset: (asset: Asset) => void;
   selectedLocation: string | null;
   selectedUnit: string | null;
@@ -199,7 +198,6 @@ const Inventory: React.FC<InventoryProps> = ({
   assets, 
   allAssets, 
   onUpdateAsset, 
-  onBulkUpdateAssets, 
   onSelectAsset, 
   selectedLocation, 
   selectedUnit, 
@@ -718,6 +716,21 @@ const Inventory: React.FC<InventoryProps> = ({
 
     return preparado;
   }, [prepararConfirmacao, handleUpdateAssetWithBackup, user]);
+
+  // Lote: cada item passa pelo MESMO `confirmarLeitura`. Antes o lote tinha uma
+  // conta própria (TAG por `determineTag`, sem preservar a BAIXA nem carimbar a
+  // área) e podia divergir da conferência de um item só.
+  const confirmarLote = useCallback(async (
+    ativos: Asset[],
+    detalhesDe: (asset: Asset) => string
+  ) => {
+    for (const ativo of ativos) {
+      await confirmarLeitura(ativo, {
+        acao: 'CONFERENCIA',
+        detalhes: detalhesDe(ativo)
+      });
+    }
+  }, [confirmarLeitura]);
 
   // Valor de render: além de travar a gravação, diz ao leitor nativo que há um
   // modal por cima. Sem isso a ficha abria por baixo da câmara e o operador
@@ -1691,33 +1704,24 @@ const Inventory: React.FC<InventoryProps> = ({
       });
 
       if (related.length > 1) {
-        const ids = related.map(a => String(a.id));
-        // INVENTÁRIO POR ÁREA: o lote pela plaqueta leva a área escolhida.
-        await onBulkUpdateAssets(
-          ids,
-          carimboDaArea()
+        // Lote pela plaqueta: mesma conferência do item único, item a item.
+        await confirmarLote(
+          related,
+          (ativo) => `Conferência em lote pela plaqueta ${formatEtiqueta(ativo.etiqueta)}`
         );
         setDisplayValue('');
         return;
       }
     }
-    
-    // TAG de auditoria calculada e PERSISTIDA na conferência (Regras de Ouro).
-    const auditLocation = localDoLote(asset, selectedLocation);
-    const preservedTag = resolvePersistedTag(
-      { ...asset, ...marcarConferido() },
-      auditLocation,
-      selectedUnit
-    );
 
-    await handleUpdateAssetWithBackup({
-      ...asset,
-      ...marcarConferido(),
-      TAG_INVENTARIO: preservedTag,
-      _localMaster: auditLocation
+    // Ativo clicado: a conferência inteira vem de `confirmarLeitura` (TAG,
+    // baixa, área e log), a mesma da leitura.
+    await confirmarLeitura(asset, {
+      acao: 'CONFERENCIA',
+      detalhes: `Conferência do ativo confirmado na lista: ${formatEtiqueta(asset.etiqueta)}`
     });
     setDisplayValue('');
-  }, [allAssets, handleUpdateAssetWithBackup, onBulkUpdateAssets, selectedUnit, selectedLocation, carimboDaArea]);
+  }, [allAssets, selectedUnit, confirmarLeitura, confirmarLote]);
 
   const handleAssetClick = useCallback(async (asset: Asset) => {
     const currentCompKey = normalizeKey(selectedUnit || '');
@@ -1771,17 +1775,15 @@ const Inventory: React.FC<InventoryProps> = ({
       return;
     }
 
-    // O App (bulkUpdateAssets) grava a conferência no ENDEREÇO DO INVENTÁRIO
-    // (`_localMaster`) e resolve a TAG: mesmo endereço → CONFERIDO; endereço
-    // diferente → ADOTADO; outra unidade → ADOTADO EXTERNO. Aqui só se envia a
-    // lista — nada de mexer no endereço de origem (senão o ADOTADO se perde).
-    // A área escolhida vai como `manualUpdates`, que o App funde em cada ativo.
-    const ids = selecionados.map(a => String(a.id)).filter(Boolean);
+    // Cada item do lote passa por `confirmarLeitura`: grava no ENDEREÇO DO
+    // INVENTÁRIO (`_localMaster`) e resolve a TAG na mesma regra da leitura —
+    // mesmo endereço → CONFERIDO; endereço diferente → ADOTADO; outra unidade →
+    // ADOTADO EXTERNO — sem mexer no endereço de origem.
     setIsBatchGroupSaving(true);
     try {
-      await onBulkUpdateAssets(
-        ids,
-        carimboDaArea()
+      await confirmarLote(
+        selecionados,
+        (ativo) => `Conferência em lote da plaqueta ${formatEtiqueta(ativo.etiqueta)}`
       );
       setDisplayValue('');
       setCommittedSearch('');

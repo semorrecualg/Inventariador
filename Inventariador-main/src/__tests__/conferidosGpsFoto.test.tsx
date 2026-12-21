@@ -100,7 +100,6 @@ const renderInventory = (overrides: Partial<React.ComponentProps<typeof Inventor
     assets: [ativoBase, ativoConferido, ativoConferidoNuvem],
     allAssets: [ativoBase, ativoConferido, ativoConferidoNuvem],
     onUpdateAsset: vi.fn(async () => {}),
-    onBulkUpdateAssets: vi.fn(async () => {}),
     onSelectAsset: vi.fn(),
     selectedLocation: 'SALA 1',
     selectedUnit: 'F1',
