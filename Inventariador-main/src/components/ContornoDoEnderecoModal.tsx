@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { getCurrentLocation } from '../utils/gpsUtils';
+import { apagarCalibracao, guardarCalibracao } from '../utils/calibracaoGps';
 import { logger } from '../utils/logger';
 import {
   LADO_MINIMO_DO_CONTORNO_M,
@@ -605,14 +606,18 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
       }
       setToquesDeReferencia([]);
       setAMarcarReferencia(false);
+      // A mediana dos três toques vale para os cantos E para o ponto dos
+      // ativos do mesmo endereço: é o mesmo desvio fixo do aparelho naquele
+      // sítio, e medido agora (`calibracaoGps`, validade de duas horas).
+      guardarCalibracao(endereco, mediano);
       setAviso(
         mediano.distanciaM < 0.5
           ? 'O pino já estava sobre o teu ponto: sem desvio a corrigir.'
-          : `Desvio de ${Math.round(mediano.distanciaM)} m corrigido com a mediana de ${TOQUES_DE_REFERENCIA} toques. O pino passa a marcar o teu ponto real.`
+          : `Desvio de ${Math.round(mediano.distanciaM)} m corrigido com a mediana de ${TOQUES_DE_REFERENCIA} toques. Os ativos deste endereço passam a usar a mesma correção.`
       );
       centrarNoPonto(lat, lng);
     },
-    [centrarNoPonto, toquesDeReferencia]
+    [centrarNoPonto, endereco, toquesDeReferencia]
   );
 
   useEffect(() => {
@@ -1497,6 +1502,8 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                     onClick={() => {
                       setDesvio(null);
                       setToquesDeReferencia([]);
+                      // A correção do endereço sai com ela: sensor puro.
+                      apagarCalibracao(endereco);
                       setAviso('Correção retirada: o pino volta à leitura do sensor.');
                     }}
                     className="text-[9px] font-black text-ink-muted uppercase underline"

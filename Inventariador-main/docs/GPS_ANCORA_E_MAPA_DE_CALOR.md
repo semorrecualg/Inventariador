@@ -410,6 +410,16 @@ passa unidade ativa e conhecidas).
   média é a mesma `consolidarLeituras`. A qualidade sai da precisão gravada
   (`classificarQualidadeGps`): **boa** até 10 m, **média** até 25 m, **fraca**
   até 50 m. A ficha mostra a precisão e a classe.
+- **Desvio fixo corrigido no ponto do ativo** (`calibracaoGps.ts`): teste de
+  campo em modo avião, só satélite, área livre — a app declarou ±7 m e o pino
+  ficou 17 m fora. Média não tira erro de sistema. A mediana dos três toques do
+  ecrã do contorno (ponto onde o operador está de pé) passa a ser guardada por
+  endereço em `gbr_calibracao_gps_v1`, com validade de duas horas e limite de
+  50 m. `capturarGpsDoAtivo(calibracao)` soma o desvio ao ponto médio e devolve
+  `desvioM`; a conferência e o lote leem a calibração do endereço do inventário
+  (`lerCalibracao`) e o histórico do ativo regista «desvio N m corrigido».
+  «Sem correção» no contorno apaga a calibração. Sem calibração, o ponto é a
+  leitura crua do sensor.
 - **Pino manual no satélite** (`AjustarPosicaoModal` na ficha do ativo): o
   auditor arrasta o pino ou toca no lugar físico do ativo sobre imagens Esri.
   A gravação usa `latitude`/`longitude`/`gps_lat`/`gps_lng`, `_gps_source =
