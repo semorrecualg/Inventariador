@@ -694,6 +694,99 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(onUpdateAsset).not.toHaveBeenCalled();
   });
 
+  it('a conferência em lote grava TAG, baixa e carimbo da área iguais aos de uma leitura de um item só', async () => {
+    // Mesmo ativo, duas situações: no lote (com um irmão da mesma plaqueta em
+    // outro endereço) e sozinho na base. A TAG, a baixa e o carimbo da área
+    // têm de sair idênticos — é o contrato da confirmação única.
+    const etiqueta = 'PARLOTE';
+    const naSala1 = {
+      ...baseAsset,
+      id: 'AT-PAR-1',
+      primarykey: 'AT-PAR-1',
+      etiqueta,
+      endereco: 'SALA 1'
+    } as unknown as Asset;
+    const naSala2 = {
+      ...baseAsset,
+      id: 'AT-PAR-2',
+      primarykey: 'AT-PAR-2',
+      etiqueta,
+      endereco: 'SALA 2'
+    } as unknown as Asset;
+
+    const camposGravados = (asset: Asset) => ({
+      TAG_INVENTARIO: asset.TAG_INVENTARIO,
+      status: asset.status,
+      databaixa: asset.databaixa,
+      _localMaster: asset._localMaster,
+      areaId: asset.areaId,
+      areaName: asset.areaName,
+      _conferido: asset._conferido
+    });
+
+    // --- LOTE: duas pendentes com a mesma plaqueta ---
+    await localDb.assets.bulkPut([naSala1 as never, naSala2 as never]);
+
+    const doLote = vi.fn(async () => {});
+    const montadoDoLote = renderInventory(doLote, {
+      assets: [naSala1, naSala2],
+      allAssets: [naSala1, naSala2]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!(etiqueta);
+    });
+
+    // Dois pendentes da mesma plaqueta abrem o lote; o toque confere os dois.
+    fireEvent.click(await screen.findByRole('button', { name: /Conferir 2/i }));
+    await waitFor(() => expect(doLote).toHaveBeenCalledTimes(2));
+
+    const escritaDoLote = (doLote.mock.calls as unknown as [Asset][]).find(
+      ([ativo]) => String(ativo.id) === 'AT-PAR-1'
+    )?.[0] as Asset;
+    expect(escritaDoLote).toBeTruthy();
+    const linhaDoLote = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-PAR-1');
+    expect(linhaDoLote?.status).toBe('CONFERIDO');
+    montadoDoLote.unmount();
+
+    // --- LEITURA DE UM ITEM SÓ: o mesmo ativo, sozinho na base ---
+    await db.delete();
+    await db.open();
+    await sqliteService.init();
+    await localDb.assets.bulkPut([naSala1 as never]);
+
+    onScanCapturado = null;
+    const doUnico = vi.fn(async () => {});
+    renderInventory(doUnico, { assets: [naSala1], allAssets: [naSala1] });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!(etiqueta);
+    });
+    await waitFor(() => expect(doUnico).toHaveBeenCalledTimes(1));
+
+    const escritaDoUnico = (doUnico.mock.calls as unknown as [Asset][])[0][0] as Asset;
+    const linhaDoUnico = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-PAR-1');
+    expect(linhaDoUnico?.status).toBe('CONFERIDO');
+
+    // O que chega ao estado global e o que fica na base são iguais nos dois caminhos.
+    expect(camposGravados(escritaDoLote)).toEqual(camposGravados(escritaDoUnico));
+    expect(camposGravados(linhaDoLote as unknown as Asset)).toEqual(
+      camposGravados(linhaDoUnico as unknown as Asset)
+    );
+
+    // E os valores são os da conferência no endereço aberto, com a área carimbada.
+    expect(escritaDoLote.status).toBe('CONFERIDO');
+    expect(escritaDoLote.databaixa).toBeUndefined();
+    expect(escritaDoLote._localMaster).toBe('SALA 1');
+    expect(escritaDoLote.areaId).toBe('SALA 1');
+    expect(escritaDoLote.areaName).toBe('SALA 1');
+    expect(escritaDoLote.TAG_INVENTARIO).toBe(escritaDoUnico.TAG_INVENTARIO);
+  });
+
   it('etiqueta ausente na filial de trabalho pergunta se deve consultar as outras filiais', async () => {
     renderInventory();
 
