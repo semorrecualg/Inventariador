@@ -38,7 +38,7 @@ import {
   desvioAteReferencia,
   desvioDeReferenciaAceitavel,
   estabilidadeDoPino,
-  PRECISAO_MAXIMA_DO_GPS_M,
+  PRECISAO_DE_DESCARTE_M,
   distanciaEntrePontosM,
   juntarLeitura,
   leituraDentroDaNuvem,
@@ -158,7 +158,7 @@ const leituraDoLocal = (
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   if (lat === 0 && lng === 0) return null;
   if (!Number.isFinite(accuracy) || accuracy <= 0) return null;
-  if (accuracy > PRECISAO_MAXIMA_DO_GPS_M) return null;
+  if (accuracy > PRECISAO_DE_DESCARTE_M) return null;
   return { lat, lng, accuracy, em: Date.now() };
 };
 

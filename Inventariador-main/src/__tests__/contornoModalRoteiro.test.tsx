@@ -285,8 +285,8 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
   });
 
-  it('usa o mesmo limite de 150 m do resto do GPS antes de recusar a leitura', async () => {
-    // 120 m ainda desenha o pino (leitura fraca, mas do local); 200 m é ruído.
+  it('descarta a leitura de 200 m e ainda desenha o pino com 120 m', async () => {
+    // 120 m ainda diz onde está o operador; 200 m é ruído e não desenha nada.
     lerSempre(CANTOS[0][0], CANTOS[0][1], 120);
     abrir();
     await waitFor(() => expect(screen.getByText(/GPS ±120 m · FRACA/i)).toBeTruthy());
