@@ -45,7 +45,6 @@ import {
   operadorEmMovimento,
   nivelDaPrecisaoDoCanto,
   pontoDentroDoContorno,
-  precisaoDoCantoAceitavel,
   precisaoDoNivelMarcavel,
   procurarContorno,
   procurarContornoDaUnidade,
@@ -375,15 +374,12 @@ describe('precisão do canto lido com GPS', () => {
     expect(PRECISAO_DE_DESCARTE_M).toBeGreaterThan(PRECISAO_MAXIMA_DO_CANTO_M);
   });
 
-  it('aceita leitura fresca até 25 m e recusa acima disso ou sem precisão', () => {
-    expect(precisaoDoCantoAceitavel(8)).toBe(true);
-    expect(precisaoDoCantoAceitavel(25)).toBe(true);
-    expect(precisaoDoCantoAceitavel(25.1)).toBe(false);
-    expect(precisaoDoCantoAceitavel(60)).toBe(false);
-    expect(precisaoDoCantoAceitavel(0)).toBe(false);
-    expect(precisaoDoCantoAceitavel(Number.NaN)).toBe(false);
-    expect(precisaoDoCantoAceitavel(undefined)).toBe(false);
-    expect(precisaoDoCantoAceitavel(null)).toBe(false);
+  it('o rótulo do canto usa 25 m e o pino só descarta acima de 150 m', () => {
+    expect(nivelDaPrecisaoDoCanto(25)).toBe('aceitavel');
+    expect(nivelDaPrecisaoDoCanto(25.1)).toBe('fraca');
+    expect(precisaoDoNivelMarcavel('aceitavel')).toBe(true);
+    expect(precisaoDoNivelMarcavel('fraca')).toBe(false);
+    expect(PRECISAO_DE_DESCARTE_M).toBe(150);
   });
 });
 

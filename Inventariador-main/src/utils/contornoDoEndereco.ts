@@ -82,8 +82,8 @@ export const PRECISAO_DE_DESCARTE_M = GPS_ACCURACY.DISCARD;
  * Precisão de uma leitura de canto que serve sem aviso (m).
  *
  * É a banda do rótulo: excelente ≤ 5 m, boa ≤ 10 m, aceitável até aqui, fraca
- * acima. Também é o limite de `precisaoDoCantoAceitavel`. Um canto acima disto
- * ainda pode ser marcado, com o aviso de precisão fraca.
+ * acima. Um canto acima disto ainda pode ser marcado, com o aviso de precisão
+ * fraca.
  */
 export const PRECISAO_MAXIMA_DO_CANTO_M = GPS_QUALITY.MEDIA;
 
@@ -469,14 +469,6 @@ const cantoValido = (canto: CantoMarcado): boolean =>
   Math.abs(canto.lat) <= 90 &&
   Math.abs(canto.lng) <= 180 &&
   !(canto.lat === 0 && canto.lng === 0);
-
-/** Leitura de canto aceitável sem aviso: precisão finita e até 25 m. */
-export const precisaoDoCantoAceitavel = (
-  accuracy: number | null | undefined
-): boolean => {
-  const valor = Number(accuracy);
-  return Number.isFinite(valor) && valor > 0 && valor <= PRECISAO_MAXIMA_DO_CANTO_M;
-};
 
 /** Texto de comparação: sem acento, maiúsculas, só letras e números. */
 export const normalizarTexto = (valor: string): string =>
