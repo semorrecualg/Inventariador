@@ -3405,6 +3405,21 @@ const fetchFullInventoryImpl = async (
       
       if (assetsError) {
         logger.error(`[Supabase] Erro em fetchFullInventory (Paginação ${from}): ${assetsError.code} - ${assetsError.message}`, assetsError);
+        // SESSÃO EXPIRADA NA DESCIDA: o 42501 pode ser o pedido a chegar como
+        // `anon` porque o token do Supabase expirou (ou nunca existiu). Isso não
+        // é falta de GRANT nem falha de canal: é reentrada. Sobe como
+        // `SessaoNuvemAusenteError` para o App parar a descida e abrir o
+        // formulário de e-mail e senha — antes, o operador ficava com o ecrã em
+        // «SINCRONIZANDO BASE» e um «permission denied» que não dizia o que
+        // fazer.
+        const recusaDePrivilegio =
+          assetsError.code === '42501' ||
+          /permission denied|row-level security/i.test(String(assetsError.message ?? ''));
+        if (recusaDePrivilegio && (await estadoDaSessaoNuvem()) === 'ausente') {
+          throw new SessaoNuvemAusenteError(
+            'Sessão da Nuvem expirada — o pedido chegou como anon. Entre com e-mail e senha para baixar a base.'
+          );
+        }
         // O erro do PostgREST NÃO é uma instância de `Error`: lançá-lo cru fazia
         // o chamador cair no ramo genérico («erro de tráfego»). Sobe já legível,
         // com código, detalhe e dica.

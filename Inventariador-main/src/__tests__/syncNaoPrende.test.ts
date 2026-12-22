@@ -50,7 +50,9 @@ describe('contrato — o ecrã de sincronização nunca fica preso', () => {
   /** Corpo de `syncFromCloud`, de `useCallback` até às dependências. */
   const corpoDoSync = (): string => {
     const inicio = app.indexOf('const syncFromCloud = useCallback(');
-    const fim = app.indexOf('}, [databaseMode, screen, isSyncing, pushLocalChanges, user]);');
+    const fim = app.indexOf(
+      '}, [databaseMode, screen, isSyncing, pushLocalChanges, user, setSessaoNuvemAusente]);'
+    );
     expect(inicio).toBeGreaterThan(-1);
     expect(fim).toBeGreaterThan(inicio);
     return app.slice(inicio, fim);

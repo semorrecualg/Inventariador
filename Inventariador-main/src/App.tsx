@@ -48,6 +48,14 @@ import { ADMIN_SEED_VERIFIER, createPasswordVerifier, stripUserSecrets } from '.
 import { writeAppUsersCache } from './utils/appUsersCache';
 import { isUnitInScope } from './utils/unitScope';
 import { limparLocalStoragePreservandoSessaoNuvem, MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
+
+/**
+ * SESSÃO DA NUVEM EXPIRADA NA DESCIDA — o que o operador lê e onde tem a ação.
+ * Um só texto para o aviso da barra e para o modal: o 42501 sem token não é
+ * falta de permissão na nuvem, é o aparelho sem sessão.
+ */
+const MENSAGEM_SESSAO_EXPIRADA_DESCIDA =
+  'Sessão da Nuvem expirada — entre com e-mail e senha para baixar a base.';
 import { useSyncStore } from './stores/syncStore';
 import { normalizeSearchFilters } from './utils/consultationFilters';
 import { isAdminUser, userHasPermission } from './services/rbacService';
@@ -173,7 +181,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -970,6 +978,8 @@ useEffect(() => {
   const [unitConfigs, setUnitConfigs] = useState<UnitConfig[]>([]);
   /** Formulário da nuvem aberto na troca para Base Oficial sem sessão. */
   const [entradaNaNuvemAberta, setEntradaNaNuvemAberta] = useState(false);
+  /** O formulário abriu porque a descida falhou com a sessão expirada (42501). */
+  const [entradaNaNuvemExpirada, setEntradaNaNuvemExpirada] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const isSyncingRef = useRef(false);
   // ETAPA VISÍVEL DA SINCRONIZAÇÃO: o ecrã de «SINCRONIZANDO BASE» dizia
@@ -3351,6 +3361,18 @@ useEffect(() => {
         }
       }
     } catch (error) {
+      // SESSÃO EXPIRADA: a descida pára aqui, o ecrã de sincronização fecha no
+      // `finally` e abre-se o formulário de e-mail e senha. Nada da base do
+      // aparelho é apagado. Antes, este 42501 caía no ramo genérico: ficava o
+      // ecrã «SINCRONIZANDO BASE» e «permission denied» sem saída à vista.
+      if (error instanceof SessaoNuvemAusenteError) {
+        logger.warn(`>>> [Sync] ${error.message}`);
+        setSyncError(MENSAGEM_SESSAO_EXPIRADA_DESCIDA);
+        setSessaoNuvemAusente(true);
+        setEntradaNaNuvemExpirada(true);
+        setEntradaNaNuvemAberta(true);
+        return;
+      }
       // TECTO ESGOTADO: a nuvem não respondeu no tempo previsto. Não é uma
       // falha de dados e NÃO se troca de modo por isto: a base que está no
       // aparelho mantém-se intacta e o operador pode tentar de novo.
@@ -3406,7 +3428,7 @@ useEffect(() => {
       setSyncIniciadoEm(null);
       setSyncEtapa('');
     }
-  }, [databaseMode, screen, isSyncing, pushLocalChanges, user]);
+  }, [databaseMode, screen, isSyncing, pushLocalChanges, user, setSessaoNuvemAusente]);
 
   // VIGIA DO ECRÃ DE SINCRONIZAÇÃO — a última linha de defesa.
   // Os passos que falam com a nuvem têm tecto de tempo (`comTecto`), mas o
@@ -9212,11 +9234,22 @@ useEffect(() => {
           emailInicial={user?.email || ''}
           onSucesso={() => {
             setEntradaNaNuvemAberta(false);
+            setEntradaNaNuvemExpirada(false);
             logger.info('>>> [ModeSwitch] Sessão da nuvem aberta na troca; a reiniciar a app.');
             reiniciarAposTroca();
           }}
           onCancelar={() => {
             setEntradaNaNuvemAberta(false);
+            if (entradaNaNuvemExpirada) {
+              setEntradaNaNuvemExpirada(false);
+              setModalConfig({
+                isOpen: true,
+                title: 'Sessão da Nuvem expirada',
+                message: 'A descida parou e a base que já está no aparelho mantém-se. Para baixar a base oficial, toque em SINCRONIZAR e entre com o e-mail e a senha da nuvem.',
+                type: 'warning'
+              });
+              return;
+            }
             setModalConfig({
               isOpen: true,
               title: 'Base Oficial sem sessão',
