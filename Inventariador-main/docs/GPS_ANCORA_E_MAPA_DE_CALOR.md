@@ -428,10 +428,10 @@ passa unidade ativa e conhecidas).
   até 50 m. A ficha mostra a precisão e a classe.
 - **Desvio fixo corrigido no ponto do ativo** (`calibracaoGps.ts`): teste de
   campo em modo avião, só satélite, área livre — a app declarou ±7 m e o pino
-  ficou 17 m fora. Média não tira erro de sistema. A mediana dos três toques do
-  ecrã do contorno (ponto onde o operador está de pé) passa a ser guardada por
-  endereço em `gbr_calibracao_gps_v1`, com validade de duas horas e limite de
-  50 m. `capturarGpsDoAtivo(calibracao)` soma o desvio ao ponto médio e devolve
+  ficou 17 m fora. Média não tira erro de sistema. O desvio medido no ecrã do
+  contorno (um toque no canto da laje que o operador vê na imagem) passa a ser
+  guardado por endereço em `gbr_calibracao_gps_v1`, com validade de duas horas e
+  limite de 50 m. `capturarGpsDoAtivo(calibracao)` soma o desvio ao ponto médio e devolve
   `desvioM`; a conferência e o lote leem a calibração do endereço do inventário
   (`lerCalibracao`) e o histórico do ativo regista «desvio N m corrigido».
   «Sem correção» no contorno apaga a calibração. Sem calibração, o ponto é a
@@ -492,16 +492,27 @@ passa unidade ativa e conhecidas).
   indicado (1/√n), mas leituras seguidas do mesmo sensor não são
   independentes. O número mostrado tem como piso a melhor precisão declarada
   na janela (`precisaoDaJanela`), não o erro da média.
+- **Sem passo obrigatório de tocar no mapa**: o ecrã abre no pino ao vivo e no
+  botão «Marcar canto N». Dentro de uma área coberta o operador não se
+  reconhece no satélite, por isso pedir «toque no ponto onde está de pé» não
+  tinha resposta: o toque era adivinhação e o botão do canto ficava desligado
+  até ele acabar. O GPS marca e o operador confirma.
+- **Estabilidade do pino**: o círculo do erro não encolhe até metros dentro de
+  um galpão. O rodapé mostra o que é mensurável: «parado N s · melhor ±M m» e,
+  com a melhor leitura dentro do limite do canto e o pino parado há
+  `SEGUNDOS_PARA_PINO_ESTAVEL` (6 s), «estável, pode marcar». Sem isso diz
+  «ainda a melhorar» ou «espere o sinal». Um pino que se afasta mais de
+  `DESLOCAMENTO_QUE_RECOMECA_M` (5 m) recomeça a contagem. Conta pura em
+  `estabilidadeDoPino`.
 - **Correção do desvio com ponto de referência**: desvio fixo (medido: 15 a
   18 m com a app a declarar ±7 m) não sai com média nenhuma. O botão
-  «Corrigir desvio do GPS» pede um toque no mapa onde o operador está de pé;
-  a app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
+  «Corrigir desvio do GPS» pede **um** toque no canto da laje que o operador vê
+  na imagem — um ponto que ele e o mapa vêem ao mesmo tempo, e não «onde estou».
+  A app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
   às leituras seguintes (`aplicarDesvio`) e grava o canto com `desvioM`, para o
-  registo dizer que houve correção. A correção pede 3 toques no mesmo ponto e
-  usa a mediana (`desvioMediano`): em campo o desvio variou 9–39 m no mesmo
-  ponto, e um só toque apanhava o pior instante. Desvio acima de 50 m é recusado com aviso
-  e pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no
-  mapa deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
+  registo dizer que houve correção. Desvio acima de 50 m é recusado com aviso e
+  pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no mapa
+  deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
   não fere a regra 1 do § 4: não inventa coordenada — parte de uma leitura
   real do sensor e de um toque explícito do operador, e a correção é visível e
   reversível.
@@ -527,9 +538,12 @@ passa unidade ativa e conhecidas).
 - **Linha-guia e distâncias**: uma linha tracejada liga o último canto ao pino,
   e o rodapé mostra a distância ao canto anterior e ao canto 1 (avisa quando o
   pino está a menos de 1 m da porta, onde o desenho fecha).
-- **Leitura ao vivo**: aceita precisão de até 150 m para desenhar o pino; o
-  nível `fraca` (> 25 m, `PRECISAO_MAXIMA_DO_CANTO_M`) pede para aguardar o
-  sinal ou ajustar no mapa.
+- **Leitura ao vivo**: uma leitura acima de `PRECISAO_DE_DESCARTE_M` (150 m,
+  `GPS_ACCURACY.DISCARD`) é lixo e não desenha o pino. Não é a precisão que se
+  aceita num canto: dentro de um armazém o sensor fica entre 60 e 150 m. O
+  canto que serve sem aviso é até `PRECISAO_MAXIMA_DO_CANTO_M` (25 m, banda
+  `GPS_QUALITY.MEDIA`); acima disso o nível é `fraca` e o ecrã pede para
+  aguardar o sinal ou ajustar no mapa, mas o canto pode ser marcado.
 - **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
   pede para desfazer o último canto e seguir o roteiro.
 - **Aviso de precisão acima de metade do menor lado**: quando um canto lido com

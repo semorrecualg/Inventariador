@@ -100,7 +100,6 @@ const renderInventory = (overrides: Partial<React.ComponentProps<typeof Inventor
     assets: [ativoBase, ativoConferido, ativoConferidoNuvem],
     allAssets: [ativoBase, ativoConferido, ativoConferidoNuvem],
     onUpdateAsset: vi.fn(async () => {}),
-    onBulkUpdateAssets: vi.fn(async () => {}),
     onSelectAsset: vi.fn(),
     selectedLocation: 'SALA 1',
     selectedUnit: 'F1',
@@ -148,6 +147,64 @@ describe('Inventory — aba CONFERIDOS com GPS e câmara; aba ATIVOS sem QR', ()
     expect(screen.queryByLabelText(/Ver QR Code/)).toBeNull();
     expect(screen.queryByLabelText(/Adicionar foto/)).toBeNull();
     expect(screen.queryByTestId('gps-coordenadas')).toBeNull();
+  });
+
+  it('marca o ativo conferido que ficou sem posição de GPS', async () => {
+    const semGps = {
+      ...ativoBase,
+      id: 'AT-SEM-GPS',
+      primarykey: 'AT-SEM-GPS',
+      etiqueta: 'ETQ-SEM-GPS',
+      descricaodoativo: 'ITEM CONFERIDO SEM PONTO',
+      _conferido: true
+    } as unknown as Asset;
+
+    await localDb.assets.bulkPut([semGps as never]);
+    renderInventory({ assets: [semGps], allAssets: [semGps] });
+    fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
+
+    expect(await screen.findByText('ETQ-SEM-GPS')).toBeTruthy();
+    expect(screen.getByTestId('gps-ausente')).toBeTruthy();
+    expect(screen.queryByTestId('gps-coordenadas')).toBeNull();
+    // O total fica fixo acima da lista, para o auditor ver de uma vez.
+    expect(screen.getByTestId('aviso-sem-gps').textContent).toContain(
+      '1 conferido sem GPS neste endereço'
+    );
+  });
+
+  it('usa o plural na faixa quando há mais do que um conferido sem posição', async () => {
+    const semGpsA = {
+      ...ativoBase,
+      id: 'AT-SEM-GPS-A',
+      primarykey: 'AT-SEM-GPS-A',
+      etiqueta: 'ETQ-SEM-GPS-A',
+      descricaodoativo: 'ITEM A SEM PONTO',
+      _conferido: true
+    } as unknown as Asset;
+    const semGpsB = {
+      ...semGpsA,
+      id: 'AT-SEM-GPS-B',
+      primarykey: 'AT-SEM-GPS-B',
+      etiqueta: 'ETQ-SEM-GPS-B',
+      descricaodoativo: 'ITEM B SEM PONTO'
+    } as unknown as Asset;
+
+    await localDb.assets.bulkPut([semGpsA as never, semGpsB as never]);
+    renderInventory({ assets: [semGpsA, semGpsB], allAssets: [semGpsA, semGpsB] });
+    fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
+
+    expect(await screen.findByText('ETQ-SEM-GPS-A')).toBeTruthy();
+    expect(screen.getByTestId('aviso-sem-gps').textContent).toContain(
+      '2 conferidos sem GPS neste endereço'
+    );
+  });
+
+  it('não mostra o aviso de «sem GPS» quando todos os conferidos têm ponto', async () => {
+    renderInventory();
+    fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
+
+    expect(await screen.findByText('ETQ-CONF')).toBeTruthy();
+    expect(screen.queryByTestId('aviso-sem-gps')).toBeNull();
   });
 
   it('na aba CONFERIDOS mostra o GPS lido e o GPS registado no cartão', async () => {

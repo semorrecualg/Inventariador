@@ -7,9 +7,10 @@
  * uma vez, contra um ponto que o operador conhece, e somar essa diferença a
  * cada leitura.
  *
- * A medição já existe no ecrã do contorno: três toques no ponto onde o operador
- * está de pé, e a mediana dos três vira o desvio (`desvioMediano`). Este módulo
- * guarda essa mediana para o endereço, para o ponto do ativo a receber também.
+ * A medição já existe no ecrã do contorno: um toque no canto da laje que o
+ * operador vê na imagem, e a diferença até ao pino vira o desvio
+ * (`desvioAteReferencia`). Este módulo guarda esse desvio para o endereço, para
+ * o ponto do ativo o receber também.
  *
  * Regras de honestidade:
  *  - a calibração é sempre uma medição real, com data; nada é inventado;

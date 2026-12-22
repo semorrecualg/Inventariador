@@ -21,7 +21,12 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
-import type { LeituraDoSensor } from './gpsCore';
+import {
+  GPS_ACCURACY,
+  GPS_QUALITY,
+  JANELA_DA_MEDIA_MS,
+  type LeituraDoSensor
+} from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
@@ -62,14 +67,25 @@ export const LADO_MINIMO_DO_CONTORNO_M = 1;
 export const DISTANCIA_DE_FECHO_M = 1;
 
 /**
- * Precisão máxima da leitura de GPS para marcar um canto (m).
+ * Acima desta precisão a leitura é lixo e é descartada (m).
  *
- * Dentro de um armazém o GPS erra dezenas de metros. Um canto lido com erro
- * maior do que uma porta desloca a parede inteira e o desenho deixa de bater
- * com o local. Acima deste limite o canto não é aceite: o auditor espera o
- * sinal melhorar ou marca o canto no mapa (satélite).
+ * Não é a precisão que se aceita num canto: é a linha em que uma leitura deixa
+ * de dizer onde está o operador. Vem do contrato do GPS
+ * (`GPS_ACCURACY.DISCARD`), o mesmo do resto do app. Dentro de um armazém o
+ * sensor fica entre 60 e 150 m; recusar essas leituras deixava o ecrã sem pino
+ * e sem canto possível. O que reduz o erro não é este teto: é a mediana das
+ * leituras, a espera do pino estável e a correção do desvio.
  */
-export const PRECISAO_MAXIMA_DO_CANTO_M = 25;
+export const PRECISAO_DE_DESCARTE_M = GPS_ACCURACY.DISCARD;
+
+/**
+ * Precisão de uma leitura de canto que serve sem aviso (m).
+ *
+ * É a banda do rótulo: excelente ≤ 5 m, boa ≤ 10 m, aceitável até aqui, fraca
+ * acima. Um canto acima disto ainda pode ser marcado, com o aviso de precisão
+ * fraca.
+ */
+export const PRECISAO_MAXIMA_DO_CANTO_M = GPS_QUALITY.MEDIA;
 
 /** Chave do armazenamento local dos contornos. */
 export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
@@ -79,9 +95,8 @@ export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
  * ============================================================================
  * O ecrã mostra a precisão em metros e um rótulo, para o auditor decidir quando
  * marcar o canto. Os limites são os mesmos do resto do GPS (`GPS_QUALITY`):
- * até 5 m é excelente, até 10 m é boa, até 25 m é aceitável (o limite do
- * canto) e acima disso é fraca — nesse caso o caminho é esperar o sinal ou
- * ajustar o pino no mapa.
+ * até 5 m é excelente, até 10 m é boa, até 25 m é aceitável e acima disso é
+ * fraca — nesse caso o caminho é esperar o sinal ou ajustar o pino no mapa.
  */
 export type NivelDePrecisaoDoCanto = 'sem_sinal' | 'excelente' | 'boa' | 'aceitavel' | 'fraca';
 
@@ -91,7 +106,7 @@ export const nivelDaPrecisaoDoCanto = (
   const valor = Number(accuracy);
   if (!Number.isFinite(valor) || valor <= 0) return 'sem_sinal';
   if (valor <= 5) return 'excelente';
-  if (valor <= 10) return 'boa';
+  if (valor <= GPS_QUALITY.BOA) return 'boa';
   if (valor <= PRECISAO_MAXIMA_DO_CANTO_M) return 'aceitavel';
   return 'fraca';
 };
@@ -178,10 +193,23 @@ const parNoPlaneta = (p: { lat: number; lng: number }): boolean =>
   Math.abs(p.lng) <= 180 &&
   !(p.lat === 0 && p.lng === 0);
 
-/** Desvio máximo aceite num ponto de referência (m). */
+/**
+ * Desvio máximo aceite num ponto de referência (m).
+ *
+ * Não é um limite de precisão do GPS: é a distância entre o pino e o toque no
+ * canto. Acima disto o toque foi um dedo a escorregar no mapa, não o canto.
+ * A precisão da leitura que mede esse desvio segue `PRECISAO_DE_DESCARTE_M`.
+ */
 export const DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M = 50;
 
-/** Desvio entre a leitura do sensor e o ponto onde o operador está de pé. */
+/**
+ * Desvio entre a leitura do sensor e um ponto que o operador VÊ na imagem.
+ *
+ * A referência é o canto da laje, e não o ponto onde ele está de pé: dentro de
+ * uma área coberta ninguém se reconhece no satélite, e «toque onde estou» vira
+ * adivinhação. Um só toque nesse canto basta — a leitura que entra na conta já
+ * é a média da janela, e o toque é sempre no mesmo pixel da imagem.
+ */
 export const desvioAteReferencia = (
   leitura: { lat: number; lng: number },
   referencia: { lat: number; lng: number }
@@ -209,51 +237,73 @@ export const desvioDeReferenciaAceitavel = (
   Number.isFinite(desvio.distanciaM) &&
   desvio.distanciaM <= DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M;
 
+/** Distância a partir da qual o pino mudou de sítio: o tempo parado recomeça (m). */
+export const DESLOCAMENTO_QUE_RECOMECA_M = 5;
+
+/** Tempo parado a partir do qual a leitura serve para marcar um canto (s). */
+export const SEGUNDOS_PARA_PINO_ESTAVEL = 6;
+
+/** Quanto tempo o pino está parado e se já vale a pena marcar. */
+export interface EstabilidadeDoPino {
+  /** Segundos desde que o pino deixou de saltar (janela da média, até 12 s). */
+  segundosParado: number;
+  /** Melhor precisão declarada na janela (m). */
+  melhorPrecisao: number;
+  /** Já passou tempo suficiente e a precisão serve para marcar. */
+  estavel: boolean;
+}
+
 /**
- * Toques no mapa que formam a correção.
+ * ESTABILIDADE DO PINO — é isto que o operador espera ver antes de marcar
+ * ============================================================================
+ * O círculo da precisão não encolhe até metros dentro de um galpão: o satélite
+ * lá dentro dá 10 a 40 m e fica. O que o ecrã pode dizer com honestidade é há
+ * quanto tempo o pino está no mesmo sítio e qual foi a melhor precisão lida.
+ * Parado e com a melhor leitura dentro do limite do canto, o operador sabe que
+ * esperar mais não melhora.
  *
- * Medido em campo: no mesmo ponto o desvio variou entre 9 e 39 m de leitura para
- * leitura. Um só toque apanha um instante e pode apanhar o pior. Três toques, com
- * a mediana, ignoram o valor esquisito do meio.
+ * A conta usa a janela da média (`leiturasRef` do ecrã): a cadeia de leituras
+ * para trás que não se afasta mais de `DESLOCAMENTO_QUE_RECOMECA_M` do ponto
+ * atual. Devolve `null` sem leitura válida.
  */
-export const TOQUES_DE_REFERENCIA = 3;
-
-/** Metros por grau de latitude (valor médio, bom para poucas dezenas de metros). */
-const METROS_POR_GRAU = 111_320;
-
-/** Mediana de uma lista de números; lista vazia devolve `NaN`. */
-const mediana = (valores: number[]): number => {
-  if (valores.length === 0) return Number.NaN;
-  const ordenados = [...valores].sort((a, b) => a - b);
-  const meio = Math.floor(ordenados.length / 2);
-  return ordenados.length % 2 === 1
-    ? ordenados[meio]
-    : (ordenados[meio - 1] + ordenados[meio]) / 2;
-};
-
-/**
- * Desvio mediano de vários toques: um valor por eixo (lat/lng), não a média das
- * distâncias. `latitudeBase` serve só para converter graus em metros na conta da
- * distância mostrada.
- */
-export const desvioMediano = (
-  desvios: Array<DesvioDoPontoDeReferencia | null | undefined>,
-  latitudeBase: number
-): DesvioDoPontoDeReferencia | null => {
-  const validos = desvios.filter(
-    (desvio): desvio is DesvioDoPontoDeReferencia =>
-      !!desvio && Number.isFinite(desvio.dLat) && Number.isFinite(desvio.dLng)
+export const estabilidadeDoPino = (
+  leituras: LeituraDoSensor[],
+  agoraMs: number = Date.now()
+): EstabilidadeDoPino | null => {
+  const validas = leituras.filter(
+    (leitura) =>
+      Number.isFinite(leitura.lat) &&
+      Number.isFinite(leitura.lng) &&
+      Number.isFinite(leitura.accuracy) &&
+      leitura.accuracy > 0 &&
+      Number.isFinite(leitura.em)
   );
-  if (validos.length === 0) return null;
-  const dLat = mediana(validos.map((desvio) => desvio.dLat));
-  const dLng = mediana(validos.map((desvio) => desvio.dLng));
-  const metrosPorGrauDeLongitude =
-    METROS_POR_GRAU * Math.max(Math.cos((Number(latitudeBase) * Math.PI) / 180), 0.01);
-  return {
-    dLat,
-    dLng,
-    distanciaM: Math.hypot(dLat * METROS_POR_GRAU, dLng * metrosPorGrauDeLongitude)
-  };
+  if (validas.length === 0) return null;
+
+  const ultima = validas[validas.length - 1];
+  let maisAntiga = ultima;
+  let melhorPrecisao = ultima.accuracy;
+  for (let i = validas.length - 1; i >= 0; i -= 1) {
+    const leitura = validas[i];
+    if (i < validas.length - 1) {
+      const seguinte = validas[i + 1];
+      if (distanciaEntrePontosM(leitura, seguinte) > DESLOCAMENTO_QUE_RECOMECA_M) break;
+    }
+    maisAntiga = leitura;
+    melhorPrecisao = Math.min(melhorPrecisao, leitura.accuracy);
+  }
+
+  const segundosParado = Math.max(0, Math.round((ultima.em - maisAntiga.em) / 1000));
+  // Uma última leitura velha não é pino estável: o ecrã está a mostrar o
+  // passado, e marcar agora gravaria esse ponto.
+  const leituraRecente = Math.abs(agoraMs - ultima.em) <= JANELA_DA_MEDIA_MS;
+  // A mesma regra do rótulo decide se a melhor leitura serve sem aviso.
+  const estavel =
+    leituraRecente &&
+    segundosParado >= SEGUNDOS_PARA_PINO_ESTAVEL &&
+    precisaoDoNivelMarcavel(nivelDaPrecisaoDoCanto(melhorPrecisao));
+
+  return { segundosParado, melhorPrecisao, estavel };
 };
 
 /** Aplica o desvio a um ponto; sem desvio devolve o mesmo ponto. */
@@ -293,6 +343,17 @@ export interface ContornoDoEndereco {
   areaM2: number;
   atualizadoEm: string;
 }
+
+/**
+/** Mediana de uma lista de números; lista vazia devolve `NaN`. */
+const mediana = (valores: number[]): number => {
+  if (valores.length === 0) return Number.NaN;
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2 === 1
+    ? ordenados[meio]
+    : (ordenados[meio - 1] + ordenados[meio]) / 2;
+};
 
 /**
  * CANTO MEDIDO — mediana de leituras novas, um valor por eixo
@@ -409,14 +470,6 @@ const cantoValido = (canto: CantoMarcado): boolean =>
   Math.abs(canto.lat) <= 90 &&
   Math.abs(canto.lng) <= 180 &&
   !(canto.lat === 0 && canto.lng === 0);
-
-/** Leitura de GPS aceitável para um canto: precisão finita e até 25 m. */
-export const precisaoDoCantoAceitavel = (
-  accuracy: number | null | undefined
-): boolean => {
-  const valor = Number(accuracy);
-  return Number.isFinite(valor) && valor > 0 && valor <= PRECISAO_MAXIMA_DO_CANTO_M;
-};
 
 /** Texto de comparação: sem acento, maiúsculas, só letras e números. */
 export const normalizarTexto = (valor: string): string =>

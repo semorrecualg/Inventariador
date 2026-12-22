@@ -85,7 +85,7 @@ tela ficava vazia em todos os endereços).
 | Modal | Campos | Ações |
 |---|---|---|
 | Confirmar inventário | patrimônio, descrição, local de origem (filial/endereço) x novo local, aviso de baixa + `databaixa` | Cancelar · Confirmar · Confirmar + Foto |
-| Item já conferido / conflito de localização | patrimônio, descrição, "Local do Registro" | Entendido |
+| Item já conferido / conflito de localização | patrimônio, descrição, "Local do Registro" | Atualizar dados (só no mesmo endereço) · Ficha do ativo · Entendido |
 | Não localizado | código lido | Incluir Manual · Voltar |
 | Busca global (divergência) | etiqueta, resultados de todas as filiais | Vincular à unidade · Incluir manual |
 | Novo registro (inclusão manual) | etiqueta, descrição, nº de série, quantidade, unidade, local (GPS), status NOVO ITEM | Salvar e Conferir |

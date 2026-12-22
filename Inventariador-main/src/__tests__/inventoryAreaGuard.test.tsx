@@ -91,7 +91,6 @@ const renderInventory = (
     assets: [comArea],
     allAssets: [comArea],
     onUpdateAsset,
-    onBulkUpdateAssets: vi.fn(async () => {}),
     onSelectAsset: vi.fn(),
     selectedLocation: 'SALA 1',
     selectedUnit: 'F1',
