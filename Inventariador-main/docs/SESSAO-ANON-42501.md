@@ -13,8 +13,14 @@ O cartão do ativo, depois de conferido, mostra:
 > FALHA DE ENVIO — `Erro Supabase: [42501] permission denied for table assets`
 
 A base do aparelho continua boa: o ativo foi conferido, ficou guardado e só não
-sobe. O ecrã de «SINCRONIZANDO BASE» pode também ficar à espera e só sair pelo
-botão «Continuar com a base do aparelho».
+sobe. Na descida, a app não fica presa em «SINCRONIZANDO BASE»: o ecrã fecha,
+aparece **«Sessão da Nuvem expirada — entre com e-mail e senha para baixar a
+base.»** e abre-se a caixa de e-mail e senha. Nada da base do aparelho é
+apagado.
+
+> Antes desta correção o 42501 da descida caía no ramo genérico: o ecrã de
+> «SINCRONIZANDO BASE» ficava à espera e só saía pelo botão «Continuar com a
+> base do aparelho», com um «permission denied» que não dizia o que fazer.
 
 ## 2. O que o código 42501 diz — e o que não diz
 
@@ -54,8 +60,9 @@ nuvem, mas sessão local do app ativa — mantendo acesso»), que mantém o
 utilizador dentro da app quando a nuvem não devolve sessão.
 
 Em qualquer um destes estados a app está «autenticada» e **não há token**:
-- o pull (`select` em `assets`) chega como `anon` → `42501` → a base só pode vir
-  do aparelho (é a razão do ecrã de sincronização preso);
+- o pull (`select` em `assets`) chega como `anon` → `42501` → a descida pára,
+  avisa «Sessão da Nuvem expirada» e pede e-mail e senha; até alguém entrar, a
+  base só pode vir do aparelho;
 - o upsert da conferência chega como `anon` → `42501` → «Falha de envio».
 
 Isto explica os três factos do relato: **depois de instalar/atualizar** (o
@@ -76,8 +83,9 @@ select grantee, privilege_type
 ```
 
 No aparelho, o sinal que distingue os dois casos é o **pull**: com sessão
-válida a base desce da nuvem; sem sessão, o pull falha e a app fica só com a
-base local. Se o envio falhar e a base só vier do aparelho, o pedido é `anon`.
+válida a base desce da nuvem; sem sessão, a descida pára com «Sessão da Nuvem
+expirada» e abre a caixa de e-mail e senha, e a app fica com a base local até
+alguém entrar. Se o envio falhar e a base só vier do aparelho, o pedido é `anon`.
 
 A partir desta versão o próprio cartão diz qual dos casos é:
 
@@ -108,6 +116,17 @@ A partir desta versão o próprio cartão diz qual dos casos é:
   — em Base Local a sessão é marcada como gerida pelo app antes de abrir, para
   o `SIGNED_IN` não trocar o modo nem disparar pull. O token fica guardado e é
   usado quando a base passa a Base Oficial.
+- **A descida pára e pede entrada.** `fetchFullInventory` olha para o erro do
+  PostgREST antes de o embrulhar: se é recusa de privilégio (`42501` ou
+  `permission denied`/`row-level security` na mensagem) **e**
+  `estadoDaSessaoNuvem()` diz `ausente`, lança `SessaoNuvemAusenteError`. O
+  `catch` de `syncFromCloud` em `src/App.tsx` reconhece esse erro, escreve
+  «Sessão da Nuvem expirada — entre com e-mail e senha para baixar a base.» na
+  barra, marca a sessão como ausente e abre o `EntrarNaNuvemModal`. O `finally`
+  fecha o ecrã de sincronização, por isso ele nunca fica preso. `countCloudAssets`
+  segue a mesma regra, para a contagem da base também pedir entrada. Se a recusa
+  vier com sessão válida, continua a ser erro de dados: a descida falha com o
+  erro de rede habitual, não com o pedido de entrada.
 - **O envio recusa sem sessão.** `garantirSessaoNuvemParaEnvio` fecha o portão
   do envio em massa (`syncAssetsToCloud`) e da fila (`processDataSyncQueue`) com
   `SessaoNuvemAusenteError`, e o aviso «Sem sessão da nuvem neste aparelho —
