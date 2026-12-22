@@ -24,6 +24,8 @@ import {
   contornoParaFeature,
   contarAtivosNoContorno,
   DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M,
+  PRECISAO_MAXIMA_DO_CANTO_M,
+  PRECISAO_MAXIMA_DO_GPS_M,
   desvioAteReferencia,
   desvioDeReferenciaAceitavel,
   estabilidadeDoPino,
@@ -365,11 +367,19 @@ describe('precisão ao vivo do canto (pino ao vivo)', () => {
 });
 
 describe('precisão do canto lido com GPS', () => {
-  it('aceita leitura fresca até 25 m e recusa acima disso ou sem precisão', () => {
+  it('um só limite de precisão para o ecrã todo: 150 m', () => {
+    expect(PRECISAO_MAXIMA_DO_GPS_M).toBe(150);
+    // 25 m é a banda do rótulo «aceitável», não um limite de aceitação.
+    expect(PRECISAO_MAXIMA_DO_CANTO_M).toBe(25);
+    expect(PRECISAO_MAXIMA_DO_GPS_M).toBeGreaterThan(PRECISAO_MAXIMA_DO_CANTO_M);
+  });
+
+  it('aceita leitura fresca até 150 m e recusa acima disso ou sem precisão', () => {
     expect(precisaoDoCantoAceitavel(8)).toBe(true);
     expect(precisaoDoCantoAceitavel(25)).toBe(true);
-    expect(precisaoDoCantoAceitavel(25.1)).toBe(false);
-    expect(precisaoDoCantoAceitavel(60)).toBe(false);
+    expect(precisaoDoCantoAceitavel(60)).toBe(true);
+    expect(precisaoDoCantoAceitavel(150)).toBe(true);
+    expect(precisaoDoCantoAceitavel(150.1)).toBe(false);
     expect(precisaoDoCantoAceitavel(0)).toBe(false);
     expect(precisaoDoCantoAceitavel(Number.NaN)).toBe(false);
     expect(precisaoDoCantoAceitavel(undefined)).toBe(false);

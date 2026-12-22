@@ -285,6 +285,20 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     expect(screen.getByText('1 canto(s) marcado(s)')).toBeTruthy();
   });
 
+  it('usa o mesmo limite de 150 m do resto do GPS antes de recusar a leitura', async () => {
+    // 120 m ainda desenha o pino (leitura fraca, mas do local); 200 m é ruído.
+    lerSempre(CANTOS[0][0], CANTOS[0][1], 120);
+    abrir();
+    await waitFor(() => expect(screen.getByText(/GPS ±120 m · FRACA/i)).toBeTruthy());
+    expect(botaoDeMarcar().disabled).toBe(false);
+    cleanup();
+
+    lerSempre(CANTOS[0][0], CANTOS[0][1], 200);
+    abrir();
+    await waitFor(() => expect(screen.getByText(/Sem leitura de GPS/i)).toBeTruthy());
+    expect(botaoDeMarcar().disabled).toBe(true);
+  });
+
   it('sem sinal GPS o botão fica bloqueado e o toque no mapa coloca o pino', async () => {
     abrir();
     expect(botaoDeMarcar().disabled).toBe(true);

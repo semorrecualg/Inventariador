@@ -21,7 +21,12 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
-import { JANELA_DA_MEDIA_MS, type LeituraDoSensor } from './gpsCore';
+import {
+  GPS_ACCURACY,
+  GPS_QUALITY,
+  JANELA_DA_MEDIA_MS,
+  type LeituraDoSensor
+} from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
@@ -62,14 +67,24 @@ export const LADO_MINIMO_DO_CONTORNO_M = 1;
 export const DISTANCIA_DE_FECHO_M = 1;
 
 /**
- * Precisão máxima da leitura de GPS para marcar um canto (m).
+ * Precisão máxima da leitura que o ecrã do contorno aceita (m).
  *
- * Dentro de um armazém o GPS erra dezenas de metros. Um canto lido com erro
- * maior do que uma porta desloca a parede inteira e o desenho deixa de bater
- * com o local. Acima deste limite o canto não é aceite: o auditor espera o
- * sinal melhorar ou marca o canto no mapa (satélite).
+ * É o limite único de todas as leituras do ecrã: o pino ao vivo, o canto
+ * medido e a calibração. Vem do contrato do GPS (`GPS_ACCURACY.DISCARD`), o
+ * mesmo do resto do app: acima de 150 m a leitura é ruído de rede ou célula e
+ * não situa ninguém dentro de um armazém. Recusar abaixo disto deixava o ecrã
+ * sem pino lá dentro, onde o sensor fica entre 60 e 150 m.
  */
-export const PRECISAO_MAXIMA_DO_CANTO_M = 25;
+export const PRECISAO_MAXIMA_DO_GPS_M = GPS_ACCURACY.DISCARD;
+
+/**
+ * Precisão até à qual a leitura é rotulada «aceitável» (m).
+ *
+ * Não é um limite de aceitação: é a banda de qualidade do rótulo do ecrã
+ * (excelente ≤ 5 m, boa ≤ 10 m, aceitável até aqui, fraca acima). Um canto lido
+ * acima disto continua a poder ser marcado, com o aviso de precisão fraca.
+ */
+export const PRECISAO_MAXIMA_DO_CANTO_M = GPS_QUALITY.MEDIA;
 
 /** Chave do armazenamento local dos contornos. */
 export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
@@ -79,9 +94,8 @@ export const CHAVE_DOS_CONTORNOS = 'gbr_contornos_endereco_v1';
  * ============================================================================
  * O ecrã mostra a precisão em metros e um rótulo, para o auditor decidir quando
  * marcar o canto. Os limites são os mesmos do resto do GPS (`GPS_QUALITY`):
- * até 5 m é excelente, até 10 m é boa, até 25 m é aceitável (o limite do
- * canto) e acima disso é fraca — nesse caso o caminho é esperar o sinal ou
- * ajustar o pino no mapa.
+ * até 5 m é excelente, até 10 m é boa, até 25 m é aceitável e acima disso é
+ * fraca — nesse caso o caminho é esperar o sinal ou ajustar o pino no mapa.
  */
 export type NivelDePrecisaoDoCanto = 'sem_sinal' | 'excelente' | 'boa' | 'aceitavel' | 'fraca';
 
@@ -178,7 +192,13 @@ const parNoPlaneta = (p: { lat: number; lng: number }): boolean =>
   Math.abs(p.lng) <= 180 &&
   !(p.lat === 0 && p.lng === 0);
 
-/** Desvio máximo aceite num ponto de referência (m). */
+/**
+ * Desvio máximo aceite num ponto de referência (m).
+ *
+ * Não é um limite de precisão do GPS: é a distância entre o pino e o toque no
+ * canto. Acima disto o toque foi um dedo a escorregar no mapa, não o canto.
+ * A precisão da leitura que mede esse desvio segue `PRECISAO_MAXIMA_DO_GPS_M`.
+ */
 export const DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M = 50;
 
 /**
@@ -449,12 +469,12 @@ const cantoValido = (canto: CantoMarcado): boolean =>
   Math.abs(canto.lng) <= 180 &&
   !(canto.lat === 0 && canto.lng === 0);
 
-/** Leitura de GPS aceitável para um canto: precisão finita e até 25 m. */
+/** Leitura de GPS aceitável para um canto: precisão finita e dentro do limite. */
 export const precisaoDoCantoAceitavel = (
   accuracy: number | null | undefined
 ): boolean => {
   const valor = Number(accuracy);
-  return Number.isFinite(valor) && valor > 0 && valor <= PRECISAO_MAXIMA_DO_CANTO_M;
+  return Number.isFinite(valor) && valor > 0 && valor <= PRECISAO_MAXIMA_DO_GPS_M;
 };
 
 /** Texto de comparação: sem acento, maiúsculas, só letras e números. */

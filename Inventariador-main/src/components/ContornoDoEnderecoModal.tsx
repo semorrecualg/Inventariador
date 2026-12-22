@@ -38,6 +38,7 @@ import {
   desvioAteReferencia,
   desvioDeReferenciaAceitavel,
   estabilidadeDoPino,
+  PRECISAO_MAXIMA_DO_GPS_M,
   distanciaEntrePontosM,
   juntarLeitura,
   leituraDentroDaNuvem,
@@ -109,9 +110,6 @@ const CHAVE_BASE_DO_MAPA = 'gbr_contorno_basemapa_v1';
 /** Ritmo da leitura fresca que alimenta o pino ao vivo (ms). */
 const RITMO_DA_LEITURA_MS = 1200;
 
-/** Precisão acima da qual o pino não é uma leitura utilizável de canto (m). */
-const PRECISAO_MAXIMA_AO_VIVO_M = 150;
-
 /**
  * Leituras seguidas fora da nuvem que trocam a nuvem inteira.
  *
@@ -160,7 +158,7 @@ const leituraDoLocal = (
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   if (lat === 0 && lng === 0) return null;
   if (!Number.isFinite(accuracy) || accuracy <= 0) return null;
-  if (accuracy > PRECISAO_MAXIMA_AO_VIVO_M) return null;
+  if (accuracy > PRECISAO_MAXIMA_DO_GPS_M) return null;
   return { lat, lng, accuracy, em: Date.now() };
 };
 

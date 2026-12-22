@@ -538,9 +538,12 @@ passa unidade ativa e conhecidas).
 - **Linha-guia e distâncias**: uma linha tracejada liga o último canto ao pino,
   e o rodapé mostra a distância ao canto anterior e ao canto 1 (avisa quando o
   pino está a menos de 1 m da porta, onde o desenho fecha).
-- **Leitura ao vivo**: aceita precisão de até 150 m para desenhar o pino; o
-  nível `fraca` (> 25 m, `PRECISAO_MAXIMA_DO_CANTO_M`) pede para aguardar o
-  sinal ou ajustar no mapa.
+- **Leitura ao vivo**: aceita precisão de até `PRECISAO_MAXIMA_DO_GPS_M`
+  (150 m, `GPS_ACCURACY.DISCARD`) para desenhar o pino. É o limite único do
+  ecrã: o pino, o canto medido e a calibração usam este valor. Acima de
+  `PRECISAO_MAXIMA_DO_CANTO_M` (25 m, banda `GPS_QUALITY.MEDIA`) o nível é
+  `fraca` e o ecrã pede para aguardar o sinal ou ajustar no mapa; o canto
+  continua a poder ser marcado.
 - **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
   pede para desfazer o último canto e seguir o roteiro.
 - **Aviso de precisão acima de metade do menor lado**: quando um canto lido com
