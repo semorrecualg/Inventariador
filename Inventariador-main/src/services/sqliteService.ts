@@ -1907,6 +1907,36 @@ export class SqliteService {
   }
 
   /**
+   * CHAVES QUE O DISCO AINDA TEM POR ENVIAR (`_is_synced = 0`)
+   * ============================================================================
+   * O pull tem de decidir a pendência pelo disco, não pelo estado em memória:
+   * o envio marca `_is_synced = 1` no Dexie antes de o estado acompanhar, e o
+   * pull que corresse nesse intervalo regravava a pendência que a nuvem já
+   * aceitou (a caixa amarela voltava com os mesmos ativos). Devolve os ids e
+   * as `primarykey` da fila — as duas grafias que o estado usa.
+   *
+   * `null` = a leitura falhou: o chamador mantém o comportamento antigo em vez
+   * de tratar tudo como sincronizado e apagar trabalho de campo.
+   */
+  public async lerChavesPendentes(): Promise<Set<string> | null> {
+    try {
+      const chaves = new Set<string>();
+      await db.local_assets
+        .where('_is_synced')
+        .equals(0)
+        .each(linha => {
+          const registo = linha as unknown as Record<string, unknown>;
+          if (registo.id !== null && registo.id !== undefined) chaves.add(String(registo.id));
+          if (registo.primarykey) chaves.add(String(registo.primarykey));
+        });
+      return chaves;
+    } catch (e) {
+      logger.warn('>>> [sqliteService] Não foi possível ler as chaves pendentes do disco; o pull mantém a pendência do estado em memória:', e);
+      return null;
+    }
+  }
+
+  /**
    * Marca em UMA transação os ativos que a nuvem já aceitou (_is_synced = 1).
    * Sem isto a etiqueta "PENDENTE NUVEM" ficava amber para sempre: o upsert na
    * nuvem acontecia, mas o flag local nunca era atualizado (só o download da base
