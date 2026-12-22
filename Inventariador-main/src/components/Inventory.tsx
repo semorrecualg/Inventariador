@@ -18,6 +18,7 @@ import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiag
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress, localDoLote, pickAssetAddress } from '../utils/assetAddress';
+import { assetGpsPair } from '../utils/assetGps';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
@@ -1644,6 +1645,22 @@ const Inventory: React.FC<InventoryProps> = ({
     return { total, checked };
   }, [addressAssets, activeFilialKey, selectedLocation]);
 
+  /**
+   * Conferidos deste endereço que ficaram SEM ponto no mapa.
+   *
+   * A captura de GPS pode não ter 3 leituras boas, e o registo é gravado na
+   * mesma. Sem um total à vista o auditor assume que a posição foi gravada. O
+   * número conta o endereço inteiro, não só a aba aberta: é o que ainda falta.
+   * Pino manual conta como ponto — o ativo tem posição, só não é do sensor.
+   */
+  const conferidosSemGps = useMemo(
+    () =>
+      addressAssets.filter(
+        (a) => belongsToUnit(a, activeFilialKey) && isConferido(a) && !assetGpsPair(a)
+      ).length,
+    [addressAssets, activeFilialKey]
+  );
+
   const locationProgress = locationStats.total > 0
     ? Math.round((locationStats.checked / locationStats.total) * 100)
     : 0;
@@ -2658,6 +2675,24 @@ const Inventory: React.FC<InventoryProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Aviso FIXO: fica fora da lista que rola, por isso o total acompanha o
+          auditor até ao fim do endereço. */}
+      {conferidosSemGps > 0 && (
+        <div
+          role="status"
+          data-testid="aviso-sem-gps"
+          className="mx-4 mt-2 shrink-0 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 flex items-center gap-2"
+        >
+          <AlertTriangle size={14} className="text-danger shrink-0" aria-hidden="true" />
+          <p className="text-[10px] font-black uppercase tracking-wide text-danger leading-tight">
+            {conferidosSemGps} conferido{conferidosSemGps === 1 ? '' : 's'} sem GPS neste endereço
+          </p>
+          <span className="ml-auto text-[9px] font-bold text-danger/80 uppercase tracking-tight shrink-0">
+            Sem posição
+          </span>
+        </div>
+      )}
 
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
         <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">

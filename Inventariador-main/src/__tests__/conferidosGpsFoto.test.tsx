@@ -166,6 +166,18 @@ describe('Inventory — aba CONFERIDOS com GPS e câmara; aba ATIVOS sem QR', ()
     expect(await screen.findByText('ETQ-SEM-GPS')).toBeTruthy();
     expect(screen.getByTestId('gps-ausente')).toBeTruthy();
     expect(screen.queryByTestId('gps-coordenadas')).toBeNull();
+    // O total fica fixo acima da lista, para o auditor ver de uma vez.
+    expect(screen.getByTestId('aviso-sem-gps').textContent).toContain(
+      '1 conferido sem GPS neste endereço'
+    );
+  });
+
+  it('não mostra o aviso de «sem GPS» quando todos os conferidos têm ponto', async () => {
+    renderInventory();
+    fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
+
+    expect(await screen.findByText('ETQ-CONF')).toBeTruthy();
+    expect(screen.queryByTestId('aviso-sem-gps')).toBeNull();
   });
 
   it('na aba CONFERIDOS mostra o GPS lido e o GPS registado no cartão', async () => {
