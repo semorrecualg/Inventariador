@@ -172,6 +172,33 @@ describe('Inventory — aba CONFERIDOS com GPS e câmara; aba ATIVOS sem QR', ()
     );
   });
 
+  it('usa o plural na faixa quando há mais do que um conferido sem posição', async () => {
+    const semGpsA = {
+      ...ativoBase,
+      id: 'AT-SEM-GPS-A',
+      primarykey: 'AT-SEM-GPS-A',
+      etiqueta: 'ETQ-SEM-GPS-A',
+      descricaodoativo: 'ITEM A SEM PONTO',
+      _conferido: true
+    } as unknown as Asset;
+    const semGpsB = {
+      ...semGpsA,
+      id: 'AT-SEM-GPS-B',
+      primarykey: 'AT-SEM-GPS-B',
+      etiqueta: 'ETQ-SEM-GPS-B',
+      descricaodoativo: 'ITEM B SEM PONTO'
+    } as unknown as Asset;
+
+    await localDb.assets.bulkPut([semGpsA as never, semGpsB as never]);
+    renderInventory({ assets: [semGpsA, semGpsB], allAssets: [semGpsA, semGpsB] });
+    fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
+
+    expect(await screen.findByText('ETQ-SEM-GPS-A')).toBeTruthy();
+    expect(screen.getByTestId('aviso-sem-gps').textContent).toContain(
+      '2 conferidos sem GPS neste endereço'
+    );
+  });
+
   it('não mostra o aviso de «sem GPS» quando todos os conferidos têm ponto', async () => {
     renderInventory();
     fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
