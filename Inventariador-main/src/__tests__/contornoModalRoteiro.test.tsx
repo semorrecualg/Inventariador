@@ -278,7 +278,7 @@ describe('mapear contorno — pino ao vivo, marcar e avançar', () => {
     await waitFor(() => {
       expect(screen.getByText(/GPS ±30 m · FRACA/i)).toBeTruthy();
     });
-    expect(screen.getByText(/espere o sinal ou ajuste no mapa/i)).toBeTruthy();
+    expect(screen.getByText(/precisão fraca: espere ou ajuste no mapa/i)).toBeTruthy();
     expect(botaoDeMarcar().disabled).toBe(false);
 
     await marcar(1);

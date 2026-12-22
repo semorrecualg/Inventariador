@@ -688,12 +688,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
    */
   const marcarCanto = async () => {
     if (aMedirRef.current) return;
-    // No passo 1 o toque no mapa é o ponto onde o operador está de pé, não um
-    // canto: marcar agora gravaria o canto no lugar errado.
-    if (aMarcarReferencia) {
-      setAviso('Toque no canto da laje que vê na imagem, ou use «Saltar esta correção».');
-      return;
-    }
     const pino = rascunho ?? (aoVivo ? lerPinoDoSensor(aoVivo) : null);
 
     if (!pino) {
@@ -1125,7 +1119,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
         });
         rascunhoRef.current = marcador;
       } else {
-        rascunhoRef.current.getElement().textContent = String(cantos.length + 1);
         rascunhoRef.current.setLngLat([rascunho.lng, rascunho.lat]);
       }
       rascunhoRef.current.getElement().textContent = String(cantos.length + 1);
@@ -1217,12 +1210,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
     if (!contorno) {
       setErro(
         `Marque pelo menos ${MINIMO_DE_CANTOS} cantos, na ordem do roteiro (1 → 2 → 3 → 4), sem cruzar paredes.`
-      );
-      return;
-    }
-    if (ladoCurto) {
-      setErro(
-        `Lado ${ladoCurto.indice} com ${ladoCurto.metros.toFixed(1).replace('.', ',')} m — mínimo ${LADO_MINIMO_DO_CONTORNO_M} m. Desfaça o canto repetido e marque outra vez.`
       );
       return;
     }
@@ -1402,12 +1389,10 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
 
           {estabilidade && rascunho?.origem === 'gps' && (
             <p className="text-[9px] font-mono font-bold uppercase leading-snug">
-              <span className="text-ink-muted">Parado {estabilidade.segundosParado} s</span>
-              {estabilidade.melhorPrecisao !== null && (
-                <span className="text-ink-muted">
-                  {' '}· melhor ±{Math.round(estabilidade.melhorPrecisao)} m
-                </span>
-              )}
+              <span className="text-ink-muted">
+                Parado {estabilidade.segundosParado} s · melhor ±
+                {Math.round(estabilidade.melhorPrecisao)} m
+              </span>
               <span className={estabilidade.estavel ? 'text-emerald-600' : 'text-amber-600'}>
                 {' '}
                 ·{' '}
@@ -1444,9 +1429,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
           )}
 
           {rascunho &&
-            (Number.isFinite(distanciaAnteriorM) ||
-              Number.isFinite(distanciaAoPrimeiroM) ||
-              (!marcavel && rascunho.origem === 'gps')) && (
+            (Number.isFinite(distanciaAnteriorM) || Number.isFinite(distanciaAoPrimeiroM)) && (
               <p className="text-[9px] font-mono font-bold text-ink-muted uppercase truncate">
                 {Number.isFinite(distanciaAnteriorM) && (
                   <span>
@@ -1463,9 +1446,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                       ? 'fecha no canto 1'
                       : `${Math.round(distanciaAoPrimeiroM)} m do canto 1`}
                   </span>
-                )}
-                {!marcavel && rascunho.origem === 'gps' && (
-                  <span className="text-red-600"> · espere o sinal ou ajuste no mapa</span>
                 )}
               </p>
             )}
@@ -1535,11 +1515,7 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                   </button>
                 </>
               )}
-              {aMarcarReferencia && (
-                <span className="text-[9px] font-bold text-amber-600 uppercase">
-                  Toque no canto da laje que vê na imagem.
-                </span>
-              )}
+
             </div>
           )}
 
@@ -1567,11 +1543,6 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
                 ? `A medir canto ${cantos.length + 1} · ${medindoCanto + 1} de ${LEITURAS_POR_CANTO}`
                 : `Marcar canto ${cantos.length + 1}`}
             </span>
-            {medindoCanto === null && rascunho?.origem === 'gps' && (
-              <span className="text-[10px] font-bold opacity-80">
-                ±{Math.round(Number(rascunho.accuracy ?? 0))} m
-              </span>
-            )}
           </button>
 
           {/* Cancelar: a medição tem 12 s; o operador não fica preso no canto. */}

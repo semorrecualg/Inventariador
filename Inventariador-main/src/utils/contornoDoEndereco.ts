@@ -227,7 +227,7 @@ export interface EstabilidadeDoPino {
   /** Segundos desde que o pino deixou de saltar (janela da média, até 12 s). */
   segundosParado: number;
   /** Melhor precisão declarada na janela (m). */
-  melhorPrecisao: number | null;
+  melhorPrecisao: number;
   /** Já passou tempo suficiente e a precisão serve para marcar. */
   estavel: boolean;
 }
@@ -281,11 +281,7 @@ export const estabilidadeDoPino = (
     segundosParado >= SEGUNDOS_PARA_PINO_ESTAVEL &&
     melhorPrecisao <= PRECISAO_MAXIMA_DO_CANTO_M;
 
-  return {
-    segundosParado: Number.isFinite(segundosParado) ? segundosParado : 0,
-    melhorPrecisao: Number.isFinite(melhorPrecisao) ? melhorPrecisao : null,
-    estavel
-  };
+  return { segundosParado, melhorPrecisao, estavel };
 };
 
 /** Aplica o desvio a um ponto; sem desvio devolve o mesmo ponto. */
