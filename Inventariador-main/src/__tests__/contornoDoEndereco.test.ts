@@ -374,12 +374,11 @@ describe('precisão do canto lido com GPS', () => {
     expect(PRECISAO_DE_DESCARTE_M).toBeGreaterThan(PRECISAO_MAXIMA_DO_CANTO_M);
   });
 
-  it('o rótulo do canto usa 25 m e o pino só descarta acima de 150 m', () => {
+  it('o rótulo muda aos 25 m e é ele que decide «pode marcar»', () => {
     expect(nivelDaPrecisaoDoCanto(25)).toBe('aceitavel');
     expect(nivelDaPrecisaoDoCanto(25.1)).toBe('fraca');
     expect(precisaoDoNivelMarcavel('aceitavel')).toBe(true);
     expect(precisaoDoNivelMarcavel('fraca')).toBe(false);
-    expect(PRECISAO_DE_DESCARTE_M).toBe(150);
   });
 });
 

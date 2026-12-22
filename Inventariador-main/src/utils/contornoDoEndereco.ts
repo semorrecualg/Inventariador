@@ -106,7 +106,7 @@ export const nivelDaPrecisaoDoCanto = (
   const valor = Number(accuracy);
   if (!Number.isFinite(valor) || valor <= 0) return 'sem_sinal';
   if (valor <= 5) return 'excelente';
-  if (valor <= 10) return 'boa';
+  if (valor <= GPS_QUALITY.BOA) return 'boa';
   if (valor <= PRECISAO_MAXIMA_DO_CANTO_M) return 'aceitavel';
   return 'fraca';
 };
@@ -297,10 +297,11 @@ export const estabilidadeDoPino = (
   // Uma última leitura velha não é pino estável: o ecrã está a mostrar o
   // passado, e marcar agora gravaria esse ponto.
   const leituraRecente = Math.abs(agoraMs - ultima.em) <= JANELA_DA_MEDIA_MS;
+  // A mesma regra do rótulo decide se a melhor leitura serve sem aviso.
   const estavel =
     leituraRecente &&
     segundosParado >= SEGUNDOS_PARA_PINO_ESTAVEL &&
-    melhorPrecisao <= PRECISAO_MAXIMA_DO_CANTO_M;
+    precisaoDoNivelMarcavel(nivelDaPrecisaoDoCanto(melhorPrecisao));
 
   return { segundosParado, melhorPrecisao, estavel };
 };

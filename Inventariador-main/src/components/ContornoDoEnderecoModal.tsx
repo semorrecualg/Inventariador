@@ -1394,11 +1394,11 @@ const ContornoDoEnderecoModal: React.FC<ContornoDoEnderecoModalProps> = ({
               <span className={estabilidade.estavel ? 'text-emerald-600' : 'text-amber-600'}>
                 {' '}
                 ·{' '}
-                {estabilidade.estavel
-                  ? 'estável, pode marcar'
-                  : marcavel
-                    ? 'ainda a melhorar'
-                    : 'precisão fraca: espere ou ajuste no mapa'}
+                {!marcavel
+                  ? 'precisão fraca: espere ou ajuste no mapa'
+                  : estabilidade.estavel
+                    ? 'estável, pode marcar'
+                    : 'ainda a melhorar'}
               </span>
             </p>
           )}
