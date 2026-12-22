@@ -492,16 +492,27 @@ passa unidade ativa e conhecidas).
   indicado (1/√n), mas leituras seguidas do mesmo sensor não são
   independentes. O número mostrado tem como piso a melhor precisão declarada
   na janela (`precisaoDaJanela`), não o erro da média.
+- **Sem passo obrigatório de tocar no mapa**: o ecrã abre no pino ao vivo e no
+  botão «Marcar canto N». Dentro de uma área coberta o operador não se
+  reconhece no satélite, por isso pedir «toque no ponto onde está de pé» não
+  tinha resposta: o toque era adivinhação e o botão do canto ficava desligado
+  até ele acabar. O GPS marca e o operador confirma.
+- **Estabilidade do pino**: o círculo do erro não encolhe até metros dentro de
+  um galpão. O rodapé mostra o que é mensurável: «parado N s · melhor ±M m» e,
+  com a melhor leitura dentro do limite do canto e o pino parado há
+  `SEGUNDOS_PARA_PINO_ESTAVEL` (6 s), «estável, pode marcar». Sem isso diz
+  «ainda a melhorar» ou «espere o sinal». Um pino que se afasta mais de
+  `DESLOCAMENTO_QUE_RECOMECA_M` (5 m) recomeça a contagem. Conta pura em
+  `estabilidadeDoPino`.
 - **Correção do desvio com ponto de referência**: desvio fixo (medido: 15 a
   18 m com a app a declarar ±7 m) não sai com média nenhuma. O botão
-  «Corrigir desvio do GPS» pede um toque no mapa onde o operador está de pé;
-  a app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
+  «Corrigir desvio do GPS» pede **um** toque no canto da laje que o operador vê
+  na imagem — um ponto que ele e o mapa vêem ao mesmo tempo, e não «onde estou».
+  A app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
   às leituras seguintes (`aplicarDesvio`) e grava o canto com `desvioM`, para o
-  registo dizer que houve correção. A correção pede 3 toques no mesmo ponto e
-  usa a mediana (`desvioMediano`): em campo o desvio variou 9–39 m no mesmo
-  ponto, e um só toque apanhava o pior instante. Desvio acima de 50 m é recusado com aviso
-  e pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no
-  mapa deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
+  registo dizer que houve correção. Desvio acima de 50 m é recusado com aviso e
+  pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no mapa
+  deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
   não fere a regra 1 do § 4: não inventa coordenada — parte de uma leitura
   real do sensor e de um toque explícito do operador, e a correção é visível e
   reversível.

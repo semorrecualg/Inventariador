@@ -21,7 +21,7 @@
  */
 import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
-import type { LeituraDoSensor } from './gpsCore';
+import { JANELA_DA_MEDIA_MS, type LeituraDoSensor } from './gpsCore';
 
 /** Três cantos é o mínimo para fechar uma área. */
 export const MINIMO_DE_CANTOS = 3;
@@ -212,11 +212,13 @@ export const desvioDeReferenciaAceitavel = (
 /**
  * Toques no mapa que formam a correção.
  *
- * Medido em campo: no mesmo ponto o desvio variou entre 9 e 39 m de leitura para
- * leitura. Um só toque apanha um instante e pode apanhar o pior. Três toques, com
- * a mediana, ignoram o valor esquisito do meio.
+ * A referência é um canto que o operador VÊ na imagem (o canto da laje), e não
+ * o ponto onde está de pé: dentro de uma área coberta o operador não se
+ * reconhece no satélite, e o toque «onde estou» vira adivinhação. Um só toque
+ * num canto visível basta: a leitura que entra na conta já é a média da janela,
+ * e o toque é sempre no mesmo pixel da imagem.
  */
-export const TOQUES_DE_REFERENCIA = 3;
+export const TOQUES_DE_REFERENCIA = 1;
 
 /** Metros por grau de latitude (valor médio, bom para poucas dezenas de metros). */
 const METROS_POR_GRAU = 111_320;
@@ -253,6 +255,78 @@ export const desvioMediano = (
     dLat,
     dLng,
     distanciaM: Math.hypot(dLat * METROS_POR_GRAU, dLng * metrosPorGrauDeLongitude)
+  };
+};
+
+/** Distância a partir da qual o pino mudou de sítio: o tempo parado recomeça (m). */
+export const DESLOCAMENTO_QUE_RECOMECA_M = 5;
+
+/** Tempo parado a partir do qual a leitura serve para marcar um canto (s). */
+export const SEGUNDOS_PARA_PINO_ESTAVEL = 6;
+
+/** Quanto tempo o pino está parado e se já vale a pena marcar. */
+export interface EstabilidadeDoPino {
+  /** Segundos desde que o pino deixou de saltar (janela da média, até 12 s). */
+  segundosParado: number;
+  /** Melhor precisão declarada na janela (m). */
+  melhorPrecisao: number | null;
+  /** Já passou tempo suficiente e a precisão serve para marcar. */
+  estavel: boolean;
+}
+
+/**
+ * ESTABILIDADE DO PINO — é isto que o operador espera ver antes de marcar
+ * ============================================================================
+ * O círculo da precisão não encolhe até metros dentro de um galpão: o satélite
+ * lá dentro dá 10 a 40 m e fica. O que o ecrã pode dizer com honestidade é há
+ * quanto tempo o pino está no mesmo sítio e qual foi a melhor precisão lida.
+ * Parado e com a melhor leitura dentro do limite do canto, o operador sabe que
+ * esperar mais não melhora.
+ *
+ * A conta usa a janela da média (`leiturasRef` do ecrã): a cadeia de leituras
+ * para trás que não se afasta mais de `DESLOCAMENTO_QUE_RECOMECA_M` do ponto
+ * atual. Devolve `null` sem leitura válida.
+ */
+export const estabilidadeDoPino = (
+  leituras: LeituraDoSensor[],
+  agoraMs: number = Date.now()
+): EstabilidadeDoPino | null => {
+  const validas = leituras.filter(
+    (leitura) =>
+      Number.isFinite(leitura.lat) &&
+      Number.isFinite(leitura.lng) &&
+      Number.isFinite(leitura.accuracy) &&
+      leitura.accuracy > 0 &&
+      Number.isFinite(leitura.em)
+  );
+  if (validas.length === 0) return null;
+
+  const ultima = validas[validas.length - 1];
+  let maisAntiga = ultima;
+  let melhorPrecisao = ultima.accuracy;
+  for (let i = validas.length - 1; i >= 0; i -= 1) {
+    const leitura = validas[i];
+    if (i < validas.length - 1) {
+      const seguinte = validas[i + 1];
+      if (distanciaEntrePontosM(leitura, seguinte) > DESLOCAMENTO_QUE_RECOMECA_M) break;
+    }
+    maisAntiga = leitura;
+    melhorPrecisao = Math.min(melhorPrecisao, leitura.accuracy);
+  }
+
+  const segundosParado = Math.max(0, Math.round((ultima.em - maisAntiga.em) / 1000));
+  // Uma última leitura velha não é pino estável: o ecrã está a mostrar o
+  // passado, e marcar agora gravaria esse ponto.
+  const leituraRecente = Math.abs(agoraMs - ultima.em) <= JANELA_DA_MEDIA_MS;
+  const estavel =
+    leituraRecente &&
+    segundosParado >= SEGUNDOS_PARA_PINO_ESTAVEL &&
+    melhorPrecisao <= PRECISAO_MAXIMA_DO_CANTO_M;
+
+  return {
+    segundosParado: Number.isFinite(segundosParado) ? segundosParado : 0,
+    melhorPrecisao: Number.isFinite(melhorPrecisao) ? melhorPrecisao : null,
+    estavel
   };
 };
 

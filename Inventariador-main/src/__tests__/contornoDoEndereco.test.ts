@@ -27,6 +27,8 @@ import {
   desvioAteReferencia,
   desvioDeReferenciaAceitavel,
   desvioMediano,
+  estabilidadeDoPino,
+  DESLOCAMENTO_QUE_RECOMECA_M,
   TOQUES_DE_REFERENCIA,
   distanciaEntrePontosM,
   gravarContorno,
@@ -431,7 +433,11 @@ describe('ecrã de mapear contorno', () => {
     // Roteiro com números e setas (ordem e direção).
     expect(fonte).toContain('RoteiroDeLeitura');
     expect(fonte).toContain('seta-do-roteiro');
-    expect(fonte).toContain('ordem e direção do roteiro (1 → 2 → 3 → 4)');
+    expect(fonte).toContain('na ordem do roteiro (1 → 2 → 3 → 4)');
+    // O GPS marca e o operador confirma: não há passo obrigatório de tocar no mapa.
+    expect(fonte).toContain('Espere o pino estabilizar e toque em «Marcar canto»');
+    expect(fonte).not.toContain('TOQUE 3 VEZES');
+    expect(fonte).not.toContain('onde estás de pé');
     // Modo único: pino ao vivo, botão único «Marcar canto N» e arrastar para corrigir.
     expect(fonte).toContain('Marcar canto ${cantos.length + 1}');
     expect(fonte).not.toContain('Marcar com GPS');
@@ -719,7 +725,7 @@ describe('contornoDoEndereco — desvio do ponto de referência', () => {
     expect(ponto.lng).toBeCloseTo(sensor.lng, 9);
   });
 
-  it('a mediana de três toques resiste a um toque mau', () => {
+  it('a mediana de desvios resiste a um valor esquisito', () => {
     const base = sensor.lat;
     const dezassete = desvioAteReferencia(sensor, dePe);
     const trintaSete = desvioAteReferencia(sensor, { lat: sensor.lat + 0.00033, lng: sensor.lng });
@@ -728,7 +734,6 @@ describe('contornoDoEndereco — desvio do ponto de referência', () => {
     // A média daria ~23,6 m; a mediana devolve os 16,7 m dos dois toques bons.
     expect(mediano?.distanciaM).toBeCloseTo(16.7, 0);
     expect(mediano?.dLat).toBeCloseTo(dePe.lat - sensor.lat, 9);
-    expect(TOQUES_DE_REFERENCIA).toBe(3);
     expect(desvioMediano([], base)).toBeNull();
     expect(desvioMediano([null, undefined], base)).toBeNull();
   });
@@ -750,5 +755,53 @@ describe('contornoDoEndereco — desvio do ponto de referência', () => {
     expect(aplicarDesvio(sensor, undefined)).toEqual(sensor);
     expect(desvioAteReferencia(sensor, { lat: 0, lng: 0 })).toBeNull();
     expect(desvioAteReferencia({ lat: Number.NaN, lng: 0 }, dePe)).toBeNull();
+  });
+
+  it('a referência é um só toque num canto que o operador vê na imagem', () => {
+    expect(TOQUES_DE_REFERENCIA).toBe(1);
+  });
+});
+
+describe('contornoDoEndereco — estabilidade do pino', () => {
+  const ponto = { lat: -16.7051, lng: -49.0912 };
+  const leitura = (lat: number, lng: number, accuracy: number, em: number) => ({
+    lat,
+    lng,
+    accuracy,
+    em
+  });
+
+  it('conta os segundos parado e a melhor precisão da janela', () => {
+    const leituras = [
+      leitura(ponto.lat, ponto.lng, 14, 0),
+      leitura(ponto.lat, ponto.lng, 9, 3000),
+      leitura(ponto.lat, ponto.lng, 11, 8000)
+    ];
+    const estabilidade = estabilidadeDoPino(leituras, 8000);
+    expect(estabilidade?.segundosParado).toBe(8);
+    expect(estabilidade?.melhorPrecisao).toBe(9);
+    expect(estabilidade?.estavel).toBe(true);
+  });
+
+  it('recomeça o tempo quando o pino muda de sítio', () => {
+    const leituras = [
+      leitura(ponto.lat, ponto.lng, 8, 0),
+      leitura(ponto.lat, ponto.lng, 8, 6000),
+      // ~11 m a norte: o pino mudou de sítio e o tempo parado recomeça aqui.
+      leitura(ponto.lat + 0.0001, ponto.lng, 8, 9000)
+    ];
+    expect(DESLOCAMENTO_QUE_RECOMECA_M).toBeLessThan(11);
+    const estabilidade = estabilidadeDoPino(leituras, 9000);
+    expect(estabilidade?.segundosParado).toBe(0);
+    expect(estabilidade?.estavel).toBe(false);
+  });
+
+  it('não fica estável com precisão fraca nem sem leitura', () => {
+    const leituras = [
+      leitura(ponto.lat, ponto.lng, 40, 0),
+      leitura(ponto.lat, ponto.lng, 40, 8000)
+    ];
+    expect(estabilidadeDoPino(leituras, 8000)?.estavel).toBe(false);
+    expect(estabilidadeDoPino([], 8000)).toBeNull();
   });
 });
