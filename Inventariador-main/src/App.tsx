@@ -6397,7 +6397,7 @@ useEffect(() => {
         // `forceRefresh` = true: cada ativo conferido leva uma leitura nova do
         // sensor. Sem isto valia a memória de 30 s e vários ativos seguidos
         // ficavam com a coordenada do primeiro toque.
-        // O desvio fixo medido no endereço (três toques no ecrã do contorno)
+        // O desvio fixo medido no endereço (toque no canto no ecrã do contorno)
         // corrige o ponto: a média sozinha não tira um erro de sistema de 17 m.
         loc = await capturarGpsDoAtivo(lerCalibracao(inventoryLocation || '')).catch(e => {
           logger.warn('>>> [GPS] Falha na captura; registro segue sem coordenada:', e);

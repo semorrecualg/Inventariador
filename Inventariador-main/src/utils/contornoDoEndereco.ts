@@ -181,7 +181,14 @@ const parNoPlaneta = (p: { lat: number; lng: number }): boolean =>
 /** Desvio máximo aceite num ponto de referência (m). */
 export const DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M = 50;
 
-/** Desvio entre a leitura do sensor e o ponto onde o operador está de pé. */
+/**
+ * Desvio entre a leitura do sensor e um ponto que o operador VÊ na imagem.
+ *
+ * A referência é o canto da laje, e não o ponto onde ele está de pé: dentro de
+ * uma área coberta ninguém se reconhece no satélite, e «toque onde estou» vira
+ * adivinhação. Um só toque nesse canto basta — a leitura que entra na conta já
+ * é a média da janela, e o toque é sempre no mesmo pixel da imagem.
+ */
 export const desvioAteReferencia = (
   leitura: { lat: number; lng: number },
   referencia: { lat: number; lng: number }
@@ -208,55 +215,6 @@ export const desvioDeReferenciaAceitavel = (
   !!desvio &&
   Number.isFinite(desvio.distanciaM) &&
   desvio.distanciaM <= DESVIO_MAXIMO_DO_PONTO_DE_REFERENCIA_M;
-
-/**
- * Toques no mapa que formam a correção.
- *
- * A referência é um canto que o operador VÊ na imagem (o canto da laje), e não
- * o ponto onde está de pé: dentro de uma área coberta o operador não se
- * reconhece no satélite, e o toque «onde estou» vira adivinhação. Um só toque
- * num canto visível basta: a leitura que entra na conta já é a média da janela,
- * e o toque é sempre no mesmo pixel da imagem.
- */
-export const TOQUES_DE_REFERENCIA = 1;
-
-/** Metros por grau de latitude (valor médio, bom para poucas dezenas de metros). */
-const METROS_POR_GRAU = 111_320;
-
-/** Mediana de uma lista de números; lista vazia devolve `NaN`. */
-const mediana = (valores: number[]): number => {
-  if (valores.length === 0) return Number.NaN;
-  const ordenados = [...valores].sort((a, b) => a - b);
-  const meio = Math.floor(ordenados.length / 2);
-  return ordenados.length % 2 === 1
-    ? ordenados[meio]
-    : (ordenados[meio - 1] + ordenados[meio]) / 2;
-};
-
-/**
- * Desvio mediano de vários toques: um valor por eixo (lat/lng), não a média das
- * distâncias. `latitudeBase` serve só para converter graus em metros na conta da
- * distância mostrada.
- */
-export const desvioMediano = (
-  desvios: Array<DesvioDoPontoDeReferencia | null | undefined>,
-  latitudeBase: number
-): DesvioDoPontoDeReferencia | null => {
-  const validos = desvios.filter(
-    (desvio): desvio is DesvioDoPontoDeReferencia =>
-      !!desvio && Number.isFinite(desvio.dLat) && Number.isFinite(desvio.dLng)
-  );
-  if (validos.length === 0) return null;
-  const dLat = mediana(validos.map((desvio) => desvio.dLat));
-  const dLng = mediana(validos.map((desvio) => desvio.dLng));
-  const metrosPorGrauDeLongitude =
-    METROS_POR_GRAU * Math.max(Math.cos((Number(latitudeBase) * Math.PI) / 180), 0.01);
-  return {
-    dLat,
-    dLng,
-    distanciaM: Math.hypot(dLat * METROS_POR_GRAU, dLng * metrosPorGrauDeLongitude)
-  };
-};
 
 /** Distância a partir da qual o pino mudou de sítio: o tempo parado recomeça (m). */
 export const DESLOCAMENTO_QUE_RECOMECA_M = 5;
@@ -367,6 +325,17 @@ export interface ContornoDoEndereco {
   areaM2: number;
   atualizadoEm: string;
 }
+
+/**
+/** Mediana de uma lista de números; lista vazia devolve `NaN`. */
+const mediana = (valores: number[]): number => {
+  if (valores.length === 0) return Number.NaN;
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2 === 1
+    ? ordenados[meio]
+    : (ordenados[meio - 1] + ordenados[meio]) / 2;
+};
 
 /**
  * CANTO MEDIDO — mediana de leituras novas, um valor por eixo

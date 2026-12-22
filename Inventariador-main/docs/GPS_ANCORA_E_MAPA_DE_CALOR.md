@@ -428,10 +428,10 @@ passa unidade ativa e conhecidas).
   até 50 m. A ficha mostra a precisão e a classe.
 - **Desvio fixo corrigido no ponto do ativo** (`calibracaoGps.ts`): teste de
   campo em modo avião, só satélite, área livre — a app declarou ±7 m e o pino
-  ficou 17 m fora. Média não tira erro de sistema. A mediana dos três toques do
-  ecrã do contorno (ponto onde o operador está de pé) passa a ser guardada por
-  endereço em `gbr_calibracao_gps_v1`, com validade de duas horas e limite de
-  50 m. `capturarGpsDoAtivo(calibracao)` soma o desvio ao ponto médio e devolve
+  ficou 17 m fora. Média não tira erro de sistema. O desvio medido no ecrã do
+  contorno (um toque no canto da laje que o operador vê na imagem) passa a ser
+  guardado por endereço em `gbr_calibracao_gps_v1`, com validade de duas horas e
+  limite de 50 m. `capturarGpsDoAtivo(calibracao)` soma o desvio ao ponto médio e devolve
   `desvioM`; a conferência e o lote leem a calibração do endereço do inventário
   (`lerCalibracao`) e o histórico do ativo regista «desvio N m corrigido».
   «Sem correção» no contorno apaga a calibração. Sem calibração, o ponto é a
