@@ -408,6 +408,18 @@ export const AssetListItem: React.FC<AssetListItemProps> = ({
                 Pino manual
               </span>
             )}
+            {/* Conferido sem ponto: o auditor tem de ver que este ativo ficou
+                fora do GPS, senão assume que a posição foi gravada. */}
+            {conferido && !assetGpsPair(asset) && !pinoManual && (
+              <span
+                data-testid="gps-ausente"
+                title="Este ativo foi conferido sem posição: a leitura de GPS não alcançou o mínimo. Confira de novo perto de uma janela ou marque o pino no satélite."
+                className="text-[9px] font-black uppercase tracking-tight px-1.5 py-0.5 rounded-md flex items-center gap-1 border text-danger bg-danger/10 border-danger/30"
+              >
+                <MapPin size={9} />
+                Sem GPS
+              </span>
+            )}
             {temPrecisaoGps && (
               <span
                 className={`text-[9px] font-bold uppercase tracking-tight px-1.5 py-0.5 rounded-md flex items-center gap-1 border ${

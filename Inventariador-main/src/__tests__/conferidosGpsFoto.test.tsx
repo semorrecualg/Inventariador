@@ -149,6 +149,25 @@ describe('Inventory — aba CONFERIDOS com GPS e câmara; aba ATIVOS sem QR', ()
     expect(screen.queryByTestId('gps-coordenadas')).toBeNull();
   });
 
+  it('marca o ativo conferido que ficou sem posição de GPS', async () => {
+    const semGps = {
+      ...ativoBase,
+      id: 'AT-SEM-GPS',
+      primarykey: 'AT-SEM-GPS',
+      etiqueta: 'ETQ-SEM-GPS',
+      descricaodoativo: 'ITEM CONFERIDO SEM PONTO',
+      _conferido: true
+    } as unknown as Asset;
+
+    await localDb.assets.bulkPut([semGps as never]);
+    renderInventory({ assets: [semGps], allAssets: [semGps] });
+    fireEvent.click(screen.getByRole('button', { name: 'Conferidos' }));
+
+    expect(await screen.findByText('ETQ-SEM-GPS')).toBeTruthy();
+    expect(screen.getByTestId('gps-ausente')).toBeTruthy();
+    expect(screen.queryByTestId('gps-coordenadas')).toBeNull();
+  });
+
   it('na aba CONFERIDOS mostra o GPS lido e o GPS registado no cartão', async () => {
     renderInventory();
 
