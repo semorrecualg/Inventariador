@@ -140,6 +140,12 @@ A partir desta versão o próprio cartão diz qual dos casos é:
 - **Reentrada a partir do aviso:** o aviso de sessão da barra de sincronização é
   um botão que fecha a sessão local e abre o formulário de entrada (o login
   volta a pedir o token). Os outros bloqueios mantêm o selo «Erro».
+- **Os outros dois caminhos que falam com a nuvem também têm portão.** A
+  exclusão permanente (`permanentDeleteAsset` no `App.tsx`) confirma a sessão
+  antes do `DELETE`: sem sessão a exclusão não é feita e o ativo continua no
+  aparelho e na Base Oficial. A fila de envio (`flushCloudQueue`) reconhece o
+  `SessaoNuvemAusenteError` e **não** reagenda o lote a cada 5 s — o lote fica
+  na fila à espera da entrada.
 - **Fica por decidir:** a biometria não tem a senha em memória, por isso continua
   a entrar sem token — o envio recusa e pede a entrada com senha, agora com a
   ação no próprio aviso. A credencial local continua a ser a porta do modo

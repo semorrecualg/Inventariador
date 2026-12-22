@@ -181,7 +181,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, SessaoNuvemAusenteError } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -6102,6 +6102,14 @@ useEffect(() => {
         if (navigator.onLine) scheduleCloudFlush(delay);
         return;
       }
+      if (err instanceof SessaoNuvemAusenteError) {
+        // SEM SESSÃO NÃO SE REPETE A CADA 5 s. Sem token o pedido chega como
+        // `anon` e o Postgres responde 42501: repetir só gastava pedidos e
+        // enchia o log. O lote fica intacto na fila e volta a tentar quando o
+        // operador entrar na nuvem ou quando outra alteração agendar o envio.
+        logger.warn('>>> [Sync Queue] Sem sessão da nuvem: o lote fica intacto em fila e espera a entrada. Nada foi perdido.');
+        return;
+      }
       logger.warn('>>> [Sync Queue] Lote não enviado; mantido em fila para nova tentativa:', err);
       // Recuo: 5 s para não martelar a nuvem em erro persistente.
       if (navigator.onLine) scheduleCloudFlush(5000);
@@ -6741,6 +6749,25 @@ useEffect(() => {
 
   const permanentDeleteAsset = useCallback(async (assetId: string) => {
     if (!window.confirm('Deseja realmente excluir permanentemente este ativo? Esta ação não pode ser desfeita.')) return;
+
+    // PORTÃO DE SESSÃO ANTES DO PEDIDO. Sem token o DELETE chega como `anon` e
+    // o Postgres responde 42501: o ativo desaparecia do ecrã e continuava na
+    // Base Oficial. Agora a exclusão não arranca sem sessão e o operador sabe
+    // por quê — nada muda nesta tela nem na nuvem.
+    if (databaseMode === DatabaseMode.SUPABASE && supabase) {
+      try {
+        await garantirSessaoNuvemParaEnvio();
+      } catch (err) {
+        if (err instanceof SessaoNuvemAusenteError) {
+          logger.warn('>>> [Exclusão] Sem sessão da nuvem: a exclusão permanente não foi feita. O ativo continua neste aparelho e na Base Oficial.');
+          showModal('Sem sessão da nuvem', 'A exclusão permanente não foi feita. O ativo continua neste aparelho e na Base Oficial. Entre de novo na nuvem e repita.', 'error');
+          return;
+        }
+        logger.error('>>> [Exclusão] Falha ao confirmar a sessão da nuvem antes de excluir:', err);
+        showModal('Exclusão não feita', 'Não foi possível confirmar a sessão da nuvem. O ativo continua neste aparelho e na Base Oficial.', 'error');
+        return;
+      }
+    }
 
     setInventory(prev => ({
       ...prev,

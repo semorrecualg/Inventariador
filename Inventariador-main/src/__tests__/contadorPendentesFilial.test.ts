@@ -100,11 +100,11 @@ describe('ligação real — o contador usa a mesma regra do envio', () => {
   const semComentarios = (codigo: string): string =>
     codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-  it('`getUnsyncedAssetsCount` compara a filial com `filialMatchesSession`', () => {
+  it('`contarPendentesParaEnvio` compara a filial com `filialMatchesSession`', () => {
     const codigo = semComentarios(
       readFileSync(join(srcRoot, 'services/syncService.ts'), 'utf8')
     );
-    const inicio = codigo.indexOf('export const getUnsyncedAssetsCount');
+    const inicio = codigo.indexOf('export const contarPendentesParaEnvio');
     expect(inicio).toBeGreaterThan(-1);
     const fim = codigo.indexOf('const contarPendentesDoReenvio');
     expect(fim).toBeGreaterThan(inicio);
@@ -114,5 +114,15 @@ describe('ligação real — o contador usa a mesma regra do envio', () => {
     expect(contador).not.toContain(
       "String(record.filial || record._unitid || '').trim().toUpperCase() === filialClean"
     );
+    // Uma conta só: o número do cartão sai da mesma função.
+    expect(contador).toContain('contarPendentesParaEnvio()');
+  });
+
+  it('o selo do cabeçalho lê a MESMA conta do cartão', () => {
+    const selo = semComentarios(
+      readFileSync(join(srcRoot, 'components/SyncBadge.tsx'), 'utf8')
+    );
+    expect(selo).toContain('contarPendentesParaEnvio');
+    expect(selo).not.toContain('contarPendentesDoAparelho');
   });
 });

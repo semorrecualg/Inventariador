@@ -12,10 +12,17 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 
-vi.mock('../services/syncService', () => ({
-  syncService: { processDataSyncQueue: vi.fn().mockResolvedValue({ success: true, processedCount: 0 }) },
-  photoSyncManager: { processPhotoSyncQueue: vi.fn().mockResolvedValue({ success: true, uploadCount: 0 }) },
-}));
+// Só as filas de envio são simuladas: a contagem é a REAL
+// (`contarPendentesParaEnvio`), que é também a do cartão dos pendentes. Sem
+// isso o teste passaria a medir o mock em vez do contador.
+vi.mock('../services/syncService', async () => {
+  const real = await vi.importActual<typeof import('../services/syncService')>('../services/syncService');
+  return {
+    ...real,
+    syncService: { processDataSyncQueue: vi.fn().mockResolvedValue({ success: true, processedCount: 0 }) },
+    photoSyncManager: { processPhotoSyncQueue: vi.fn().mockResolvedValue({ success: true, uploadCount: 0 }) },
+  };
+});
 
 import { db } from '../services/sqliteService';
 import SyncBadge from '../components/SyncBadge';
@@ -61,12 +68,14 @@ describe('SyncBadge — contador de pendentes', () => {
     expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('não conta registos apagados', async () => {
+  it('conta a exclusão que ainda tem de subir para a nuvem', async () => {
+    // A soft delete não é «nada por enviar»: a exclusão tem de chegar à Base
+    // Oficial. A conta é a mesma do cartão dos pendentes — uma só para os dois.
     await db.local_assets.put(linha({ _is_synced: 0, _is_deleted: 1 }) as never);
 
     render(<SyncBadge />);
 
-    await waitFor(() => expect(screen.getByText('Sincronizado')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('1 pendentes')).toBeTruthy());
   });
 
   // Na fila e recusado pela nuvem são estados diferentes — o botão pinta de
@@ -107,7 +116,7 @@ describe('SyncBadge — contador de pendentes', () => {
 
     render(<SyncBadge />);
 
-    await waitFor(() => expect(screen.getByText('2 pendentes')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('3 pendentes')).toBeTruthy());
     expect(toArraySpy).not.toHaveBeenCalled();
   });
 

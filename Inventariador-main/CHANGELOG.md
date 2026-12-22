@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — os quatro buracos que ficaram da varredura de sincronismo
+
+- **A fila de envio já não bate na nuvem a cada 5 s sem sessão.**
+  `flushCloudQueue` reconhece `SessaoNuvemAusenteError` e sai antes do recuo de
+  5 s. O lote fica intacto na fila e espera a entrada com e-mail e senha.
+  Antes, cada tentativa voltava a chegar como `anon` e a apanhar 42501.
+- **A exclusão permanente pede sessão antes do DELETE.** `permanentDeleteAsset`
+  chama `garantirSessaoNuvemParaEnvio()` antes do primeiro pedido. Sem sessão a
+  exclusão não é feita, o ativo continua no ecrã e na Base Oficial, e a janela
+  diz o motivo. Antes, a linha saía do ecrã e ficava viva na nuvem.
+- **Um contador de pendentes só.** O selo do cabeçalho contava todas as linhas
+  `_is_synced = 0` do aparelho e o cartão «N ativos para a Base Oficial» contava
+  só as da sessão. Agora os dois leem `contarPendentesParaEnvio` (contrato +
+  filial da sessão, a mesma regra do envio). `contarPendentesDoAparelho`
+  (`sqliteService`) foi removido para a divergência não voltar.
+- **A caixa verde passou a exigir prova.** «Tudo na Base Oficial» só aparece com
+  um recibo de aceitação da nuvem mais recente do que o início do envio
+  (`utils/reciboAceiteNuvem`, escrito por `syncAssetsToCloudAndMark`). Com a
+  fila a zero e sem aceitação, o cartão diz «Envio terminou sem confirmação» em
+  âmbar — não afirma que os ativos estão no Supabase.
+- Testes: `portoesDaFilaENuvem.test.ts` (os dois portões no `App.tsx`),
+  `nuvemPendentesCard.test.tsx` (verde só com recibo, âmbar sem recibo) e
+  `contadorPendentesFilial.test.ts` (conta única e selo a ler a mesma conta).
+
 ### Adicionado — ativo já inventariado no mesmo endereço: perguntar antes de regravar
 
 - Ler (ou tocar) um ativo já conferido **no mesmo endereço do inventário** já

@@ -20,6 +20,14 @@ const contarFotos = vi.fn();
 const contarDeLado = vi.fn();
 const devolverDeLado = vi.fn();
 
+// Recibo de aceitação da nuvem: o cartão só pinta a caixa verde com prova.
+const recibo = vi.hoisted(() => ({ aceitos: 0, em: 0 }));
+
+vi.mock('../utils/reciboAceiteNuvem', () => ({
+  lerUltimoAceiteNaNuvem: () => ({ aceitos: recibo.aceitos, em: recibo.em }),
+  registrarAceiteNaNuvem: vi.fn(),
+}));
+
 vi.mock('../services/syncService', () => ({
   getUnsyncedAssetsCount: () => contarPendentes(),
   getSyncQueueLength: () => contarFotos(),
@@ -51,6 +59,8 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     contarFotos.mockResolvedValue(0);
     contarDeLado.mockResolvedValue(0);
     devolverDeLado.mockResolvedValue(0);
+    recibo.aceitos = 0;
+    recibo.em = 0;
     Object.values(props).forEach((valor) => {
       if (typeof valor === 'function') valor.mockClear();
     });
@@ -179,6 +189,39 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
 
     await screen.findByText(/não havia eventos de lado para devolver/i);
     expect(props.onSync).not.toHaveBeenCalled();
+  });
+
+  it('só diz «Tudo na Base Oficial» com uma aceitação da nuvem neste envio', async () => {
+    contarPendentes.mockReset();
+    contarPendentes.mockResolvedValueOnce(3).mockResolvedValue(0);
+
+    const { rerender } = render(<NuvemPendentesCard {...props} />);
+    await screen.findByText('3 ativos para a Base Oficial');
+
+    // O envio arranca. A nuvem aceita 3 chaves depois disso.
+    rerender(<NuvemPendentesCard {...props} isSyncing />);
+    recibo.aceitos = 3;
+    recibo.em = Date.now();
+    rerender(<NuvemPendentesCard {...props} isSyncing={false} />);
+
+    await screen.findByText('Tudo na Base Oficial');
+    expect(screen.getByText(/a nuvem aceitou 3 ativos deste envio/i)).toBeTruthy();
+  });
+
+  it('com a fila a zero mas sem aceitação, não promete que está na nuvem', async () => {
+    contarPendentes.mockReset();
+    contarPendentes.mockResolvedValueOnce(2).mockResolvedValue(0);
+
+    const { rerender } = render(<NuvemPendentesCard {...props} />);
+    await screen.findByText('2 ativos para a Base Oficial');
+
+    rerender(<NuvemPendentesCard {...props} isSyncing />);
+    // Nenhum recibo novo: o envio não trouxe prova de entrega.
+    rerender(<NuvemPendentesCard {...props} isSyncing={false} />);
+
+    await screen.findByText('Envio terminou sem confirmação');
+    expect(screen.queryByText('Tudo na Base Oficial')).toBeNull();
+    expect(screen.queryByText(/estão no Supabase/i)).toBeNull();
   });
 
   it('sem eventos de lado o bloco não aparece', async () => {

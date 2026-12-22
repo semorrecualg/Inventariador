@@ -28,6 +28,7 @@ import { buildUnitFlags, mergeUnitFlags } from '../utils/unitConfigFlags';
 import { isAdminEmail } from '../utils/authUtils';
 import { clearPersistedSession } from '../utils/sessionPersistence';
 import { pullDedupKey } from '../utils/syncDedup';
+import { registrarAceiteNaNuvem } from '../utils/reciboAceiteNuvem';
 import { comTecto, TempoEsgotadoError } from '../utils/comTecto';
 import { classificarSessao, flagsDeAuthDoCliente, MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { classificarAparelho, type AparelhoInscrito, type EstadoAparelho } from '../utils/aparelhoSincronismo';
@@ -2154,6 +2155,9 @@ export const syncAssetsToCloudAndMark = async (
 ): Promise<string[]> => {
   const synced = await syncAssetsToCloud(assets, tenantid, onProgress);
   if (synced.length > 0) {
+    // Recibo do envio: o cartão dos pendentes só afirma «Tudo na Base Oficial»
+    // com uma aceitação da nuvem mais recente do que o início do envio.
+    registrarAceiteNaNuvem(synced.length);
     // `syncAssetsToCloud` devolve ids locais, mas o índice `primarykey` é a chave
     // de origem — nos ativos em que `id !== primarykey`, marcar pelo id não
     // encontrava a linha e a etiqueta continuava amber mesmo com o dado aceite.

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { contarPendentesDoAparelho } from '../services/sqliteService';
-import { syncService, photoSyncManager } from '../services/syncService';
+import { contarPendentesParaEnvio, syncService, photoSyncManager } from '../services/syncService';
 import { comReciboDeSync } from '../services/syncSessionService';
 import localforage from 'localforage';
 import { AlertTriangle, Cloud, CloudLightning, CloudOff, RefreshCw } from 'lucide-react';
@@ -22,14 +21,13 @@ export const SyncBadge: React.FC = () => {
 
   const checkCounters = async () => {
     try {
-      // 1. Contador de dados pendentes no Dexie — a MESMA tabela que a fila lê.
-      // Contar `ativos` subcontava: a confirmação pelo cartão grava `_is_synced`
-      // em `local_assets` e em `ativos` só mexe no `_conferido`, pelo que o botão
-      // ficava desactivado («Sincronizado») com trabalho por enviar na fila.
-      // O contador lê pelo índice e percorre as linhas sem as trazer todas
-      // (antes um `toArray()` a cada 5 s). «Na fila» e «recusado pela nuvem»
-      // são estados diferentes: só o carimbo de falha pinta o botão de vermelho.
-      const { pendentes: dataCount, falhas } = await contarPendentesDoAparelho();
+      // 1. Contador de dados pendentes no Dexie — a MESMA conta do cartão dos
+      // pendentes (`contarPendentesParaEnvio`): contrato + filial da sessão.
+      // Antes este selo somava o aparelho inteiro e o cartão só a sessão, por
+      // isso o mesmo ecrã mostrava dois números diferentes. «Na fila» e
+      // «recusado pela nuvem» são estados diferentes: só o carimbo de falha
+      // pinta o botão de vermelho.
+      const { pendentes: dataCount, falhas } = await contarPendentesParaEnvio();
       
       // 2. Contador de fotos pendentes no IndexedDB
       const photoKeys = await photoQueueStore.keys();

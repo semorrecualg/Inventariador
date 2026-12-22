@@ -12,6 +12,7 @@ import { DatabaseMode } from '../types';
 import { getSyncQueueLength, getUnsyncedAssetsCount } from '../services/syncService';
 import { contarAuditoriaDeLado, devolverEventosDeLado } from '../services/auditoriaNuvem';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
+import { lerUltimoAceiteNaNuvem } from '../utils/reciboAceiteNuvem';
 import { logger } from '../utils/logger';
 
 /**
@@ -92,13 +93,20 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   const [trilhaDeLado, setTrilhaDeLado] = useState(0);
   const [aDevolver, setADevolver] = useState(false);
   const [minimizado, setMinimizado] = useState(false);
-  /** Cartão verde de confirmação (envio concluído ou eventos devolvidos). */
-  const [confirmacao, setConfirmacao] = useState<{ titulo: string; detalhe: string } | null>(null);
+  /** Cartão de confirmação (envio concluído ou eventos devolvidos). */
+  const [confirmacao, setConfirmacao] = useState<{
+    titulo: string;
+    detalhe: string;
+    /** `verde` só com recibo de aceitação da nuvem; `ambar` sem prova. */
+    tom?: 'verde' | 'ambar';
+  } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [online, setOnline] = useState<boolean>(() => navigator.onLine);
   const houveTentativaRef = useRef(false);
   /** O envio chegou a arrancar? Distingue «terminou» de «nem começou». */
   const envioIniciadoRef = useRef(false);
+  /** Recibo de aceitação que já existia quando este envio arrancou. */
+  const aceiteAntesRef = useRef(lerUltimoAceiteNaNuvem().em);
 
   const baseOficial = databaseMode !== DatabaseMode.INTERNAL;
   const totalPendentes = ativosPendentes + fotosPendentes;
@@ -154,6 +162,9 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     if (isSyncing) {
       houveTentativaRef.current = true;
       envioIniciadoRef.current = true;
+      // Marca o recibo que já existe: só uma aceitação POSTERIOR a este
+      // instante prova que este envio chegou à nuvem.
+      aceiteAntesRef.current = lerUltimoAceiteNaNuvem().em;
       return;
     }
     if (!houveTentativaRef.current) return;
@@ -163,11 +174,23 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     void (async () => {
       const restantes = await contar();
       if (!activo) return;
-      if (restantes === 0) {
+      const aceite = lerUltimoAceiteNaNuvem();
+      const houveAceite = aceite.aceitos > 0 && aceite.em > aceiteAntesRef.current;
+      if (restantes === 0 && houveAceite) {
         setAviso(null);
         setConfirmacao({
           titulo: 'Tudo na Base Oficial',
-          detalhe: 'Os ativos deste aparelho estão no Supabase.'
+          detalhe: `A nuvem aceitou ${formatarNumero(aceite.aceitos)} ${aceite.aceitos === 1 ? 'ativo' : 'ativos'} deste envio. Nada ficou pendente neste aparelho.`,
+          tom: 'verde'
+        });
+      } else if (restantes === 0) {
+        // Contagem a zero NÃO É PROVA. A caixa verde só aparece com uma
+        // aceitação da nuvem; sem ela, o cartão diz que não houve confirmação.
+        setAviso(null);
+        setConfirmacao({
+          titulo: 'Envio terminou sem confirmação',
+          detalhe: 'A fila ficou a zero, mas a nuvem não devolveu nenhum ativo aceite. Nada foi confirmado como entregue.',
+          tom: 'ambar'
         });
       } else {
         setAviso('Continua pendente — veja Detalhes para o motivo.');
@@ -226,17 +249,26 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   const posicao = { bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' } as React.CSSProperties;
 
   if (confirmacao) {
+    const verde = confirmacao.tom !== 'ambar';
     return (
       <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 shadow-xl">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-            <CheckCircle2 size={18} />
+        <div className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 shadow-xl ${
+          verde ? 'border-emerald-200 bg-emerald-50' : 'border-amber-300 bg-amber-50'
+        }`}>
+          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+            verde ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+          }`}>
+            {verde ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-emerald-900">
+            <p className={`text-[10px] font-black uppercase leading-tight tracking-wider ${
+              verde ? 'text-emerald-900' : 'text-amber-900'
+            }`}>
               {confirmacao.titulo}
             </p>
-            <p className="mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide text-emerald-800/80">
+            <p className={`mt-0.5 text-[8px] font-bold uppercase leading-tight tracking-wide ${
+              verde ? 'text-emerald-800/80' : 'text-amber-800/80'
+            }`}>
               {confirmacao.detalhe}
             </p>
           </div>
