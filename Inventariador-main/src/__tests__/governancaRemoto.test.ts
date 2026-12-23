@@ -6,9 +6,12 @@ const { atualizarReferenciaRemota, compararComRemoto, descreverComparacao } = re
   '../../scripts/verify-governance.cjs',
 ) as {
   atualizarReferenciaRemota: (git: GitFake) => boolean;
-  compararComRemoto: (git: GitFake) => { verificado: boolean; ahead?: number; behind?: number };
+  compararComRemoto: (
+    git: GitFake,
+    opts?: { offline?: boolean },
+  ) => { verificado: boolean; motivo?: string; ahead?: number; behind?: number };
   descreverComparacao: (
-    comparacao: { verificado: boolean; ahead?: number; behind?: number } | null,
+    comparacao: { verificado: boolean; motivo?: string; ahead?: number; behind?: number } | null,
     ciMode: boolean,
   ) => { status: 'ok' | 'warn' | 'fail'; message: string };
 };
@@ -63,7 +66,7 @@ describe('governança · comparação com origin/main', () => {
 
   it('não inventa número quando o git fetch falha', () => {
     const res = compararComRemoto(gitFalso({ fetchOk: false }));
-    expect(res).toEqual({ verificado: false });
+    expect(res).toEqual({ verificado: false, motivo: 'fetch' });
     const linha = descreverComparacao(res, true);
     expect(linha.status).toBe('warn');
     expect(linha.message).toContain('não verificado');
@@ -73,13 +76,29 @@ describe('governança · comparação com origin/main', () => {
 
   it('não inventa número quando origin/main continua ausente', () => {
     const res = compararComRemoto(gitFalso({ refOk: false }));
-    expect(res).toEqual({ verificado: false });
+    expect(res).toEqual({ verificado: false, motivo: 'fetch' });
     expect(descreverComparacao(res, false).message).toContain('não verificado');
   });
 
   it('não inventa número quando o rev-list falha', () => {
     expect(compararComRemoto(gitFalso({ ahead: null }))).toEqual({ verificado: false });
     expect(compararComRemoto(gitFalso({ behind: null }))).toEqual({ verificado: false });
+  });
+
+  it('em --offline não faz fetch e não confirma a referência', () => {
+    const chamadas: string[][] = [];
+    const res = compararComRemoto(gitFalso({ chamadas }), { offline: true });
+    expect(res).toEqual({ verificado: false, motivo: 'offline' });
+    expect(chamadas).toEqual([]);
+  });
+
+  it('a linha de relatório em --offline diz não verificado pelo modo offline', () => {
+    const res = compararComRemoto(gitFalso({}), { offline: true });
+    const linha = descreverComparacao(res, true);
+    expect(linha.status).toBe('warn');
+    expect(linha.message).toContain('não verificado');
+    expect(linha.message).toContain('modo --offline não faz git fetch');
+    expect(linha.message).not.toMatch(/\d+ commit\(s\)/);
   });
 
   it('atualizarReferenciaRemota só confirma com fetch e referência válidos', () => {
