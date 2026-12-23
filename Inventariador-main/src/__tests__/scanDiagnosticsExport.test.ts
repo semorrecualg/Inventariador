@@ -69,7 +69,7 @@ describe('formato do relatório exportável', () => {
       'Confirmação — callback: sem amostra',
       'Leitor até 48 °C: sem amostra',
       'Leituras gravadas: 0 · recusadas pela base: 0',
-      'Tempo de gravação: sem amostra',
+      'Tempo de gravação: sem amostra · gravadas e recusadas (leituras sem gravação não contam)',
       'Caixa azul: 0 aceites · 0 fora (ignoradas) · 0 sem geometria',
       'Votos por leitura: não disponível — o ML Kit não expõe o número de votos'
     ]);
@@ -155,7 +155,9 @@ describe('formato do relatório exportável', () => {
     recordSaveLatency(40);
     recordSaveLatency(80);
 
-    expect(buildScanDiagnosticsExport()).toContain('Tempo de gravação: 80 ms · n=3');
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Tempo de gravação: 80 ms · n=3 · gravadas e recusadas (leituras sem gravação não contam)'
+    );
   });
 
   it('«Limpar» também esvazia o tempo de gravação (etapa 4)', () => {
@@ -163,6 +165,12 @@ describe('formato do relatório exportável', () => {
     resetScanDiagnostics();
 
     expect(buildScanDiagnosticsExport()).toContain('Tempo de gravação: sem amostra');
+  });
+
+  it('a linha do tempo de gravação diz o que não conta (etapa 4)', () => {
+    expect(formatScanDiagnosticsExport(readScanDiagnosticsSnapshot())).toContain(
+      'leituras sem gravação não contam'
+    );
   });
 
   it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {

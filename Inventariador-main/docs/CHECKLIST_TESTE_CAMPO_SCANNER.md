@@ -410,7 +410,8 @@ copiado anexado ao registo.
     «Ambos» com economia de bateria.
   - A recusa tem sinal próprio (tom grave e curto; um toque seco em «Vibrar»),
     e **não** mostra «Lido!».
-  - A linha «Tempo de gravação» tem amostras depois destas leituras, e o texto
+  - A linha «Tempo de gravação» tem amostras depois destas leituras (só
+    gravadas e recusadas; uma leitura sem gravação não conta), e o texto
     copiado no COPIAR DIAGNÓSTICO contém a mesma linha.
 - **Nota:** no **leitor web** a recusa por `false` continua sem sinal nem
   cartão — este item mede o leitor nativo. Marcar N/A se o aparelho estiver no

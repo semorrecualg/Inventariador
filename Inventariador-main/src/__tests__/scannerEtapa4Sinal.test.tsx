@@ -173,6 +173,23 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     expect(screen.queryByText('Lido!')).toBeNull();
   });
 
+  it('não conta o tempo quando a leitura não grava (`void`)', async () => {
+    const { onScan, resolve } = deferredScan();
+    render(scanner(onScan));
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
+
+    await ler();
+    expect(screen.getByText('A gravar…')).toBeTruthy();
+    await act(async () => resolve(undefined));
+
+    // Nada foi gravado nem recusado: a amostra não entra e o aviso sai. O
+    // «Lido!» continua a aparecer — é uma leitura entregue sem gravação
+    // (consulta ou rotulagem), e não uma recusa da base.
+    expect(saveLatencySamples()).toHaveLength(0);
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
+    expect(screen.queryByText('A gravar…')).toBeNull();
+  });
+
   it('guarda o tempo da chamada à base no diagnóstico, gravada ou recusada', async () => {
     const primeira = deferredScan();
     const { unmount } = render(scanner(primeira.onScan));

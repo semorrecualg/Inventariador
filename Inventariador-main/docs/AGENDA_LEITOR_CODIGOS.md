@@ -203,7 +203,8 @@ nada) e os padrões `read`, `alreadyChecked` e `refused`. O leitor nativo mostra
 recusa quando a base devolve `false` ou rebenta, e deixa o cartão «Código lido —
 NÃO gravado» com o motivo e o botão «Repetir gravação». O diagnóstico ganha
 «Tempo de gravação: N ms · n=N», no painel e no COPIAR DIAGNÓSTICO, que mede a
-chamada à base (gravada ou recusada). O leitor web partilha a regra do sinal
+chamada à base (gravada ou recusada; uma leitura sem gravação, `void`, não
+conta). O leitor web partilha a regra do sinal
 único, mas mantém a recusa silenciosa: o `false` dele também cobre a ficha de
 confirmação a espera de toque, e um cartão «NÃO gravado» ali mentiria. Isso
 fica para a etapa 7. Nada disto foi visto num telemóvel: os sons, o toque e o

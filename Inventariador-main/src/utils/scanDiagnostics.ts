@@ -385,7 +385,11 @@ export const readingSaveCounts = (): { saved: number; refused: number } => ({
 // Etapa 4 da agenda do leitor — quanto tempo a chamada à base leva, medida na
 // chamada (`onScan`) do leitor. Entram gravadas E recusadas: uma recusa lenta
 // explica a espera do operador tão bem como uma gravação lenta, e é este o
-// número que justifica o aviso «a gravar…». Em memória, como o resto.
+// número que justifica o aviso «a gravar…".
+//
+// Uma leitura sem gravação (`onScan` devolve `void`) NÃO entra: nada foi
+// gravado nem recusado, e misturá-la na mediana diluía o número que se quer
+// medir. Em memória, como o resto.
 export const SCAN_SAVE_TIME_SAMPLES = 30;
 
 let _saveTimes: number[] = [];
