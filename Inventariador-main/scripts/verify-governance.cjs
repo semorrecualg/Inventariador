@@ -44,15 +44,69 @@ const ok = (area, message) => report('ok', area, message);
 const fail = (area, message) => report('fail', area, message);
 const warn = (area, message) => report('warn', area, message);
 
-function git(...gitArgs) {
+const REMOTE_REF = 'refs/remotes/origin/main';
+const FETCH_TIMEOUT_MS = 20000;
+
+function runGit(gitArgs, timeoutMs) {
   try {
     return execFileSync('git', ['-C', REPO_DIR, ...gitArgs], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      ...(timeoutMs ? { timeout: timeoutMs } : {}),
     }).trim();
   } catch {
     return null;
   }
+}
+
+function git(...gitArgs) {
+  return runGit(gitArgs);
+}
+
+// O fetch fala com a rede: um limite evita prender o verificador para sempre.
+const gitFetch = (...gitArgs) => runGit(gitArgs, FETCH_TIMEOUT_MS);
+
+/**
+ * Atualiza origin/main antes de comparar. A referência local envelhece quando
+ * ninguém faz fetch, e aí a contagem de commits à frente mente.
+ * Devolve true só quando a referência ficou atualizada.
+ */
+function atualizarReferenciaRemota(gitRunner = gitFetch) {
+  const fetched = gitRunner('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/main:${REMOTE_REF}`);
+  if (fetched === null) return false;
+  return Boolean(gitRunner('rev-parse', '--verify', '--quiet', 'origin/main'));
+}
+
+/**
+ * Compara HEAD com origin/main já atualizado.
+ * Sem confirmação da referência remota devolve `{ verificado: false }` — nunca
+ * um número de commits que pode estar errado.
+ */
+function compararComRemoto(gitRunner = gitFetch) {
+  if (!atualizarReferenciaRemota(gitRunner)) return { verificado: false };
+  const rawBehind = gitRunner('rev-list', '--count', 'HEAD..origin/main');
+  const rawAhead = gitRunner('rev-list', '--count', 'origin/main..HEAD');
+  if (rawBehind === null || rawAhead === null) return { verificado: false };
+  return { verificado: true, behind: Number(rawBehind) || 0, ahead: Number(rawAhead) || 0 };
+}
+
+/** Traduz a comparação numa linha de relatório. */
+function descreverComparacao(comparacao, ciMode) {
+  if (!comparacao || !comparacao.verificado) {
+    return {
+      status: 'warn',
+      message: 'não verificado: origin/main não pôde ser atualizado (git fetch falhou) — commits à frente/atrás desconhecidos',
+    };
+  }
+  if (comparacao.behind > 0) {
+    return ciMode
+      ? { status: 'warn', message: `${comparacao.behind} commit(s) atrás de origin/main — esperado num PR` }
+      : { status: 'fail', message: `${comparacao.behind} commit(s) atrás de origin/main — atualize antes de trabalhar` };
+  }
+  if (comparacao.ahead > 0) {
+    return { status: 'warn', message: `${comparacao.ahead} commit(s) locais à frente de origin/main — push pendente` };
+  }
+  return { status: 'ok', message: 'sincronizado com origin/main' };
 }
 
 function parseEnvFile(file) {
@@ -180,24 +234,8 @@ function checkGit() {
     warn('git', `${count} arquivo(s) não commitado(s) — commit antes do release`);
   }
 
-  const hasOrigin = git('rev-parse', '--verify', '--quiet', 'origin/main');
-  if (!hasOrigin) {
-    warn('git', 'origin/main não existe localmente — rode git fetch');
-    return;
-  }
-  const behind = Number(git('rev-list', '--count', 'HEAD..origin/main') || 0);
-  const ahead = Number(git('rev-list', '--count', 'origin/main..HEAD') || 0);
-  if (behind > 0) {
-    if (CI_MODE) {
-      warn('git', `${behind} commit(s) atrás de origin/main — esperado num PR`);
-    } else {
-      fail('git', `${behind} commit(s) atrás de origin/main — atualize antes de trabalhar`);
-    }
-  } else if (ahead > 0) {
-    warn('git', `${ahead} commit(s) locais à frente de origin/main — push pendente`);
-  } else {
-    ok('git', 'sincronizado com origin/main');
-  }
+  const comparacao = descreverComparacao(compararComRemoto(), CI_MODE);
+  report(comparacao.status, 'git', comparacao.message);
 
   const head = git('rev-parse', '--short', 'HEAD');
   if (head) ok('git', `HEAD ${head}`);
@@ -308,7 +346,11 @@ async function main() {
   process.exitCode = failures === 0 ? 0 : 1;
 }
 
-main().catch((err) => {
-  console.error('[FALHA] verificador abortou:', err && err.message ? err.message : err);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('[FALHA] verificador abortou:', err && err.message ? err.message : err);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { atualizarReferenciaRemota, compararComRemoto, descreverComparacao };
