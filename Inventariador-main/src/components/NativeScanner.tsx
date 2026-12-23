@@ -240,12 +240,25 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         setRetainedRead({ text: decodedText, context: scanContextRef.current });
         return;
       }
-      if (desfecho === true) {
-        contarTempoDeGravacao = true;
-        recordReadingSaved();
-        recordStartToFirstRead();
-        commitConfirmationMeasure(Date.now());
-      } else discardConfirmationMeasure();
+      if (desfecho !== true) {
+        // Etapa 4 — `void` é uma leitura entregue SEM gravação (consulta,
+        // rotulagem, saída cedo do consumidor). Não é sucesso: sem «Lido!» e
+        // sem sinal de sucesso. O texto fica retido para «Repetir gravação»,
+        // porque a base nunca disse que gravou.
+        discardConfirmationMeasure();
+        setIsFailureFlashing(true);
+        setTimeout(() => {
+          if (isMounted.current) setIsFailureFlashing(false);
+        }, 700);
+        playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
+        setScanFailure('Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.');
+        setRetainedRead({ text: decodedText, context: scanContextRef.current });
+        return;
+      }
+      contarTempoDeGravacao = true;
+      recordReadingSaved();
+      recordStartToFirstRead();
+      commitConfirmationMeasure(Date.now());
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -565,11 +578,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(retained.text);
-      if (desfecho === false) {
-        contarTempoDeGravacao = true;
-        recordReadingRefused();
+      if (desfecho !== true) {
+        if (desfecho === false) recordReadingRefused();
+        contarTempoDeGravacao = desfecho === false;
         // A recusa da repetição também tem sinal próprio: sem ele o operador
-        // não sabia se o toque tinha feito alguma coisa.
+        // não sabia se o toque tinha feito alguma coisa. Um `void` aqui é a
+        // mesma coisa que no leitor: nada foi gravado.
         playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;

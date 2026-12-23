@@ -410,6 +410,9 @@ copiado anexado ao registo.
     «Ambos» com economia de bateria.
   - A recusa tem sinal próprio (tom grave e curto; um toque seco em «Vibrar»),
     e **não** mostra «Lido!».
+  - Uma leitura entregue sem gravação (o consumidor devolve `void`) também é
+    «lido, não gravado»: sem «Lido!», sem sinal de sucesso, com o cartão e o
+    botão «Repetir gravação».
   - A linha «Tempo de gravação» tem amostras depois destas leituras (só
     gravadas e recusadas; uma leitura sem gravação não conta), e o texto
     copiado no COPIAR DIAGNÓSTICO contém a mesma linha.

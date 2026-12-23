@@ -173,7 +173,7 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     expect(screen.queryByText('Lido!')).toBeNull();
   });
 
-  it('não conta o tempo quando a leitura não grava (`void`)', async () => {
+  it('uma leitura sem gravação (`void`) conta como «lido, não gravado»', async () => {
     const { onScan, resolve } = deferredScan();
     render(scanner(onScan));
     await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
@@ -182,12 +182,41 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     expect(screen.getByText('A gravar…')).toBeTruthy();
     await act(async () => resolve(undefined));
 
-    // Nada foi gravado nem recusado: a amostra não entra e o aviso sai. O
-    // «Lido!» continua a aparecer — é uma leitura entregue sem gravação
-    // (consulta ou rotulagem), e não uma recusa da base.
-    expect(saveLatencySamples()).toHaveLength(0);
-    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
+    // Nada foi gravado nem recusado: sem «Lido!», sem sinal de sucesso, com o
+    // cartão e o texto retido para repetir a gravação.
+    expect(screen.queryByText('Lido!')).toBeNull();
+    expect(screen.getByText('Código lido — NÃO gravado')).toBeTruthy();
+    expect(screen.getByText(/Código lido sem gravação/)).toBeTruthy();
+    expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
+    expect(playScanFeedback).toHaveBeenCalledTimes(1);
+    expect(playScanFeedback).toHaveBeenCalledWith(ScanFeedbackMode.BOTH, false, 'refused');
     expect(screen.queryByText('A gravar…')).toBeNull();
+    // E a amostra do tempo continua fora: nada foi gravado nem recusado.
+    expect(saveLatencySamples()).toHaveLength(0);
+    expect(readingSaveCounts()).toEqual({ saved: 0, refused: 0 });
+  });
+
+  it('«Repetir gravação» de uma leitura sem gravação confirma só quando a base grava', async () => {
+    const { onScan, resolve } = deferredScan();
+    render(scanner(onScan));
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
+
+    await ler();
+    await act(async () => resolve(undefined));
+
+    fireEvent.click(screen.getByTitle('Repetir gravação'));
+    await act(async () => resolve(undefined));
+
+    // Ainda sem gravar: o cartão fica e o texto continua repetível.
+    expect(screen.queryByText('Lido!')).toBeNull();
+    expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
+
+    fireEvent.click(screen.getByTitle('Repetir gravação'));
+    await act(async () => resolve(true));
+
+    expect(onScan).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Lido!')).toBeTruthy();
+    expect(readingSaveCounts()).toEqual({ saved: 1, refused: 0 });
   });
 
   it('guarda o tempo da chamada à base no diagnóstico, gravada ou recusada', async () => {

@@ -201,7 +201,9 @@ terminar. O operador afasta o telemóvel e a gravação pode falhar.
 nada) e os padrões `read`, `alreadyChecked` e `refused`. O leitor nativo mostra
 «A gravar…» (`#scanner-saving`) enquanto a promessa está aberta, dá o sinal da
 recusa quando a base devolve `false` ou rebenta, e deixa o cartão «Código lido —
-NÃO gravado» com o motivo e o botão «Repetir gravação». O diagnóstico ganha
+NÃO gravado» com o motivo e o botão «Repetir gravação». Uma leitura sem
+gravação (`void`) é tratada da mesma maneira: lido, não gravado — sem «Lido!» e
+sem sinal de sucesso, com o texto retido para repetir. O diagnóstico ganha
 «Tempo de gravação: N ms · n=N», no painel e no COPIAR DIAGNÓSTICO, que mede a
 chamada à base (gravada ou recusada; uma leitura sem gravação, `void`, não
 conta). O leitor web partilha a regra do sinal
