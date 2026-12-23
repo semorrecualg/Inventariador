@@ -312,7 +312,8 @@ som — dois estímulos ao mesmo tempo pareciam dois acontecimentos. Em economia
 de bateria «Som e vibração» passa a vibrar, que é o estímulo barato; quem
 pediu «Som» continua a ouvir. Os padrões distinguem-se: `read` é o gravado
 (880 Hz, 100 ms), `alreadyChecked` é o já conferido (1040 Hz, toque duplo) e
-`refused` é o não gravado (220 Hz, um toque seco). O sinal só sai **depois** de
+`refused` é o não gravado (220 Hz, um toque seco) e `unsaved` é a leitura
+entregue sem gravação (660 Hz, neutro). O sinal só sai **depois** de
 a promessa da gravação fechar: no leitor nativo há o aviso «a gravar…» nesse
 intervalo, e uma recusa (a base devolve `false` ou rebenta) leva o sinal grave
 e o cartão «Código lido — NÃO gravado», nunca o «Lido!».
@@ -503,8 +504,10 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   leitor mostra «A gravar…» (`#scanner-saving`) e não dá som nem vibração. No
   fim há **um** sinal: o do gravado, ou o da recusa quando a base devolve
   `false`, lança, ou resolve sem dizer que gravou (`void`). Esse último caso é
-  «lido, não gravado»: nada de «Lido!», cartão com o motivo e texto retido. Os
-  três desfechos e o que cada um pede vivem num só sítio: `utils/scanOutcome`
+  «lido, não gravado»: nada de «Lido!», cartão com o motivo e texto retido. O
+  sinal dele é **neutro** (`unsaved`, 660 Hz) e **sem flash vermelho** — ali
+  nada falhou; o flash e o tom grave são só da recusa. Os três desfechos e o
+  que cada um pede vivem num só sítio: `utils/scanOutcome`
   (`classifyReadingOutcome`, `feedbackForOutcome`, `outcomeCountsSaveTime`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
   motivo e o botão «Repetir gravação» (o texto retido já existia para a falha).
   A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·

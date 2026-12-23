@@ -227,12 +227,17 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setRetainedRead(null);
     setIsFailureFlashing(false);
 
-    /** Uma só saída de «lido, não gravado»: flash, sinal, cartão e texto retido. */
+    /**
+     * Uma só saída de «lido, não gravado»: sinal, cartão e texto retido.
+     * O flash vermelho é só da recusa: numa leitura sem gravação nada falhou.
+     */
     const marcarNaoGravado = (motivo: string, resultado: 'refused' | 'unsaved') => {
-      setIsFailureFlashing(true);
-      setTimeout(() => {
-        if (isMounted.current) setIsFailureFlashing(false);
-      }, 700);
+      if (resultado === 'refused') {
+        setIsFailureFlashing(true);
+        setTimeout(() => {
+          if (isMounted.current) setIsFailureFlashing(false);
+        }, 700);
+      }
       playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
       setScanFailure(motivo);
       setRetainedRead({ text: decodedText, context: scanContextRef.current });

@@ -188,8 +188,10 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     expect(screen.getByText('Código lido — NÃO gravado')).toBeTruthy();
     expect(screen.getByText(/Código lido sem gravação/)).toBeTruthy();
     expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
+    // Sinal neutro e sem flash de falha: ali nada falhou.
     expect(playScanFeedback).toHaveBeenCalledTimes(1);
-    expect(playScanFeedback).toHaveBeenCalledWith(ScanFeedbackMode.BOTH, false, 'refused');
+    expect(playScanFeedback).toHaveBeenCalledWith(ScanFeedbackMode.BOTH, false, 'unsaved');
+    expect(document.getElementById('scanner-save-failure-flash')).toBeNull();
     expect(screen.queryByText('A gravar…')).toBeNull();
     // E a amostra do tempo continua fora: nada foi gravado nem recusado.
     expect(saveLatencySamples()).toHaveLength(0);

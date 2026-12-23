@@ -203,7 +203,8 @@ nada) e os padrões `read`, `alreadyChecked` e `refused`. O leitor nativo mostra
 recusa quando a base devolve `false` ou rebenta, e deixa o cartão «Código lido —
 NÃO gravado» com o motivo e o botão «Repetir gravação». Uma leitura sem
 gravação (`void`) é tratada da mesma maneira: lido, não gravado — sem «Lido!» e
-sem sinal de sucesso, com o texto retido para repetir. O diagnóstico ganha
+sem sinal de sucesso, com o texto retido para repetir. O sinal dela é neutro
+(`unsaved`, 660 Hz) e sem flash vermelho: nada falhou, a base só não gravou. O diagnóstico ganha
 «Tempo de gravação: N ms · n=N», no painel e no COPIAR DIAGNÓSTICO, que mede a
 chamada à base (gravada ou recusada; uma leitura sem gravação, `void`, não
 conta). O leitor web partilha a regra do sinal

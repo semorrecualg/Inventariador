@@ -61,10 +61,10 @@ describe('scanOutcome — a resposta da base em três casos (etapa 4)', () => {
     expect(classifyReadingOutcome()).toBe('unsaved');
   });
 
-  it('só a gravação leva sinal de sucesso', () => {
+  it('só a gravação leva sinal de sucesso, e a leitura sem gravação é neutra', () => {
     expect(feedbackForOutcome('saved')).toBe('read');
     expect(feedbackForOutcome('refused')).toBe('refused');
-    expect(feedbackForOutcome('unsaved')).toBe('refused');
+    expect(feedbackForOutcome('unsaved')).toBe('unsaved');
   });
 
   it('o tempo de gravação conta as respostas da base, não o silêncio', () => {
@@ -110,6 +110,20 @@ describe('scanFeedback — um canal por desfecho (etapa 4)', () => {
     expect(gravado).toBe(880);
     expect(conferido).toBeGreaterThan(gravado);
     expect(recusa).toBeLessThan(gravado);
+  });
+
+  it('a leitura sem gravação tem tom neutro, entre o gravado e a recusa', () => {
+    playScanFeedback(ScanFeedbackMode.SOUND, false, 'read');
+    const gravado = frequency.mock.calls[0][0] as number;
+
+    playScanFeedback(ScanFeedbackMode.SOUND, false, 'unsaved');
+    const semGravacao = frequency.mock.calls[1][0] as number;
+
+    playScanFeedback(ScanFeedbackMode.SOUND, false, 'refused');
+    const recusa = frequency.mock.calls[2][0] as number;
+
+    expect(semGravacao).toBeLessThan(gravado);
+    expect(semGravacao).toBeGreaterThan(recusa);
   });
 
   it('a recusa vibra uma vez, curta e seca', () => {

@@ -412,7 +412,8 @@ copiado anexado ao registo.
     e **não** mostra «Lido!».
   - Uma leitura entregue sem gravação (o consumidor devolve `void`) também é
     «lido, não gravado»: sem «Lido!», sem sinal de sucesso, com o cartão e o
-    botão «Repetir gravação».
+    botão «Repetir gravação». O sinal dela é neutro (tom médio, curto) e
+    **não** há flash vermelho — o flash e o tom grave são só da recusa.
   - A linha «Tempo de gravação» tem amostras depois destas leituras (só
     gravadas e recusadas; uma leitura sem gravação não conta), e o texto
     copiado no COPIAR DIAGNÓSTICO contém a mesma linha.

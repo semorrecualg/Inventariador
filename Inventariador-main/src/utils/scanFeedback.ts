@@ -40,7 +40,13 @@ const getAudioContext = (AudioContextClass: typeof AudioContext): AudioContext |
  * é pontaria (aproximar, mudar de ângulo) e `noRegion` é o pipeline sem imagem
  * (parar de insistir no mesmo sítio).
  */
-export type ScanFeedbackKind = 'read' | 'alreadyChecked' | 'refused' | 'noRegion' | 'decodeFailed';
+export type ScanFeedbackKind =
+  | 'read'
+  | 'alreadyChecked'
+  | 'refused'
+  | 'unsaved'
+  | 'noRegion'
+  | 'decodeFailed';
 
 /**
  * Canal do estímulo. A etapa 4 da agenda do leitor fixa um sinal só por
@@ -79,6 +85,10 @@ const FEEDBACK_PATTERNS: Record<ScanFeedbackKind, FeedbackPattern> = {
   read: { frequency: 880, toneSeconds: 0.1, gain: 0.1, vibration: 100 },
   alreadyChecked: { frequency: 1040, toneSeconds: 0.12, gain: 0.09, vibration: [50, 60, 50] },
   refused: { frequency: 220, toneSeconds: 0.12, gain: 0.09, vibration: 70 },
+  // `unsaved` é neutro: nada falhou, a base só não gravou (consulta, rotulagem).
+  // Tom médio e curto, entre o gravado (880 Hz) e a recusa (220 Hz), sem o
+  // aspeto de aviso da recusa.
+  unsaved: { frequency: 660, toneSeconds: 0.06, gain: 0.06, vibration: 40 },
   decodeFailed: { frequency: 620, toneSeconds: 0.06, gain: 0.07, vibration: 25 },
   noRegion: { frequency: 300, toneSeconds: 0.18, gain: 0.08, vibration: [40, 70, 40] }
 };
