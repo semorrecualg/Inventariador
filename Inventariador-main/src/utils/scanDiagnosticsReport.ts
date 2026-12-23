@@ -111,6 +111,34 @@ export const formatConfirmationPhase = (
     ? `Confirmação — ${CONFIRMATION_PHASE_LABEL[phase]}: sem amostra`
     : `Confirmação — ${CONFIRMATION_PHASE_LABEL[phase]}: ${median} ms · n=${samples.length}`;
 
+/**
+ * Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+ * entregue. Uma amostra por abertura; sem amostra diz-se que não há, e não
+ * «0 ms», que se leria como leitura instantânea.
+ */
+export const formatStartToFirstRead = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Arranque até à 1.ª leitura: sem amostra'
+    : `Arranque até à 1.ª leitura: ${median} ms · n=${samples.length}`;
+
+/**
+ * Etapa 1 da agenda do leitor — gravadas contra recusadas pela base. Os dois
+ * números aparecem sempre: «12 gravadas, 0 recusadas» é tão informativo como
+ * «9 gravadas, 3 recusadas».
+ */
+export const formatReadingSaveCounts = (saved: number, refused: number): string =>
+  `Leituras gravadas: ${saved} · recusadas pela base: ${refused}`;
+
+/**
+ * Etapa 1 — dois números que faltam no diagnóstico. Dizer na linha que não
+ * existem evita que alguém os procure ou os leia como zero.
+ */
+export const VOTES_UNAVAILABLE_LINE =
+  'Votos por leitura: não disponível — o ML Kit não expõe o número de votos';
+
+export const OUTSIDE_BOX_LINE =
+  'Leituras fora da caixa azul: por medir (a caixa passa a filtrar na etapa 2)';
+
 const formatDuracao = (ms: number): string =>
   ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(1).replace('.', ',')} min`;
 

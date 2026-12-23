@@ -19,7 +19,11 @@ import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZo
 import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
-  discardConfirmationMeasure
+  discardConfirmationMeasure,
+  markReaderOpened,
+  recordReadingRefused,
+  recordReadingSaved,
+  recordStartToFirstRead
 } from '../utils/scanDiagnostics';
 import {
   formatMlKitDiagnostic,
@@ -195,11 +199,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     try {
       const desfecho = await onScanRef.current(decodedText);
       if (desfecho === false) {
+        // Etapa 1 — a base recusou: conta-se à parte das gravadas.
+        recordReadingRefused();
         discardConfirmationMeasure();
         return;
       }
-      if (desfecho === true) commitConfirmationMeasure(Date.now());
-      else discardConfirmationMeasure();
+      if (desfecho === true) {
+        recordReadingSaved();
+        recordStartToFirstRead();
+        commitConfirmationMeasure(Date.now());
+      } else discardConfirmationMeasure();
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -219,6 +228,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       setTimeout(() => {
         if (isMounted.current) setIsFailureFlashing(false);
       }, 700);
+      recordReadingRefused();
       setScanFailure(reason || 'O registro não foi gravado na base local.');
       setRetainedRead({ text: decodedText, context: scanContextRef.current });
       applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
@@ -327,6 +337,8 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       }
 
       runningRef.current = true;
+      // Etapa 1 — aqui começa a espera do operador pela primeira leitura.
+      markReaderOpened();
       setIsLoading(false);
       setError(null);
 
@@ -464,9 +476,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     try {
       const desfecho = await onScanRef.current(retained.text);
       if (desfecho === false) {
+        recordReadingRefused();
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }
+      recordReadingSaved();
+      recordStartToFirstRead();
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
