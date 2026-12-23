@@ -11,6 +11,8 @@
 // entra: texto do código lido, dados do ativo, câmara escolhida, coordenadas do
 // recorte. Colar isto num ticket não revela inventário.
 import {
+  boxGeometryText,
+  boxReadCounts,
   cameraRescanCount,
   confirmationLatencyMedian,
   confirmationLatencySamples,
@@ -30,6 +32,7 @@ import {
 } from './scanDiagnostics';
 import {
   formatCameraStartLine,
+  formatBoxReadLine,
   formatConfirmationLatency,
   formatConfirmationPhase,
   formatReadLatency,
@@ -37,7 +40,6 @@ import {
   formatScanDiagnosticsReport,
   formatStartToFirstRead,
   formatThermalBudget,
-  OUTSIDE_BOX_LINE,
   summarizeScanAttempts,
   VOTES_UNAVAILABLE_LINE,
   type ScanDiagnosticsReport
@@ -68,6 +70,8 @@ export type ScanDiagnosticsSnapshot = {
   start: { samples: readonly number[]; median: number | null };
   /** Etapa 1 — gravadas contra recusadas pela base. */
   saves: { saved: number; refused: number };
+  /** Etapa 2 — leituras aceites, ignoradas e sem geometria pela caixa azul. */
+  box: { inside: number; outside: number; unknown: number; geometry: string | null };
   /** Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (null se nunca usado). */
   mlkit?: string | null;
 };
@@ -92,6 +96,7 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
   thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() },
   start: { samples: startToFirstReadSamples(), median: startToFirstReadMedian() },
   saves: readingSaveCounts(),
+  box: { ...boxReadCounts(), geometry: boxGeometryText() },
   mlkit: getMlKitDiagnostic() ? formatMlKitDiagnostic() : null
 });
 
@@ -112,8 +117,9 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     ),
     formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median),
     formatReadingSaveCounts(snapshot.saves.saved, snapshot.saves.refused),
+    formatBoxReadLine(snapshot.box),
+    ...(snapshot.box.geometry ? [snapshot.box.geometry] : []),
     VOTES_UNAVAILABLE_LINE,
-    OUTSIDE_BOX_LINE,
     ...(snapshot.mlkit ? [snapshot.mlkit] : [])
   ].join('\n');
 };

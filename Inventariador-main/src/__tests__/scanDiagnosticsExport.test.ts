@@ -68,8 +68,8 @@ describe('formato do relatório exportável', () => {
       'Confirmação — callback: sem amostra',
       'Leitor até 48 °C: sem amostra',
       'Leituras gravadas: 0 · recusadas pela base: 0',
-      'Votos por leitura: não disponível — o ML Kit não expõe o número de votos',
-      'Leituras fora da caixa azul: por medir (a caixa passa a filtrar na etapa 2)'
+      'Caixa azul: 0 aceites · 0 fora (ignoradas) · 0 sem geometria',
+      'Votos por leitura: não disponível — o ML Kit não expõe o número de votos'
     ]);
   });
 

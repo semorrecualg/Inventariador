@@ -382,6 +382,26 @@ export const readingSaveCounts = (): { saved: number; refused: number } => ({
   refused: _readingsRefused
 });
 
+// Etapa 2 da agenda do leitor — leituras julgadas pela caixa azul. Três
+// desfechos, porque a caixa não julga tudo: `inside` (aceite), `outside`
+// (ignorada) e `unknown` (o ML Kit não devolveu pontas, aceite como antes).
+export type BoxReadKind = 'inside' | 'outside' | 'unknown';
+export type BoxReadCounts = { inside: number; outside: number; unknown: number };
+
+let _boxReads: BoxReadCounts = { inside: 0, outside: 0, unknown: 0 };
+let _boxGeometry: string | null = null;
+
+/** Conta o desfecho da caixa e guarda a geometria daquele quadro. */
+export const recordBoxRead = (kind: BoxReadKind, geometry: string | null = null): void => {
+  _boxReads = { ..._boxReads, [kind]: _boxReads[kind] + 1 };
+  if (geometry) _boxGeometry = geometry;
+};
+
+export const boxReadCounts = (): BoxReadCounts => ({ ..._boxReads });
+
+/** A última geometria medida (caixa e centro), para corrigir sem adivinhar. */
+export const boxGeometryText = (): string | null => _boxGeometry;
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
@@ -400,6 +420,8 @@ export const resetScanDiagnostics = (): void => {
   _startToFirstRead = [];
   _readingsSaved = 0;
   _readingsRefused = 0;
+  _boxReads = { inside: 0, outside: 0, unknown: 0 };
+  _boxGeometry = null;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

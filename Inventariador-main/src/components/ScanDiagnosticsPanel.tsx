@@ -8,6 +8,8 @@
 import React, { useCallback, useState } from 'react';
 import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
+  boxGeometryText,
+  boxReadCounts,
   cameraRescanCount,
   confirmationLatencyMedian,
   confirmationLatencySamples,
@@ -28,6 +30,7 @@ import {
 } from '../utils/scanDiagnostics';
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
+  formatBoxReadLine,
   formatCameraStartLine,
   formatConfirmationLatency,
   formatConfirmationPhase,
@@ -36,7 +39,6 @@ import {
   formatScanDiagnosticsReport,
   formatStartToFirstRead,
   formatThermalBudget,
-  OUTSIDE_BOX_LINE,
   summarizeScanAttempts,
   VOTES_UNAVAILABLE_LINE
 } from '../utils/scanDiagnosticsReport';
@@ -64,7 +66,8 @@ const lerDiagnostico = () => ({
   arranque: formatStartToFirstRead(startToFirstReadSamples(), startToFirstReadMedian()),
   gravacoes: formatReadingSaveCounts(readingSaveCounts().saved, readingSaveCounts().refused),
   notaVotos: VOTES_UNAVAILABLE_LINE,
-  notaCaixa: OUTSIDE_BOX_LINE,
+  caixa: formatBoxReadLine(boxReadCounts()),
+  geometria: boxGeometryText(),
   confirmacao: formatConfirmationLatency(confirmationLatencySamples(), confirmationLatencyMedian()),
   fases: CONFIRMATION_PHASES.map(phase =>
     formatConfirmationPhase(phase, confirmationPhaseSamples(phase), confirmationPhaseMedian(phase))
@@ -200,11 +203,20 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         {state.gravacoes}
       </p>
 
-      {/* Etapa 1 — os dois números que ainda não existem, ditos por palavras: um
-          zero seria lido como «nunca acontece». */}
+      {/* Etapa 2 — a caixa azul deixou de ser uma promessa do ecrã: estes três
+          números dizem quantas leituras ela aceitou, quantas ignorou e quantas
+          não pôde julgar. A geometria fica ao lado para corrigir sem adivinhar. */}
+      <div id="scan-diagnostics-box" className="space-y-0.5">
+        <p className="text-[9px] font-mono text-slate-400 break-words">{state.caixa}</p>
+        {state.geometria && (
+          <p className="text-[9px] font-mono text-ink-muted break-words">{state.geometria}</p>
+        )}
+      </div>
+
+      {/* Etapa 1 — o número que ainda não existe, dito por palavras: um zero
+          seria lido como «nunca acontece». */}
       <div id="scan-diagnostics-not-measured" className="space-y-0.5">
         <p className="text-[9px] font-mono text-ink-muted break-words">{state.notaVotos}</p>
-        <p className="text-[9px] font-mono text-ink-muted break-words">{state.notaCaixa}</p>
       </div>
 
       {/* Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (módulo,

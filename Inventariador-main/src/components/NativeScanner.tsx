@@ -21,10 +21,17 @@ import {
   commitConfirmationMeasure,
   discardConfirmationMeasure,
   markReaderOpened,
+  recordBoxRead,
   recordReadingRefused,
   recordReadingSaved,
   recordStartToFirstRead
 } from '../utils/scanDiagnostics';
+import {
+  boxFromViewport,
+  centerOfCorners,
+  describeBoxGeometry,
+  selectBarcodeInBox
+} from '../utils/scanBoxGeometry';
 import {
   formatMlKitDiagnostic,
   getMlKitDiagnostic,
@@ -101,6 +108,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   // próprio para o ecrã a mostrar de imediato a cada leitura (contador).
   const [diagnosticLine, setDiagnosticLine] = useState<string>(() => formatMlKitDiagnostic());
   const [retainedRead, setRetainedRead] = useState<{ text: string; context: string } | null>(null);
+  // Etapa 2 — a caixa azul medida em coordenadas do ecrã. O aviso de «fora da
+  // caixa» existe para o operador saber que o leitor viu o código e o recusou,
+  // em vez de achar que a câmara não lê.
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [boxMiss, setBoxMiss] = useState(false);
+  const boxMissTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retainedForContext = retainedRead && retainedRead.context === scanContext ? retainedRead : null;
 
   const [isTabHidden, setIsTabHidden] = useState(false);
@@ -163,6 +176,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       document.removeEventListener('visibilitychange', handleEvents);
       window.removeEventListener('focus', handleEvents);
       if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
+      if (boxMissTimeoutRef.current) clearTimeout(boxMissTimeoutRef.current);
       void stopScannerRef.current();
     };
   }, []);
@@ -299,12 +313,46 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       // não apareceu». Conta todos os eventos recebidos, mesmo sem texto.
       const barcodesHandle = await plugin.addListener('barcodesScanned', (event) => {
         const lista = event.barcodes ?? [];
-        const texto = lista[0]?.rawValue || lista[0]?.displayValue || '';
+        // Etapa 2 — a caixa do ecrã traduzida para o espaço das pontas do ML Kit
+        // (pixels do aparelho). Sem caixa medida, aceita-se o primeiro código
+        // como antes: nunca se perde uma leitura por falta de geometria.
+        const caixaCss = boxRef.current?.getBoundingClientRect() ?? null;
+        const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+        const caixa = caixaCss ? boxFromViewport(caixaCss, pixelRatio) : null;
+        const escolha = caixa
+          ? selectBarcodeInBox(lista.map(b => b.cornerPoints), caixa)
+          : {
+              chosenIndex: lista.length > 0 ? 0 : null,
+              reason: lista.length > 0 ? ('without-geometry' as const) : ('empty' as const),
+              insideCount: 0,
+              outsideCount: 0,
+              withoutGeometryCount: lista.length
+            };
+        const geometria = describeBoxGeometry(
+          caixa,
+          escolha.chosenIndex === null ? null : centerOfCorners(lista[escolha.chosenIndex]?.cornerPoints)
+        );
+        const escolhido = escolha.chosenIndex === null ? undefined : lista[escolha.chosenIndex];
+        const texto = escolhido?.rawValue || escolhido?.displayValue || '';
         const anterior = getMlKitDiagnostic();
         applyDiagnostic({
           leituras: (anterior?.leituras ?? 0) + 1,
           ultimoTexto: texto || anterior?.ultimoTexto || null
         });
+        if (escolha.chosenIndex === null) {
+          // Nada com o centro dentro da caixa: não se entrega leitura nenhuma.
+          if (escolha.reason === 'outside') {
+            recordBoxRead('outside', geometria);
+            logger.info('>>> [NativeScanner] Leitura ignorada: código fora da caixa azul');
+            setBoxMiss(true);
+            if (boxMissTimeoutRef.current) clearTimeout(boxMissTimeoutRef.current);
+            boxMissTimeoutRef.current = setTimeout(() => {
+              if (isMounted.current) setBoxMiss(false);
+            }, 1200);
+          }
+          return;
+        }
+        recordBoxRead(escolha.reason === 'inside' ? 'inside' : 'unknown', geometria);
         if (texto) void handleDecodedText(texto);
       });
       const scanErrorHandle = await plugin.addListener('scanError', (event) => {
@@ -595,18 +643,25 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       )}
 
       <div className={`absolute inset-0 pointer-events-none flex flex-col items-center justify-center transition-opacity duration-300 ${isPaused ? 'opacity-0' : 'opacity-100'}`}>
-        <div className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
-          mode === ScannerMode.BARCODE
-            ? (isInline ? 'w-[240px] h-[85px]' : 'w-[76vw] max-w-[300px] h-[96px]')
-            : (isInline ? 'w-[200px] h-[200px]' : 'w-[68vw] max-w-[260px] h-[68vw] max-h-[260px]')
-        }`}>
+        {/* Etapa 2 — o tamanho da caixa é o do recorte do leitor web (`qrbox`:
+            280×95 para barras, 250×250 para QR). Os dois leitores marcam a mesma
+            zona, e o número do diagnóstico vale para os dois. */}
+        <div
+          ref={boxRef}
+          id="scanner-scan-box"
+          className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
+            mode === ScannerMode.BARCODE
+              ? (isInline ? 'w-[240px] h-[80px]' : 'w-[280px] max-w-[86vw] h-[95px]')
+              : (isInline ? 'w-[200px] h-[200px]' : 'w-[250px] max-w-[86vw] h-[250px] max-h-[86vw]')
+          }`}
+        >
           {!isPaused && (
             <div
               className="absolute left-0 right-0 top-0 h-0.5 bg-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.8)] animate-scanLine"
               style={{
                 '--scan-travel': isInline
-                  ? (mode === ScannerMode.BARCODE ? '83px' : '198px')
-                  : (mode === ScannerMode.BARCODE ? '94px' : '278px')
+                  ? (mode === ScannerMode.BARCODE ? '78px' : '198px')
+                  : (mode === ScannerMode.BARCODE ? '93px' : '248px')
               } as React.CSSProperties}
             />
           )}
@@ -615,6 +670,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           <div className="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-blue-500 rounded-bl-lg"></div>
           <div className="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-blue-500 rounded-br-lg"></div>
         </div>
+
+        {boxMiss && !isPaused && (
+          <p
+            id="scanner-box-miss"
+            role="status"
+            className="mt-3 text-[10px] font-black uppercase tracking-widest text-amber-400 text-center px-6"
+          >
+            Código fora da caixa — aponte ao centro
+          </p>
+        )}
 
         {!isInline && (
           <div className="mt-12 text-center px-8">

@@ -103,19 +103,28 @@ uma plaqueta e o ML Kit lê a vizinha, porque escolhe o código mais forte do ec
 
 **Ficheiros previstos:** `src/components/NativeScanner.tsx`, `src/utils/mlkitScanner.ts`, testes.
 
-- [ ] Ler como o ML Kit devolve a posição do código (`boundingBox`, cantos).
-- [ ] Passar a caixa azul desenhada no ecrã para coordenadas do sensor, com a
+- [x] Ler como o ML Kit devolve a posição do código (`boundingBox`, cantos).
+- [x] Passar a caixa azul desenhada no ecrã para coordenadas do sensor, com a
       orientação e o recorte corretos (rotação 90°, espelho da câmara frontal).
-- [ ] Aceitar só o código cujo ponto central cai dentro da caixa.
-- [ ] Preferir o código que cobre mais área **dentro** da caixa, e não o mais forte.
-- [ ] Se nada estiver dentro da caixa, não entregar leitura. Contar como
+      Feito no sentido inverso e mais curto: o plugin já normaliza as pontas do
+      sensor para pixels do ecrã, por isso a caixa é levada para esse espaço
+      (`devicePixelRatio`) em vez de se refazer a rotação. Sem rotação dupla.
+- [x] Aceitar só o código cujo ponto central cai dentro da caixa.
+- [x] Preferir o código que cobre mais área **dentro** da caixa, e não o mais forte.
+- [x] Se nada estiver dentro da caixa, não entregar leitura. Contar como
       «fora da caixa» no diagnóstico da etapa 1.
-- [ ] O leitor web (`src/components/Scanner.tsx`) já usa `qrbox`; alinhar o
+- [x] O leitor web (`src/components/Scanner.tsx`) já usa `qrbox`; alinhar o
       tamanho da caixa entre os dois leitores.
-- [ ] Testes: código no centro aceite; código no canto recusado; código grande
+- [x] Testes: código no centro aceite; código no canto recusado; código grande
       que atravessa a caixa e tem o centro dentro aceite; duas etiquetas juntas —
       ganha a que está mais dentro.
-- [ ] Portões e PR.
+- [x] Portões e PR.
+
+**Como ficou:** `src/utils/scanBoxGeometry.ts` decide; `NativeScanner.tsx` mede
+caixa e passas, entregue só o escolhido. Três contadores (`aceites`, `fora`,
+`sem geometria`) e a geometria da última leitura aparecem no painel e no
+COPIAR DIAGNÓSTICO. Só o leitor nativo filtra pela caixa; o web continua a
+filtrar pelo recorte do `qrbox`. Nada disto foi visto num telemóvel.
 
 **Pronto quando:** apontar a caixa a uma etiqueta lê essa etiqueta, mesmo com
 outra ao lado. Medir com o registo da etapa 1.
