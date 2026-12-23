@@ -54,18 +54,36 @@ describe('contarAtivosPorSubir — a fila do contrato e da filial da sessão', (
     vi.restoreAllMocks();
   });
 
-  it('conta só o contrato e a filial da sessão, e ignora os apagados', async () => {
+  it('conta só o contrato e a filial da sessão', async () => {
     sessao();
     await db.local_assets.bulkPut([
       linha() as never,
       linha({ id: 'PK-2', primarykey: 'PK-2' }) as never,
       linha({ id: 'OUTRA-FILIAL', primarykey: 'OUTRA-FILIAL', filial: '010105' }) as never,
       linha({ id: 'OUTRO-CONTRATO', primarykey: 'OUTRO-CONTRATO', tenantid: 'GRUPOCISCO' }) as never,
-      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1 }) as never,
       linha({ id: 'JA-SUBIU', primarykey: 'JA-SUBIU', _is_synced: 1 }) as never
     ]);
 
     await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 2, falhas: 0 });
+  });
+
+  it('conta a exclusão que ainda não subiu (`_is_deleted = 1`, `_is_synced = 0`)', async () => {
+    sessao();
+    await db.local_assets.put(
+      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1, _is_synced: 0 }) as never
+    );
+
+    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 1, falhas: 0 });
+  });
+
+  it('a exclusão sai da contagem depois de a Nuvem aceitar (`_is_synced = 1`)', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1, _is_synced: 0 }) as never,
+      linha({ id: 'APAGADO-SUBIU', primarykey: 'APAGADO-SUBIU', _is_deleted: 1, _is_synced: 1 }) as never
+    ]);
+
+    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 1, falhas: 0 });
   });
 
   it('conta as falhas de envio sem mudar o número de pendentes', async () => {
@@ -78,14 +96,14 @@ describe('contarAtivosPorSubir — a fila do contrato e da filial da sessão', (
     await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 2, falhas: 1 });
   });
 
-  it('sem sessão conta o aparelho inteiro, menos os apagados', async () => {
+  it('sem sessão conta o aparelho inteiro, incluindo as exclusões por subir', async () => {
     await db.local_assets.bulkPut([
       linha() as never,
       linha({ id: 'OUTRO-CONTRATO', primarykey: 'OUTRO-CONTRATO', tenantid: 'GRUPOCISCO' }) as never,
-      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1 }) as never
+      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1, _is_synced: 0 }) as never
     ]);
 
-    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 2, falhas: 0 });
+    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 3, falhas: 0 });
   });
 
   it('`getUnsyncedAssetsCount` devolve o mesmo número do contador único', async () => {

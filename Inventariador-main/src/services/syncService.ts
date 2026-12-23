@@ -1818,8 +1818,13 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
  *
  * Passa a haver uma só leitura — esta — e os três ecrãs usam-na. A regra é a
  * mesma do envio: `filialMatchesSession` (`matchUnitKeys`) para a filial e a
- * comparação do contrato, sem as linhas apagadas e sem trazer os registos
- * inteiros para a memória (o selo repete a leitura a cada 5 s).
+ * comparação do contrato, sem trazer os registos inteiros para a memória (o
+ * selo repete a leitura a cada 5 s).
+ *
+ * EXCLUSÃO POR SUBIR CONTA: uma linha `_is_deleted = 1` com `_is_synced = 0`
+ * ainda tem de chegar à Nuvem (é a exclusão que falta subir). Filtrá-la aqui
+ * dava «Sincronizado» no selo com uma exclusão à espera na fila. Depois de a
+ * Nuvem aceitar, a linha fica `_is_synced = 1` e sai da contagem.
  *
  * `falhas` são os pendentes com carimbo de recusa: o selo pinta-se de vermelho
  * com eles, mas o número de pendentes é o mesmo para todos.
@@ -1837,8 +1842,8 @@ export const contarAtivosPorSubir = async (): Promise<{ pendentes: number; falha
        .where('_is_synced')
        .equals(0)
        .each((linha) => {
-         // Ativo apagado não é trabalho por subir: a exclusão sobe sozinha.
-         if (linha._is_deleted === 1) return;
+         // O ativo apagado conta: a exclusão ainda não subiu é trabalho por
+         // enviar. Só sai da contagem quando a Nuvem aceita (`_is_synced = 1`).
          const record = linha as unknown as Record<string, unknown>;
          if (temSessao) {
            // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).

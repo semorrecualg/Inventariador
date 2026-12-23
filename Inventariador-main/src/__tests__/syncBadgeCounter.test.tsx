@@ -68,8 +68,19 @@ describe('SyncBadge — contador de pendentes', () => {
     expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('não conta registos apagados', async () => {
+  // A exclusão também sobe: uma linha apagada com `_is_synced = 0` é trabalho
+  // por enviar. Dizer «Sincronizado» aqui escondia a exclusão à espera na fila.
+  it('conta a exclusão que ainda não subiu', async () => {
     await db.local_assets.put(linha({ _is_synced: 0, _is_deleted: 1 }) as never);
+
+    render(<SyncBadge />);
+
+    await waitFor(() => expect(screen.getByText('1 pendentes')).toBeTruthy());
+    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a exclusão já aceita pela nuvem não conta', async () => {
+    await db.local_assets.put(linha({ _is_synced: 1, _is_deleted: 1 }) as never);
 
     render(<SyncBadge />);
 
@@ -114,7 +125,9 @@ describe('SyncBadge — contador de pendentes', () => {
 
     render(<SyncBadge />);
 
-    await waitFor(() => expect(screen.getByText('2 pendentes')).toBeTruthy());
+    // Os 3 pendentes contam (incluindo a exclusão por subir) e as linhas não
+    // são trazidas inteiras para a memória.
+    await waitFor(() => expect(screen.getByText('3 pendentes')).toBeTruthy());
     expect(toArraySpy).not.toHaveBeenCalled();
   });
 
