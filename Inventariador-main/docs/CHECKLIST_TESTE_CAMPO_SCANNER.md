@@ -287,7 +287,7 @@ copiado anexado ao registo.
 > aparelho, aplicar o mesmo critério: nada grava enquanto está aberta e a
 > câmara volta sem ecrã preto.
 
-### SC-09 — Zoom padrão 1.0x no modo barras e no modo QR
+### SC-09 — Zoom de arranque: barras 1.0x e QR 1.5x
 
 - **Obrigatório:** Sim para barras. Para QR, só se houver etiqueta QR; caso
   contrário N/A.
@@ -298,11 +298,15 @@ copiado anexado ao registo.
      zoom (mostra `1.0x`).
   2. Tocar em **p/ QR** para mudar para **Modo QR Code**. Ler o valor do zoom.
      Se houver etiqueta QR, apontar para **Q** e confirmar que lê à primeira
-     tentativa em 1.0x.
+     tentativa.
   3. Voltar a **p/ Barras**.
 - **Aceitação:**
-  - Barras: mostra **1.0x** ao abrir, sem preferência anterior.
-  - QR: mostra **1.0x** ao abrir no modo QR, sem preferência anterior.
+  - Barras: mostra **1.0x** ao abrir, sem preferência anterior (ou o mínimo do
+    aparelho, se for maior do que 1,0x — anotar o valor).
+  - QR: mostra **1.5x** ao abrir no modo QR, sem preferência anterior (ou o
+    máximo do aparelho, se for menor do que 1,5x — anotar o valor).
+  - O diagnóstico mostra o intervalo do aparelho e o valor de arranque
+    (`arranque 1.0x` nas barras, `arranque 1.5x` no QR). Anotar o intervalo.
   - Se havia preferência antiga guardada no aparelho (instalação por cima), o
     valor antigo pode aparecer; nesse caso SC-09 fica **N/A** e anota-se o
     valor. Não é FAIL se a instalação não foi limpa.

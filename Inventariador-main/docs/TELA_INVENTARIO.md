@@ -477,6 +477,14 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   a lanterna e o zoom usam `isTorchAvailable`/`enableTorch`/`disableTorch` e
   `getMinZoomRatio`–`setZoomRatio`. O factor de zoom guardado é reposto em cada
   arranque.
+- **Zoom de arranque por modo (etapa 3):** sem preferência guardada, as barras
+  abrem a 1,0x e o QR a 1,5x (`utils/scannerStartZoom`, constante
+  `SCANNER_START_ZOOM`). O valor nunca desce de 1,0x nem passa do máximo que o
+  aparelho reporta; o botão de reduzir também para em 1,0x. A preferência do
+  operador (`gbr_scanner_zoom`, relativa ao mínimo da câmara) ganha ao valor do
+  modo. O número no ecrã é o zoom do aparelho, com uma casa decimal (`1.0x`), e
+  o diagnóstico mostra o intervalo do aparelho e o valor de arranque
+  (`zoom 1.0x–4.0x · arranque 1.0x`).
 - **Diagnóstico de câmara (fase 7):** o painel e o «Copiar diagnóstico» mostram
   a linha do leitor nativo: ativo, módulo ML Kit, permissão, lanterna, zoom e
   último erro. Sem uso do leitor nativo, o export não muda.
