@@ -4,6 +4,7 @@ import { isQuotaExceededError, supabase, registerCampaignSyncQueueDelegate, getD
 import { MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { BaseGenerationBlockedError } from '../utils/baseGeneration';
 import { canPushToCloud } from './pushGate';
+import { exigirSessaoParaUpload } from './sessionGate';
 import { enviarFilaAuditoria } from './auditoriaNuvem';
 import { sqliteService, db } from './sqliteService';
 import { logger } from '../utils/logger';
@@ -560,6 +561,17 @@ export const processCampaignSyncQueue = async (): Promise<{ success: boolean; pr
   if (!canPushToCloud()) {
     return { success: true, processedCount: 0 };
   }
+  // SESSÃO DA NUVEM: sem token o DELETE/UPDATE ia como `anon`, era recusado e
+  // ficava só no log. A fila para aqui, antes de tocar na nuvem, e o aviso
+  // «sem sessão · entrar» sobe pelo portão.
+  try {
+    await exigirSessaoParaUpload();
+  } catch (err) {
+    if (err instanceof SessaoNuvemAusenteError) {
+      return { success: false, processedCount: 0 };
+    }
+    throw err;
+  }
   const user = getUserFromLocalStorage();
   const rawTenant = user ? resolveTenantId(user) : null;
   const rawFilial = readActiveFilial();
@@ -635,6 +647,17 @@ export const photoSyncManager = {
   processPhotoSyncQueue: async (): Promise<{ success: boolean; uploadCount: number; failedCount: number }> => {
     if (!canPushToCloud()) {
       return { success: true, uploadCount: 0, failedCount: 0 };
+    }
+    // SESSÃO DA NUVEM: sem token cada upload ia como `anon`, o Storage recusava
+    // com 42501, a tentativa contava e à terceira o item era expurgado (foto
+    // perdida). A fila para aqui, antes de incrementar tentativas.
+    try {
+      await exigirSessaoParaUpload();
+    } catch (err) {
+      if (err instanceof SessaoNuvemAusenteError) {
+        return { success: false, uploadCount: 0, failedCount: 0 };
+      }
+      throw err;
     }
     const user = getUserFromLocalStorage();
     const rawTenant = user ? resolveTenantId(user) : null;

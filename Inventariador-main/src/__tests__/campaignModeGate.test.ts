@@ -62,6 +62,12 @@ describe('modo herdado INTERNAL não bloqueia a nuvem', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    // O alvo destes testes é o MODO de base; a fila de campanhas exige também
+    // sessão de nuvem, por isso o cliente responde com um token válido.
+    vi.spyOn(supabaseModule.supabase!.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'token-de-teste' } },
+      error: null
+    } as never);
     saveCampaign.mockClear();
     // Sessão válida para a fila (tenant + filial).
     localStorage.setItem('gbr_user_session', JSON.stringify({ id: 'u-1', email: 'semorr@gmail.com', tenantid: 'CICOPAL' }));
