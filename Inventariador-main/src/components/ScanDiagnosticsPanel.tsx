@@ -20,8 +20,11 @@ import {
   noRegionRearmResolvedCount,
   readLatencyMedian,
   readLatencySamples,
+  readingSaveCounts,
   recentScanAttempts,
-  resetScanDiagnostics
+  resetScanDiagnostics,
+  startToFirstReadMedian,
+  startToFirstReadSamples
 } from '../utils/scanDiagnostics';
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
@@ -29,9 +32,13 @@ import {
   formatConfirmationLatency,
   formatConfirmationPhase,
   formatReadLatency,
+  formatReadingSaveCounts,
   formatScanDiagnosticsReport,
+  formatStartToFirstRead,
   formatThermalBudget,
-  summarizeScanAttempts
+  OUTSIDE_BOX_LINE,
+  summarizeScanAttempts,
+  VOTES_UNAVAILABLE_LINE
 } from '../utils/scanDiagnosticsReport';
 import {
   buildScanDiagnosticsExport,
@@ -54,6 +61,10 @@ const lerDiagnostico = () => ({
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
+  arranque: formatStartToFirstRead(startToFirstReadSamples(), startToFirstReadMedian()),
+  gravacoes: formatReadingSaveCounts(readingSaveCounts().saved, readingSaveCounts().refused),
+  notaVotos: VOTES_UNAVAILABLE_LINE,
+  notaCaixa: OUTSIDE_BOX_LINE,
   confirmacao: formatConfirmationLatency(confirmationLatencySamples(), confirmationLatencyMedian()),
   fases: CONFIRMATION_PHASES.map(phase =>
     formatConfirmationPhase(phase, confirmationPhaseSamples(phase), confirmationPhaseMedian(phase))
@@ -149,6 +160,13 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         {state.latencia}
       </p>
 
+      {/* Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+          entregue. É este número que diz se o operador espera pelo motor ou se
+          demora a apontar. */}
+      <p id="scan-diagnostics-start" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.arranque}
+      </p>
+
       {/* Captura 2b — quanto tempo passa entre a descodificação e a confirmação
           da gravação. É este número que mede o ganho dos índices da v13. */}
       <p id="scan-diagnostics-confirmation" className="text-[9px] font-mono text-slate-400 break-words">
@@ -175,6 +193,19 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-thermal" className="text-[9px] font-mono text-slate-400 break-words">
         {state.termico}
       </p>
+
+      {/* Etapa 1 da agenda do leitor — o desfecho da gravação, que é o que o
+          operador sente: a leitura entrou ou a base recusou. */}
+      <p id="scan-diagnostics-saves" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.gravacoes}
+      </p>
+
+      {/* Etapa 1 — os dois números que ainda não existem, ditos por palavras: um
+          zero seria lido como «nunca acontece». */}
+      <div id="scan-diagnostics-not-measured" className="space-y-0.5">
+        <p className="text-[9px] font-mono text-ink-muted break-words">{state.notaVotos}</p>
+        <p className="text-[9px] font-mono text-ink-muted break-words">{state.notaCaixa}</p>
+      </div>
 
       {/* Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (módulo,
           permissão, lanterna e zoom). Fase 8 — o leitor nativo é o leitor por

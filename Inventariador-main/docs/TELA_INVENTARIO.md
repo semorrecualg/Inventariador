@@ -381,8 +381,8 @@ prova o arranque por `deviceId` e que a câmara continua viva depois da lista.
 
 **Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
 tempo passou desde o primeiro quadro com recorte válido que o ZXing não
-descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
-840 ms · n=5», ou «sem amostra» quando ainda não há. `regionTooSmall` e
+descodificou (`decodeFailed`). O painel mostra a mediana e o P95 — «Mediana
+até ler: 840 ms · P95 1150 ms · n=5», ou «sem amostra» quando ainda não há. `regionTooSmall` e
 `noRegion` **não** abrem o relógio (aí o problema é zoom/pipeline, e já tem
 contador próprio), e um rearme reinicia-o: o tempo de arranque não pode entrar
 na conta como se fosse o operador a demorar.

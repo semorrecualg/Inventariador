@@ -60,12 +60,16 @@ describe('formato do relatório exportável', () => {
       'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3 s',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
       'Mediana até ler: sem amostra',
+      'Arranque até à 1.ª leitura: sem amostra',
       'Confirmação após descodificar: sem amostra',
       'Confirmação — leitura: sem amostra',
       'Confirmação — gravação: sem amostra',
       'Confirmação — auditoria: sem amostra',
       'Confirmação — callback: sem amostra',
-      'Leitor até 48 °C: sem amostra'
+      'Leitor até 48 °C: sem amostra',
+      'Leituras gravadas: 0 · recusadas pela base: 0',
+      'Votos por leitura: não disponível — o ML Kit não expõe o número de votos',
+      'Leituras fora da caixa azul: por medir (a caixa passa a filtrar na etapa 2)'
     ]);
   });
 
@@ -95,7 +99,7 @@ describe('formato do relatório exportável', () => {
     const text = buildScanDiagnosticsExport();
 
     expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3 s');
-    expect(text).toContain('Mediana até ler: 700 ms · n=3');
+    expect(text).toContain('Mediana até ler: 700 ms · P95 900 ms · n=3');
   });
 
   it('a linha do arranque concorda com o número, também no export', () => {

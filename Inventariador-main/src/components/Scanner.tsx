@@ -30,6 +30,10 @@ import {
   recordManualCameraRetry,
   recordReadLatency,
   recordScanAttempt,
+  markReaderOpened,
+  recordReadingRefused,
+  recordReadingSaved,
+  recordStartToFirstRead,
   ScanAttempt
 } from '../utils/scanDiagnostics';
 import NativeScanner from './NativeScanner';
@@ -720,6 +724,8 @@ const WebScanner: React.FC<ScannerProps> = ({
         try {
           const desfecho = await onScanRef.current(decodedText);
           if (desfecho === false) {
+            // Etapa 1 — a base recusou: conta-se à parte das gravadas.
+            recordReadingRefused();
             // O consumidor não gravou: janela de guarda, cooldown, modal
             // aberto, ficha de confirmação à espera do toque, ativo divergente
             // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
@@ -734,6 +740,8 @@ const WebScanner: React.FC<ScannerProps> = ({
           // rotulagem) mantém o feedback dele, mas não entra nas amostras: o
           // total e as fases ficam com o mesmo n.
           if (desfecho === true) {
+            recordReadingSaved();
+            recordStartToFirstRead();
             commitConfirmationMeasure(Date.now());
           } else {
             discardConfirmationMeasure();
@@ -751,6 +759,7 @@ const WebScanner: React.FC<ScannerProps> = ({
           }, 150);
         } catch (err) {
           logger.error(">>> [SCAN] Falha na persistência pós-scan:", err);
+          recordReadingRefused();
           discardConfirmationMeasure();
           if (!isMounted.current) return;
           // O código foi descodificado mas o banco recusou a gravação. Um
@@ -826,6 +835,8 @@ const WebScanner: React.FC<ScannerProps> = ({
       setIsLoading(false);
       isStartingRef.current = false;
       cameraLiveRef.current = true;
+      // Etapa 1 — aqui começa a espera do operador pela primeira leitura.
+      markReaderOpened();
 
       // Câmara viva: a contagem de retomadas volta a zero (A9).
       rescanAttemptsRef.current = 0;
@@ -1032,9 +1043,12 @@ const WebScanner: React.FC<ScannerProps> = ({
         // O consumidor devolveu cedo (janela de guarda, cooldown, modal
         // aberto): nada foi gravado, logo nada a confirmar. O texto continua
         // retido e o aviso diz porque não houve confirmação.
+        recordReadingRefused();
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }
+      recordReadingSaved();
+      recordStartToFirstRead();
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -1047,6 +1061,7 @@ const WebScanner: React.FC<ScannerProps> = ({
       }, 150);
     } catch (err) {
       logger.error('>>> [SCAN] Falha na repetição da gravação:', err);
+      recordReadingRefused();
       if (!isMounted.current) return;
       const reason = err instanceof Error ? err.message : String(err ?? '').trim();
       setIsFailureFlashing(true);

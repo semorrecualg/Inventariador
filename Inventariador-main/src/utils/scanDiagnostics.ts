@@ -21,6 +21,10 @@
 //   (captura 2b), o número que mede o ganho dos índices em campo.
 // - `recordConfirmationPhase` — leitura/gravação/auditoria/callback (captura
 //   2c), para a próxima optimização ser medida e não inferida.
+// - `markReaderOpened` / `recordStartToFirstRead` — do arranque do leitor à
+//   primeira leitura entregue (etapa 1 da agenda do leitor).
+// - `recordReadingSaved` / `recordReadingRefused` — gravadas contra recusadas
+//   pela base, em contadores separados (etapa 1 da agenda do leitor).
 //
 // O que STAY-OUT, propositalmente:
 // - nenhum UI nem `console` neste módulo: o `Scanner.tsx` é que lê
@@ -328,6 +332,56 @@ export const confirmationPhaseSamples = (phase: ConfirmationPhase): readonly num
 export const confirmationPhaseMedian = (phase: ConfirmationPhase): number | null =>
   medianOf(_confirmationPhases[phase]);
 
+// Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+// entregue. Uma amostra por abertura: diz se o operador espera pelo motor ou se
+// demora a apontar. Em memória, como o resto.
+export const SCAN_START_SAMPLES = 30;
+let _readerOpenedAt: number | null = null;
+let _firstReadPending = false;
+let _startToFirstRead: number[] = [];
+
+/** Marca a abertura do leitor. Cada abertura espera uma primeira leitura. */
+export const markReaderOpened = (at: number = Date.now()): void => {
+  _readerOpenedAt = at;
+  _firstReadPending = true;
+};
+
+/**
+ * Fecha a espera na primeira leitura entregue. Devolve os ms medidos, ou `null`
+ * quando não havia abertura à espera (leitura seguinte da mesma sessão).
+ */
+export const recordStartToFirstRead = (at: number = Date.now()): number | null => {
+  if (_readerOpenedAt === null || !_firstReadPending) return null;
+  const ms = Math.max(0, at - _readerOpenedAt);
+  _startToFirstRead.push(ms);
+  while (_startToFirstRead.length > SCAN_START_SAMPLES) _startToFirstRead.shift();
+  _firstReadPending = false;
+  return ms;
+};
+
+export const startToFirstReadSamples = (): readonly number[] => [..._startToFirstRead];
+
+export const startToFirstReadMedian = (): number | null => medianOf(_startToFirstRead);
+
+// Etapa 1 da agenda do leitor — leituras gravadas e leituras recusadas pela
+// base, em contadores separados. O ring diz o motivo da tentativa; estes dois
+// dizem o desfecho da gravação, que é o que o operador sente.
+let _readingsSaved = 0;
+let _readingsRefused = 0;
+
+export const recordReadingSaved = (): void => {
+  _readingsSaved += 1;
+};
+
+export const recordReadingRefused = (): void => {
+  _readingsRefused += 1;
+};
+
+export const readingSaveCounts = (): { saved: number; refused: number } => ({
+  saved: _readingsSaved,
+  refused: _readingsRefused
+});
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
@@ -341,6 +395,11 @@ export const resetScanDiagnostics = (): void => {
   _confirmationPhases.audit = [];
   _confirmationPhases.callback = [];
   _pendingConfirmation = null;
+  _readerOpenedAt = null;
+  _firstReadPending = false;
+  _startToFirstRead = [];
+  _readingsSaved = 0;
+  _readingsRefused = 0;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

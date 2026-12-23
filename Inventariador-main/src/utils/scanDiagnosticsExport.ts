@@ -23,16 +23,23 @@ import {
   noRegionRearmResolvedCount,
   readLatencyMedian,
   readLatencySamples,
-  recentScanAttempts
+  readingSaveCounts,
+  recentScanAttempts,
+  startToFirstReadMedian,
+  startToFirstReadSamples
 } from './scanDiagnostics';
 import {
   formatCameraStartLine,
   formatConfirmationLatency,
   formatConfirmationPhase,
   formatReadLatency,
+  formatReadingSaveCounts,
   formatScanDiagnosticsReport,
+  formatStartToFirstRead,
   formatThermalBudget,
+  OUTSIDE_BOX_LINE,
   summarizeScanAttempts,
+  VOTES_UNAVAILABLE_LINE,
   type ScanDiagnosticsReport
 } from './scanDiagnosticsReport';
 import { thermalBudgetMedian, thermalBudgetSamples } from './thermalBudget';
@@ -57,6 +64,10 @@ export type ScanDiagnosticsSnapshot = {
   }[];
   /** Captura 7a — tempo de leitor até aos 48 °C; decide o degrau de fps (7b). */
   thermal: { samples: readonly number[]; median: number | null };
+  /** Etapa 1 — do arranque do leitor à primeira leitura entregue. */
+  start: { samples: readonly number[]; median: number | null };
+  /** Etapa 1 — gravadas contra recusadas pela base. */
+  saves: { saved: number; refused: number };
   /** Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (null se nunca usado). */
   mlkit?: string | null;
 };
@@ -79,6 +90,8 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
     median: confirmationPhaseMedian(phase)
   })),
   thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() },
+  start: { samples: startToFirstReadSamples(), median: startToFirstReadMedian() },
+  saves: readingSaveCounts(),
   mlkit: getMlKitDiagnostic() ? formatMlKitDiagnostic() : null
 });
 
@@ -92,11 +105,15 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     `Rearmes por falta de recorte: ${snapshot.rearms} (resolveram: ${snapshot.resolved}) · limiar ${Math.round(NO_REGION_REARM_DELAY_MS / 1000)} s`,
     formatCameraStartLine(snapshot.rescans, snapshot.manualRetries),
     formatReadLatency(snapshot.latency.samples, snapshot.latency.median),
+    formatStartToFirstRead(snapshot.start.samples, snapshot.start.median),
     formatConfirmationLatency(snapshot.confirmation.samples, snapshot.confirmation.median),
     ...snapshot.confirmationPhases.map(item =>
       formatConfirmationPhase(item.phase, item.samples, item.median)
     ),
     formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median),
+    formatReadingSaveCounts(snapshot.saves.saved, snapshot.saves.refused),
+    VOTES_UNAVAILABLE_LINE,
+    OUTSIDE_BOX_LINE,
     ...(snapshot.mlkit ? [snapshot.mlkit] : [])
   ].join('\n');
 };
