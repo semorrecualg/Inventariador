@@ -1852,7 +1852,21 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
  * `falhas` são os pendentes com carimbo de recusa: o selo pinta-se de vermelho
  * com eles, mas o número de pendentes é o mesmo para todos.
  */
-export const contarAtivosPorSubir = async (): Promise<{ pendentes: number; falhas: number }> => {
+export interface FilaDeAtivosPorSubir {
+  pendentes: number;
+  falhas: number;
+}
+
+/**
+ * A ÚNICA passagem pela tabela: pendentes, falhas e (quando pedido) as chaves
+ * dos que falharam. O cartão, o selo, o Gestor e o «Tentar de novo» usam os
+ * três dados daqui, para não repetirem a mesma leitura.
+ */
+const lerFilaDeAtivosPorSubir = async (
+  comChavesComFalha = false
+): Promise<
+  FilaDeAtivosPorSubir & { chavesComFalha: string[]; motivoDaUltimaRecusa: string | null }
+> => {
   const user = getUserFromLocalStorage();
   const rawTenant = user ? resolveTenantId(user) : null;
   const rawFilial = readActiveFilial();
@@ -1861,39 +1875,80 @@ export const contarAtivosPorSubir = async (): Promise<{ pendentes: number; falha
 
   let pendentes = 0;
   let falhas = 0;
-  await db.local_assets
-    .where('_is_synced')
-    .equals(0)
-    .each((linha) => {
-      const record = linha as unknown as Record<string, unknown>;
-      if (temSessao) {
-        // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
-        // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
-        // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário).
-        if (readLegacyRecordTenant(record).trim().toUpperCase() !== tenantidClean) return;
-        if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
-      }
-      pendentes += 1;
-      if (linha._syncFailAt) falhas += 1;
-    });
+  const chavesComFalha: string[] = [];
+  // Motivo da recusa mais recente: é o que o operador tem de corrigir antes
+  // de carregar em «Tentar de novo».
+  let motivoDaUltimaRecusa: string | null = null;
+  let recusaMaisRecente = -Infinity;
+  try {
+    await db.local_assets
+      .where('_is_synced')
+      .equals(0)
+      .each((linha) => {
+        const record = linha as unknown as Record<string, unknown>;
+        if (temSessao) {
+          // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+          // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+          // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário).
+          if (readLegacyRecordTenant(record).trim().toUpperCase() !== tenantidClean) return;
+          if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
+        }
+        pendentes += 1;
+        if (!linha._syncFailAt) return;
+        falhas += 1;
+        if (comChavesComFalha) {
+          const chave = sanitizeAssetKey(String(record.primarykey || record.id || ''));
+          if (chave) chavesComFalha.push(chave);
+        }
+        const motivo = String(record._syncFailReason ?? '').trim();
+        if (!motivo) return;
+        const quando = Date.parse(String(linha._syncFailAt));
+        if (Number.isFinite(quando) && quando >= recusaMaisRecente) {
+          recusaMaisRecente = quando;
+          motivoDaUltimaRecusa = motivo;
+        }
+      });
+  } catch (e) {
+    logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
+    try {
+      const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
+      const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
+      return { pendentes: unsynced.length, falhas: 0, chavesComFalha, motivoDaUltimaRecusa };
+    } catch {
+      return { pendentes: 0, falhas: 0, chavesComFalha, motivoDaUltimaRecusa };
+    }
+  }
+  return { pendentes, falhas, chavesComFalha, motivoDaUltimaRecusa };
+};
+
+export const contarAtivosPorSubir = async (): Promise<FilaDeAtivosPorSubir> => {
+  const { pendentes, falhas } = await lerFilaDeAtivosPorSubir();
   return { pendentes, falhas };
 };
 
-/** Quantos ativos deste contrato/filial faltam subir. Atalho do contador único. */
-export const getUnsyncedAssetsCount = async (): Promise<number> => {
-  try {
-    return (await contarAtivosPorSubir()).pendentes;
-  } catch (e) {
-     logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
-     try {
-       const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
-       const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
-       return unsynced.length;
-     } catch {
-       return 0;
-     }
-   }
+/**
+ * O que o cartão precisa: pendentes, falhas e o motivo da recusa mais recente
+ * (`_syncFailReason`). Tudo numa passagem só pela tabela.
+ */
+export const lerFilaDoCartao = async (): Promise<
+  FilaDeAtivosPorSubir & { motivoDaUltimaRecusa: string | null }
+> => {
+  const { pendentes, falhas, motivoDaUltimaRecusa } = await lerFilaDeAtivosPorSubir();
+  return { pendentes, falhas, motivoDaUltimaRecusa };
 };
+
+/**
+ * As chaves dos pendentes com carimbo de recusa (`_syncFailAt`), no contrato e
+ * na filial da sessão. `processDataSyncQueue({ apenasChaves })` usa esta lista
+ * no «tentar de novo só estes» do cartão: o pedido dirigido não espera o recuo.
+ * Lê pela mesma passagem de `contarAtivosPorSubir`.
+ */
+export const chavesComFalhaDeEnvio = async (): Promise<string[]> =>
+  (await lerFilaDeAtivosPorSubir(true)).chavesComFalha;
+
+/** Quantos ativos deste contrato/filial faltam subir. Atalho do contador único. */
+export const getUnsyncedAssetsCount = async (): Promise<number> =>
+  (await contarAtivosPorSubir()).pendentes;
 
 /**
  * Diagnóstico do «zero»: a filial da sessão e as filiais dos pendentes.

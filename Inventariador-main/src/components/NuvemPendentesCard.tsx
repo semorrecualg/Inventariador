@@ -9,7 +9,7 @@ import {
   X
 } from 'lucide-react';
 import { DatabaseMode } from '../types';
-import { getSyncQueueLength, getUnsyncedAssetsCount } from '../services/syncService';
+import { getSyncQueueLength, lerFilaDoCartao } from '../services/syncService';
 import { contarAuditoriaDeLado, devolverEventosDeLado } from '../services/auditoriaNuvem';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
 import { logger } from '../utils/logger';
@@ -75,6 +75,11 @@ interface NuvemPendentesCardProps {
   onAtivarBaseOficial?: () => void;
   /** Abre o Gestor de Sincronização (detalhe da fila e dos motivos). */
   onAbrirGestor?: () => void;
+  /**
+   * Tenta subir outra vez só os ativos que ficaram com falha de envio.
+   * O pedido é dirigido: o recuo da outbox não trava estas chaves.
+   */
+  onRetryFailed?: () => void | Promise<void>;
 }
 
 const formatarNumero = (valor: number): string => valor.toLocaleString('pt-BR');
@@ -91,9 +96,15 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   onSync,
   onReautenticar,
   onAtivarBaseOficial,
-  onAbrirGestor
+  onAbrirGestor,
+  onRetryFailed
 }) => {
   const [ativosPendentes, setAtivosPendentes] = useState(0);
+  /** Pendentes com carimbo de recusa (`_syncFailAt`): já falharam a subir. */
+  const [falhasDeEnvio, setFalhasDeEnvio] = useState(0);
+  /** Motivo da recusa mais recente (`_syncFailReason`), quando existe. */
+  const [motivoDaFalha, setMotivoDaFalha] = useState<string | null>(null);
+  const [aReenviarFalhas, setAReenviarFalhas] = useState(false);
   const [fotosPendentes, setFotosPendentes] = useState(0);
   /** Eventos da trilha recusados 5 vezes: estão de lado, fora da fila activa. */
   const [trilhaDeLado, setTrilhaDeLado] = useState(0);
@@ -125,12 +136,16 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
 
   const contar = useCallback(async (): Promise<number> => {
     try {
-      const [ativos, fotos, deLado] = await Promise.all([
-        getUnsyncedAssetsCount(),
+      // Uma leitura só da tabela: pendentes, falhas e o motivo vêm juntos.
+      const [fila, fotos, deLado] = await Promise.all([
+        lerFilaDoCartao(),
         getSyncQueueLength(),
         contarAuditoriaDeLado()
       ]);
+      const ativos = fila.pendentes;
       setAtivosPendentes(ativos);
+      setFalhasDeEnvio(fila.falhas);
+      setMotivoDaFalha(fila.motivoDaUltimaRecusa ?? null);
       setFotosPendentes(fotos);
       setTrilhaDeLado(deLado);
       return ativos + fotos;
@@ -267,6 +282,25 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
       setAviso('Não foi possível devolver os eventos agora.');
     } finally {
       setADevolver(false);
+    }
+  };
+
+  /**
+   * «Tentar de novo» só nos que falharam. Depois da tentativa a contagem é
+   * refeita: o cartão diz quantos continuam com falha, sem prometer nada.
+   */
+  const aoReenviarFalhas = async () => {
+    if (!onRetryFailed) return;
+    setAReenviarFalhas(true);
+    setAviso(null);
+    try {
+      await onRetryFailed();
+      await contar();
+    } catch (err) {
+      logger.warn('>>> [NuvemPendentes] Falha ao tentar de novo os ativos com falha:', err);
+      setAviso('Não foi possível tentar de novo agora.');
+    } finally {
+      setAReenviarFalhas(false);
     }
   };
 
@@ -470,6 +504,41 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
             <X size={14} />
           </button>
         </div>
+
+        {falhasDeEnvio > 0 && (
+          <div className="mt-2 rounded-xl border border-red-300 bg-red-50 px-2 py-1.5">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={12} className="shrink-0 text-red-600" />
+              <p className="min-w-0 flex-1 text-[8px] font-bold uppercase leading-tight tracking-wide text-red-800">
+                {falhasDeEnvio === 1
+                  ? '1 ativo com falha de envio'
+                  : `${formatarNumero(falhasDeEnvio)} ativos com falha de envio`}
+              </p>
+              {onRetryFailed && (
+                <button
+                  id="nuvem-reenviar-falhas-btn"
+                  type="button"
+                  onClick={() => void aoReenviarFalhas()}
+                  disabled={aReenviarFalhas || isSyncing || !online}
+                  className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1.5 text-[8px] font-black uppercase tracking-widest text-white shadow-sm active:scale-95 disabled:opacity-40"
+                >
+                  {aReenviarFalhas ? 'A tentar…' : 'Tentar de novo'}
+                </button>
+              )}
+            </div>
+            {motivoDaFalha && (
+              // O motivo vem da recusa mais recente (`_syncFailReason`): o
+              // operador vê o que corrigir antes de tentar outra vez.
+              <p
+                id="nuvem-motivo-falha"
+                title={motivoDaFalha}
+                className="mt-1 line-clamp-2 text-[8px] font-bold uppercase leading-tight tracking-wide text-red-700/80"
+              >
+                Última recusa: {encurtar(motivoDaFalha)}
+              </p>
+            )}
+          </div>
+        )}
 
         {trilhaDeLado > 0 && (
           <div className="mt-2 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-2 py-1.5">

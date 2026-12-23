@@ -129,8 +129,14 @@ describe('ligação real — o selo, o cartão e o Gestor leem o mesmo contador'
     expect(selo).not.toContain('contarPendentesDoAparelho');
   });
 
-  it('o cartão e o Gestor usam `getUnsyncedAssetsCount`, que é o mesmo contador', () => {
-    expect(ler('components/NuvemPendentesCard.tsx')).toContain('getUnsyncedAssetsCount');
+  it('o cartão lê pendentes, falhas e o motivo numa só passagem', () => {
+    const cartao = ler('components/NuvemPendentesCard.tsx');
+    expect(cartao).toContain('lerFilaDoCartao()');
+    // Duas leituras davam duas passagens pela tabela para a mesma fila.
+    expect(cartao).not.toContain('getUnsyncedAssetsCount');
+  });
+
+  it('o Gestor usa `getUnsyncedAssetsCount`, que é o mesmo contador', () => {
     expect(ler('components/SyncManager.tsx')).toContain('getUnsyncedAssetsCount');
   });
 

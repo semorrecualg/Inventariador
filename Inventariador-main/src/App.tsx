@@ -183,7 +183,7 @@ import { saveInventory, loadInventory, clearInventory, clearMultipleInventories,
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
 import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
-import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
+import { chavesComFalhaDeEnvio, getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { registarAceitesDoEnvio, zerarAceitesDoEnvio } from './services/aceitesDoEnvio';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
 import {
@@ -8474,6 +8474,18 @@ useEffect(() => {
             onReautenticar={reautenticarNaNuvem}
             onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}
             onAbrirGestor={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
+            onRetryFailed={async () => {
+              // Pedido dirigido: só as chaves com carimbo de recusa, sem
+              // esperar o recuo da outbox. As aceites contam para a caixa.
+              const chaves = await chavesComFalhaDeEnvio();
+              if (chaves.length === 0) return;
+              const resultado = await comTecto(
+                processDataSyncQueue({ apenasChaves: chaves }),
+                120_000,
+                'reenvio dos ativos com falha'
+              );
+              registarAceitesDoEnvio(0, resultado);
+            }}
           />
         )}
         
