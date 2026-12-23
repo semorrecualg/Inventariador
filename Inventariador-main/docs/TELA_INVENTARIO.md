@@ -306,6 +306,18 @@ ecrã. Os tempos são os mesmos (`100`/`25`/`[40, 70, 40]`). O que só um aparel
 valida: o timbre e o padrão táctil distinguirem-se com o telemóvel na mão; no
 jsdom provam-se as chamadas, não o estímulo.
 
+**Um sinal por desfecho (etapa 4 da agenda do leitor).** `resolveFeedbackChannel`
+decide **um** canal: «Som» toca, «Vibrar» vibra, e «Som e vibração» fica com o
+som — dois estímulos ao mesmo tempo pareciam dois acontecimentos. Em economia
+de bateria «Som e vibração» passa a vibrar, que é o estímulo barato; quem
+pediu «Som» continua a ouvir. Os padrões distinguem-se: `read` é o gravado
+(880 Hz, 100 ms), `alreadyChecked` é o já conferido (1040 Hz, toque duplo) e
+`refused` é o não gravado (220 Hz, um toque seco) e `unsaved` é a leitura
+entregue sem gravação (660 Hz, neutro). O sinal só sai **depois** de
+a promessa da gravação fechar: no leitor nativo há o aviso «a gravar…» nesse
+intervalo, e uma recusa (a base devolve `false` ou rebenta) leva o sinal grave
+e o cartão «Código lido — NÃO gravado», nunca o «Lido!».
+
 **Orçamento térmico medido antes do degrau (captura 7a).** O bloqueio dos 48 °C
 (regra térmica) pára as leituras, e a captura 7 é baixar os fps antes de ele
 chegar; mas um degrau escolhido por intuição pode só tornar o leitor mais lento
@@ -488,6 +500,22 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
 - **Diagnóstico de câmara (fase 7):** o painel e o «Copiar diagnóstico» mostram
   a linha do leitor nativo: ativo, módulo ML Kit, permissão, lanterna, zoom e
   último erro. Sem uso do leitor nativo, o export não muda.
+- **Sinal depois de gravar (etapa 4):** enquanto a chamada à base corre, o
+  leitor mostra «A gravar…» (`#scanner-saving`) e não dá som nem vibração. No
+  fim há **um** sinal: o do gravado, ou o da recusa quando a base devolve
+  `false`, lança, ou resolve sem dizer que gravou (`void`). Esse último caso é
+  «lido, não gravado»: nada de «Lido!», cartão com o motivo e texto retido. O
+  sinal dele é **neutro** (`unsaved`, 660 Hz) e **sem flash vermelho** — ali
+  nada falhou; o flash e o tom grave são só da recusa. Os três desfechos e o
+  que cada um pede vivem num só sítio: `utils/scanOutcome`
+  (`classifyReadingOutcome`, `feedbackForOutcome`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
+  motivo e o botão «Repetir gravação» (o texto retido já existia para a falha).
+  A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·
+  n=N», no painel e no COPIAR DIAGNÓSTICO. Entram só as leituras com desfecho
+  da base (gravadas e recusadas); uma leitura sem gravação (`void`) não conta,
+  porque nada foi gravado nem recusado. O leitor web partilha a regra do
+  sinal único, mas continua sem cartão na recusa por `false`, porque esse
+  caminho também cobre a ficha de confirmação à espera de toque.
 - **Contador de leituras:** a linha no fundo do leitor mostra o total de eventos
   `barcodesScanned` recebidos (`leituras N`) e o início do último texto lido
   (`último: …`). O contador sobe a cada evento, mesmo quando a app recusa a

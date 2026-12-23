@@ -23,6 +23,7 @@ import {
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
+  recordSaveLatency,
   recordScanAttempt,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
@@ -68,6 +69,7 @@ describe('formato do relatório exportável', () => {
       'Confirmação — callback: sem amostra',
       'Leitor até 48 °C: sem amostra',
       'Leituras gravadas: 0 · recusadas pela base: 0',
+      'Tempo de gravação: sem amostra · gravadas e recusadas (leituras sem gravação não contam)',
       'Caixa azul: 0 aceites · 0 fora (ignoradas) · 0 sem geometria',
       'Votos por leitura: não disponível — o ML Kit não expõe o número de votos'
     ]);
@@ -146,6 +148,29 @@ describe('formato do relatório exportável', () => {
     expect(text).toContain('Confirmação — gravação: 100 ms · n=2');
     expect(text).toContain('Confirmação — auditoria: 5 ms · n=2');
     expect(text).toContain('Confirmação — callback: 25 ms · n=2');
+  });
+
+  it('leva o tempo da chamada à base, gravadas e recusadas juntas (etapa 4)', () => {
+    recordSaveLatency(120);
+    recordSaveLatency(40);
+    recordSaveLatency(80);
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Tempo de gravação: 80 ms · n=3 · gravadas e recusadas (leituras sem gravação não contam)'
+    );
+  });
+
+  it('«Limpar» também esvazia o tempo de gravação (etapa 4)', () => {
+    recordSaveLatency(120);
+    resetScanDiagnostics();
+
+    expect(buildScanDiagnosticsExport()).toContain('Tempo de gravação: sem amostra');
+  });
+
+  it('a linha do tempo de gravação diz o que não conta (etapa 4)', () => {
+    expect(formatScanDiagnosticsExport(readScanDiagnosticsSnapshot())).toContain(
+      'leituras sem gravação não contam'
+    );
   });
 
   it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {

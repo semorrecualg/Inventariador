@@ -25,6 +25,8 @@ import {
   readingSaveCounts,
   recentScanAttempts,
   resetScanDiagnostics,
+  saveLatencyMedian,
+  saveLatencySamples,
   startToFirstReadMedian,
   startToFirstReadSamples
 } from '../utils/scanDiagnostics';
@@ -36,6 +38,7 @@ import {
   formatConfirmationPhase,
   formatReadLatency,
   formatReadingSaveCounts,
+  formatSaveLatency,
   formatScanDiagnosticsReport,
   formatStartToFirstRead,
   formatThermalBudget,
@@ -65,6 +68,7 @@ const lerDiagnostico = () => ({
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
   arranque: formatStartToFirstRead(startToFirstReadSamples(), startToFirstReadMedian()),
   gravacoes: formatReadingSaveCounts(readingSaveCounts().saved, readingSaveCounts().refused),
+  tempoGravacao: formatSaveLatency(saveLatencySamples(), saveLatencyMedian()),
   notaVotos: VOTES_UNAVAILABLE_LINE,
   caixa: formatBoxReadLine(boxReadCounts()),
   geometria: boxGeometryText(),
@@ -201,6 +205,12 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           operador sente: a leitura entrou ou a base recusou. */}
       <p id="scan-diagnostics-saves" className="text-[9px] font-mono text-slate-400 break-words">
         {state.gravacoes}
+      </p>
+
+      {/* Etapa 4 — quanto tempo a chamada à base leva. Uma recusa lenta explica
+          a espera do operador; uma gravação lenta justifica o aviso «a gravar…». */}
+      <p id="scan-diagnostics-save-time" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.tempoGravacao}
       </p>
 
       {/* Etapa 2 — a caixa azul deixou de ser uma promessa do ecrã: estes três

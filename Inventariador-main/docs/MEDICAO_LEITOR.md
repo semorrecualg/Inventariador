@@ -16,6 +16,7 @@
 | Mediana e P95 até ler | quanto tempo passa entre o primeiro quadro legível e a leitura | leitor web (recorte do ZXing); o leitor nativo ainda não tem este número |
 | Confirmação após descodificar | quanto tempo passa entre a leitura e a base aceitar | as duas leitoras, com as fases leitura/gravação/auditoria/callback |
 | Leituras gravadas · recusadas pela base | o desfecho real da gravação | `recordReadingSaved` / `recordReadingRefused` |
+| Tempo de gravação | quanto a chamada à base leva, gravada ou recusada | `recordSaveLatency` (etapa 4); mediana de até 30 amostras; leitura sem gravação (`void`) não conta |
 | Tentativas por motivo | sem recorte, região pequena, não descodificou, lido e não gravado | ring das últimas 30 tentativas da sessão |
 | Caixa azul: aceites · fora · sem geometria | se a caixa está a filtrar leituras | contador da etapa 2 (leitor nativo) |
 | Geometria da caixa | onde estava a caixa e onde caiu o centro do último código | última leitura julgada pela caixa |
@@ -30,6 +31,12 @@ pior. A mediana esconde as leituras más: é o P95 que compara com a meta de
 Um número **não se mede** hoje, e o painel di-lo por palavras para ninguém o
 procurar nem o ler como zero: **votos por leitura** — o plugin ML Kit não expõe
 quantos votos usou.
+
+O **tempo de gravação** (etapa 4) é a duração da chamada do leitor à base: entra
+na conta a leitura gravada e a recusada. Uma leitura sem gravação (`onScan`
+devolve `void`) **não** conta: nada foi gravado nem recusado, e misturá-la
+diluía a mediana. É este número que diz se o aviso «a gravar…» aparece sempre
+ou só nos casos lentos.
 
 As **leituras fora da caixa azul** deixaram de ser uma promessa: desde a etapa 2
 o leitor nativo só entrega o código cujo centro cai na caixa, e conta os que
@@ -63,6 +70,7 @@ este contador.
 | Confirmação após descodificar (ms) | por medir | por medir | por medir |
 | Gravadas | por medir | por medir | por medir |
 | Recusadas pela base | por medir | por medir | por medir |
+| Tempo de gravação (mediana, ms) | por medir | por medir | por medir |
 | Leituras fora da caixa (ignoradas) | por medir | por medir | por medir |
 | Plaquetas **erradas** gravadas | por medir | por medir | por medir |
 | Temperatura ao fim da sessão | por medir | por medir | por medir |

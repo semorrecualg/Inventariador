@@ -27,6 +27,8 @@ import {
   readLatencySamples,
   readingSaveCounts,
   recentScanAttempts,
+  saveLatencyMedian,
+  saveLatencySamples,
   startToFirstReadMedian,
   startToFirstReadSamples
 } from './scanDiagnostics';
@@ -37,6 +39,7 @@ import {
   formatConfirmationPhase,
   formatReadLatency,
   formatReadingSaveCounts,
+  formatSaveLatency,
   formatScanDiagnosticsReport,
   formatStartToFirstRead,
   formatThermalBudget,
@@ -70,6 +73,8 @@ export type ScanDiagnosticsSnapshot = {
   start: { samples: readonly number[]; median: number | null };
   /** Etapa 1 — gravadas contra recusadas pela base. */
   saves: { saved: number; refused: number };
+  /** Etapa 4 — quanto tempo a chamada à base leva (gravadas e recusadas). */
+  saveTime: { samples: readonly number[]; median: number | null };
   /** Etapa 2 — leituras aceites, ignoradas e sem geometria pela caixa azul. */
   box: { inside: number; outside: number; unknown: number; geometry: string | null };
   /** Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (null se nunca usado). */
@@ -96,6 +101,7 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
   thermal: { samples: thermalBudgetSamples(), median: thermalBudgetMedian() },
   start: { samples: startToFirstReadSamples(), median: startToFirstReadMedian() },
   saves: readingSaveCounts(),
+  saveTime: { samples: saveLatencySamples(), median: saveLatencyMedian() },
   box: { ...boxReadCounts(), geometry: boxGeometryText() },
   mlkit: getMlKitDiagnostic() ? formatMlKitDiagnostic() : null
 });
@@ -117,6 +123,7 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     ),
     formatThermalBudget(snapshot.thermal.samples, snapshot.thermal.median),
     formatReadingSaveCounts(snapshot.saves.saved, snapshot.saves.refused),
+    formatSaveLatency(snapshot.saveTime.samples, snapshot.saveTime.median),
     formatBoxReadLine(snapshot.box),
     ...(snapshot.box.geometry ? [snapshot.box.geometry] : []),
     VOTES_UNAVAILABLE_LINE,
