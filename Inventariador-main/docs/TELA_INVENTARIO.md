@@ -508,7 +508,7 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   sinal dele é **neutro** (`unsaved`, 660 Hz) e **sem flash vermelho** — ali
   nada falhou; o flash e o tom grave são só da recusa. Os três desfechos e o
   que cada um pede vivem num só sítio: `utils/scanOutcome`
-  (`classifyReadingOutcome`, `feedbackForOutcome`, `outcomeCountsSaveTime`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
+  (`classifyReadingOutcome`, `feedbackForOutcome`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
   motivo e o botão «Repetir gravação» (o texto retido já existia para a falha).
   A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·
   n=N», no painel e no COPIAR DIAGNÓSTICO. Entram só as leituras com desfecho

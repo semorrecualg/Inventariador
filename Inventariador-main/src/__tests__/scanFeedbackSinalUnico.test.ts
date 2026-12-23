@@ -9,11 +9,7 @@
 // padrão próprio — grave e curto.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { playScanFeedback, resolveFeedbackChannel } from '../utils/scanFeedback';
-import {
-  classifyReadingOutcome,
-  feedbackForOutcome,
-  outcomeCountsSaveTime
-} from '../utils/scanOutcome';
+import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
 import { ScanFeedbackMode } from '../types';
 
 const vibrate = vi.fn();
@@ -67,11 +63,6 @@ describe('scanOutcome — a resposta da base em três casos (etapa 4)', () => {
     expect(feedbackForOutcome('unsaved')).toBe('unsaved');
   });
 
-  it('o tempo de gravação conta as respostas da base, não o silêncio', () => {
-    expect(outcomeCountsSaveTime('saved')).toBe(true);
-    expect(outcomeCountsSaveTime('refused')).toBe(true);
-    expect(outcomeCountsSaveTime('unsaved')).toBe(false);
-  });
 });
 
 describe('scanFeedback — um canal por desfecho (etapa 4)', () => {
