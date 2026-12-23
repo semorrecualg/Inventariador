@@ -306,6 +306,8 @@ describe('contrato — relatório só lê e o botão Enviar drena a fila', () =>
     expect(push).toBeGreaterThan(-1);
     expect(fila).toBeGreaterThan(push);
     expect(fotos).toBeGreaterThan(fila);
-    expect(app).toContain('import { getPendingSyncItems, processDataSyncQueue, processSyncQueue }');
+    expect(app).toContain(
+      'import { chavesComFalhaDeEnvio, getPendingSyncItems, processDataSyncQueue, processSyncQueue }'
+    );
   });
 });

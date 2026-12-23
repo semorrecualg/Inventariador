@@ -16,12 +16,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 const contarPendentes = vi.fn();
+const contarFalhas = vi.fn();
 const contarFotos = vi.fn();
 const contarDeLado = vi.fn();
 const devolverDeLado = vi.fn();
 
 vi.mock('../services/syncService', () => ({
   getUnsyncedAssetsCount: () => contarPendentes(),
+  contarAtivosPorSubir: () => contarFalhas(),
   getSyncQueueLength: () => contarFotos(),
 }));
 
@@ -44,11 +46,13 @@ const props = {
   onReautenticar: vi.fn(),
   onAtivarBaseOficial: vi.fn(),
   onAbrirGestor: vi.fn(),
+  onRetryFailed: vi.fn(),
 };
 
 describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', () => {
   beforeEach(() => {
     contarPendentes.mockResolvedValue(12);
+    contarFalhas.mockReset().mockResolvedValue({ pendentes: 12, falhas: 0 });
     contarFotos.mockResolvedValue(0);
     contarDeLado.mockResolvedValue(0);
     devolverDeLado.mockResolvedValue(0);
@@ -180,6 +184,46 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
 
     await screen.findByText(/não havia eventos de lado para devolver/i);
     expect(props.onSync).not.toHaveBeenCalled();
+  });
+
+  it('mostra quantos ativos ficaram com falha de envio', async () => {
+    contarFalhas.mockResolvedValue({ pendentes: 12, falhas: 2 });
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('2 ativos com falha de envio');
+  });
+
+  it('«Tentar de novo» pede só os que falharam e refaz a contagem', async () => {
+    contarFalhas.mockResolvedValue({ pendentes: 12, falhas: 1 });
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('1 ativo com falha de envio');
+    const chamadasAntes = contarFalhas.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: /tentar de novo/i }));
+
+    await waitFor(() => expect(props.onRetryFailed).toHaveBeenCalledTimes(1));
+    // Depois da tentativa o cartão volta a contar falhas e pendentes.
+    await waitFor(() => expect(contarFalhas.mock.calls.length).toBeGreaterThan(chamadasAntes));
+    expect(props.onSync).not.toHaveBeenCalled();
+  });
+
+  it('sem a ação de reenvio o número de falhas aparece sem botão', async () => {
+    contarFalhas.mockResolvedValue({ pendentes: 12, falhas: 3 });
+    const semReenvio = { ...props, onRetryFailed: undefined };
+
+    render(<NuvemPendentesCard {...semReenvio} />);
+
+    await screen.findByText('3 ativos com falha de envio');
+    expect(screen.queryByRole('button', { name: /tentar de novo/i })).toBeNull();
+  });
+
+  it('não mostra a linha de falhas quando nenhum ativo falhou', async () => {
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('12 ativos para a Base Oficial');
+    expect(screen.queryByText(/com falha de envio/)).toBeNull();
   });
 
   it('o ciclo de fundo aceita chaves sem `isSyncing` e a caixa fica verde', async () => {

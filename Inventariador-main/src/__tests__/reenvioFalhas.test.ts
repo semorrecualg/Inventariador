@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+// ============================================================================
+// reenvioFalhas.test.ts — tentar de novo só os ativos que falharam.
+//
+// O cartão dizia quantos pendentes havia, mas não separava quem já falhou de
+// quem só espera. `chavesComFalhaDeEnvio` lê os pendentes com carimbo de recusa
+// (`_syncFailAt`) no contrato e na filial da sessão; o «Tentar de novo» envia
+// essa lista por `processDataSyncQueue({ apenasChaves })`, que não espera o
+// recuo da outbox.
+// ============================================================================
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { db } from '../services/sqliteService';
+import { chavesComFalhaDeEnvio } from '../services/syncService';
+
+const linha = (over: Record<string, unknown> = {}) => ({
+  id: 'PK-1',
+  primarykey: 'PK-1',
+  tenantid: 'CICOPAL',
+  filial: '010101',
+  _is_synced: 0,
+  _is_deleted: 0,
+  ...over
+});
+
+const sessao = (filial = '010101') => {
+  localStorage.setItem(
+    'gbr_user_session',
+    JSON.stringify({ id: 'u-1', email: 'a@b.c', tenantid: 'CICOPAL' })
+  );
+  sessionStorage.setItem('filial', filial);
+  localStorage.setItem('filial', filial);
+};
+
+describe('chavesComFalhaDeEnvio — só os que já falharam', () => {
+  beforeEach(async () => {
+    await db.local_assets.clear();
+    await db.ativos.clear();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('devolve só as chaves com carimbo de recusa da sessão', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha({ id: 'OK-1', primarykey: 'OK-1', _syncFailAt: '2026-12-23T10:00:00.000Z' }),
+      linha({ id: 'OK-2', primarykey: 'OK-2' }),
+      linha({ id: 'SYN-1', primarykey: 'SYN-1', _is_synced: 1, _syncFailAt: '2026-12-23T10:00:00.000Z' })
+    ] as never);
+
+    await expect(chavesComFalhaDeEnvio()).resolves.toEqual(['OK-1']);
+  });
+
+  it('não traz falhas de outra filial nem de outro contrato', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha({ id: 'A', primarykey: 'A', _syncFailAt: '2026-12-23T10:00:00.000Z' }),
+      linha({ id: 'B', primarykey: 'B', filial: '020202', _syncFailAt: '2026-12-23T10:00:00.000Z' }),
+      linha({ id: 'C', primarykey: 'C', tenantid: 'OUTRO', _syncFailAt: '2026-12-23T10:00:00.000Z' })
+    ] as never);
+
+    await expect(chavesComFalhaDeEnvio()).resolves.toEqual(['A']);
+  });
+
+  it('sem falhas devolve lista vazia', async () => {
+    sessao();
+    await db.local_assets.bulkPut([linha()] as never);
+
+    await expect(chavesComFalhaDeEnvio()).resolves.toEqual([]);
+  });
+});
+
+describe('ligação real — o cartão pede o reenvio dirigido', () => {
+  it('o `App` envia só as chaves com falha, por pedido dirigido', () => {
+    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+
+    expect(app).toContain('const chaves = await chavesComFalhaDeEnvio();');
+    expect(app).toContain('processDataSyncQueue({ apenasChaves: chaves })');
+    expect(app).toContain('onRetryFailed=');
+  });
+
+  it('o cartão mostra o número de falhas e oferece o botão', () => {
+    const cartao = readFileSync(
+      join(process.cwd(), 'src', 'components', 'NuvemPendentesCard.tsx'),
+      'utf8'
+    );
+
+    expect(cartao).toContain('contarAtivosPorSubir()');
+    expect(cartao).toContain('nuvem-reenviar-falhas-btn');
+    expect(cartao).toContain('Tentar de novo');
+  });
+});

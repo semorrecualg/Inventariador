@@ -1879,6 +1879,37 @@ export const contarAtivosPorSubir = async (): Promise<{ pendentes: number; falha
   return { pendentes, falhas };
 };
 
+/**
+ * As chaves dos pendentes com carimbo de recusa (`_syncFailAt`), no contrato e
+ * na filial da sessão. `processDataSyncQueue({ apenasChaves })` usa esta lista
+ * no «tentar de novo só estes» do cartão: o pedido dirigido não espera o recuo.
+ * A regra de sessão é a mesma do contador (`contarAtivosPorSubir`).
+ */
+export const chavesComFalhaDeEnvio = async (): Promise<string[]> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
+  const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+  const chaves: string[] = [];
+
+  await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .each((linha) => {
+      if (!linha._syncFailAt) return;
+      const record = linha as unknown as Record<string, unknown>;
+      if (temSessao) {
+        if (readLegacyRecordTenant(record).trim().toUpperCase() !== tenantidClean) return;
+        if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
+      }
+      const chave = sanitizeAssetKey(String(record.primarykey || record.id || ''));
+      if (chave) chaves.push(chave);
+    });
+
+  return chaves;
+};
+
 /** Quantos ativos deste contrato/filial faltam subir. Atalho do contador único. */
 export const getUnsyncedAssetsCount = async (): Promise<number> => {
   try {
