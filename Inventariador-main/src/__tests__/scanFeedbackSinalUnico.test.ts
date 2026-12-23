@@ -9,6 +9,11 @@
 // padrão próprio — grave e curto.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { playScanFeedback, resolveFeedbackChannel } from '../utils/scanFeedback';
+import {
+  classifyReadingOutcome,
+  feedbackForOutcome,
+  outcomeCountsSaveTime
+} from '../utils/scanOutcome';
 import { ScanFeedbackMode } from '../types';
 
 const vibrate = vi.fn();
@@ -46,6 +51,27 @@ beforeEach(() => {
   frequency.mockReset();
   Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true });
   Object.defineProperty(window, 'AudioContext', { value: FakeAudioContext, configurable: true });
+});
+
+describe('scanOutcome — a resposta da base em três casos (etapa 4)', () => {
+  it('separa gravado, recusado e sem gravação', () => {
+    expect(classifyReadingOutcome(true)).toBe('saved');
+    expect(classifyReadingOutcome(false)).toBe('refused');
+    expect(classifyReadingOutcome(undefined)).toBe('unsaved');
+    expect(classifyReadingOutcome()).toBe('unsaved');
+  });
+
+  it('só a gravação leva sinal de sucesso', () => {
+    expect(feedbackForOutcome('saved')).toBe('read');
+    expect(feedbackForOutcome('refused')).toBe('refused');
+    expect(feedbackForOutcome('unsaved')).toBe('refused');
+  });
+
+  it('o tempo de gravação conta as respostas da base, não o silêncio', () => {
+    expect(outcomeCountsSaveTime('saved')).toBe(true);
+    expect(outcomeCountsSaveTime('refused')).toBe(true);
+    expect(outcomeCountsSaveTime('unsaved')).toBe(false);
+  });
 });
 
 describe('scanFeedback — um canal por desfecho (etapa 4)', () => {

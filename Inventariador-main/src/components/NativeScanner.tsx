@@ -18,6 +18,11 @@ import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import {
+  classifyReadingOutcome,
+  feedbackForOutcome,
+  outcomeCountsSaveTime
+} from '../utils/scanOutcome';
+import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
   discardConfirmationMeasure,
@@ -59,6 +64,11 @@ import type {
 type MlKitPlugin = BarcodeScannerPlugin;
 
 const REPEAT_SCAN_GUARD_MS = 2000;
+
+// Etapa 4 — os dois motivos de «lido, não gravado». A base recusou, ou entregou
+// a leitura sem gravar. O cartão diz qual dos dois foi.
+const MOTIVO_RECUSA = 'A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».';
+const MOTIVO_SEM_GRAVACAO = 'Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.';
 
 interface NativeScannerProps extends ScannerProps {
   /** Devolve o controlo ao leitor web (html5-qrcode + ZXing). */
@@ -216,6 +226,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setScanFailure(null);
     setRetainedRead(null);
     setIsFailureFlashing(false);
+
+    /** Uma só saída de «lido, não gravado»: flash, sinal, cartão e texto retido. */
+    const marcarNaoGravado = (motivo: string, resultado: 'refused' | 'unsaved') => {
+      setIsFailureFlashing(true);
+      setTimeout(() => {
+        if (isMounted.current) setIsFailureFlashing(false);
+      }, 700);
+      playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
+      setScanFailure(motivo);
+      setRetainedRead({ text: decodedText, context: scanContextRef.current });
+    };
+
     const gravacaoIniciadaEm = Date.now();
     // Etapa 4 — o tempo de gravação só conta quando a base respondeu: gravou
     // (`true`) ou recusou (`false` ou erro). Uma leitura sem gravação (`void`)
@@ -224,35 +246,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(decodedText);
-      if (desfecho === false) {
-        contarTempoDeGravacao = true;
+      const resultado = classifyReadingOutcome(desfecho);
+      if (resultado !== 'saved') {
+        discardConfirmationMeasure();
+        contarTempoDeGravacao = outcomeCountsSaveTime(resultado);
         // Etapa 1 — a base recusou: conta-se à parte das gravadas.
-        recordReadingRefused();
-        discardConfirmationMeasure();
-        // Etapa 4 — recusa com sinal próprio (grave e curto), cartão com o
-        // motivo e o texto retido para «Repetir gravação». Nada de «Lido!».
-        setIsFailureFlashing(true);
-        setTimeout(() => {
-          if (isMounted.current) setIsFailureFlashing(false);
-        }, 700);
-        playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
-        setScanFailure('A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».');
-        setRetainedRead({ text: decodedText, context: scanContextRef.current });
-        return;
-      }
-      if (desfecho !== true) {
-        // Etapa 4 — `void` é uma leitura entregue SEM gravação (consulta,
-        // rotulagem, saída cedo do consumidor). Não é sucesso: sem «Lido!» e
-        // sem sinal de sucesso. O texto fica retido para «Repetir gravação»,
-        // porque a base nunca disse que gravou.
-        discardConfirmationMeasure();
-        setIsFailureFlashing(true);
-        setTimeout(() => {
-          if (isMounted.current) setIsFailureFlashing(false);
-        }, 700);
-        playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
-        setScanFailure('Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.');
-        setRetainedRead({ text: decodedText, context: scanContextRef.current });
+        if (resultado === 'refused') recordReadingRefused();
+        // Etapa 4 — nada de «Lido!»: sinal grave, cartão com o motivo e o
+        // texto retido para «Repetir gravação».
+        marcarNaoGravado(
+          resultado === 'refused' ? MOTIVO_RECUSA : MOTIVO_SEM_GRAVACAO,
+          resultado
+        );
         return;
       }
       contarTempoDeGravacao = true;
@@ -281,9 +286,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       }, 700);
       recordReadingRefused();
       // Etapa 4 — a falha da base tem o sinal da recusa, nunca o do sucesso.
-      playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
-      setScanFailure(reason || 'O registro não foi gravado na base local.');
-      setRetainedRead({ text: decodedText, context: scanContextRef.current });
+      marcarNaoGravado(reason || 'O registro não foi gravado na base local.', 'refused');
       applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
     } finally {
       // Etapa 4 — o tempo da chamada à base, gravada ou recusada. É este número
@@ -578,13 +581,14 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(retained.text);
-      if (desfecho !== true) {
-        if (desfecho === false) recordReadingRefused();
-        contarTempoDeGravacao = desfecho === false;
+      const resultado = classifyReadingOutcome(desfecho);
+      if (resultado !== 'saved') {
+        if (resultado === 'refused') recordReadingRefused();
+        contarTempoDeGravacao = outcomeCountsSaveTime(resultado);
         // A recusa da repetição também tem sinal próprio: sem ele o operador
         // não sabia se o toque tinha feito alguma coisa. Um `void` aqui é a
         // mesma coisa que no leitor: nada foi gravado.
-        playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
+        playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }

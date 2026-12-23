@@ -503,7 +503,9 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   leitor mostra «A gravar…» (`#scanner-saving`) e não dá som nem vibração. No
   fim há **um** sinal: o do gravado, ou o da recusa quando a base devolve
   `false`, lança, ou resolve sem dizer que gravou (`void`). Esse último caso é
-  «lido, não gravado»: nada de «Lido!», cartão com o motivo e texto retido. A recusa mostra o cartão «Código lido — NÃO gravado» com o
+  «lido, não gravado»: nada de «Lido!», cartão com o motivo e texto retido. Os
+  três desfechos e o que cada um pede vivem num só sítio: `utils/scanOutcome`
+  (`classifyReadingOutcome`, `feedbackForOutcome`, `outcomeCountsSaveTime`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
   motivo e o botão «Repetir gravação» (o texto retido já existia para a falha).
   A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·
   n=N», no painel e no COPIAR DIAGNÓSTICO. Entram só as leituras com desfecho
