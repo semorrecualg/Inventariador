@@ -30,7 +30,7 @@ function indiceDe(texto: string, corpo: string): number {
 /** Corpo de `permanentDeleteAsset`, de `useCallback` até às dependências. */
 function corpoDaExclusao(): string {
   const inicio = indiceDe('const permanentDeleteAsset = useCallback(', app);
-  const fim = indiceDe('}, [databaseMode, showModal]);', app);
+  const fim = indiceDe('}, [databaseMode, showModal, inventory.assets, user]);', app);
   expect(fim).toBeGreaterThan(inicio);
   return app.slice(inicio, fim);
 }
@@ -69,6 +69,24 @@ describe('exclusão definitiva — portão de sessão', () => {
     expect(indiceDe('.delete()', corpo)).toBeLessThan(indiceDe('setInventory(', corpo));
     expect(corpo).toContain("const { error } = await supabase");
     expect(corpo).toContain(".eq('id', assetId)");
+  });
+
+  it('o registo local sai depois da Nuvem e antes de o ativo deixar a lista', () => {
+    const corpo = corpoDaExclusao();
+    const local = indiceDe('await sqliteService.deleteLocalAssetByPrimaryKey(', corpo);
+    expect(indiceDe('.delete()', corpo)).toBeLessThan(local);
+    expect(local).toBeLessThan(indiceDe('setInventory(', corpo));
+    // O registo local é procurado pela chave do ativo, não pelo id do ecrã.
+    expect(corpo).toContain('alvoLocal?.primarykey ?? assetId');
+    expect(corpo).toContain('alvoLocal?.tenantid ?? user?.tenantid');
+  });
+
+  it('a falha ao apagar o registo local avisa e não mexe na lista', () => {
+    const corpo = corpoDaExclusao();
+    const ramo = corpo.slice(indiceDe('Erro ao apagar o registo local do ativo', corpo));
+    expect(ramo).toContain("showModal(\n        'Exclusão incompleta'");
+    expect(ramo).toContain('return;');
+    expect(ramo.slice(0, ramo.indexOf('setInventory('))).toContain('return;');
   });
 
   it('a recusa da Nuvem mantém o ativo e avisa o operador', () => {

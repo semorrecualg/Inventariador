@@ -6780,12 +6780,32 @@ useEffect(() => {
       }
     }
 
+    // O REGISTO LOCAL SAI TAMBÉM. Sem esta remoção, a linha ficava no disco e o
+    // ativo voltava ao reiniciar — e voltava marcado como pendente de subida,
+    // porque a cópia local ainda guardava `_is_synced = 0`.
+    const alvoLocal = inventory.assets.find(a => String(a.id) === String(assetId)) as unknown as
+      | Record<string, unknown>
+      | undefined;
+    const chaveLocal = String(alvoLocal?.primarykey ?? assetId).trim();
+    const contratoLocal = String(alvoLocal?.tenantid ?? user?.tenantid ?? '');
+    try {
+      await sqliteService.deleteLocalAssetByPrimaryKey(chaveLocal, contratoLocal);
+    } catch (error) {
+      logger.error('Erro ao apagar o registo local do ativo:', error);
+      showModal(
+        'Exclusão incompleta',
+        'A Nuvem aceitou a exclusão, mas o registo local não saiu. Reinicie a app e tente outra vez.',
+        'error'
+      );
+      return;
+    }
+
     setInventory(prev => ({
       ...prev,
       assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
       lastUpdated: new Date().toISOString()
     }));
-  }, [databaseMode, showModal]);
+  }, [databaseMode, showModal, inventory.assets, user]);
 
   const deleteAsset = useCallback(async (assetId: string) => {
     const isAdmin = user?.role === UserRole.ADMIN || user?.role === UserRole.MASTER || user?.isAdmin || user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
