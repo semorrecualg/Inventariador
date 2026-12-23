@@ -15,15 +15,14 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
-const contarPendentes = vi.fn();
-const contarFalhas = vi.fn();
+// Uma leitura só: o cartão pede pendentes e falhas na mesma passagem.
+const lerFila = vi.fn();
 const contarFotos = vi.fn();
 const contarDeLado = vi.fn();
 const devolverDeLado = vi.fn();
 
 vi.mock('../services/syncService', () => ({
-  getUnsyncedAssetsCount: () => contarPendentes(),
-  contarAtivosPorSubir: () => contarFalhas(),
+  contarAtivosPorSubir: () => lerFila(),
   getSyncQueueLength: () => contarFotos(),
 }));
 
@@ -51,8 +50,7 @@ const props = {
 
 describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', () => {
   beforeEach(() => {
-    contarPendentes.mockResolvedValue(12);
-    contarFalhas.mockReset().mockResolvedValue({ pendentes: 12, falhas: 0 });
+    lerFila.mockReset().mockResolvedValue({ pendentes: 12, falhas: 0 });
     contarFotos.mockResolvedValue(0);
     contarDeLado.mockResolvedValue(0);
     devolverDeLado.mockResolvedValue(0);
@@ -78,7 +76,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('conta também as fotos na fila', async () => {
-    contarPendentes.mockResolvedValue(3);
+    lerFila.mockResolvedValue({ pendentes: 3, falhas: 0 });
     contarFotos.mockResolvedValue(2);
 
     render(<NuvemPendentesCard {...props} />);
@@ -110,7 +108,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('sem ativos pendentes fala das fotos que ficaram na fila', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarFotos.mockResolvedValue(4);
 
     render(<NuvemPendentesCard {...props} />);
@@ -119,7 +117,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('não aparece quando não há nada por enviar', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarFotos.mockResolvedValue(0);
 
     const { container } = render(<NuvemPendentesCard {...props} />);
@@ -128,7 +126,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('diz quantos eventos da trilha estão de lado e devolve-os à fila', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarDeLado.mockResolvedValue(3);
     devolverDeLado.mockResolvedValue(3);
 
@@ -147,7 +145,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('com pendentes normais também avisa dos eventos de lado', async () => {
-    contarPendentes.mockResolvedValue(7);
+    lerFila.mockResolvedValue({ pendentes: 7, falhas: 0 });
     contarDeLado.mockResolvedValue(3);
 
     render(<NuvemPendentesCard {...props} />);
@@ -159,7 +157,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
 
   it('em Base Local a devolução continua disponível e não chama a nuvem', async () => {
     const baseLocal = { ...props, databaseMode: DatabaseMode.INTERNAL };
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarDeLado.mockResolvedValue(1);
     devolverDeLado.mockResolvedValue(1);
 
@@ -174,7 +172,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('sem nada para devolver diz isso e não inventa confirmação', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarDeLado.mockResolvedValue(1);
 
     render(<NuvemPendentesCard {...props} />);
@@ -187,7 +185,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('mostra quantos ativos ficaram com falha de envio', async () => {
-    contarFalhas.mockResolvedValue({ pendentes: 12, falhas: 2 });
+    lerFila.mockResolvedValue({ pendentes: 12, falhas: 2 });
 
     render(<NuvemPendentesCard {...props} />);
 
@@ -195,22 +193,22 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('«Tentar de novo» pede só os que falharam e refaz a contagem', async () => {
-    contarFalhas.mockResolvedValue({ pendentes: 12, falhas: 1 });
+    lerFila.mockResolvedValue({ pendentes: 12, falhas: 1 });
 
     render(<NuvemPendentesCard {...props} />);
 
     await screen.findByText('1 ativo com falha de envio');
-    const chamadasAntes = contarFalhas.mock.calls.length;
+    const chamadasAntes = lerFila.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: /tentar de novo/i }));
 
     await waitFor(() => expect(props.onRetryFailed).toHaveBeenCalledTimes(1));
     // Depois da tentativa o cartão volta a contar falhas e pendentes.
-    await waitFor(() => expect(contarFalhas.mock.calls.length).toBeGreaterThan(chamadasAntes));
+    await waitFor(() => expect(lerFila.mock.calls.length).toBeGreaterThan(chamadasAntes));
     expect(props.onSync).not.toHaveBeenCalled();
   });
 
   it('sem a ação de reenvio o número de falhas aparece sem botão', async () => {
-    contarFalhas.mockResolvedValue({ pendentes: 12, falhas: 3 });
+    lerFila.mockResolvedValue({ pendentes: 12, falhas: 3 });
     const semReenvio = { ...props, onRetryFailed: undefined };
 
     render(<NuvemPendentesCard {...semReenvio} />);
@@ -229,7 +227,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   it('o ciclo de fundo aceita chaves sem `isSyncing` e a caixa fica verde', async () => {
     // O envio automático de 60 s não passa pelo botão: a prova é o número a
     // subir na loja. Sem isto o cartão ficava neutro com a Nuvem a aceitar.
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarFotos.mockResolvedValue(0);
 
     const { rerender } = render(<NuvemPendentesCard {...props} aceitesNoUltimoEnvio={0} />);
@@ -241,7 +239,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('com chaves aceites pela Nuvem mostra a caixa verde', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarFotos.mockResolvedValue(0);
 
     const { rerender } = render(<NuvemPendentesCard {...props} isSyncing />);
@@ -254,7 +252,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('sem chaves aceites não há caixa verde — diz que nada mais há por enviar', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarFotos.mockResolvedValue(0);
 
     const { rerender } = render(<NuvemPendentesCard {...props} isSyncing />);
@@ -267,7 +265,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('envio terminado com erro não promete Nuvem nenhuma', async () => {
-    contarPendentes.mockResolvedValue(0);
+    lerFila.mockResolvedValue({ pendentes: 0, falhas: 0 });
     contarFotos.mockResolvedValue(0);
 
     const { rerender } = render(<NuvemPendentesCard {...props} isSyncing />);
@@ -280,7 +278,7 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
   });
 
   it('sem eventos de lado o bloco não aparece', async () => {
-    contarPendentes.mockResolvedValue(4);
+    lerFila.mockResolvedValue({ pendentes: 4, falhas: 0 });
 
     render(<NuvemPendentesCard {...props} />);
 

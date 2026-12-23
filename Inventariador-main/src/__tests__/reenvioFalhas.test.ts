@@ -88,6 +88,22 @@ describe('ligação real — o cartão pede o reenvio dirigido', () => {
     expect(app).toContain('onRetryFailed=');
   });
 
+  it('as duas leituras usam uma só passagem pela tabela', () => {
+    const servico = readFileSync(join(process.cwd(), 'src', 'services', 'syncService.ts'), 'utf8');
+    const inicio = servico.indexOf('const lerFilaDeAtivosPorSubir = async (');
+
+    expect(inicio).toBeGreaterThan(-1);
+    const leitura = servico.slice(inicio, inicio + 2200);
+    // Uma travessia só: pendentes, falhas e chaves saem do mesmo `.each`.
+    expect(leitura).toContain("where('_is_synced')");
+    expect(leitura).toContain('pendentes += 1;');
+    expect(leitura).toContain('falhas += 1;');
+    expect(leitura).toContain('chavesComFalha.push(chave);');
+    // Os dois atalhos leem por ela, sem repetir a travessia.
+    expect(servico).toContain('const { pendentes, falhas } = await lerFilaDeAtivosPorSubir();');
+    expect(servico).toContain('(await lerFilaDeAtivosPorSubir(true)).chavesComFalha;');
+  });
+
   it('o cartão mostra o número de falhas e oferece o botão', () => {
     const cartao = readFileSync(
       join(process.cwd(), 'src', 'components', 'NuvemPendentesCard.tsx'),

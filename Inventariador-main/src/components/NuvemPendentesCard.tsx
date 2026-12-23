@@ -9,7 +9,7 @@ import {
   X
 } from 'lucide-react';
 import { DatabaseMode } from '../types';
-import { contarAtivosPorSubir, getSyncQueueLength, getUnsyncedAssetsCount } from '../services/syncService';
+import { contarAtivosPorSubir, getSyncQueueLength } from '../services/syncService';
 import { contarAuditoriaDeLado, devolverEventosDeLado } from '../services/auditoriaNuvem';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
 import { logger } from '../utils/logger';
@@ -134,14 +134,15 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
 
   const contar = useCallback(async (): Promise<number> => {
     try {
-      const [ativos, falhas, fotos, deLado] = await Promise.all([
-        getUnsyncedAssetsCount(),
-        contarAtivosPorSubir().then((contagem) => contagem.falhas),
+      // Uma leitura só da tabela: pendentes e falhas vêm do mesmo contador.
+      const [fila, fotos, deLado] = await Promise.all([
+        contarAtivosPorSubir(),
         getSyncQueueLength(),
         contarAuditoriaDeLado()
       ]);
+      const ativos = fila.pendentes;
       setAtivosPendentes(ativos);
-      setFalhasDeEnvio(falhas);
+      setFalhasDeEnvio(fila.falhas);
       setFotosPendentes(fotos);
       setTrilhaDeLado(deLado);
       return ativos + fotos;
