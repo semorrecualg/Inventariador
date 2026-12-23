@@ -5,7 +5,9 @@ import pluginReactConfig from "eslint-plugin-react/configs/recommended.js";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
-  { ignores: ["dist/**", "node_modules/**", "public/**", "src/assets/**", "src/types/pwa-assets-generator.d.ts", "src/types/workbox.d.ts"] },
+  // android/ e apk-novo/ são artefactos locais (ver .gitignore): o bundle web copiado
+  // para dentro do APK fazia o eslint esgotar a memória ao percorrer a pasta.
+  { ignores: ["dist/**", "node_modules/**", "public/**", "src/assets/**", "src/types/pwa-assets-generator.d.ts", "src/types/workbox.d.ts", "android/**", "apk-novo/**", "build-local/**"] },
   { files: ["**/*.{js,mjs,cjs,ts,jsx,tsx}"] },
   { 
     languageOptions: { globals: globals.browser },
