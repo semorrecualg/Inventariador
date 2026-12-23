@@ -9,7 +9,7 @@ O build nativo não corre só com Node. Ele precisa de três coisas:
 
 | O que | Versão | Porque é preciso |
 |---|---|---|
-| JDK | 21 (Temurin) | o Gradle 8.11.1 e o plugin Android do Capacitor exigem Java 21 |
+| JDK | 21.0.13.1+2 (Temurin) | o Gradle 8.11.1 e o plugin Android do Capacitor exigem Java 21; a versão é fixa no script |
 | Android SDK | platform 34, build-tools 34.0.0 | é a versão que o app compila (`compileSdkVersion 34`) |
 | Gradle | 8.11.1 | o wrapper já traz a versão; o download é automático no primeiro build |
 

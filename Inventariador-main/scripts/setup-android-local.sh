@@ -9,7 +9,10 @@
 set -euo pipefail
 
 TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/android-tc}"
-JDK_URL="${JDK_URL:-https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jdk/hotspot/normal/eclipse}"
+# Versão fixa (21.0.13.1+2): com o link "latest" do Adoptium o JDK mudava sem
+# ninguém pedir e o build deixava de ser reproduzível.
+JDK_VERSION="${JDK_VERSION:-21.0.13.1+2}"
+JDK_URL="${JDK_URL:-https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz}"
 CMDLINE_URL="${CMDLINE_URL:-https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip}"
 SDK_PACKAGES=("platform-tools" "platforms;android-34" "build-tools;34.0.0")
 
@@ -18,7 +21,7 @@ cd "$TOOLCHAIN_DIR"
 
 # 1. JDK 21 — exigido pelo Gradle 8.11.1 e pelo AGP do Capacitor 6.
 if [ ! -x "$TOOLCHAIN_DIR/jdk21/bin/java" ]; then
-  echo "→ JDK 21 (Temurin)"
+  echo "→ JDK $JDK_VERSION (Temurin)"
   curl -sSL -o jdk21.tar.gz "$JDK_URL"
   tar xzf jdk21.tar.gz
   mv jdk-21* jdk21
