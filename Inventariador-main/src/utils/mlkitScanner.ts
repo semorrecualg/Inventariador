@@ -75,6 +75,8 @@ export type MlKitDiagnostic = {
   lanterna: boolean | null;
   zoomMin: number | null;
   zoomMax: number | null;
+  /** Etapa 3 — valor pedido ao plugin ao abrir o leitor (zoom do aparelho). */
+  zoomArranque: number | null;
   ultimoErro: string | null;
   /** Total de eventos `barcodesScanned` recebidos do plugin. */
   leituras: number;
@@ -92,6 +94,7 @@ export const recordMlKitDiagnostic = (patch: Partial<MlKitDiagnostic>): void => 
     lanterna: null,
     zoomMin: null,
     zoomMax: null,
+    zoomArranque: null,
     ultimoErro: null,
     leituras: 0,
     ultimoTexto: null,
@@ -124,6 +127,11 @@ export const formatMlKitDiagnostic = (diag: MlKitDiagnostic | null = diagnostico
     `permissão ${diag.permissao ?? 'n/d'}`,
     `lanterna ${diag.lanterna === null ? 'n/d' : diag.lanterna ? 'sim' : 'não'}`,
     `zoom ${numberToText(diag.zoomMin)}–${numberToText(diag.zoomMax)}`,
+    // O intervalo real do aparelho é a medida da etapa 3: sem ele não se sabe se
+    // um arranque a 1,5x no QR foi mesmo aplicado ou ficou no mínimo.
+    ...(diag.zoomArranque === null || diag.zoomArranque === undefined
+      ? []
+      : [`arranque ${numberToText(diag.zoomArranque)}`]),
     `leituras ${diag.leituras ?? 0}`,
     `último: ${shortText(diag.ultimoTexto ?? null)}`
   ];

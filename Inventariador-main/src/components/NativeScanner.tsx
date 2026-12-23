@@ -16,6 +16,7 @@ import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
+import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
@@ -413,13 +414,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           zoomMin = min;
           zoomMax = max;
           setZoomRange({ min, max });
-          const savedFactor = loadScannerZoomFactor(mode);
-          const alvo = savedFactor === null
-            ? min
-            : Math.max(min, Math.min(max, min * savedFactor));
+          // Etapa 3 — o arranque é uma regra por modo (barras 1,0x, QR 1,5x),
+          // limitada ao intervalo real do aparelho; a escolha guardada do
+          // operador, se existir, ganha sempre.
+          const alvo = resolveStartZoom({
+            mode,
+            range: { min, max },
+            savedFactor: loadScannerZoomFactor(mode)
+          });
           await plugin.setZoomRatio({ zoomRatio: alvo }).catch(() => {});
           setZoomLevel(alvo);
           setZoomReady(true);
+          applyDiagnostic({ zoomArranque: alvo });
         }
       } catch (err) {
         logger.warn('>>> [NativeScanner] Zoom nativo indisponível', err);
@@ -496,7 +502,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     if (!plugin || !zoomReady) return;
     const { min, max } = zoomRange;
     const increment = Math.max(0.1, (max - min) / 10);
-    const next = Math.max(min, Math.min(max, zoomLevel + direction * increment));
+    // Etapa 3 — nunca abaixo de 1,0x, mesmo quando a câmara abre a 0,5x.
+    const piso = Math.min(max, Math.max(1, min));
+    const next = Math.max(piso, Math.min(max, zoomLevel + direction * increment));
     if (next === zoomLevel) return;
     setZoomLevel(next);
     void plugin.setZoomRatio({ zoomRatio: next }).catch((err) => {
@@ -505,7 +513,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     saveScannerZoomFactor(mode, min > 0 ? next / min : next);
   };
 
-  const zoomDisplay = zoomRange.min > 0 ? zoomLevel / zoomRange.min : zoomLevel;
+  // O número no ecrã é o zoom do aparelho (1,0x = sem ampliação), para bater
+  // certo com o valor de arranque e com o do diagnóstico. Uma casa decimal.
+  const zoomDisplay = formatZoomFactor(zoomLevel);
 
   const toggleMode = useCallback(() => {
     if (!onModeChange) return;
@@ -761,7 +771,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
             >
               <Minimize size={20} />
             </button>
-            <span className="text-white text-[10px] font-bold w-10 text-center tabular-nums">{zoomDisplay.toFixed(1)}x</span>
+            <span
+              id="scanner-zoom-factor"
+              className="text-white text-[10px] font-bold w-10 text-center tabular-nums"
+            >
+              {zoomDisplay}
+            </span>
             <button
               onClick={() => handleZoom(1)}
               disabled={!zoomReady}

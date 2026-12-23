@@ -23,6 +23,7 @@ O que falta é **política**, não tecnologia:
 
 1. Nenhum filtro pela caixa azul. O ML Kit devolve o código mais forte do ecrã inteiro. Uma plaqueta ao lado pode ganhar.
 2. Zoom de arranque igual nos dois modos (barras e QR) e no mínimo da câmara.
+   (Corrigido na etapa 3: barras a 1,0x, QR a 1,5x, dentro do intervalo do aparelho.)
 3. O «Lido!», o som e a vibração aparecem **antes** de a gravação terminar.
 4. O plugin exige **10 votos** iguais antes de entregar a leitura. Isso custa tempo.
 5. A câmara reinicia e pára quando uma janela abre.
@@ -141,14 +142,29 @@ mínimo da câmara e o operador perde segundos a aumentar.
 **Ficheiros previstos:** `src/components/NativeScanner.tsx`, preferência guardada
 por modo (`gbr_scanner_zoom`), testes.
 
-- [ ] Medir o intervalo real de zoom do aparelho (mínimo e máximo) e pô-lo no diagnóstico.
-- [ ] Valor de arranque por modo: barras perto de **1,0x**, QR um pouco mais alto se o aparelho permitir.
-- [ ] Nunca arrancar abaixo de 1,0x nem acima do máximo do aparelho.
-- [ ] Guardar a escolha do operador por modo, como hoje, e ganhar a essa ao reabrir.
-- [ ] Mostrar o fator no ecrã com uma casa decimal, sem saltos.
-- [ ] Testes: sem preferência arranca no valor do modo; preferência antiga ganha;
+- [x] Medir o intervalo real de zoom do aparelho (mínimo e máximo) e pô-lo no
+      diagnóstico. O intervalo já vinha da etapa 1 (`zoom min–max`); agora a
+      linha também mostra o valor de arranque aplicado (`arranque 1.0x`).
+- [x] Valor de arranque por modo: barras a **1,0x**, QR a **1,5x** (constante
+      `SCANNER_START_ZOOM` em `src/utils/scannerStartZoom.ts`).
+- [x] Nunca arrancar abaixo de 1,0x nem acima do máximo do aparelho.
+- [x] Guardar a escolha do operador por modo, como hoje, e ganhar a essa ao reabrir.
+- [x] Mostrar o fator no ecrã com uma casa decimal, sem saltos. O número passa a
+      ser o zoom do aparelho (`1.0x` = sem ampliação) e não o relativo ao mínimo,
+      para bater certo com o valor de arranque e com o diagnóstico.
+- [x] Testes: sem preferência arranca no valor do modo; preferência antiga ganha;
       valor acima do máximo fica no máximo; trocar de modo não muda o outro.
-- [ ] Portões e PR.
+- [x] Portões e PR.
+
+**Como ficou:** `src/utils/scannerStartZoom.ts` decide o valor de arranque
+(`resolveStartZoom`), o piso de 1,0x (`clampStartZoom`) e o texto do ecrã
+(`formatZoomFactor`). `NativeScanner.tsx` pede esse valor ao plugin ao abrir e
+guarda-o no diagnóstico (`zoomArranque`); o botão de reduzir também para em
+1,0x. A preferência antiga `gbr_scanner_zoom` continua relativa ao mínimo da
+câmara: uma preferência abaixo de 1,0x sobe para 1,0x. Testes novos em
+`src/__tests__/scannerStartZoom.test.tsx` (11 testes). Nada disto foi visto num
+telelmóvel: o intervalo real de cada aparelho e o aspeto do QR a 1,5x ficam
+para o teste de campo (SC-09 e SC-10).
 
 **Pronto quando:** leitura à primeira tentativa a 1,0x em luz normal, e o valor
 guardado volta ao reabrir.
