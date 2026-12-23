@@ -81,9 +81,11 @@ function atualizarReferenciaRemota(gitRunner = gitFetch) {
  * Compara HEAD com origin/main já atualizado.
  * Sem confirmação da referência remota devolve `{ verificado: false }` — nunca
  * um número de commits que pode estar errado.
+ * Em `--offline` não faz fetch: a referência local não é confirmada.
  */
-function compararComRemoto(gitRunner = gitFetch) {
-  if (!atualizarReferenciaRemota(gitRunner)) return { verificado: false };
+function compararComRemoto(gitRunner = gitFetch, { offline = false } = {}) {
+  if (offline) return { verificado: false, motivo: 'offline' };
+  if (!atualizarReferenciaRemota(gitRunner)) return { verificado: false, motivo: 'fetch' };
   const rawBehind = gitRunner('rev-list', '--count', 'HEAD..origin/main');
   const rawAhead = gitRunner('rev-list', '--count', 'origin/main..HEAD');
   if (rawBehind === null || rawAhead === null) return { verificado: false };
@@ -93,9 +95,13 @@ function compararComRemoto(gitRunner = gitFetch) {
 /** Traduz a comparação numa linha de relatório. */
 function descreverComparacao(comparacao, ciMode) {
   if (!comparacao || !comparacao.verificado) {
+    const motivo =
+      comparacao && comparacao.motivo === 'offline'
+        ? 'modo --offline não faz git fetch'
+        : 'origin/main não pôde ser atualizado (git fetch falhou)';
     return {
       status: 'warn',
-      message: 'não verificado: origin/main não pôde ser atualizado (git fetch falhou) — commits à frente/atrás desconhecidos',
+      message: `não verificado: ${motivo} — commits à frente/atrás desconhecidos`,
     };
   }
   if (comparacao.behind > 0) {
@@ -234,7 +240,7 @@ function checkGit() {
     warn('git', `${count} arquivo(s) não commitado(s) — commit antes do release`);
   }
 
-  const comparacao = descreverComparacao(compararComRemoto(), CI_MODE);
+  const comparacao = descreverComparacao(compararComRemoto(undefined, { offline: OFFLINE }), CI_MODE);
   report(comparacao.status, 'git', comparacao.message);
 
   const head = git('rev-parse', '--short', 'HEAD');

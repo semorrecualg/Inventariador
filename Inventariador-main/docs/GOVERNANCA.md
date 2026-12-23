@@ -235,7 +235,8 @@ portão automático da decisão de produto (o que vive onde).
 branch/limpeza/fast-forward vs `origin/main` → presença das variáveis → REST + AUTH do
 Supabase → tabelas essenciais. Antes de comparar, faz `git fetch origin main` para
 atualizar a referência local; se o fetch falhar, escreve «não verificado» e não
-diz quantos commits estão à frente ou atrás.
+diz quantos commits estão à frente ou atrás. Com `--offline` não faz fetch e
+mostra o mesmo aviso de «não verificado».
 **Nunca imprime valores de chaves**, apenas presença.
 
 `--ci` é o modo de gate de PR: valida **estrutura** e **versão ↔ CHANGELOG**,
