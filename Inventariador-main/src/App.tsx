@@ -989,6 +989,10 @@ useEffect(() => {
   const [syncEtapa, setSyncEtapa] = useState<string>('');
   const [syncIniciadoEm, setSyncIniciadoEm] = useState<number | null>(null);
   const [syncAtivosBaixados, setSyncAtivosBaixados] = useState<number>(0);
+  // PROVA DO ENVIO: chaves que a Nuvem aceitou no último envio. O cartão só
+  // mostra a caixa verde com este número acima de zero — a contagem local a
+  // zero não prova que alguma linha chegou ao Supabase.
+  const [aceitesNoUltimoEnvio, setAceitesNoUltimoEnvio] = useState<number>(0);
   const [syncDecorridoS, setSyncDecorridoS] = useState<number>(0);
   const [isCloudUpdatePending, setIsCloudUpdatePending] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
@@ -3008,6 +3012,7 @@ useEffect(() => {
     setIsCloudUpdatePending(false); // Reset pending flag immediately
     setSyncIniciadoEm(Date.now());
     setSyncAtivosBaixados(0);
+    setAceitesNoUltimoEnvio(0);
     setSyncEtapa('A preparar a sincronização…');
     try {
       // 1. REGRA DE OURO: SINCRONISMO DE SAÍDA PRIMEIRO (AUDITOR -> SERVIDOR)
@@ -3035,8 +3040,13 @@ useEffect(() => {
         );
         if (filaDeAtivos.error) {
           logger.warn(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.error}`);
-        } else if (filaDeAtivos.processedCount > 0) {
-          logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
+        } else {
+          // `processedCount` só conta as chaves que a Nuvem aceitou: é esta a
+          // prova que o cartão usa para a caixa verde.
+          setAceitesNoUltimoEnvio(filaDeAtivos.processedCount);
+          if (filaDeAtivos.processedCount > 0) {
+            logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
+          }
         }
         await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
@@ -8372,6 +8382,7 @@ useEffect(() => {
             hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
             isSyncing={isSyncing}
             syncError={syncError}
+            aceitesNoUltimoEnvio={aceitesNoUltimoEnvio}
             onSync={() => { void syncFromCloud(); }}
             onReautenticar={reautenticarNaNuvem}
             onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}

@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+// ============================================================================
+// contadorUnico.test.ts — um só contador e verde só com prova da Nuvem
+//
+// Dois defeitos de campo:
+// (1) o selo do cabeçalho contava TODAS as unidades e contratos do aparelho
+//     (`contarPendentesDoAparelho`) e o cartão e o Gestor contavam só o contrato
+//     e a filial da sessão (`getUnsyncedAssetsCount`). No mesmo ecrã havia dois
+//     números para a mesma fila.
+// (2) a caixa verde «Tudo na Base Oficial» aparecia quando a contagem local
+//     dava zero, sem ninguém verificar se a Nuvem aceitou alguma linha.
+//
+// Agora há um contador só — `contarAtivosPorSubir` — e o cartão só fica verde
+// com as chaves aceites pelo envio (`aceitesNoUltimoEnvio`).
+// ============================================================================
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { db } from '../services/sqliteService';
+import { contarAtivosPorSubir, getUnsyncedAssetsCount } from '../services/syncService';
+
+const linha = (over: Record<string, unknown> = {}) => ({
+  id: 'PK-1',
+  primarykey: 'PK-1',
+  tenantid: 'CICOPAL',
+  filial: '010101',
+  _is_synced: 0,
+  _is_deleted: 0,
+  ...over
+});
+
+const sessao = (filial = '010101') => {
+  localStorage.setItem(
+    'gbr_user_session',
+    JSON.stringify({ id: 'u-1', email: 'a@b.c', tenantid: 'CICOPAL' })
+  );
+  sessionStorage.setItem('filial', filial);
+  localStorage.setItem('filial', filial);
+};
+
+describe('contarAtivosPorSubir — a fila do contrato e da filial da sessão', () => {
+  beforeEach(async () => {
+    await db.local_assets.clear();
+    await db.ativos.clear();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('conta só o contrato e a filial da sessão, e ignora os apagados', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha() as never,
+      linha({ id: 'PK-2', primarykey: 'PK-2' }) as never,
+      linha({ id: 'OUTRA-FILIAL', primarykey: 'OUTRA-FILIAL', filial: '010105' }) as never,
+      linha({ id: 'OUTRO-CONTRATO', primarykey: 'OUTRO-CONTRATO', tenantid: 'GRUPOCISCO' }) as never,
+      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1 }) as never,
+      linha({ id: 'JA-SUBIU', primarykey: 'JA-SUBIU', _is_synced: 1 }) as never
+    ]);
+
+    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 2, falhas: 0 });
+  });
+
+  it('conta as falhas de envio sem mudar o número de pendentes', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha({ id: 'PK-1', primarykey: 'PK-1', _syncFailAt: '2026-12-22T10:00:00Z' }) as never,
+      linha({ id: 'PK-2', primarykey: 'PK-2' }) as never
+    ]);
+
+    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 2, falhas: 1 });
+  });
+
+  it('sem sessão conta o aparelho inteiro, menos os apagados', async () => {
+    await db.local_assets.bulkPut([
+      linha() as never,
+      linha({ id: 'OUTRO-CONTRATO', primarykey: 'OUTRO-CONTRATO', tenantid: 'GRUPOCISCO' }) as never,
+      linha({ id: 'APAGADO', primarykey: 'APAGADO', _is_deleted: 1 }) as never
+    ]);
+
+    await expect(contarAtivosPorSubir()).resolves.toEqual({ pendentes: 2, falhas: 0 });
+  });
+
+  it('`getUnsyncedAssetsCount` devolve o mesmo número do contador único', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha() as never,
+      linha({ id: 'PK-2', primarykey: 'PK-2' }) as never,
+      linha({ id: 'OUTRA-FILIAL', primarykey: 'OUTRA-FILIAL', filial: '010105' }) as never
+    ]);
+
+    const { pendentes } = await contarAtivosPorSubir();
+    await expect(getUnsyncedAssetsCount()).resolves.toBe(pendentes);
+  });
+});
+
+describe('ligação real — o selo, o cartão e o Gestor leem o mesmo contador', () => {
+  const raiz = process.cwd();
+  const ler = (caminho: string): string => readFileSync(join(raiz, 'src', caminho), 'utf8');
+
+  it('o selo do cabeçalho usa `contarAtivosPorSubir` e não o contador antigo', () => {
+    const selo = ler('components/SyncBadge.tsx');
+    expect(selo).toContain('contarAtivosPorSubir');
+    expect(selo).not.toContain('contarPendentesDoAparelho');
+  });
+
+  it('o cartão e o Gestor usam `getUnsyncedAssetsCount`, que é o mesmo contador', () => {
+    expect(ler('components/NuvemPendentesCard.tsx')).toContain('getUnsyncedAssetsCount');
+    expect(ler('components/SyncManager.tsx')).toContain('getUnsyncedAssetsCount');
+  });
+
+  it('o cartão recebe as chaves aceites pelo envio', () => {
+    const app = ler('App.tsx');
+    expect(app).toContain('aceitesNoUltimoEnvio={aceitesNoUltimoEnvio}');
+    expect(app).toContain('setAceitesNoUltimoEnvio(filaDeAtivos.processedCount)');
+  });
+});

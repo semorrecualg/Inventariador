@@ -39,6 +39,7 @@ const props = {
   hasSupabase: true,
   isSyncing: false,
   syncError: null as string | null,
+  aceitesNoUltimoEnvio: 0,
   onSync: vi.fn(),
   onReautenticar: vi.fn(),
   onAtivarBaseOficial: vi.fn(),
@@ -179,6 +180,32 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
 
     await screen.findByText(/não havia eventos de lado para devolver/i);
     expect(props.onSync).not.toHaveBeenCalled();
+  });
+
+  it('com chaves aceites pela Nuvem mostra a caixa verde', async () => {
+    contarPendentes.mockResolvedValue(0);
+    contarFotos.mockResolvedValue(0);
+
+    const { rerender } = render(<NuvemPendentesCard {...props} isSyncing />);
+    rerender(<NuvemPendentesCard {...props} isSyncing={false} aceitesNoUltimoEnvio={3} />);
+
+    await screen.findByText('Tudo na Base Oficial');
+    expect(screen.getByText('3 ativos aceites pela Nuvem.')).toBeTruthy();
+    const caixa = document.querySelector('[data-tom="nuvem"]');
+    expect(caixa?.className).toContain('bg-emerald-50');
+  });
+
+  it('sem chaves aceites não há caixa verde — diz que nada mais há por enviar', async () => {
+    contarPendentes.mockResolvedValue(0);
+    contarFotos.mockResolvedValue(0);
+
+    const { rerender } = render(<NuvemPendentesCard {...props} isSyncing />);
+    rerender(<NuvemPendentesCard {...props} isSyncing={false} aceitesNoUltimoEnvio={0} />);
+
+    await screen.findByText('Nada mais por enviar deste aparelho');
+    expect(screen.queryByText('Tudo na Base Oficial')).toBeNull();
+    const caixa = document.querySelector('[data-tom="local"]');
+    expect(caixa?.className).not.toContain('bg-emerald-50');
   });
 
   it('sem eventos de lado o bloco não aparece', async () => {

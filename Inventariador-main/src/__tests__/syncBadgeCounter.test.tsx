@@ -12,10 +12,17 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 
-vi.mock('../services/syncService', () => ({
-  syncService: { processDataSyncQueue: vi.fn().mockResolvedValue({ success: true, processedCount: 0 }) },
-  photoSyncManager: { processPhotoSyncQueue: vi.fn().mockResolvedValue({ success: true, uploadCount: 0 }) },
-}));
+// O contador é o real (`contarAtivosPorSubir`): o alvo destes testes é o selo,
+// mas o número que ele mostra vem do único contador do app — substituí-lo por
+// um mock aqui provaria só o mock.
+vi.mock('../services/syncService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/syncService')>();
+  return {
+    ...actual,
+    syncService: { processDataSyncQueue: vi.fn().mockResolvedValue({ success: true, processedCount: 0 }) },
+    photoSyncManager: { processPhotoSyncQueue: vi.fn().mockResolvedValue({ success: true, uploadCount: 0 }) },
+  };
+});
 
 import { db } from '../services/sqliteService';
 import SyncBadge from '../components/SyncBadge';

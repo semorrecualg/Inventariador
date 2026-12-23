@@ -1807,38 +1807,59 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
   };
 };
 
-export const getUnsyncedAssetsCount = async (): Promise<number> => {
-   try {
+/**
+ * O CONTADOR ÚNICO DOS ATIVOS POR SUBIR.
+ *
+ * O selo do cabeçalho, o cartão «por enviar» e o Gestor de Sincronização
+ * contavam de maneiras diferentes: o selo lia `contarPendentesDoAparelho`
+ * (todas as unidades e todos os contratos do aparelho) e os outros dois liam
+ * `getUnsyncedAssetsCount` (só o contrato e a filial da sessão). No mesmo ecrã
+ * apareciam dois números para a mesma fila.
+ *
+ * Passa a haver uma só leitura — esta — e os três ecrãs usam-na. A regra é a
+ * mesma do envio: `filialMatchesSession` (`matchUnitKeys`) para a filial e a
+ * comparação do contrato, sem as linhas apagadas e sem trazer os registos
+ * inteiros para a memória (o selo repete a leitura a cada 5 s).
+ *
+ * `falhas` são os pendentes com carimbo de recusa: o selo pinta-se de vermelho
+ * com eles, mas o número de pendentes é o mesmo para todos.
+ */
+export const contarAtivosPorSubir = async (): Promise<{ pendentes: number; falhas: number }> => {
      const user = getUserFromLocalStorage();
      const rawTenant = user ? resolveTenantId(user) : null;
      const rawFilial = readActiveFilial();
      const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
      const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
 
-     // Percorre o índice `_is_synced` uma vez e só soma. Com `toArray()` cada
-     // leitura (15 s e fim de cada ciclo) trazia os pendentes inteiros, com as
-     // fotos, para a memória.
-     let total = 0;
+     let pendentes = 0;
+     let falhas = 0;
      await db.local_assets
        .where('_is_synced')
        .equals(0)
        .each((linha) => {
-         if (!temSessao) {
-           total += 1;
-           return;
-         }
+         // Ativo apagado não é trabalho por subir: a exclusão sobe sozinha.
+         if (linha._is_deleted === 1) return;
          const record = linha as unknown as Record<string, unknown>;
-         // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
-         // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
-         // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
-         // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
-         // ciclo de envio a aceitar os mesmos registos.
-         const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-         if (!isTenantMatch) return;
-         if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
-         total += 1;
+         if (temSessao) {
+           // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+           // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+           // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
+           // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
+           // ciclo de envio a aceitar os mesmos registos.
+           const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
+           if (!isTenantMatch) return;
+           if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
+         }
+         pendentes += 1;
+         if (linha._syncFailAt) falhas += 1;
        });
-     return total;
+     return { pendentes, falhas };
+};
+
+/** Quantos ativos deste contrato/filial faltam subir. Atalho do contador único. */
+export const getUnsyncedAssetsCount = async (): Promise<number> => {
+   try {
+     return (await contarAtivosPorSubir()).pendentes;
    } catch (e) {
      logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
      try {
