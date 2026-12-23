@@ -7,14 +7,18 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   markReaderOpened,
   readingSaveCounts,
+  recordReadLatency,
   recordReadingRefused,
   recordReadingSaved,
   recordStartToFirstRead,
+  readLatencyMedian,
+  readLatencySamples,
   resetScanDiagnostics,
   startToFirstReadMedian,
   startToFirstReadSamples
 } from '../utils/scanDiagnostics';
 import {
+  formatReadLatency,
   formatReadingSaveCounts,
   formatStartToFirstRead,
   OUTSIDE_BOX_LINE,
@@ -83,6 +87,25 @@ describe('etapa 1 — gravadas contra recusadas', () => {
     expect(readingSaveCounts()).toEqual({ saved: 0, refused: 0 });
     // Uma abertura já limpa não mede a leitura seguinte.
     expect(recordStartToFirstRead(9000)).toBeNull();
+  });
+});
+
+describe('etapa 1 — P95 da leitura', () => {
+  it('com 20 amostras o P95 é a segunda pior, não a mediana', () => {
+    for (let i = 1; i <= 20; i += 1) recordReadLatency(i * 100);
+
+    const linha = formatReadLatency(readLatencySamples(), readLatencyMedian());
+
+    expect(linha).toBe('Mediana até ler: 1050 ms · P95 1900 ms · n=20');
+  });
+
+  it('duas amostras não fingem um P95 diferente do máximo', () => {
+    recordReadLatency(300);
+    recordReadLatency(900);
+
+    expect(formatReadLatency(readLatencySamples(), readLatencyMedian())).toBe(
+      'Mediana até ler: 600 ms · P95 900 ms · n=2'
+    );
   });
 });
 

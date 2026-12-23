@@ -13,13 +13,17 @@
 | Número | O que responde | De onde vem |
 |---|---|---|
 | Arranque até à 1.ª leitura | quanto tempo o operador espera pela primeira plaqueta | `markReaderOpened` / `recordStartToFirstRead`; **uma amostra por abertura do leitor** |
-| Mediana até ler | quanto tempo passa entre o primeiro quadro legível e a leitura | leitor web (recorte do ZXing); o leitor nativo ainda não tem este número |
+| Mediana e P95 até ler | quanto tempo passa entre o primeiro quadro legível e a leitura | leitor web (recorte do ZXing); o leitor nativo ainda não tem este número |
 | Confirmação após descodificar | quanto tempo passa entre a leitura e a base aceitar | as duas leitoras, com as fases leitura/gravação/auditoria/callback |
 | Leituras gravadas · recusadas pela base | o desfecho real da gravação | `recordReadingSaved` / `recordReadingRefused` |
 | Tentativas por motivo | sem recorte, região pequena, não descodificou, lido e não gravado | ring das últimas 30 tentativas da sessão |
 | Rearmes por falta de recorte | se a câmara foi rearmada e se isso resolveu | limiar de 3 s |
 | Arranque da câmara | retomadas automáticas e toques em «Tentar Novamente» | capturas 5 e 9 |
 | Leitor até 48 °C | quando o aparelho aquece demasiado | orçamento térmico |
+
+O **P95** é a leitura quase mais lenta da sessão. Com 20 amostras é a segunda
+pior. A mediana esconde as leituras más: é o P95 que compara com a meta de
+500 ms.
 
 Dois números **não se medem** hoje, e o painel di-lo por palavras para ninguém
 os procurar nem os ler como zero:
@@ -49,7 +53,7 @@ os procurar nem os ler como zero:
 | Versão do app | por medir | por medir | por medir |
 | Modo (barras/QR) | por medir | por medir | por medir |
 | Distância | por medir | por medir | por medir |
-| Leitura mais lenta (P95, segundos) | por medir | por medir | por medir |
+| Leitura mais lenta (P95, ms) | por medir | por medir | por medir |
 | Arranque até à 1.ª leitura (ms) | por medir | por medir | por medir |
 | Mediana até ler (ms) | por medir | por medir | por medir |
 | Confirmação após descodificar (ms) | por medir | por medir | por medir |

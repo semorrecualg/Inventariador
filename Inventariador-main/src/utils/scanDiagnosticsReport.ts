@@ -10,6 +10,7 @@
 // rede, nenhum dado do ativo. A ordem dos motivos é fixa (do mais provável de
 // ser problema de arranque para o menos), para o painel não mudar de forma a
 // cada leitura.
+import { percentileOf } from './median';
 import {
   ScanAttempt,
   ScanOutcome,
@@ -83,10 +84,13 @@ export const summarizeScanAttempts = (attempts: readonly ScanAttempt[]): ScanDia
  * Captura 2 — a mediana do tempo até ler, em texto. Sem amostras diz-se que
  * não há, em vez de mostrar «0 ms», que se leria como leitura instantânea.
  */
-export const formatReadLatency = (samples: readonly number[], median: number | null): string =>
-  median === null || samples.length === 0
-    ? 'Mediana até ler: sem amostra'
-    : `Mediana até ler: ${median} ms · n=${samples.length}`;
+export const formatReadLatency = (samples: readonly number[], median: number | null): string => {
+  if (median === null || samples.length === 0) return 'Mediana até ler: sem amostra';
+  // O P95 é a leitura quase mais lenta da sessão: é este número que a meta de
+  // 500 ms da agenda olha, e não a mediana, que esconde as leituras más.
+  const p95 = percentileOf(samples, 95);
+  return `Mediana até ler: ${median} ms${p95 === null ? '' : ` · P95 ${p95} ms`} · n=${samples.length}`;
+};
 
 /**
  * Captura 2b — a mediana do tempo entre a descodificação e a confirmação. É o

@@ -125,7 +125,7 @@ describe('ScanDiagnosticsPanel — o ring tem leitor no Gestor de Base', () => {
 
     render(<ScanDiagnosticsPanel />);
 
-    expect(screen.getByText(/Mediana até ler: 600 ms · n=3/)).toBeTruthy();
+    expect(screen.getByText(/Mediana até ler: 600 ms · P95 900 ms · n=3/)).toBeTruthy();
   });
 
   it('sem leituras medidas diz «sem amostra»', () => {

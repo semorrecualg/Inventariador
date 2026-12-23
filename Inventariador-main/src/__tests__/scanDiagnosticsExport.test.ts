@@ -99,7 +99,7 @@ describe('formato do relatório exportável', () => {
     const text = buildScanDiagnosticsExport();
 
     expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3 s');
-    expect(text).toContain('Mediana até ler: 700 ms · n=3');
+    expect(text).toContain('Mediana até ler: 700 ms · P95 900 ms · n=3');
   });
 
   it('a linha do arranque concorda com o número, também no export', () => {
