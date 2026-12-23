@@ -208,6 +208,19 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     expect(caixa?.className).not.toContain('bg-emerald-50');
   });
 
+  it('envio terminado com erro não promete Nuvem nenhuma', async () => {
+    contarPendentes.mockResolvedValue(0);
+    contarFotos.mockResolvedValue(0);
+
+    const { rerender } = render(<NuvemPendentesCard {...props} isSyncing />);
+    rerender(
+      <NuvemPendentesCard {...props} isSyncing={false} syncError="Falha de rede no envio" aceitesNoUltimoEnvio={0} />
+    );
+
+    await waitFor(() => expect(screen.queryByText('Tudo na Base Oficial')).toBeNull());
+    expect(document.querySelector('[data-tom="nuvem"]')).toBeNull();
+  });
+
   it('sem eventos de lado o bloco não aparece', async () => {
     contarPendentes.mockResolvedValue(4);
 

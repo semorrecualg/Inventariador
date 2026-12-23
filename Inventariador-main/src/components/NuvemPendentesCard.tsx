@@ -183,6 +183,12 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
         return;
       }
       setAviso(null);
+      // O envio terminou com erro: não há prova nenhuma e «nada por enviar»
+      // seria falso — alguma coisa ficou por subir.
+      if (syncError) {
+        setAviso('O envio não concluiu — veja Detalhes para o motivo.');
+        return;
+      }
       const aceites = Math.max(0, Number(aceitesNoUltimoEnvio) || 0);
       if (aceites > 0) {
         // Só aqui há prova: a fila devolveu chaves que a Nuvem aceitou.
@@ -206,7 +212,7 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     return () => {
       activo = false;
     };
-  }, [isSyncing, contar, aceitesNoUltimoEnvio]);
+  }, [isSyncing, contar, aceitesNoUltimoEnvio, syncError]);
 
   useEffect(() => {
     if (!confirmacao) return;

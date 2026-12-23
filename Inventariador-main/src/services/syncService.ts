@@ -1830,42 +1830,37 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
  * com eles, mas o número de pendentes é o mesmo para todos.
  */
 export const contarAtivosPorSubir = async (): Promise<{ pendentes: number; falhas: number }> => {
-     const user = getUserFromLocalStorage();
-     const rawTenant = user ? resolveTenantId(user) : null;
-     const rawFilial = readActiveFilial();
-     const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
-     const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
+  const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
 
-     let pendentes = 0;
-     let falhas = 0;
-     await db.local_assets
-       .where('_is_synced')
-       .equals(0)
-       .each((linha) => {
-         // O ativo apagado conta: a exclusão ainda não subiu é trabalho por
-         // enviar. Só sai da contagem quando a Nuvem aceita (`_is_synced = 1`).
-         const record = linha as unknown as Record<string, unknown>;
-         if (temSessao) {
-           // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
-           // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
-           // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
-           // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
-           // ciclo de envio a aceitar os mesmos registos.
-           const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-           if (!isTenantMatch) return;
-           if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
-         }
-         pendentes += 1;
-         if (linha._syncFailAt) falhas += 1;
-       });
-     return { pendentes, falhas };
+  let pendentes = 0;
+  let falhas = 0;
+  await db.local_assets
+    .where('_is_synced')
+    .equals(0)
+    .each((linha) => {
+      const record = linha as unknown as Record<string, unknown>;
+      if (temSessao) {
+        // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+        // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+        // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário).
+        if (readLegacyRecordTenant(record).trim().toUpperCase() !== tenantidClean) return;
+        if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
+      }
+      pendentes += 1;
+      if (linha._syncFailAt) falhas += 1;
+    });
+  return { pendentes, falhas };
 };
 
 /** Quantos ativos deste contrato/filial faltam subir. Atalho do contador único. */
 export const getUnsyncedAssetsCount = async (): Promise<number> => {
-   try {
-     return (await contarAtivosPorSubir()).pendentes;
-   } catch (e) {
+  try {
+    return (await contarAtivosPorSubir()).pendentes;
+  } catch (e) {
      logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
      try {
        const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
