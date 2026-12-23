@@ -137,6 +137,20 @@ describe('ligação real — o selo, o cartão e o Gestor leem o mesmo contador'
   it('o cartão recebe as chaves aceites pelo envio', () => {
     const app = ler('App.tsx');
     expect(app).toContain('aceitesNoUltimoEnvio={aceitesNoUltimoEnvio}');
-    expect(app).toContain('setAceitesNoUltimoEnvio(filaDeAtivos.processedCount)');
+    expect(app).toContain('setAceitesNoUltimoEnvio(');
+  });
+
+  it('as chaves aceites do `pushLocalChanges` contam para a caixa verde', () => {
+    const app = ler('App.tsx');
+    // O push devolve o que a Nuvem aceitou, em vez de nada.
+    expect(app).toContain('const pushLocalChanges = useCallback(async (skipLoadingState = false): Promise<number>');
+    expect(app).toContain('return syncedIds.length;');
+    // A conta do envio soma o push à fila da nuvem.
+    expect(app).toContain(
+      "aceitesNoPush = await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');"
+    );
+    expect(app).toContain('setAceitesNoUltimoEnvio(aceitesNoPush + filaDeAtivos.processedCount);');
+    // E o envio começa sempre do zero, para não arrastar o número anterior.
+    expect(app).toContain('setAceitesNoUltimoEnvio(0);');
   });
 });

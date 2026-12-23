@@ -2818,23 +2818,29 @@ useEffect(() => {
     return inventory.unitConfigs.find(c => normalizeKey(c.unit_id || c.filial || '') === target) || null;
   }, [inventory.unitConfigs, selectedUnit]);
 
-  const pushLocalChanges = useCallback(async (skipLoadingState = false) => {
-    if (!skipLoadingState && isSyncing) return;
-    if (databaseMode === DatabaseMode.INTERNAL) return;
+  /**
+   * Envia as alterações locais e devolve QUANTAS chaves a Nuvem aceitou.
+   * O número é a prova que o cartão usa para a caixa verde: este caminho sobe
+   * linhas que a fila da nuvem não vê (edições desta sessão), por isso tem de
+   * entrar na conta do mesmo envio.
+   */
+  const pushLocalChanges = useCallback(async (skipLoadingState = false): Promise<number> => {
+    if (!skipLoadingState && isSyncing) return 0;
+    if (databaseMode === DatabaseMode.INTERNAL) return 0;
     
     // GUARD: Check if online
     if (!navigator.onLine) {
       logger.info('Push ignorado: Dispositivo offline.');
-      return;
+      return 0;
     }
     
     const hasSupabase = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
-    if (!hasSupabase) return;
+    if (!hasSupabase) return 0;
 
     const effectiveTenantid = user?.tenantid;
 
     const dirtyIds = Array.from(dirtyAssetsRef.current);
-    if (dirtyIds.length === 0) return;
+    if (dirtyIds.length === 0) return 0;
 
     const dirtyAssets = dirtyIds.map(id => inventoryRef.current.assets.find(a => String(a.id) === id)).filter(Boolean) as Asset[];
 
@@ -2870,6 +2876,7 @@ useEffect(() => {
             tenantid: user?.tenantid || readSessionTenantId() || ''
           });
         }
+        return syncedIds.length;
       } catch (err) {
         // Bloqueio por cópias é política, não falha: o operador tem de ver o
         // número e a instrução de DIAGNÓSTICO DE CÓPIAS, não um "erro" genérico.
@@ -2884,6 +2891,7 @@ useEffect(() => {
         if (!skipLoadingState) setIsSyncing(false);
       }
     }
+    return 0;
   }, [databaseMode, user?.tenantid, isSyncing, user?.email]);
 
   const toggleFieldMode = useCallback(() => {
@@ -3018,13 +3026,16 @@ useEffect(() => {
       // 1. REGRA DE OURO: SINCRONISMO DE SAÍDA PRIMEIRO (AUDITOR -> SERVIDOR)
       // Tentamos enviar as alterações locais, mas não bloqueamos o pull se falhar
       // Isso resolve casos de RLS ou conflitos que impedem o push mas permitem o pull
+      let aceitesNoPush = 0;
       try {
         setSyncEtapa('A enviar as alterações deste aparelho…');
         // O envio e a fila de fotos falam com a nuvem e com o nativo: sem tecto,
         // um pedido pendurado prendia o ecrã «SINCRONIZANDO BASE» antes de o
         // pull sequer começar. Esgotado o tempo, o pull segue — é ele que
         // interessa ao operador.
-        await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
+        // As chaves aceites aqui entram na conta do envio: sem elas, um envio
+        // que só subiu por este caminho ficava sem prova nenhuma.
+        aceitesNoPush = await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
         // FILA REAL (v3.1.1): o `pushLocalChanges` só envia os ativos editados
         // NESTA sessão (`dirtyAssetsRef`). Os pendentes que vieram da carga da
         // planilha, de outro arranque ou de uma conferência antiga ficavam fora
@@ -3040,10 +3051,11 @@ useEffect(() => {
         );
         if (filaDeAtivos.error) {
           logger.warn(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.error}`);
+          setAceitesNoUltimoEnvio(aceitesNoPush);
         } else {
-          // `processedCount` só conta as chaves que a Nuvem aceitou: é esta a
-          // prova que o cartão usa para a caixa verde.
-          setAceitesNoUltimoEnvio(filaDeAtivos.processedCount);
+          // `processedCount` só conta as chaves que a Nuvem aceitou: a soma com
+          // as do push é a prova que o cartão usa para a caixa verde.
+          setAceitesNoUltimoEnvio(aceitesNoPush + filaDeAtivos.processedCount);
           if (filaDeAtivos.processedCount > 0) {
             logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
           }
