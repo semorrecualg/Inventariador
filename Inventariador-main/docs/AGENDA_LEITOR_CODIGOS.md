@@ -1,0 +1,271 @@
+# Agenda — correção do leitor de códigos (o coração do app)
+
+> Criada em 2026-12-23, depois da avaliação da proposta externa.
+> Objetivo: **ler mais depressa e nunca gravar a plaqueta errada.**
+> Cada etapa é um PR pequeno sobre `main`. Merge só com pedido explícito.
+
+---
+
+## 0. O que já existe e o que falta
+
+A pilha proposta já está no app. Não é preciso motor novo.
+
+| Peça | Onde está | Estado |
+|---|---|---|
+| CameraX + ML Kit 17.2.0 | plugin `@capacitor-mlkit/barcode-scanning` 6.2.0 | Já integrado |
+| Leitor nativo Android | `src/components/NativeScanner.tsx` | Já em uso |
+| Leitor web | `src/components/Scanner.tsx` | Já em uso |
+| Retorno ao operador (som e vibração) | `src/utils/scanFeedback.ts` | Já existe |
+| Diagnóstico do leitor | `src/utils/mlkitScanner.ts` | Já existe |
+| Checklist de campo | `docs/CHECKLIST_TESTE_CAMPO_SCANNER.md` | Já existe |
+
+O que falta é **política**, não tecnologia:
+
+1. Nenhum filtro pela caixa azul. O ML Kit devolve o código mais forte do ecrã inteiro. Uma plaqueta ao lado pode ganhar.
+2. Zoom de arranque igual nos dois modos (barras e QR) e no mínimo da câmara.
+3. O «Lido!», o som e a vibração aparecem **antes** de a gravação terminar.
+4. O plugin exige **10 votos** iguais antes de entregar a leitura. Isso custa tempo.
+5. A câmara reinicia e pára quando uma janela abre.
+6. Falta medir. Sem números, qualquer mudança é fé.
+
+---
+
+## 1. Regras de trabalho (valem para todas as etapas)
+
+- [ ] Partir de `main` atualizada (`cloud_git pull`).
+- [ ] Ramo de trabalho: `fix/<escopo>`, `feat/<escopo>` ou `docs/<escopo>`.
+- [ ] Alterar só o necessário. Nunca juntar ficheiros não rastreados locais.
+- [ ] Correr os portões em `Inventariador-main/`:
+  - [ ] `npm run lint` — 0 erros, 0 avisos
+  - [ ] `npx tsc --noEmit` — 0 erros
+  - [ ] `npm test` — 0 falhas (correr em fundo: demora ~5 min)
+  - [ ] `npm run build` quando o PR toca código da app
+  - [ ] `npm run check:docs` quando o PR toca documentação
+- [ ] Commit em português, imperativo, sem ponto final.
+- [ ] Push e PR no mesmo turno. Corpo do PR com o que mudou, os testes e os portões.
+- [ ] Sem rebase, reset ou force-push. Merge com `merge_method: merge`.
+- [ ] Dizer o que se viu e o que **não** se viu. Sem APK não se afirma teste no aparelho.
+
+---
+
+## 2. Visão geral e ordem
+
+| Ordem | Etapa | Ramo sugerido | Tamanho | Depende de |
+|---|---|---|---|---|
+| 1 | Medir o leitor como está hoje | `chore/diagnostico-leitor` | Pequeno | — |
+| 2 | Ler só dentro da caixa azul | `feat/leitura-na-caixa` | Médio | Etapa 1 |
+| 3 | Zoom de arranque por modo | `fix/zoom-arranque` | Pequeno | Etapa 2 |
+| 4 | Um sinal só depois de gravar | `fix/retorno-pos-gravacao` | Médio | Etapa 1 |
+| 5 | Votos 10 → 2 com consenso | `feat/votos-leitura` | Médio | Etapa 2 |
+| 6 | Câmara sem reinícios e sem pausas duplas | `fix/ciclo-camara` | Médio | Etapa 4 |
+| 7 | Formatos, deduplicação e fecho | `fix/deduplicacao-leitura` | Médio | Etapas 5 e 6 |
+
+Sequência obrigatória: **1 → 2 → 3 → 4 → 5 → 6 → 7**.
+
+A etapa 1 não muda comportamento. Ela dá os números que provam se as outras valem.
+A etapa 2 vem antes da 5 porque o consenso só faz sentido dentro de uma região.
+A etapa 4 vem antes da 5 porque medir «tempo até ao primeiro evento» só é honesto
+quando o evento corresponde mesmo a uma gravação.
+
+---
+
+## Etapa 1 — Medir o leitor como está hoje
+
+**Porque vale:** hoje não sabemos quanto tempo o operador espera nem quantas
+plaquetas erradas entram. Sem estes números, o resto é opinião.
+
+**Ficheiros previstos:** `src/utils/mlkitScanner.ts`, o painel de diagnóstico em
+`src/components/` (Gestor de Base → Diagnóstico de Leitura), `docs/MEDICAO_LEITOR.md` (a criar).
+
+- [ ] Ler o diagnóstico atual e anotar o que já conta: leituras, último texto, rearmes, térmico.
+- [ ] Ler `src/components/NativeScanner.tsx` e `src/utils/mlkitScanner.ts` até ao fim antes de mexer.
+- [ ] Acrescentar contadores que faltam:
+  - [ ] `ms` desde a abertura do leitor até à **primeira** leitura entregue.
+  - [ ] `ms` desde a leitura entregue até ao fim da gravação.
+  - [ ] Leituras recusadas pela base, separadas das aceites.
+  - [ ] Voces concedidos por cada leitura entregue (média e máximo).
+  - [ ] Quantas leituras vieram de fora da caixa azul (com a caixa do ML Kit).
+- [ ] Mostrar os mesmos contadores em **COPIAR DIAGNÓSTICO**, em linhas próprias.
+- [ ] Criar `docs/MEDICAO_LEITOR.md` (a criar) com a folha de registo: data, aparelho, 3 sessões de 20 leituras, valores antes da correção.
+- [ ] Testes: contadores sobem uma vez por leitura; `LIMPAR` repõe tudo; export contém as linhas novas.
+- [ ] Portões e PR.
+
+**Pronto quando:** o painel mostra os cinco números e a folha de registo tem a
+primeira medição, feita no aparelho ou marcada «por medir».
+**Risco:** medir no simulador e tratar como verdade. Escrever sempre o aparelho.
+
+---
+
+## Etapa 2 — Ler só dentro da caixa azul
+
+**Porque vale:** é a causa mais provável de plaqueta errada. O operador aponta a
+uma plaqueta e o ML Kit lê a vizinha, porque escolhe o código mais forte do ecrã.
+
+**Ficheiros previstos:** `src/components/NativeScanner.tsx`, `src/utils/mlkitScanner.ts`, testes.
+
+- [ ] Ler como o ML Kit devolve a posição do código (`boundingBox`, cantos).
+- [ ] Passar a caixa azul desenhada no ecrã para coordenadas do sensor, com a
+      orientação e o recorte corretos (rotação 90°, espelho da câmara frontal).
+- [ ] Aceitar só o código cujo ponto central cai dentro da caixa.
+- [ ] Preferir o código que cobre mais área **dentro** da caixa, e não o mais forte.
+- [ ] Se nada estiver dentro da caixa, não entregar leitura. Contar como
+      «fora da caixa» no diagnóstico da etapa 1.
+- [ ] O leitor web (`src/components/Scanner.tsx`) já usa `qrbox`; alinhar o
+      tamanho da caixa entre os dois leitores.
+- [ ] Testes: código no centro aceite; código no canto recusado; código grande
+      que atravessa a caixa e tem o centro dentro aceite; duas etiquetas juntas —
+      ganha a que está mais dentro.
+- [ ] Portões e PR.
+
+**Pronto quando:** apontar a caixa a uma etiqueta lê essa etiqueta, mesmo com
+outra ao lado. Medir com o registo da etapa 1.
+**Risco:** erro de coordenadas em aparelhos com ecrã invulgar. Guardar a
+geometria no diagnóstico para poder corrigir sem adivinhar.
+
+---
+
+## Etapa 3 — Zoom de arranque por modo
+
+**Porque vale:** a etiqueta pequena ao longe não lê a 1x. Hoje o zoom arranca no
+mínimo da câmara e o operador perde segundos a aumentar.
+
+**Ficheiros previstos:** `src/components/NativeScanner.tsx`, preferência guardada
+por modo (`gbr_scanner_zoom`), testes.
+
+- [ ] Medir o intervalo real de zoom do aparelho (mínimo e máximo) e pô-lo no diagnóstico.
+- [ ] Valor de arranque por modo: barras perto de **1,0x**, QR um pouco mais alto se o aparelho permitir.
+- [ ] Nunca arrancar abaixo de 1,0x nem acima do máximo do aparelho.
+- [ ] Guardar a escolha do operador por modo, como hoje, e ganhar a essa ao reabrir.
+- [ ] Mostrar o fator no ecrã com uma casa decimal, sem saltos.
+- [ ] Testes: sem preferência arranca no valor do modo; preferência antiga ganha;
+      valor acima do máximo fica no máximo; trocar de modo não muda o outro.
+- [ ] Portões e PR.
+
+**Pronto quando:** leitura à primeira tentativa a 1,0x em luz normal, e o valor
+guardado volta ao reabrir.
+**Risco:** o «zoom 1x» da proposta externa pode ser zoom digital, que só corta a
+imagem. Confirmar no aparelho antes de fixar o número.
+
+---
+
+## Etapa 4 — Um sinal só depois de gravar
+
+**Porque vale:** hoje o «Lido!», o som e a vibração aparecem antes de a gravação
+terminar. O operador afasta o telemóvel e a gravação pode falhar.
+
+**Ficheiros previstos:** `src/components/NativeScanner.tsx` (ordem de `await onScan` e `setShowSuccess`), `src/utils/scanFeedback.ts`, testes.
+
+- [ ] Trocar a ordem: primeiro `await onScan(...)`, depois o sinal.
+- [ ] Um sinal de sucesso por leitura gravada: som **ou** vibração conforme o modo, nunca dois.
+- [ ] Sinais distintos e curtos: gravado (suave), já conferido (médio), não gravado (grave e curto).
+- [ ] Aviso «a gravar…» enquanto a gravação corre, sem som de sucesso.
+- [ ] Recusa mostra «Código lido — NÃO gravado» com o motivo, e o botão «Repetir gravação» funciona.
+- [ ] Guardar o tempo de gravação no diagnóstico (etapa 1).
+- [ ] Testes: sem sinal antes do fim da gravação; um sinal por gravação; recusa não dá sinal de sucesso; economia de bateria não corta a vibração.
+- [ ] Portões e PR.
+
+**Pronto quando:** o sinal só aparece com a gravação feita, e a recusa tem som próprio.
+**Risco:** leitura lenta parece leitor avariado. O aviso «a gravar…» tem de aparecer sempre.
+
+---
+
+## Etapa 5 — Votos 10 → 2 com consenso
+
+**Porque vale:** o plugin espera 10 leituras iguais antes de entregar. É a maior
+fonte de atraso. Com o filtro da etapa 2, dois votos iguais bastam.
+
+**Ficheiros previstos:** o fork do plugin (`android/` do plugin ML Kit), ou uma
+política própria no lado da app se o fork não for possível, testes.
+
+- [ ] Confirmar no plugin instalado onde o limite está (`BarcodeScanner.java`, `if (votes >= 10)`).
+- [ ] Decidir entre fork e política própria. Regra: fork só se o código estiver
+      acessível e o build funcionar neste ambiente.
+- [ ] Baixar o limite para **2 votos iguais consecutivos**.
+- [ ] Zerar os votos quando o texto muda, quando a câmara reinicia e quando o leitor fecha.
+- [ ] Manter o texto do primeiro voto; o segundo só confirma.
+- [ ] Números no diagnóstico: votos por leitura, média e máximo.
+- [ ] Testes: dois votos iguais entregam; um voto só não entrega; texto diferente
+      no meio reinicia a contagem; leitor fechado não guarda votos.
+- [ ] Portões e PR.
+
+**Pronto quando:** o tempo até à primeira leitura desce de forma medida, sem
+nenhuma plaqueta errada nas 3 sessões do registo.
+**Risco:** dois votos podem aceitar leitura parcial de um código longo. Se
+aparecer, subir para 3 e registar.
+
+---
+
+## Etapa 6 — Câmara sem reinícios e sem pausas duplas
+
+**Porque vale:** a câmara pára quando uma janela abre e reinicia por falta de
+recorte. Cada reinício custa segundos e pode perder a etiqueta.
+
+**Ficheiros previstos:** `src/components/NativeScanner.tsx` (`isCoveredByModal`, rearme por falta de recorte), testes.
+
+- [ ] Uma só paragem por janela aberta. Fechar a janela devolve a câmara viva, sem ecrã preto.
+- [ ] Um rearme por série sem recorte, não um ciclo. Manter o limiar de 3 s já testado.
+- [ ] Não reiniciar a câmara nos primeiros instantes de arranque.
+- [ ] Não pedir permissão outra vez depois de uma janela.
+- [ ] Lanterna e zoom mantêm o valor depois de uma janela e depois de um rearme.
+- [ ] Contadores de paragens e rearmes no diagnóstico, com o motivo.
+- [ ] Testes: abrir e fechar cada janela devolve a câmara uma vez; falta de
+      recorte dá um rearme; zoom e lanterna sobrevivem; sem permissão repetida.
+- [ ] Portões e PR.
+
+**Pronto quando:** o checklist de campo SC-06, SC-07, SC-08 e SC-11 passam no aparelho.
+**Risco:** o ciclo depender do aparelho. Se só um modelo falhar, registar o modelo.
+
+---
+
+## Etapa 7 — Formatos, deduplicação e fecho
+
+**Porque vale:** fecha as pontas soltas e deixa o teste de campo pronto a repetir.
+
+**Ficheiros previstos:** `src/components/NativeScanner.tsx` (`lista[0]`, guarda de 2 s), `src/utils/mlkitScanner.ts` (`mlkitFormatsFor`), `docs/CHECKLIST_TESTE_CAMPO_SCANNER.md`, `docs/MEDICAO_LEITOR.md` (a criar).
+
+- [ ] Um só formato por modo. Não escolher o primeiro da lista sem verificar o texto.
+- [ ] `rawValue` quando existe; `displayValue` só como recurso, e registado no diagnóstico.
+- [ ] Deduplicação pela etiqueta normalizada, não pelo texto cru.
+- [ ] Aviso «Já conferido» distinto do «Lido!», sem som de sucesso.
+- [ ] Registar a medição final na folha da etapa 1 e comparar com a primeira.
+- [ ] Atualizar `docs/CHECKLIST_TESTE_CAMPO_SCANNER.md` com os itens novos e com os
+      contadores das etapas 1, 2, 4 e 5.
+- [ ] Correr `npm run check:docs`.
+- [ ] Decidir com números: o leitor nativo passa a ser o de omissão, ou fica como opção.
+- [ ] Portões e PR.
+
+**Pronto quando:** a folha de medição mostra a comparação antes/depois, e o
+checklist de campo cobre os itens novos.
+**Risco:** declarar vitória com poucas leituras. Mínimo de 3 sessões e 20 leituras cada.
+
+---
+
+## 3. Metas (a confirmar com a etapa 1)
+
+| Medida | Meta | Como se mede |
+|---|---|---|
+| Tempo até à primeira leitura | P95 abaixo de 500 ms | Diagnóstico da etapa 1 |
+| Plaquetas erradas gravadas | Zero em 60 leituras | 3 sessões de campo |
+| Arranque do leitor | Abaixo de 1,5 s | Cronómetro, 3 vezes |
+| Leituras fora da caixa aceites | Zero | Contador da etapa 2 |
+
+As metas da proposta externa ficam como alvo, não como promessa. O ML Kit não
+expõe um valor de confiança por leitura: não planear nada que dependa dele.
+
+---
+
+## 4. O que fica de fora
+
+- OCR de etiquetas ilegíveis. Não entra nesta agenda.
+- Substituir o ML Kit por outro motor. Não é o problema.
+- Três perfis de aparelho escolhidos à mão. Medir em 3 aparelhos reais, sem perfis no código.
+- Mudar o modelo de dados ou a sincronização. Isso fica na agenda de desenvolvimento, no PR #444.
+
+---
+
+## 5. Após cada merge
+
+- [ ] `cloud_git pull` em `main`.
+- [ ] Correr `npm run lint`, `npx tsc --noEmit` e `npm test` em `main`.
+- [ ] Marcar a etapa como feita neste ficheiro (PR curto de atualização).
+- [ ] Atualizar a folha de medição com os números novos.
