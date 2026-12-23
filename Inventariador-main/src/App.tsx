@@ -181,7 +181,7 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, SessaoNuvemAusenteError } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
@@ -1365,14 +1365,16 @@ useEffect(() => {
     }
   };
 
-  const showModal = (title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => {
+  // `useCallback` porque os handlers que abrem o modal entram em dependências
+  // de `useCallback` (ex.: `permanentDeleteAsset`).
+  const showModal = useCallback((title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => {
     setModalConfig({
       isOpen: true,
       title,
       message,
       type,
     });
-  };
+  }, []);
 
   // Monitor de Sincronização Offline
   useEffect(() => {
@@ -1969,7 +1971,7 @@ useEffect(() => {
     return () => {
       window.removeEventListener('gbr_session_expired', handleSessionExpired);
     };
-  }, [setHistory]);
+  }, [setHistory, showModal]);
 
   // GUARDA DE ENVIO (utils/cloudPushGuard): a nuvem recusa um payload com
   // cópias locais. O aviso sobe para a barra de sincronização em vez de ficar
@@ -6699,7 +6701,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [user, databaseMode]);
+  }, [user, databaseMode, showModal]);
 
   const restoreAsset = useCallback(async (assetId: string) => {
     const assetToRestore = inventory.assets.find(a => String(a.id) === String(assetId));
@@ -6742,21 +6744,48 @@ useEffect(() => {
   const permanentDeleteAsset = useCallback(async (assetId: string) => {
     if (!window.confirm('Deseja realmente excluir permanentemente este ativo? Esta ação não pode ser desfeita.')) return;
 
-    setInventory(prev => ({
-      ...prev,
-      assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
-      lastUpdated: new Date().toISOString()
-    }));
+    // PORTÃO DE SESSÃO: excluir é um pedido destrutivo à Nuvem. Sem sessão o
+    // pedido chega como `anon`, o RLS recusa (ou apaga zero linhas) e o ativo
+    // voltava no pull seguinte — com o operador a achar que já o tinha apagado.
+    // A pergunta é feita antes de mexer no ecrã: nada desaparece sem a Nuvem
+    // aceitar.
+    if (databaseMode === DatabaseMode.SUPABASE) {
+      try {
+        await garantirSessaoNuvemParaEnvio();
+      } catch (error) {
+        if (error instanceof SessaoNuvemAusenteError) {
+          showModal(
+            'Sessão da Nuvem expirada',
+            'A exclusão precisa da Nuvem. Entre com e-mail e senha e tente outra vez. O ativo continua na base.',
+            'error'
+          );
+          return;
+        }
+        throw error;
+      }
+    }
 
+    // A exclusão e a saída da lista seguem a mesma ordem: primeiro a Nuvem
+    // aceita, só depois o ativo sai do ecrã. Se o pedido falhar, o ativo fica.
     if (databaseMode === DatabaseMode.SUPABASE && supabase) {
       const { error } = await supabase
         .from('assets')
         .delete()
         .eq('id', assetId);
-      
-      if (error) logger.error('Erro ao excluir permanentemente:', error);
+
+      if (error) {
+        logger.error('Erro ao excluir permanentemente:', error);
+        showModal('Erro de Exclusão', 'A Nuvem não aceitou a exclusão. O ativo continua na base do aparelho.', 'error');
+        return;
+      }
     }
-  }, [databaseMode]);
+
+    setInventory(prev => ({
+      ...prev,
+      assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
+      lastUpdated: new Date().toISOString()
+    }));
+  }, [databaseMode, showModal]);
 
   const deleteAsset = useCallback(async (assetId: string) => {
     const isAdmin = user?.role === UserRole.ADMIN || user?.role === UserRole.MASTER || user?.isAdmin || user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -6836,7 +6865,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inventory, user, databaseMode, history, popScreen]);
+  }, [inventory, user, databaseMode, history, popScreen, showModal]);
 
   const bulkUpdateAssets = useCallback(async (ids: string[], manualUpdates?: Partial<Asset>) => {
     const idSet = new Set(ids.map(id => String(id)));
@@ -7058,7 +7087,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inventoryLocation, determineTag, user, databaseMode, history, inventory.assets, queueCloudSync]);
+  }, [inventoryLocation, determineTag, user, databaseMode, history, inventory.assets, queueCloudSync, showModal]);
 
   const handleUpdateScannerMode = useCallback((mode: ScannerMode) => {
     setInventory(prev => ({ ...prev, scannerMode: mode }));
