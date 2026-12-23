@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { db } from '../services/sqliteService';
-import { chavesComFalhaDeEnvio } from '../services/syncService';
+import { chavesComFalhaDeEnvio, lerFilaDoCartao } from '../services/syncService';
 
 const linha = (over: Record<string, unknown> = {}) => ({
   id: 'PK-1',
@@ -79,6 +79,59 @@ describe('chavesComFalhaDeEnvio — só os que já falharam', () => {
   });
 });
 
+describe('lerFilaDoCartao — o motivo da última recusa', () => {
+  beforeEach(async () => {
+    await db.local_assets.clear();
+    await db.ativos.clear();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('devolve pendentes, falhas e o motivo da recusa mais recente', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha({
+        id: 'ANTIGA',
+        primarykey: 'ANTIGA',
+        _syncFailAt: '2026-12-23T08:00:00.000Z',
+        _syncFailReason: 'sem rede'
+      }),
+      linha({
+        id: 'NOVA',
+        primarykey: 'NOVA',
+        _syncFailAt: '2026-12-23T10:00:00.000Z',
+        _syncFailReason: 'RLS: a filial não pertence ao contrato'
+      }),
+      linha({ id: 'OK', primarykey: 'OK' })
+    ] as never);
+
+    await expect(lerFilaDoCartao()).resolves.toEqual({
+      pendentes: 3,
+      falhas: 2,
+      motivoDaUltimaRecusa: 'RLS: a filial não pertence ao contrato'
+    });
+  });
+
+  it('sem motivo guardado devolve `null` em vez de inventar um', async () => {
+    sessao();
+    await db.local_assets.bulkPut([
+      linha({ id: 'SEM-MOTIVO', primarykey: 'SEM-MOTIVO', _syncFailAt: '2026-12-23T10:00:00.000Z' })
+    ] as never);
+
+    await expect(lerFilaDoCartao()).resolves.toEqual({
+      pendentes: 1,
+      falhas: 1,
+      motivoDaUltimaRecusa: null
+    });
+  });
+});
+
 describe('ligação real — o cartão pede o reenvio dirigido', () => {
   it('o `App` envia só as chaves com falha, por pedido dirigido', () => {
     const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
@@ -110,8 +163,9 @@ describe('ligação real — o cartão pede o reenvio dirigido', () => {
       'utf8'
     );
 
-    expect(cartao).toContain('contarAtivosPorSubir()');
+    expect(cartao).toContain('lerFilaDoCartao()');
     expect(cartao).toContain('nuvem-reenviar-falhas-btn');
+    expect(cartao).toContain('motivoDaUltimaRecusa');
     expect(cartao).toContain('Tentar de novo');
   });
 });

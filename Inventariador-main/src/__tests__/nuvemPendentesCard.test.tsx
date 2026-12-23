@@ -22,7 +22,7 @@ const contarDeLado = vi.fn();
 const devolverDeLado = vi.fn();
 
 vi.mock('../services/syncService', () => ({
-  contarAtivosPorSubir: () => lerFila(),
+  lerFilaDoCartao: () => lerFila(),
   getSyncQueueLength: () => contarFotos(),
 }));
 
@@ -190,6 +190,42 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     render(<NuvemPendentesCard {...props} />);
 
     await screen.findByText('2 ativos com falha de envio');
+  });
+
+  it('mostra o motivo da última recusa antes da nova tentativa', async () => {
+    lerFila.mockResolvedValue({
+      pendentes: 12,
+      falhas: 2,
+      motivoDaUltimaRecusa: 'RLS: a filial não pertence ao contrato do utilizador'
+    });
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('2 ativos com falha de envio');
+    expect(
+      screen.getByText(/última recusa: RLS: a filial não pertence ao contrato do utilizador/i)
+    ).toBeTruthy();
+  });
+
+  it('encurta o motivo e guarda o texto completo no title', async () => {
+    const motivo = `${'a nuvem recusou a linha '.repeat(10)}fim`;
+    lerFila.mockResolvedValue({ pendentes: 3, falhas: 1, motivoDaUltimaRecusa: motivo });
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('1 ativo com falha de envio');
+    const linha = document.querySelector('#nuvem-motivo-falha');
+    expect(linha?.getAttribute('title')).toBe(motivo);
+    expect(linha?.textContent).toContain('…');
+  });
+
+  it('sem motivo guardado não inventa uma recusa', async () => {
+    lerFila.mockResolvedValue({ pendentes: 12, falhas: 2, motivoDaUltimaRecusa: null });
+
+    render(<NuvemPendentesCard {...props} />);
+
+    await screen.findByText('2 ativos com falha de envio');
+    expect(document.querySelector('#nuvem-motivo-falha')).toBeNull();
   });
 
   it('«Tentar de novo» pede só os que falharam e refaz a contagem', async () => {

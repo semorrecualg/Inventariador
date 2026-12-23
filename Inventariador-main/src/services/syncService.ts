@@ -1864,7 +1864,9 @@ export interface FilaDeAtivosPorSubir {
  */
 const lerFilaDeAtivosPorSubir = async (
   comChavesComFalha = false
-): Promise<FilaDeAtivosPorSubir & { chavesComFalha: string[] }> => {
+): Promise<
+  FilaDeAtivosPorSubir & { chavesComFalha: string[]; motivoDaUltimaRecusa: string | null }
+> => {
   const user = getUserFromLocalStorage();
   const rawTenant = user ? resolveTenantId(user) : null;
   const rawFilial = readActiveFilial();
@@ -1874,6 +1876,10 @@ const lerFilaDeAtivosPorSubir = async (
   let pendentes = 0;
   let falhas = 0;
   const chavesComFalha: string[] = [];
+  // Motivo da recusa mais recente: é o que o operador tem de corrigir antes
+  // de carregar em «Tentar de novo».
+  let motivoDaUltimaRecusa: string | null = null;
+  let recusaMaisRecente = -Infinity;
   try {
     await db.local_assets
       .where('_is_synced')
@@ -1894,23 +1900,41 @@ const lerFilaDeAtivosPorSubir = async (
           const chave = sanitizeAssetKey(String(record.primarykey || record.id || ''));
           if (chave) chavesComFalha.push(chave);
         }
+        const motivo = String(record._syncFailReason ?? '').trim();
+        if (!motivo) return;
+        const quando = Date.parse(String(linha._syncFailAt));
+        if (Number.isFinite(quando) && quando >= recusaMaisRecente) {
+          recusaMaisRecente = quando;
+          motivoDaUltimaRecusa = motivo;
+        }
       });
   } catch (e) {
     logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
     try {
       const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
       const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
-      return { pendentes: unsynced.length, falhas: 0, chavesComFalha };
+      return { pendentes: unsynced.length, falhas: 0, chavesComFalha, motivoDaUltimaRecusa };
     } catch {
-      return { pendentes: 0, falhas: 0, chavesComFalha };
+      return { pendentes: 0, falhas: 0, chavesComFalha, motivoDaUltimaRecusa };
     }
   }
-  return { pendentes, falhas, chavesComFalha };
+  return { pendentes, falhas, chavesComFalha, motivoDaUltimaRecusa };
 };
 
 export const contarAtivosPorSubir = async (): Promise<FilaDeAtivosPorSubir> => {
   const { pendentes, falhas } = await lerFilaDeAtivosPorSubir();
   return { pendentes, falhas };
+};
+
+/**
+ * O que o cartão precisa: pendentes, falhas e o motivo da recusa mais recente
+ * (`_syncFailReason`). Tudo numa passagem só pela tabela.
+ */
+export const lerFilaDoCartao = async (): Promise<
+  FilaDeAtivosPorSubir & { motivoDaUltimaRecusa: string | null }
+> => {
+  const { pendentes, falhas, motivoDaUltimaRecusa } = await lerFilaDeAtivosPorSubir();
+  return { pendentes, falhas, motivoDaUltimaRecusa };
 };
 
 /**
