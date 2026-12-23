@@ -1000,6 +1000,9 @@ useEffect(() => {
   const [avisoAreaNaNuvem, setAvisoAreaNaNuvem] = useState<boolean>(() => lerAvisoAreaNaNuvem());
   // Os cartões pendentes leem daqui se o aparelho está sem sessão da nuvem.
   const setSessaoNuvemAusente = useSyncStore((estado) => estado.setSessaoNuvemAusente);
+  // A fila da nuvem usa o mesmo sinal para saber quando retomar (ver
+  // `cloudSessionBlockedRef`): com sessão ausente ela para em vez de recuar.
+  const sessaoNuvemAusente = useSyncStore((estado) => estado.sessaoNuvemAusente);
   const [lastQueryLog, setLastQueryLog] = useState<string | null>(null);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [sqliteOperationalUnits, setSqliteOperationalUnits] = useState<Array<{ filial: string; displayName: string; total: number; checked: number; tenantid: string }>>([]);
@@ -6045,8 +6048,13 @@ useEffect(() => {
   // Guarda de cópias (utils/cloudPushGuard): enquanto a base local tiver cópias
   // a fila fica retida e o recuo cresce — 1,2 s só repetia o mesmo aviso.
   const cloudBlockedBackoffRef = useRef<number>(0);
+  // Sem sessão da nuvem não há envio possível. A fila pára e espera o login:
+  // sem esta marca o ciclo repetia o lote a cada 5 s, cada repetição disparava
+  // o aviso «sem sessão» de novo e o operador via uma fila que nunca sossega.
+  const cloudSessionBlockedRef = useRef<boolean>(false);
 
   const scheduleCloudFlush = useCallback((delayMs: number = CLOUD_FLUSH_DELAY_MS) => {
+    if (cloudSessionBlockedRef.current) return;
     if (cloudQueueTimerRef.current) return;
     cloudQueueTimerRef.current = setTimeout(() => {
       cloudQueueTimerRef.current = null;
@@ -6102,6 +6110,15 @@ useEffect(() => {
         if (navigator.onLine) scheduleCloudFlush(delay);
         return;
       }
+      if (err instanceof SessaoNuvemAusenteError) {
+        // SESSÃO AUSENTE: não é falha de rede. O lote já foi devolvido à fila e
+        // aqui ele espera — sem recuo, sem nova tentativa, sem martelar a nuvem.
+        // O aviso «sem sessão · entrar» sobe pelo portão do envio; quando o
+        // operador entrar, `sessaoNuvemAusente` volta a falso e a fila retoma.
+        cloudSessionBlockedRef.current = true;
+        logger.warn('>>> [Sync Queue] Sem sessão da nuvem: envio parado e pendentes guardados até nova entrada.');
+        return;
+      }
       logger.warn('>>> [Sync Queue] Lote não enviado; mantido em fila para nova tentativa:', err);
       // Recuo: 5 s para não martelar a nuvem em erro persistente.
       if (navigator.onLine) scheduleCloudFlush(5000);
@@ -6111,6 +6128,15 @@ useEffect(() => {
   useEffect(() => {
     flushCloudQueueRef.current = flushCloudQueue;
   }, [flushCloudQueue]);
+
+  // Entrada nova na nuvem destranca a fila que parou por falta de sessão.
+  useEffect(() => {
+    if (sessaoNuvemAusente) return;
+    if (!cloudSessionBlockedRef.current) return;
+    cloudSessionBlockedRef.current = false;
+    logger.info('>>> [Sync Queue] Sessão da nuvem presente: fila retomada.');
+    if (cloudQueueRef.current.size > 0 && navigator.onLine) scheduleCloudFlush();
+  }, [sessaoNuvemAusente, scheduleCloudFlush]);
 
   const queueCloudSync = useCallback((assets: Asset[]) => {
     if (!databaseMode.startsWith('SUPABASE') || assets.length === 0) return;
