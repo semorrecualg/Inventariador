@@ -101,6 +101,12 @@ describe('snapshots e fila de fotos — modo resolvido por getDatabaseMode()', (
     vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
+    // O alvo destes testes é o MODO de base; as filas de fotos e campanhas
+    // exigem também sessão de nuvem, por isso o cliente responde com token.
+    vi.spyOn(supabaseModule.supabase!.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'token-de-teste' } },
+      error: null
+    } as never);
     getCampaignsMock.mockClear();
     getAllAssetsMock.mockClear();
     toArrayMock.mockClear();
