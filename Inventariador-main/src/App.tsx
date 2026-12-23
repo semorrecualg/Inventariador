@@ -184,6 +184,7 @@ import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
 import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
 import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
+import { registarAceitesDoEnvio, zerarAceitesDoEnvio } from './services/aceitesDoEnvio';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
 import {
   BIOMETRIC_FALLBACK_ACTION,
@@ -991,8 +992,9 @@ useEffect(() => {
   const [syncAtivosBaixados, setSyncAtivosBaixados] = useState<number>(0);
   // PROVA DO ENVIO: chaves que a Nuvem aceitou no último envio. O cartão só
   // mostra a caixa verde com este número acima de zero — a contagem local a
-  // zero não prova que alguma linha chegou ao Supabase.
-  const [aceitesNoUltimoEnvio, setAceitesNoUltimoEnvio] = useState<number>(0);
+  // zero não prova que alguma linha chegou ao Supabase. Lê-se da loja para o
+  // botão e o ciclo de fundo escreverem o mesmo número pelo mesmo caminho.
+  const aceitesNoUltimoEnvio = useSyncStore((estado) => estado.aceitesNoUltimoEnvio);
   const [syncDecorridoS, setSyncDecorridoS] = useState<number>(0);
   const [isCloudUpdatePending, setIsCloudUpdatePending] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
@@ -3025,7 +3027,7 @@ useEffect(() => {
     setIsCloudUpdatePending(false); // Reset pending flag immediately
     setSyncIniciadoEm(Date.now());
     setSyncAtivosBaixados(0);
-    setAceitesNoUltimoEnvio(0);
+    zerarAceitesDoEnvio();
     setSyncEtapa('A preparar a sincronização…');
     try {
       // 1. REGRA DE OURO: SINCRONISMO DE SAÍDA PRIMEIRO (AUDITOR -> SERVIDOR)
@@ -3056,15 +3058,13 @@ useEffect(() => {
         );
         if (filaDeAtivos.error) {
           logger.warn(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.error}`);
-          setAceitesNoUltimoEnvio(aceitesNoPush);
-        } else {
-          // `processedCount` só conta as chaves que a Nuvem aceitou: a soma com
-          // as do push é a prova que o cartão usa para a caixa verde.
-          setAceitesNoUltimoEnvio(aceitesNoPush + filaDeAtivos.processedCount);
-          if (filaDeAtivos.processedCount > 0) {
-            logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
-          }
+        } else if (filaDeAtivos.processedCount > 0) {
+          logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
         }
+        // `processedCount` só conta as chaves que a Nuvem aceitou: a soma com
+        // as do push é a prova que o cartão usa para a caixa verde. A conta
+        // vive em `aceitesDoEnvio` para o ciclo de fundo usar a mesma estrada.
+        registarAceitesDoEnvio(aceitesNoPush, filaDeAtivos);
         await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
         logger.warn('[Sync] Falha ao enviar alterações locais antes do pull. Continuando pull para restaurar integridade...', pushErr);

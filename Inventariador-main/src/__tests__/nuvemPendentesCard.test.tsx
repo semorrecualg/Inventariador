@@ -182,6 +182,20 @@ describe('NuvemPendentesCard — pendentes da Base Oficial em todos os ecrãs', 
     expect(props.onSync).not.toHaveBeenCalled();
   });
 
+  it('o ciclo de fundo aceita chaves sem `isSyncing` e a caixa fica verde', async () => {
+    // O envio automático de 60 s não passa pelo botão: a prova é o número a
+    // subir na loja. Sem isto o cartão ficava neutro com a Nuvem a aceitar.
+    contarPendentes.mockResolvedValue(0);
+    contarFotos.mockResolvedValue(0);
+
+    const { rerender } = render(<NuvemPendentesCard {...props} aceitesNoUltimoEnvio={0} />);
+    rerender(<NuvemPendentesCard {...props} aceitesNoUltimoEnvio={2} />);
+
+    await screen.findByText('Tudo na Base Oficial');
+    expect(screen.getByText('2 ativos aceites pela Nuvem.')).toBeTruthy();
+    expect(document.querySelector('[data-tom="nuvem"]')).toBeTruthy();
+  });
+
   it('com chaves aceites pela Nuvem mostra a caixa verde', async () => {
     contarPendentes.mockResolvedValue(0);
     contarFotos.mockResolvedValue(0);

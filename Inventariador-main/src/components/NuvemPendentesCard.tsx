@@ -114,6 +114,11 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   const houveTentativaRef = useRef(false);
   /** O envio chegou a arrancar? Distingue «terminou» de «nem começou». */
   const envioIniciadoRef = useRef(false);
+  /**
+   * Maior número de aceites já visto. O ciclo de fundo de 60 s sobe-o sem
+   * passar por `isSyncing`; um aumento é a mesma prova de aceite do botão.
+   */
+  const aceitesVistosRef = useRef(Math.max(0, Number(aceitesNoUltimoEnvio) || 0));
 
   const baseOficial = databaseMode !== DatabaseMode.INTERNAL;
   const totalPendentes = ativosPendentes + fotosPendentes;
@@ -166,11 +171,17 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
    * garantia que ele pediu («tudo está na Base Oficial») ficava por confirmar.
    */
   useEffect(() => {
+    const aceites = Math.max(0, Number(aceitesNoUltimoEnvio) || 0);
+    const subiu = aceites > aceitesVistosRef.current;
+    aceitesVistosRef.current = aceites;
+
     if (isSyncing) {
       houveTentativaRef.current = true;
       envioIniciadoRef.current = true;
       return;
     }
+    // O número subiu sem o botão: foi o ciclo de fundo que aceitou chaves.
+    if (subiu) houveTentativaRef.current = true;
     if (!houveTentativaRef.current) return;
     houveTentativaRef.current = false;
 
@@ -189,14 +200,14 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
         setAviso('O envio não concluiu — veja Detalhes para o motivo.');
         return;
       }
-      const aceites = Math.max(0, Number(aceitesNoUltimoEnvio) || 0);
-      if (aceites > 0) {
+      const aceitesConfirmados = aceites;
+      if (aceitesConfirmados > 0) {
         // Só aqui há prova: a fila devolveu chaves que a Nuvem aceitou.
         setConfirmacao({
           titulo: 'Tudo na Base Oficial',
-          detalhe: aceites === 1
+          detalhe: aceitesConfirmados === 1
             ? '1 ativo aceite pela Nuvem.'
-            : `${formatarNumero(aceites)} ativos aceites pela Nuvem.`,
+            : `${formatarNumero(aceitesConfirmados)} ativos aceites pela Nuvem.`,
           tom: 'nuvem'
         });
       } else {

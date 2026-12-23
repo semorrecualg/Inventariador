@@ -137,7 +137,8 @@ describe('ligação real — o selo, o cartão e o Gestor leem o mesmo contador'
   it('o cartão recebe as chaves aceites pelo envio', () => {
     const app = ler('App.tsx');
     expect(app).toContain('aceitesNoUltimoEnvio={aceitesNoUltimoEnvio}');
-    expect(app).toContain('setAceitesNoUltimoEnvio(');
+    // O número vive na loja: o ciclo de fundo também tem de o poder escrever.
+    expect(app).toContain('estado.aceitesNoUltimoEnvio');
   });
 
   it('as chaves aceites do `pushLocalChanges` contam para a caixa verde', () => {
@@ -149,8 +150,8 @@ describe('ligação real — o selo, o cartão e o Gestor leem o mesmo contador'
     expect(app).toContain(
       "aceitesNoPush = await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');"
     );
-    expect(app).toContain('setAceitesNoUltimoEnvio(aceitesNoPush + filaDeAtivos.processedCount);');
+    expect(app).toContain('registarAceitesDoEnvio(aceitesNoPush, filaDeAtivos);');
     // E o envio começa sempre do zero, para não arrastar o número anterior.
-    expect(app).toContain('setAceitesNoUltimoEnvio(0);');
+    expect(app).toContain('zerarAceitesDoEnvio();');
   });
 });
