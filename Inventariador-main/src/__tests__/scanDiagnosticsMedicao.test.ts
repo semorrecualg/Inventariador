@@ -20,8 +20,8 @@ import {
 import {
   formatReadLatency,
   formatReadingSaveCounts,
+  formatBoxReadLine,
   formatStartToFirstRead,
-  OUTSIDE_BOX_LINE,
   VOTES_UNAVAILABLE_LINE
 } from '../utils/scanDiagnosticsReport';
 import { buildScanDiagnosticsExport } from '../utils/scanDiagnosticsExport';
@@ -122,6 +122,6 @@ describe('etapa 1 — o export leva as linhas novas', () => {
     expect(text).toContain('Arranque até à 1.ª leitura: 1800 ms · n=1');
     expect(text).toContain('Leituras gravadas: 1 · recusadas pela base: 2');
     expect(text).toContain(VOTES_UNAVAILABLE_LINE);
-    expect(text).toContain(OUTSIDE_BOX_LINE);
+    expect(text).toContain(formatBoxReadLine({ inside: 0, outside: 0, unknown: 0 }));
   });
 });

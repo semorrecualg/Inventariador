@@ -486,6 +486,23 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   leitura, e atualiza no ecrã de imediato. No teste de campo: `leituras 0` quer
   dizer «o leitor não leu»; `leituras 1` com a ficha fechada quer dizer «leu e a
   confirmação não apareceu».
+- **Só dentro da caixa azul (etapa 2):** o evento `barcodesScanned` traz as
+  pontas de cada código já em pixels do ecrã, com rotação e recorte do
+  `FILL_CENTER` incluídos (`BarcodeScannerHelper.normalizeCornerPoints`). A
+  caixa do ecrã é medida no momento da leitura e convertida para o mesmo
+  espaço por `devicePixelRatio` (`utils/scanBoxGeometry`). Entra só o código
+  cujo **centro** cai na caixa; entre os que entram ganha o que cobre mais área
+  **dentro** dela, e não o mais forte — era isso que gravava a plaqueta
+  vizinha. Sem nada dentro, a leitura não é entregue: aparece «Código fora da
+  caixa — aponte ao centro» e o contador sobe. Sem pontas devolvidas pelo ML
+  Kit, o primeiro código é aceite como antes e contado como «sem geometria».
+  A caixa do leitor nativo passa a ter o mesmo tamanho do `qrbox` do leitor
+  web: 280×95 para barras e 250×250 para QR.
+- **Contadores da caixa:** o painel e o «Copiar diagnóstico» mostram «Caixa
+  azul: N aceites · N fora (ignoradas) · N sem geometria» e a geometria da
+  última leitura julgada (tamanho e posição da caixa, centro do código). A
+  geometria fica lá para corrigir um ecrã invulgar sem adivinhar. O leitor web
+  filtra pelo recorte do `qrbox` e não alimenta estes contadores.
 - **Manifesto:** o workflow `android-build.yml` declara
   `com.google.mlkit.vision.DEPENDENCIES = barcode_ui` no `AndroidManifest.xml`
   e falha se a linha faltar.

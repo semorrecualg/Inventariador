@@ -17,6 +17,8 @@
 | Confirmação após descodificar | quanto tempo passa entre a leitura e a base aceitar | as duas leitoras, com as fases leitura/gravação/auditoria/callback |
 | Leituras gravadas · recusadas pela base | o desfecho real da gravação | `recordReadingSaved` / `recordReadingRefused` |
 | Tentativas por motivo | sem recorte, região pequena, não descodificou, lido e não gravado | ring das últimas 30 tentativas da sessão |
+| Caixa azul: aceites · fora · sem geometria | se a caixa está a filtrar leituras | contador da etapa 2 (leitor nativo) |
+| Geometria da caixa | onde estava a caixa e onde caiu o centro do último código | última leitura julgada pela caixa |
 | Rearmes por falta de recorte | se a câmara foi rearmada e se isso resolveu | limiar de 3 s |
 | Arranque da câmara | retomadas automáticas e toques em «Tentar Novamente» | capturas 5 e 9 |
 | Leitor até 48 °C | quando o aparelho aquece demasiado | orçamento térmico |
@@ -25,12 +27,14 @@ O **P95** é a leitura quase mais lenta da sessão. Com 20 amostras é a segunda
 pior. A mediana esconde as leituras más: é o P95 que compara com a meta de
 500 ms.
 
-Dois números **não se medem** hoje, e o painel di-lo por palavras para ninguém
-os procurar nem os ler como zero:
+Um número **não se mede** hoje, e o painel di-lo por palavras para ninguém o
+procurar nem o ler como zero: **votos por leitura** — o plugin ML Kit não expõe
+quantos votos usou.
 
-- **Votos por leitura** — o plugin ML Kit não expõe quantos votos usou.
-- **Leituras fora da caixa azul** — ainda não há filtro pela caixa. Passa a
-  contar na etapa 2, quando a caixa começar a filtrar.
+As **leituras fora da caixa azul** deixaram de ser uma promessa: desde a etapa 2
+o leitor nativo só entrega o código cujo centro cai na caixa, e conta os que
+recusa. O leitor web continua a filtrar pelo recorte do `qrbox` e não alimenta
+este contador.
 
 ## 2. Regras da medição
 
@@ -59,6 +63,7 @@ os procurar nem os ler como zero:
 | Confirmação após descodificar (ms) | por medir | por medir | por medir |
 | Gravadas | por medir | por medir | por medir |
 | Recusadas pela base | por medir | por medir | por medir |
+| Leituras fora da caixa (ignoradas) | por medir | por medir | por medir |
 | Plaquetas **erradas** gravadas | por medir | por medir | por medir |
 | Temperatura ao fim da sessão | por medir | por medir | por medir |
 

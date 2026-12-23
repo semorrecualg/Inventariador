@@ -140,8 +140,17 @@ export const formatReadingSaveCounts = (saved: number, refused: number): string 
 export const VOTES_UNAVAILABLE_LINE =
   'Votos por leitura: não disponível — o ML Kit não expõe o número de votos';
 
-export const OUTSIDE_BOX_LINE =
-  'Leituras fora da caixa azul: por medir (a caixa passa a filtrar na etapa 2)';
+/**
+ * Etapa 2 — os três desfechos da caixa azul, sempre os três. «8 aceites · 3
+ * fora» diz que o filtro está a trabalhar; «0 aceites · 0 fora» diz que ainda
+ * não houve leitura nenhuma, e não que a caixa nunca recusa.
+ */
+export const formatBoxReadLine = (counts: {
+  inside: number;
+  outside: number;
+  unknown: number;
+}): string =>
+  `Caixa azul: ${counts.inside} aceites · ${counts.outside} fora (ignoradas) · ${counts.unknown} sem geometria`;
 
 const formatDuracao = (ms: number): string =>
   ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(1).replace('.', ',')} min`;
