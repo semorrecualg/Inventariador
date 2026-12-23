@@ -25,6 +25,7 @@ import {
   recordBoxRead,
   recordReadingRefused,
   recordReadingSaved,
+  recordSaveLatency,
   recordStartToFirstRead
 } from '../utils/scanDiagnostics';
 import {
@@ -102,6 +103,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const [zoomRange, setZoomRange] = useState({ min: 1, max: 1 });
   const [zoomReady, setZoomReady] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  // Etapa 4 — o aviso «a gravar…»: a leitura já foi descodificada e o ecrã não
+  // pode ficar mudo enquanto a base grava. Nenhum sinal de sucesso aparece
+  // antes de `onScan` terminar.
+  const [isSaving, setIsSaving] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
   const [isFailureFlashing, setIsFailureFlashing] = useState(false);
   const [scanFailure, setScanFailure] = useState<string | null>(null);
@@ -211,12 +216,23 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     setScanFailure(null);
     setRetainedRead(null);
     setIsFailureFlashing(false);
+    const gravacaoIniciadaEm = Date.now();
+    setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(decodedText);
       if (desfecho === false) {
         // Etapa 1 — a base recusou: conta-se à parte das gravadas.
         recordReadingRefused();
         discardConfirmationMeasure();
+        // Etapa 4 — recusa com sinal próprio (grave e curto), cartão com o
+        // motivo e o texto retido para «Repetir gravação». Nada de «Lido!».
+        setIsFailureFlashing(true);
+        setTimeout(() => {
+          if (isMounted.current) setIsFailureFlashing(false);
+        }, 700);
+        playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
+        setScanFailure('A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».');
+        setRetainedRead({ text: decodedText, context: scanContextRef.current });
         return;
       }
       if (desfecho === true) {
@@ -244,13 +260,19 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         if (isMounted.current) setIsFailureFlashing(false);
       }, 700);
       recordReadingRefused();
+      // Etapa 4 — a falha da base tem o sinal da recusa, nunca o do sucesso.
+      playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
       setScanFailure(reason || 'O registro não foi gravado na base local.');
       setRetainedRead({ text: decodedText, context: scanContextRef.current });
       applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
     } finally {
+      // Etapa 4 — o tempo da chamada à base, gravada ou recusada. É este número
+      // que diz se o aviso «a gravar…» aparece sempre ou só nos casos lentos.
+      recordSaveLatency(Date.now() - gravacaoIniciadaEm);
       isHandlingScanRef.current = false;
+      if (isMounted.current) setIsSaving(false);
     }
-  }, [playBeep, resetInactivityTimeout, applyDiagnostic]);
+  }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver]);
 
   const stopScanner = useCallback(async () => {
     runningRef.current = false;
@@ -531,10 +553,15 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     const retained = retainedForContext;
     if (!retained) return;
     setScanFailure(null);
+    const gravacaoIniciadaEm = Date.now();
+    setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(retained.text);
       if (desfecho === false) {
         recordReadingRefused();
+        // A recusa da repetição também tem sinal próprio: sem ele o operador
+        // não sabia se o toque tinha feito alguma coisa.
+        playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }
@@ -554,7 +581,11 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       logger.error('>>> [NativeScanner] Falha na repetição da gravação:', err);
       if (!isMounted.current) return;
       const reason = err instanceof Error ? err.message : String(err ?? '').trim();
+      playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
       setScanFailure(reason || 'O registro não foi gravado na base local.');
+    } finally {
+      recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      if (isMounted.current) setIsSaving(false);
     }
   };
 
@@ -680,6 +711,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           <div className="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-blue-500 rounded-bl-lg"></div>
           <div className="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-blue-500 rounded-br-lg"></div>
         </div>
+
+        {isSaving && !isPaused && !error && (
+          <p
+            id="scanner-saving"
+            role="status"
+            className="mt-3 text-[10px] font-black uppercase tracking-widest text-blue-300 text-center px-6"
+          >
+            A gravar…
+          </p>
+        )}
 
         {boxMiss && !isPaused && (
           <p

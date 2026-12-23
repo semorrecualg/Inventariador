@@ -382,6 +382,26 @@ export const readingSaveCounts = (): { saved: number; refused: number } => ({
   refused: _readingsRefused
 });
 
+// Etapa 4 da agenda do leitor — quanto tempo a chamada à base leva, medida na
+// chamada (`onScan`) do leitor. Entram gravadas E recusadas: uma recusa lenta
+// explica a espera do operador tão bem como uma gravação lenta, e é este o
+// número que justifica o aviso «a gravar…». Em memória, como o resto.
+export const SCAN_SAVE_TIME_SAMPLES = 30;
+
+let _saveTimes: number[] = [];
+
+export const recordSaveLatency = (ms: number): void => {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  _saveTimes.push(Math.round(ms));
+  while (_saveTimes.length > SCAN_SAVE_TIME_SAMPLES) {
+    _saveTimes.shift();
+  }
+};
+
+export const saveLatencySamples = (): readonly number[] => [..._saveTimes];
+
+export const saveLatencyMedian = (): number | null => medianOf(_saveTimes);
+
 // Etapa 2 da agenda do leitor — leituras julgadas pela caixa azul. Três
 // desfechos, porque a caixa não julga tudo: `inside` (aceite), `outside`
 // (ignorada) e `unknown` (o ML Kit não devolveu pontas, aceite como antes).
@@ -420,6 +440,7 @@ export const resetScanDiagnostics = (): void => {
   _startToFirstRead = [];
   _readingsSaved = 0;
   _readingsRefused = 0;
+  _saveTimes = [];
   _boxReads = { inside: 0, outside: 0, unknown: 0 };
   _boxGeometry = null;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do

@@ -387,6 +387,37 @@ copiado anexado ao registo.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado:**
 
+### SC-13 — Um sinal só, depois de gravar (etapa 4)
+
+- **Obrigatório:** Sim.
+- **Preparação:** Modo de retorno do leitor em **«Ambos»** (som e vibração).
+  Leitor nativo (ML Kit) ligado.
+- **Passos:**
+  1. Abrir o leitor e apontar para **A**.
+  2. Observar o ecrã entre a imagem e o «Lido!»: deve aparecer o aviso
+     **«A gravar…»**, sem som nem vibração de sucesso.
+  3. Depois do «Lido!», confirmar **um** sinal apenas: o som, sem vibração
+     (em «Ambos», economia de bateria desligada).
+  4. Ler **B** com economia de bateria ligada (Gestor de Base → preferências):
+     o sinal passa a ser **só a vibração**, sem som.
+  5. Provocar uma recusa: apontar para **C**, ativo já conferido no mesmo
+     endereço, e confirmar a janela «Item já Conferido».
+  6. Ler o painel: **Gestor de Base → Diagnóstico de Leitura → ATUALIZAR** e a
+     linha **«Tempo de gravação: N ms · n=N»**.
+- **Aceitação:**
+  - Nenhum som nem vibração de sucesso antes de a gravação terminar.
+  - Um sinal por leitura gravada: som em «Ambos» sem economia; vibração em
+    «Ambos» com economia de bateria.
+  - A recusa tem sinal próprio (tom grave e curto; um toque seco em «Vibrar»),
+    e **não** mostra «Lido!».
+  - A linha «Tempo de gravação» tem amostras depois destas leituras, e o texto
+    copiado no COPIAR DIAGNÓSTICO contém a mesma linha.
+- **Nota:** no **leitor web** a recusa por `false` continua sem sinal nem
+  cartão — este item mede o leitor nativo. Marcar N/A se o aparelho estiver no
+  leitor web.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (sinal em A / sinal em B / tempo de gravação):**
+
 ---
 
 ## 3. Bloqueio térmico — 48 °C / 45 °C

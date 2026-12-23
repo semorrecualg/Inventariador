@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+// src/__tests__/scanFeedbackSinalUnico.test.ts
+//
+// Etapa 4 da agenda do leitor — um sinal só por desfecho.
+//
+// Antes, «som e vibração» dava os dois estímulos ao mesmo tempo: pareciam dois
+// acontecimentos e a recusa não se distinguia da gravação. Agora há um canal
+// por desfecho (som, ou o toque em economia de bateria) e a recusa tem um
+// padrão próprio — grave e curto.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { playScanFeedback, resolveFeedbackChannel } from '../utils/scanFeedback';
+import { ScanFeedbackMode } from '../types';
+
+const vibrate = vi.fn();
+const startTone = vi.fn();
+const frequency = vi.fn();
+
+class FakeAudioContext {
+  state = 'running';
+  currentTime = 0;
+  destination = {};
+  createOscillator() {
+    return {
+      type: 'sine',
+      frequency: { setValueAtTime: frequency },
+      connect: vi.fn(),
+      start: startTone,
+      stop: vi.fn(),
+      onended: null
+    };
+  }
+  createGain() {
+    return { gain: { setValueAtTime: vi.fn() }, connect: vi.fn() };
+  }
+  suspend() {
+    return Promise.resolve();
+  }
+  resume() {
+    return Promise.resolve();
+  }
+}
+
+beforeEach(() => {
+  vibrate.mockReset();
+  startTone.mockReset();
+  frequency.mockReset();
+  Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true });
+  Object.defineProperty(window, 'AudioContext', { value: FakeAudioContext, configurable: true });
+});
+
+describe('scanFeedback — um canal por desfecho (etapa 4)', () => {
+  it('«som e vibração» escolhe o som; economia de bateria escolhe o toque', () => {
+    expect(resolveFeedbackChannel(ScanFeedbackMode.BOTH)).toBe('sound');
+    expect(resolveFeedbackChannel(ScanFeedbackMode.BOTH, true)).toBe('vibrate');
+    expect(resolveFeedbackChannel(ScanFeedbackMode.SOUND, true)).toBe('sound');
+    expect(resolveFeedbackChannel(ScanFeedbackMode.VIBRATE)).toBe('vibrate');
+    expect(resolveFeedbackChannel(ScanFeedbackMode.NONE)).toBe('none');
+  });
+
+  it('com «som e vibração» a leitura gravada toca uma vez e não vibra', () => {
+    playScanFeedback(ScanFeedbackMode.BOTH);
+
+    expect(startTone).toHaveBeenCalledTimes(1);
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it('em economia de bateria vibra mais curto e não toca', () => {
+    playScanFeedback(ScanFeedbackMode.BOTH, true);
+
+    expect(vibrate).toHaveBeenCalledWith(50);
+    expect(startTone).not.toHaveBeenCalled();
+  });
+
+  it('a recusa é grave (220 Hz) e o «já conferido» é médio (1040 Hz)', () => {
+    playScanFeedback(ScanFeedbackMode.SOUND, false, 'read');
+    const gravado = frequency.mock.calls[0][0] as number;
+
+    playScanFeedback(ScanFeedbackMode.SOUND, false, 'alreadyChecked');
+    const conferido = frequency.mock.calls[1][0] as number;
+
+    playScanFeedback(ScanFeedbackMode.SOUND, false, 'refused');
+    const recusa = frequency.mock.calls[2][0] as number;
+
+    expect(gravado).toBe(880);
+    expect(conferido).toBeGreaterThan(gravado);
+    expect(recusa).toBeLessThan(gravado);
+  });
+
+  it('a recusa vibra uma vez, curta e seca', () => {
+    playScanFeedback(ScanFeedbackMode.VIBRATE, false, 'refused');
+
+    expect(vibrate).toHaveBeenCalledWith(70);
+  });
+
+  it('«Silencioso» não dá canal nenhum, nem na recusa', () => {
+    expect(resolveFeedbackChannel(ScanFeedbackMode.NONE)).toBe('none');
+
+    playScanFeedback(ScanFeedbackMode.NONE, false, 'refused');
+
+    expect(vibrate).not.toHaveBeenCalled();
+    expect(startTone).not.toHaveBeenCalled();
+  });
+});

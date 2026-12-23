@@ -25,6 +25,8 @@ O que falta é **política**, não tecnologia:
 2. Zoom de arranque igual nos dois modos (barras e QR) e no mínimo da câmara.
    (Corrigido na etapa 3: barras a 1,0x, QR a 1,5x, dentro do intervalo do aparelho.)
 3. O «Lido!», o som e a vibração aparecem **antes** de a gravação terminar.
+   (Corrigido na etapa 4: o sinal chega depois da gravação, é um só e a recusa
+   tem sinal próprio.)
 4. O plugin exige **10 votos** iguais antes de entregar a leitura. Isso custa tempo.
 5. A câmara reinicia e pára quando uma janela abre.
 6. Falta medir. Sem números, qualquer mudança é fé.
@@ -180,14 +182,32 @@ terminar. O operador afasta o telemóvel e a gravação pode falhar.
 
 **Ficheiros previstos:** `src/components/NativeScanner.tsx` (ordem de `await onScan` e `setShowSuccess`), `src/utils/scanFeedback.ts`, testes.
 
-- [ ] Trocar a ordem: primeiro `await onScan(...)`, depois o sinal.
-- [ ] Um sinal de sucesso por leitura gravada: som **ou** vibração conforme o modo, nunca dois.
-- [ ] Sinais distintos e curtos: gravado (suave), já conferido (médio), não gravado (grave e curto).
-- [ ] Aviso «a gravar…» enquanto a gravação corre, sem som de sucesso.
-- [ ] Recusa mostra «Código lido — NÃO gravado» com o motivo, e o botão «Repetir gravação» funciona.
-- [ ] Guardar o tempo de gravação no diagnóstico (etapa 1).
-- [ ] Testes: sem sinal antes do fim da gravação; um sinal por gravação; recusa não dá sinal de sucesso; economia de bateria não corta a vibração.
-- [ ] Portões e PR.
+- [x] Trocar a ordem: primeiro `await onScan(...)`, depois o sinal. Nos dois
+      leitores a ordem já era essa; agora está fixada por teste (o sinal só sai
+      depois de a promessa fechar).
+- [x] Um sinal de sucesso por leitura gravada: som **ou** vibração conforme o
+      modo, nunca dois. Em «Ambos» sai o som; em economia de bateria sai o
+      toque, que é o estímulo barato.
+- [x] Sinais distintos e curtos: gravado (suave, 880 Hz), já conferido (médio,
+      1040 Hz e toque duplo), não gravado (grave e curto, 220 Hz e um toque
+      seco).
+- [x] Aviso «a gravar…» enquanto a gravação corre, sem som de sucesso.
+- [x] Recusa mostra «Código lido — NÃO gravado» com o motivo, e o botão «Repetir gravação» funciona.
+- [x] Guardar o tempo de gravação no diagnóstico (etapa 1).
+- [x] Testes: sem sinal antes do fim da gravação; um sinal por gravação; recusa não dá sinal de sucesso; economia de bateria não corta a vibração.
+- [x] Portões e PR.
+
+**Como ficou:** `scanFeedback.ts` tem `resolveFeedbackChannel` (som, toque ou
+nada) e os padrões `read`, `alreadyChecked` e `refused`. O leitor nativo mostra
+«A gravar…» (`#scanner-saving`) enquanto a promessa está aberta, dá o sinal da
+recusa quando a base devolve `false` ou rebenta, e deixa o cartão «Código lido —
+NÃO gravado» com o motivo e o botão «Repetir gravação». O diagnóstico ganha
+«Tempo de gravação: N ms · n=N», no painel e no COPIAR DIAGNÓSTICO, que mede a
+chamada à base (gravada ou recusada). O leitor web partilha a regra do sinal
+único, mas mantém a recusa silenciosa: o `false` dele também cobre a ficha de
+confirmação a espera de toque, e um cartão «NÃO gravado» ali mentiria. Isso
+fica para a etapa 7. Nada disto foi visto num telemóvel: os sons, o toque e o
+aviso «a gravar…» ficam para o teste de campo (SC-13).
 
 **Pronto quando:** o sinal só aparece com a gravação feita, e a recusa tem som próprio.
 **Risco:** leitura lenta parece leitor avariado. O aviso «a gravar…» tem de aparecer sempre.

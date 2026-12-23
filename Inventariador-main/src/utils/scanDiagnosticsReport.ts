@@ -134,6 +134,16 @@ export const formatReadingSaveCounts = (saved: number, refused: number): string 
   `Leituras gravadas: ${saved} · recusadas pela base: ${refused}`;
 
 /**
+ * Etapa 4 da agenda do leitor — quanto tempo a chamada à base leva (gravadas e
+ * recusadas juntas). É este número que diz se o aviso «a gravar…» aparece
+ * sempre ou só nos casos lentos. Sem amostra diz-se que não há.
+ */
+export const formatSaveLatency = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Tempo de gravação: sem amostra'
+    : `Tempo de gravação: ${median} ms · n=${samples.length}`;
+
+/**
  * Etapa 1 — dois números que faltam no diagnóstico. Dizer na linha que não
  * existem evita que alguém os procure ou os leia como zero.
  */
