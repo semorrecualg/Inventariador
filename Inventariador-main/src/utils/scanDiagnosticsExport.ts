@@ -14,6 +14,9 @@ import {
   boxGeometryText,
   boxReadCounts,
   cameraRescanCount,
+  cameraRestartCount,
+  cameraStopCounts,
+  type CameraStopReason,
   confirmationLatencyMedian,
   confirmationLatencySamples,
   confirmationPhaseMedian,
@@ -33,6 +36,7 @@ import {
   startToFirstReadSamples
 } from './scanDiagnostics';
 import {
+  formatCameraCycleLine,
   formatCameraStartLine,
   formatBoxReadLine,
   formatConfirmationLatency,
@@ -79,6 +83,8 @@ export type ScanDiagnosticsSnapshot = {
   box: { inside: number; outside: number; unknown: number; geometry: string | null };
   /** Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (null se nunca usado). */
   mlkit?: string | null;
+  /** Etapa 6 — paragens da câmara por motivo e reaberturas depois de parar. */
+  camera: { stops: Record<CameraStopReason, number>; restarts: number };
 };
 
 /** O estado actual do diagnóstico, sem tocar em storage nem em rede. */
@@ -103,7 +109,8 @@ export const readScanDiagnosticsSnapshot = (): ScanDiagnosticsSnapshot => ({
   saves: readingSaveCounts(),
   saveTime: { samples: saveLatencySamples(), median: saveLatencyMedian() },
   box: { ...boxReadCounts(), geometry: boxGeometryText() },
-  mlkit: getMlKitDiagnostic() ? formatMlKitDiagnostic() : null
+  mlkit: getMlKitDiagnostic() ? formatMlKitDiagnostic() : null,
+  camera: { stops: cameraStopCounts(), restarts: cameraRestartCount() }
 });
 
 /** Uma linha por facto: cola-se em email, e compara-se entre duas sessões. */
@@ -115,6 +122,7 @@ export const formatScanDiagnosticsExport = (snapshot: ScanDiagnosticsSnapshot): 
     ...rows,
     `Rearmes por falta de recorte: ${snapshot.rearms} (resolveram: ${snapshot.resolved}) · limiar ${Math.round(NO_REGION_REARM_DELAY_MS / 1000)} s`,
     formatCameraStartLine(snapshot.rescans, snapshot.manualRetries),
+    formatCameraCycleLine(snapshot.camera.stops, snapshot.camera.restarts),
     formatReadLatency(snapshot.latency.samples, snapshot.latency.median),
     formatStartToFirstRead(snapshot.start.samples, snapshot.start.median),
     formatConfirmationLatency(snapshot.confirmation.samples, snapshot.confirmation.median),

@@ -11,6 +11,8 @@ import {
   boxGeometryText,
   boxReadCounts,
   cameraRescanCount,
+  cameraRestartCount,
+  cameraStopCounts,
   confirmationLatencyMedian,
   confirmationLatencySamples,
   confirmationPhaseMedian,
@@ -33,6 +35,7 @@ import {
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
   formatBoxReadLine,
+  formatCameraCycleLine,
   formatCameraStartLine,
   formatConfirmationLatency,
   formatConfirmationPhase,
@@ -65,6 +68,7 @@ const lerDiagnostico = () => ({
   resolvidos: noRegionRearmResolvedCount(),
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
+  cicloCamara: formatCameraCycleLine(cameraStopCounts(), cameraRestartCount()),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
   arranque: formatStartToFirstRead(startToFirstReadSamples(), startToFirstReadMedian()),
   gravacoes: formatReadingSaveCounts(readingSaveCounts().saved, readingSaveCounts().refused),
@@ -159,6 +163,12 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           toques» diz que só o operador o traz de volta. */}
       <p id="scan-diagnostics-camera" className="text-[9px] font-mono text-slate-400 break-words">
         {formatCameraStartLine(state.retomadas, state.manuais)}
+      </p>
+
+      {/* Etapa 6 — uma paragem por janela aberta. A janela deve custar uma
+          paragem; duas no mesmo evento denunciam a pausa dupla. */}
+      <p id="scan-diagnostics-camera-cycle" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.cicloCamara}
       </p>
 
       {/* Captura 2 — quanto tempo passa entre o primeiro quadro legível-mas-não-

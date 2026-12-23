@@ -423,6 +423,29 @@ copiado anexado ao registo.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado (sinal em A / sinal em B / tempo de gravação):**
 
+### SC-14 — Uma paragem por janela e a câmara volta (etapa 6)
+
+- **Obrigatório:** Sim, com o leitor nativo (ML Kit) ligado.
+- **Preparação:** Gestor de Base → Diagnóstico de Leitura → **LIMPAR**, para a
+  linha da câmara começar em `0 paragens`.
+- **Passos:**
+  1. Abrir o leitor e ler **A**, para a câmara estar viva.
+  2. Provocar uma janela (por exemplo «Bem não localizado» com **X**, ou
+     «Confirmar Inventário» com **A**) e **fechar** a janela.
+  3. Voltar ao Gestor de Base → Diagnóstico de Leitura → **ATUALIZAR** e ler a
+     linha **«Câmara: N paragens (…) · M reaberturas depois de parar»**.
+  4. Repetir com o leitor em pausa e com a app em segundo plano, e ler a linha
+     outra vez.
+- **Aceitação:**
+  - Uma janela aberta e fechada soma **uma** paragem, com o motivo `janela`,
+    e **uma** reabertura.
+  - Fechar a janela devolve a imagem da câmara, sem ecrã preto nem pedido de
+    permissão novo.
+  - Lanterna e zoom ficam como estavam antes da janela.
+  - O texto copiado no COPIAR DIAGNÓSTICO contém a mesma linha da câmara.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (paragens / reaberturas / motivo):**
+
 ---
 
 ## 3. Bloqueio térmico — 48 °C / 45 °C
@@ -710,6 +733,8 @@ no aparelho real e testado pelo utilizador.
 | SC-10 | | | |
 | SC-11 | | | |
 | SC-12 | | | |
+| SC-13 | | | |
+| SC-14 | | | |
 | SB-01 | FAIL | 18/12/2026: APK de #408 — mensagem local de `CICOPAL` com pino em Anápolis (`-16.333283, -48.952576`); causa em filial/GPS do ativo (ver 4.3). Re-teste com #409 pendente | — |
 | SB-02 | | | |
 | SB-03 | | | |

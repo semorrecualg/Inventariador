@@ -24,6 +24,9 @@ import {
   discardConfirmationMeasure,
   markReaderOpened,
   recordBoxRead,
+  recordCameraRestart,
+  recordCameraStop,
+  type CameraStopReason,
   recordReadingRefused,
   recordReadingSaved,
   recordSaveLatency,
@@ -101,6 +104,14 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const lastReadRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const isHandlingScanRef = useRef(false);
   const onScanFallbackRef = useRef(onFallback);
+  // Etapa 6 — o ciclo da câmara. `permissaoConcedidaRef` evita pedir a
+  // permissão outra vez depois de uma janela; `aberturasRef` separa a primeira
+  // abertura das reaberturas; `startTokenRef` invalida um arranque que estava a
+  // meio quando a câmara foi parada (senão a câmara voltava viva por trás da
+  // app, com o ecrã preto à frente).
+  const permissaoConcedidaRef = useRef(false);
+  const aberturasRef = useRef(0);
+  const startTokenRef = useRef(0);
 
   const [torchSupported, setTorchSupported] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -292,7 +303,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     }
   }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver]);
 
-  const stopScanner = useCallback(async () => {
+  /**
+   * Etapa 6 — uma só paragem por evento. O efeito do ciclo de vida corria o
+   * cleanup e o corpo na mesma passagem, e o `startScanner` parava outra vez
+   * por sua conta: uma janela aberta gastava duas paragens. Uma paragem pedida
+   * sem câmara viva não faz nada e não conta.
+   */
+  const stopScanner = useCallback(async (motivo: CameraStopReason = 'fecho') => {
+    // Invalida qualquer arranque a meio: um `startScan` lento não pode
+    // ressuscitar a câmara depois de ela ter sido parada.
+    startTokenRef.current += 1;
+    const tinhaCamara =
+      runningRef.current || pluginRef.current !== null || listenerRef.current !== null;
     runningRef.current = false;
     if (!isInline) document.body.classList.remove('barcode-scanner-active');
     const listener = listenerRef.current;
@@ -310,15 +332,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         logger.warn('NativeScanner stop error (might already be stopped)', err);
       }
     }
+    if (!tinhaCamara) return;
+    recordCameraStop(motivo);
     applyDiagnostic({ ativo: false });
   }, [isInline, applyDiagnostic]);
 
   const startScanner = useCallback(async () => {
     if (isStartingRef.current) return;
     if (pluginRef.current && runningRef.current && currentModeRef.current === mode) return;
-    await stopScanner();
+    await stopScanner('manual');
 
     isStartingRef.current = true;
+    const token = (startTokenRef.current += 1);
     currentModeRef.current = mode;
     setIsLoading(true);
     setError(null);
@@ -330,10 +355,17 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       const { supported } = await plugin.isSupported().catch(() => ({ supported: false }));
       if (!supported) throw new Error('Leitor nativo ML Kit não suportado neste aparelho.');
 
-      const permissaoInicial = await plugin.checkPermissions().catch(() => ({ camera: 'denied' }));
-      let camera = permissaoInicial.camera;
-      if (camera !== 'granted') {
-        camera = (await plugin.requestPermissions().catch(() => ({ camera: 'denied' }))).camera;
+      // Etapa 6 — concedida uma vez nesta sessão, a permissão não volta a ser
+      // pedida: uma janela aberta não pode abrir um diálogo do sistema.
+      let camera: string;
+      if (permissaoConcedidaRef.current) {
+        camera = 'granted';
+      } else {
+        camera = (await plugin.checkPermissions().catch(() => ({ camera: 'denied' }))).camera;
+        if (camera !== 'granted') {
+          camera = (await plugin.requestPermissions().catch(() => ({ camera: 'denied' }))).camera;
+        }
+        if (camera === 'granted') permissaoConcedidaRef.current = true;
       }
       applyDiagnostic({ permissao: camera });
       if (camera !== 'granted') {
@@ -401,7 +433,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         logger.warn('>>> [NativeScanner] Erro de leitura ML Kit:', mensagem);
         applyDiagnostic({ ultimoErro: mensagem });
         void (async () => {
-          await stopScanner();
+          await stopScanner('erro');
           if (!isMounted.current) return;
           setError(mensagem);
           setIsLoading(false);
@@ -420,12 +452,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         lensFacing: 'BACK' as unknown as LensFacing
       };
       await plugin.startScan(opcoes);
-      if (!isMounted.current) {
-        await stopScanner();
+      if (!isMounted.current || token !== startTokenRef.current) {
+        // Uma paragem correu enquanto o arranque ia a meio (janela aberta):
+        // a câmara não pode ficar viva por trás da app.
+        await plugin.stopScan().catch(() => {});
         return;
       }
 
       runningRef.current = true;
+      // Etapa 6 — reabertura depois de uma paragem: a primeira abertura da
+      // sessão não conta como reinício.
+      if (aberturasRef.current > 0) recordCameraRestart();
+      aberturasRef.current += 1;
       // Etapa 1 — aqui começa a espera do operador pela primeira leitura.
       markReaderOpened();
       setIsLoading(false);
@@ -502,15 +540,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   // divergência) não se veria e as leituras seguintes seriam descartadas pelo
   // guarda de modal. Com um modal aberto a leitura para, a classe do body sai
   // e a app volta a ser visível; quando o modal fecha, a câmara abre outra vez.
+  //
+  // Etapa 6 — o motivo da paragem vai no contador. O cleanup desta efeito não
+  // pára nada: o desmonte já pára no efeito de arranque, e um segundo
+  // `stopScanner` aqui era a pausa dupla que a etapa veio tirar.
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive && !isCoveredByModal) {
       void startScanner();
     } else {
-      void stopScanner();
+      void stopScanner(
+        isCoveredByModal ? 'modal' : isTabHidden ? 'aba' : isInactive ? 'inativo' : 'pausa'
+      );
     }
-    return () => {
-      void stopScanner();
-    };
   }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive, isCoveredByModal]);
 
   // Lanterna: a prop `torch` é controlada pelo ecrã de origem. O plugin só
@@ -795,7 +836,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
 
             <button
               onClick={() => {
-                void stopScanner().then(() => startScannerRef.current());
+                void stopScanner('manual').then(() => startScannerRef.current());
               }}
               className={`p-3 bg-white/10 backdrop-blur-md rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center ${isInline ? 'min-w-[48px]' : 'min-w-[64px]'} pointer-events-auto shadow-xl`}
               title="Reiniciar Câmera"

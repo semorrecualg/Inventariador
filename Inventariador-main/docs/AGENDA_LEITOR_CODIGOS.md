@@ -226,7 +226,14 @@ fonte de atraso. Com o filtro da etapa 2, dois votos iguais bastam.
 **Ficheiros previstos:** o fork do plugin (`android/` do plugin ML Kit), ou uma
 política própria no lado da app se o fork não for possível, testes.
 
-- [ ] Confirmar no plugin instalado onde o limite está (`BarcodeScanner.java`, `if (votes >= 10)`).
+> **Bloqueada nesta máquina (2026-12-23):** o limite está no Java do plugin
+> (`node_modules/@capacitor-mlkit/barcode-scanning/.../BarcodeScanner.java`,
+> `if (votes >= 10)`), e o plugin só emite leitura depois dos 10 votos — a app
+> não pode baixar o limite. Um fork exige compilar Java e Android, e aqui não
+> há JDK nem Android SDK. A etapa 6 foi feita primeiro, por decisão do
+> utilizador; esta fica à espera de uma máquina com o build Android.
+
+- [x] Confirmar no plugin instalado onde o limite está (`BarcodeScanner.java`, `if (votes >= 10)`).
 - [ ] Decidir entre fork e política própria. Regra: fork só se o código estiver
       acessível e o build funcionar neste ambiente.
 - [ ] Baixar o limite para **2 votos iguais consecutivos**.
@@ -251,15 +258,27 @@ recorte. Cada reinício custa segundos e pode perder a etiqueta.
 
 **Ficheiros previstos:** `src/components/NativeScanner.tsx` (`isCoveredByModal`, rearme por falta de recorte), testes.
 
-- [ ] Uma só paragem por janela aberta. Fechar a janela devolve a câmara viva, sem ecrã preto.
-- [ ] Um rearme por série sem recorte, não um ciclo. Manter o limiar de 3 s já testado.
-- [ ] Não reiniciar a câmara nos primeiros instantes de arranque.
-- [ ] Não pedir permissão outra vez depois de uma janela.
-- [ ] Lanterna e zoom mantêm o valor depois de uma janela e depois de um rearme.
-- [ ] Contadores de paragens e rearmes no diagnóstico, com o motivo.
-- [ ] Testes: abrir e fechar cada janela devolve a câmara uma vez; falta de
+- [x] Uma só paragem por janela aberta. Fechar a janela devolve a câmara viva, sem ecrã preto.
+- [x] Um rearme por série sem recorte, não um ciclo. Manter o limiar de 3 s já testado.
+- [x] Não reiniciar a câmara nos primeiros instantes de arranque.
+- [x] Não pedir permissão outra vez depois de uma janela.
+- [x] Lanterna e zoom mantêm o valor depois de uma janela e depois de um rearme.
+- [x] Contadores de paragens e rearmes no diagnóstico, com o motivo.
+- [x] Testes: abrir e fechar cada janela devolve a câmara uma vez; falta de
       recorte dá um rearme; zoom e lanterna sobrevivem; sem permissão repetida.
-- [ ] Portões e PR.
+- [x] Portões e PR.
+
+**Como ficou:** no leitor nativo, `stopScanner` recebe o motivo da paragem
+(`modal`, `pausa`, `aba`, `inativo`, `erro`, `manual`, `fecho`) e não faz nada
+quando a câmara já está parada — era isso que dava a pausa dupla. O cleanup do
+efeito do ciclo de vida deixou de parar a câmara: o desmonte já pára no efeito
+de arranque. Um contador de arranque (`startTokenRef`) invalida o `startScan`
+que estava a meio quando a câmara foi parada, para não ficar câmara viva por
+trás da app. A permissão concedida fica em memória e não volta a ser pedida. O
+diagnóstico ganha «Câmara: N paragens (motivos) · M reaberturas depois de
+parar», no painel e no COPIAR DIAGNÓSTICO. O rearme por falta de recorte é do
+leitor web e ficou como estava (um por série, limiar de 3 s). Nada disto foi
+visto num telemóvel: fica para o teste de campo SC-06 a SC-08, SC-11 e SC-14.
 
 **Pronto quando:** o checklist de campo SC-06, SC-07, SC-08 e SC-11 passam no aparelho.
 **Risco:** o ciclo depender do aparelho. Se só um modelo falhar, registar o modelo.
