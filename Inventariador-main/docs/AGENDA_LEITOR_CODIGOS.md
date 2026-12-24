@@ -80,18 +80,26 @@ plaquetas erradas entram. Sem estes números, o resto é opinião.
 **Ficheiros previstos:** `src/utils/mlkitScanner.ts`, o painel de diagnóstico em
 `src/components/` (Gestor de Base → Diagnóstico de Leitura), `docs/MEDICAO_LEITOR.md` (a criar).
 
-- [ ] Ler o diagnóstico atual e anotar o que já conta: leituras, último texto, rearmes, térmico.
-- [ ] Ler `src/components/NativeScanner.tsx` e `src/utils/mlkitScanner.ts` até ao fim antes de mexer.
-- [ ] Acrescentar contadores que faltam:
-  - [ ] `ms` desde a abertura do leitor até à **primeira** leitura entregue.
-  - [ ] `ms` desde a leitura entregue até ao fim da gravação.
-  - [ ] Leituras recusadas pela base, separadas das aceites.
-  - [ ] Voces concedidos por cada leitura entregue (média e máximo).
-  - [ ] Quantas leituras vieram de fora da caixa azul (com a caixa do ML Kit).
-- [ ] Mostrar os mesmos contadores em **COPIAR DIAGNÓSTICO**, em linhas próprias.
-- [ ] Criar `docs/MEDICAO_LEITOR.md` (a criar) com a folha de registo: data, aparelho, 3 sessões de 20 leituras, valores antes da correção.
-- [ ] Testes: contadores sobem uma vez por leitura; `LIMPAR` repõe tudo; export contém as linhas novas.
-- [ ] Portões e PR.
+- [x] Ler o diagnóstico atual e anotar o que já conta: leituras, último texto, rearmes, térmico.
+- [x] Ler `src/components/NativeScanner.tsx` e `src/utils/mlkitScanner.ts` até ao fim antes de mexer.
+- [x] Acrescentar contadores que faltam:
+  - [x] `ms` desde a abertura do leitor até à **primeira** leitura entregue.
+  - [x] `ms` desde a leitura entregue até ao fim da gravação.
+  - [x] Leituras recusadas pela base, separadas das aceites.
+  - [ ] Votos concedidos por cada leitura entregue (média e máximo). **Não se
+        mede:** o plugin ML Kit não expõe os votos, e baixar o limite é a etapa
+        5, bloqueada sem build Android.
+  - [x] Quantas leituras vieram de fora da caixa azul (com a caixa do ML Kit).
+- [x] Mostrar os mesmos contadores em **COPIAR DIAGNÓSTICO**, em linhas próprias.
+- [x] Criar `docs/MEDICAO_LEITOR.md` com a folha de registo: data, aparelho, 3 sessões de 20 leituras, valores antes da correção.
+- [x] Testes: contadores sobem uma vez por leitura; `LIMPAR` repõe tudo; export contém as linhas novas.
+- [x] Portões e PR.
+
+**Como ficou:** os números estão no painel do Gestor de Base → Diagnóstico de
+Leitura e no COPIAR DIAGNÓSTICO, com a folha de registo em
+[MEDICAO_LEITOR.md](MEDICAO_LEITOR.md). As três sessões de 20 leituras estão
+marcadas «por medir»: a medição é de campo e não se faz sem aparelho. Os
+tiques desta etapa ficaram atrasados em relação ao código até 24/12/2026.
 
 **Pronto quando:** o painel mostra os cinco números e a folha de registo tem a
 primeira medição, feita no aparelho ou marcada «por medir».
