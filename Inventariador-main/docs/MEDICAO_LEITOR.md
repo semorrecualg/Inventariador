@@ -78,12 +78,150 @@ este contador.
 «Plaqueta errada» é a contagem que manda: um código que entrou na base e não era
 o que o operador apontava. Sem ela, os outros números só descrevem velocidade.
 
-## 4. Depois da correção
+## 4. Depois da correção — APK com 2 votos
 
 Repetir a mesma folha, no mesmo aparelho e nas mesmas três condições. A
 diferença entre as duas folhas é o que a correção valeu.
 
-Metas da agenda (alvo, não promessa):
+### 4.1 Preparar o APK e o aparelho (uma vez)
+
+1. Abrir o run [51490936791](https://github.com/semorrecualg/Inventariador/actions/runs/51490936791)
+   em **Actions** e descarregar o artefacto `gbr-kardek-apk`. É o APK com o patch
+dos votos (limite 2), gerado em `main` @ `8c7459d`.
+2. No passo **«Verificar APK e publicar SHA-256»** do run, copiar o valor do
+   SHA-256. Anotá-lo na folha.
+3. Instalar o APK no aparelho, por cima da versão anterior.
+4. Abrir a app e entrar com a conta de teste.
+5. Sincronizar e escolher a filial, a campanha ativa e a **área**. Sem área o
+   botão do leitor fica desativado.
+6. Em **Ajustes de campo**, confirmar: **Auto-Conferência** LIGADA, **Economia
+de bateria** DESLIGADA, lanterna desligada.
+7. Em **Gestor de Base → Diagnóstico de Leitura (Scanner)**, confirmar que o
+   **leitor nativo (ML Kit)** está LIGADO.
+8. Preparar **20 etiquetas pendentes e distintas**, na mesma filial e área, e
+   numerá-las de 1 a 20 com fita antes de começar. As sessões gravam na base:
+   usar filial/campanha de teste ou ativos reservados para o teste.
+
+### 4.2 Como correr cada uma das três sessões
+
+Um dia, três sessões de 20 leituras, nesta ordem. Modo **Barras** nas três.
+
+| Sessão | Condição | Como apontar |
+|---|---|---|
+| 1 | Perto | 20 a 30 cm da etiqueta, etiqueta de frente |
+| 2 | Longe | 1 a 2 m da etiqueta, mesma luz |
+| 3 | Inclinada | 20 a 30 cm, etiqueta inclinada (30° a 45°) |
+
+Em cada sessão:
+
+1. Em **Gestor de Base → Diagnóstico de Leitura (Scanner)**, tocar em **LIMPAR**.
+2. Voltar ao **Inventário** e estar atento: entrar no Inventário reinicia os
+   contadores, por isso este passo é o que conta como início da sessão.
+3. Anotar a hora e a temperatura do cabeçalho.
+4. Abrir o leitor no botão da câmara e **não fechar o leitor** até às 20
+   leituras. Não tocar em zoom nem na lanterna.
+5. Apontar a etiqueta **1** e esperar por «Lido!». Anotar o valor **«Arranque
+   até à 1.ª leitura»** que o painel mostrar depois.
+6. Ler as etiquetas pela ordem **1 a 20**, uma a uma. Depois de cada «Lido!»,
+   confirmar na faixa que o código gravado é o da etiqueta apontada. Se o código
+   for outro, marcar **«errada»** na lista.
+7. Se uma etiqueta sair como «recusada pela base» ou «já conferida», marcar na
+   lista e avançar para a seguinte. Não repetir a leitura dentro da sessão.
+8. Depois da etiqueta **20**: fechar o leitor e ir **direto** ao Gestor de Base →
+   Diagnóstico de Leitura. Não voltar a entrar no Inventário antes disto, porque
+   a sessão recomeça.
+9. Tocar em **ATUALIZAR** e ler o painel: P95, mediana até ler, confirmação após
+   descodificar, gravadas, recusadas, tempo de gravação, leituras fora da caixa,
+   temperatura.
+10. Tocar em **COPIAR DIAGNÓSTICO** e guardar o texto na secção 4.5.
+11. Antes da sessão seguinte, repetir o passo 1 (LIMPAR) e escolher a condição
+    da tabela.
+
+**Plaqueta errada** é a única contagem que depende do operador: um código que
+entrou na base e não era o que estava apontado. Marcar a etiqueta na lista de
+cada sessão.
+
+### 4.3 Folha de registo — depois da correção
+
+APK: `gbr-kardek-apk` do run 51490936791 (`main` @ `8c7459d`). Preencher só
+com o que o painel e o aparelho mostrarem.
+
+| Campo | Sessão 1 | Sessão 2 | Sessão 3 |
+|---|---|---|---|
+| Data | | | |
+| Hora de início | | | |
+| Aparelho (marca e modelo) | | | |
+| Versão do app (cabeçalho `GBR V…`) | | | |
+| Nome do ficheiro do APK | | | |
+| SHA-256 do APK | | | |
+| Modo (barras/QR) | | | |
+| Condição (perto / longe / inclinada) | | | |
+| Distância | | | |
+| Leitura mais lenta (P95, ms) | | | |
+| Arranque até à 1.ª leitura (ms) | | | |
+| Mediana até ler (ms) | | | |
+| Confirmação após descodificar (ms) | | | |
+| Gravadas | | | |
+| Recusadas pela base | | | |
+| Tempo de gravação (mediana, ms) | | | |
+| Leituras fora da caixa (ignoradas) | | | |
+| Plaquetas **erradas** gravadas | | | |
+| Temperatura ao fim da sessão | | | |
+| Observações | | | |
+
+### 4.4 Lista de etiquetas por sessão
+
+Preencher durante a sessão: marcar **G** (gravada), **R** (recusada ou já
+conferida) ou **E** (errada, gravou outro código) em cada etiqueta.
+
+| Etiqueta | Sessão 1 | Sessão 2 | Sessão 3 |
+|---|---|---|---|
+| 1 | | | |
+| 2 | | | |
+| 3 | | | |
+| 4 | | | |
+| 5 | | | |
+| 6 | | | |
+| 7 | | | |
+| 8 | | | |
+| 9 | | | |
+| 10 | | | |
+| 11 | | | |
+| 12 | | | |
+| 13 | | | |
+| 14 | | | |
+| 15 | | | |
+| 16 | | | |
+| 17 | | | |
+| 18 | | | |
+| 19 | | | |
+| 20 | | | |
+
+### 4.5 Diagnóstico copiado
+
+Colar aqui o texto de **COPIAR DIAGNÓSTICO** de cada sessão.
+
+**Sessão 1:**
+
+```
+(colar aqui)
+```
+
+**Sessão 2:**
+
+```
+(colar aqui)
+```
+
+**Sessão 3:**
+
+```
+(colar aqui)
+```
+
+### 4.6 Metas da agenda
+
+(alvo, não promessa)
 
 - leitura mais lenta abaixo de **500 ms**;
 - **zero** plaquetas erradas em 60 leituras;
