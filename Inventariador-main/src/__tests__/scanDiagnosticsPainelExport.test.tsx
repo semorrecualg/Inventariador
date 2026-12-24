@@ -54,8 +54,8 @@ describe('ScanDiagnosticsPanel — exportar', () => {
     const text = writeText.mock.calls[0][0] as string;
     expect(text.startsWith(SCAN_EXPORT_TITLE)).toBe(true);
     expect(text).toContain('Tentativas: 1');
-    expect(text).toContain('Rearmes por falta de recorte: 1 (resolveram: 0) · limiar 3');
-    expect(text).toContain('Mediana até ler: 800 ms · n=1');
+    expect(text).toContain('Rearmes por falta de recorte: 1 (resolveram: 0) · limiar 3 s');
+    expect(text).toContain('Mediana até ler: 800 ms · P95 800 ms · n=1');
 
     expect(await screen.findByText('COPIADO')).toBeTruthy();
     expect(screen.getByTestId('scan-diagnostics-export').textContent).toBe(text);
@@ -69,7 +69,7 @@ describe('ScanDiagnosticsPanel — exportar', () => {
 
     expect(await screen.findByText('NÃO COPIÁVEL')).toBeTruthy();
     expect(screen.getByTestId('scan-diagnostics-export').textContent).toContain(
-      'Mediana até ler: 800 ms · n=1'
+      'Mediana até ler: 800 ms · P95 800 ms · n=1'
     );
   });
 
@@ -95,6 +95,6 @@ describe('ScanDiagnosticsPanel — exportar', () => {
     fireEvent.click(screen.getByText(/COPIAR DIAGNÓSTICO/i));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toContain('Mediana até ler: 1000 ms · n=2');
+    expect(writeText.mock.calls[0][0]).toContain('Mediana até ler: 1000 ms · P95 1200 ms · n=2');
   });
 });

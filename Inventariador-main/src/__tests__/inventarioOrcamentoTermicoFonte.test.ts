@@ -21,7 +21,7 @@ const semComentarios = (s: string): string =>
   s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
 describe('o relógio térmico está ligado ao Inventory', () => {
-  it('o hook recebe a temperatura do poller, o leitor aberto e o standby', () => {
+  it('o hook recebe a temperatura do poller, o leitor aberto e a pausa desligada', () => {
     const inventario = semComentarios(fonte('components/Inventory.tsx'));
 
     expect(inventario).toContain('useThermalBudget({');
@@ -31,9 +31,10 @@ describe('o relógio térmico está ligado ao Inventory', () => {
     expect(inventario, 'o relógio deixou de seguir o leitor aberto').toMatch(
       /scannerOpen:\s*isScannerOpen/
     );
-    expect(inventario, 'o relógio deixou de seguir o standby').toMatch(
-      /paused:\s*isScannerPaused/
-    );
+    expect(
+      inventario,
+      'o standby automático de 30 s voltou a existir sem sinal no relógio'
+    ).toMatch(/paused:\s*false/);
   });
 
   it('não há um segundo caminho para o relógio dentro do Inventory', () => {

@@ -37,6 +37,14 @@ vi.mock('../services/syncService', () => ({
   getSyncQueueLength,
 }));
 
+vi.mock('../services/syncSessionService', () => ({
+  // O recibo não muda o envio: o teste do ciclo só quer o resultado de volta.
+  comReciboDeSync: (
+    _tenantid: string | null | undefined,
+    enviar: () => Promise<unknown>
+  ) => enviar(),
+}));
+
 vi.mock('@capacitor/app', () => ({
   App: { addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })) },
 }));
@@ -50,6 +58,7 @@ import {
   BACKGROUND_SYNC_INTERVAL_MS,
   EVENTO_CICLO_SEM_PENDENTES
 } from '../hooks/useBackgroundSyncTimer';
+import { useSyncStore } from '../stores/syncStore';
 
 describe('useBackgroundSyncTimer', () => {
   beforeEach(() => {
@@ -59,6 +68,7 @@ describe('useBackgroundSyncTimer', () => {
     reconciliarPendentesNaNuvem.mockReset().mockResolvedValue({ comparados: 0, marcados: 0, restantes: 0 });
     getUnsyncedAssetsCount.mockReset().mockResolvedValue(0);
     getSyncQueueLength.mockReset().mockResolvedValue(0);
+    useSyncStore.getState().reset();
     // O reinício da WebView no Android esvazia a filial da sessão.
     sessionStorage.clear();
     expect(sessionStorage.getItem('filial')).toBeNull();
@@ -121,6 +131,30 @@ describe('useBackgroundSyncTimer', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(processDataSyncQueue).toHaveBeenCalledTimes(noArranque + 1);
+    unmount();
+  });
+
+  it('escreve na loja as chaves aceites, pelo mesmo caminho do botão', async () => {
+    // O cartão lê este número para a caixa verde. Antes só o botão o escrevia:
+    // o envio automático aceitava linhas e o cartão ficava neutro.
+    processDataSyncQueue.mockResolvedValue({ success: true, processedCount: 2 });
+
+    const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(useSyncStore.getState().aceitesNoUltimoEnvio).toBe(2);
+    unmount();
+  });
+
+  it('não mexe no número quando o ciclo não aceitou nenhuma chave', async () => {
+    useSyncStore.getState().setAceitesNoUltimoEnvio(3);
+    processDataSyncQueue.mockResolvedValue({ success: true, processedCount: 0 });
+
+    const { unmount } = renderHook(() => useBackgroundSyncTimer({ tenantid: 'CICOPAL' }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    // O número de um envio anterior é prova dele, não deste ciclo.
+    expect(useSyncStore.getState().aceitesNoUltimoEnvio).toBe(3);
     unmount();
   });
 

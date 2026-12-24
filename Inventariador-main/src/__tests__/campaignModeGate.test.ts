@@ -54,6 +54,7 @@ vi.mock('../utils/logger', () => ({
 
 import * as supabaseModule from '../services/supabaseService';
 import { processCampaignSyncQueue, addCampaignToSyncQueue } from '../services/syncService';
+import { autenticarClienteDeTeste } from './helpers/sessaoNuvemCliente';
 import { CampaignStatus } from '../types';
 
 const client = supabaseModule.supabase as unknown as { from: (table: string) => unknown };
@@ -62,10 +63,19 @@ describe('modo herdado INTERNAL não bloqueia a nuvem', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    // O alvo destes testes é o MODO de base; a fila de campanhas exige também
+    // sessão de nuvem, por isso o cliente responde com um token válido.
+    vi.spyOn(supabaseModule.supabase!.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'token-de-teste' } },
+      error: null
+    } as never);
     saveCampaign.mockClear();
     // Sessão válida para a fila (tenant + filial).
     localStorage.setItem('gbr_user_session', JSON.stringify({ id: 'u-1', email: 'semorr@gmail.com', tenantid: 'CICOPAL' }));
     sessionStorage.setItem('filial', '010101 CICOPAL GO');
+    // A fila de campanhas tem portão de sessão: aqui o alvo é o modo de base,
+    // por isso o aparelho entra autenticado (sem sessão o pedido nem sai).
+    autenticarClienteDeTeste(supabaseModule.supabase);
   });
 
   it('updateCampaignStatus faz o UPDATE na nuvem quando o modo não está gravado', async () => {

@@ -18,7 +18,15 @@ vi.stubEnv('VITE_SUPABASE_URL', 'https://fake.supabase.co');
 vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'fake-anon-key');
 
 let fetchFullInventory: typeof SupabaseService.fetchFullInventory;
-let supabaseStub: { from: (table: string) => unknown };
+let SupabaseServiceMod: typeof SupabaseService;
+let supabaseStub: { from: (table: string) => unknown; auth: { getSession: () => Promise<unknown> } };
+
+/** Sessão do Supabase no pedido: com token o pedido chega como `authenticated`. */
+function stubSessao(accessToken: string | null) {
+  vi.spyOn(supabaseStub.auth, 'getSession').mockResolvedValue({
+    data: { session: accessToken ? { access_token: accessToken } : null }
+  });
+}
 
 /** Builder mínimo do pull: `from().select().range().eq().abortSignal()`. */
 function stubPagina(error: unknown) {
@@ -31,8 +39,12 @@ function stubPagina(error: unknown) {
 describe('o pull da nuvem diz o código real da recusa', () => {
   beforeAll(async () => {
     const mod = await import('../services/supabaseService');
+    SupabaseServiceMod = mod;
     fetchFullInventory = mod.fetchFullInventory;
-    supabaseStub = mod.supabase as unknown as { from: (table: string) => unknown };
+    supabaseStub = mod.supabase as unknown as {
+      from: (table: string) => unknown;
+      auth: { getSession: () => Promise<unknown> };
+    };
   });
 
   beforeEach(() => {
@@ -44,6 +56,7 @@ describe('o pull da nuvem diz o código real da recusa', () => {
   });
 
   it('42501 na paginação chega com código, detalhe e dica — não como erro de rede', async () => {
+    stubSessao('token-valido');
     stubPagina({
       code: '42501',
       message: 'permission denied for table assets',
@@ -55,6 +68,19 @@ describe('o pull da nuvem diz o código real da recusa', () => {
       /\[42501\] permission denied for table assets · detalhe: role anon · dica: entrar com e-mail e senha/
     );
     await expect(fetchFullInventory('CICOPAL')).rejects.not.toThrow(/Erro de tráfego|Erro de esquema/);
+  });
+
+  it('42501 sem sessão pára a descida com «sessão da nuvem expirada»', async () => {
+    stubSessao(null);
+    stubPagina({
+      code: '42501',
+      message: 'permission denied for table assets'
+    });
+
+    const erro = await fetchFullInventory('CICOPAL').catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(SupabaseServiceMod.SessaoNuvemAusenteError);
+    expect((erro as Error).message).toMatch(/Sessão da Nuvem expirada/);
+    expect((erro as Error).message).toMatch(/e-mail e senha/);
   });
 
   it('resposta sem campos não vira diagnóstico inventado', async () => {
@@ -94,6 +120,16 @@ describe('a recusa da nuvem não é confundida com falha de rede', () => {
 describe('os avisos de pull e sincronização usam o formatador', () => {
   const ler = (relativo: string) =>
     readFileSync(join(process.cwd(), 'src', relativo), 'utf8');
+
+  it('a descida com sessão expirada fecha o ecrã e abre o formulário da nuvem', () => {
+    const app = ler('App.tsx');
+    expect(app).toContain('if (error instanceof SessaoNuvemAusenteError)');
+    expect(app).toContain('setEntradaNaNuvemExpirada(true);');
+    expect(app).toContain('setEntradaNaNuvemAberta(true);');
+    expect(app).toContain(
+      'Sessão da Nuvem expirada — entre com e-mail e senha para baixar a base.'
+    );
+  });
 
   it('o pull não troca a recusa por «erro de tráfego» nem por um texto genérico', () => {
     const app = ler('App.tsx');
@@ -137,6 +173,7 @@ describe('os avisos de pull e sincronização usam o formatador', () => {
     const inicio = servico.indexOf('const fetchFullInventoryImpl');
     const fim = servico.indexOf('// 2. Busca a configuração', inicio);
     const paginacao = servico.slice(inicio, fim);
+    expect(paginacao).toContain('SessaoNuvemAusenteError');
     expect(paginacao).toContain('Falha ao baixar a base da Nuvem (lote');
     expect(paginacao).toContain('${descreverErroNuvem(assetsError)}');
     expect(paginacao).not.toContain('throw assetsError;');

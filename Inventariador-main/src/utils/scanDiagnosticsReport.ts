@@ -10,7 +10,10 @@
 // rede, nenhum dado do ativo. A ordem dos motivos é fixa (do mais provável de
 // ser problema de arranque para o menos), para o painel não mudar de forma a
 // cada leitura.
+import { percentileOf } from './median';
 import {
+  CameraStopReason,
+  CAMERA_STOP_REASONS,
   ScanAttempt,
   ScanOutcome,
   SCAN_OUTCOME_LABEL,
@@ -31,6 +34,24 @@ export const SCAN_REPORT_EMPTY_HEADLINE = 'Sem tentativas nesta sessão';
  */
 export const formatCameraStartLine = (rescans: number, manualRetries: number): string =>
   `Arranque da câmara: ${rescans} ${rescans === 1 ? 'retomada automática' : 'retomadas automáticas'} (A9) · ${manualRetries} «Tentar Novamente»`;
+
+/**
+ * Etapa 6 da agenda do leitor — o ciclo da câmara do leitor nativo: paragens
+ * por motivo e reaberturas. «1 paragem (janela 1) · 1 reabertura» diz que a
+ * janela custou uma paragem; um número maior denuncia a pausa dupla.
+ */
+export const formatCameraCycleLine = (
+  stops: Record<CameraStopReason, number>,
+  restarts: number
+): string => {
+  const total = CAMERA_STOP_REASONS.reduce((soma, reason) => soma + stops[reason], 0);
+  const motivos = CAMERA_STOP_REASONS.filter(reason => stops[reason] > 0).map(
+    reason => `${reason} ${stops[reason]}`
+  );
+  const paragens = `${total} ${total === 1 ? 'paragem' : 'paragens'}`;
+  const aberturas = `${restarts} ${restarts === 1 ? 'reabertura' : 'reaberturas'}`;
+  return `Câmara: ${paragens}${motivos.length > 0 ? ` (${motivos.join(' · ')})` : ''} · ${aberturas}`;
+};
 
 const OUTCOME_ORDER: readonly ScanOutcome[] = ['noRegion', 'regionTooSmall', 'decodeFailed', 'decoded'];
 
@@ -83,10 +104,13 @@ export const summarizeScanAttempts = (attempts: readonly ScanAttempt[]): ScanDia
  * Captura 2 — a mediana do tempo até ler, em texto. Sem amostras diz-se que
  * não há, em vez de mostrar «0 ms», que se leria como leitura instantânea.
  */
-export const formatReadLatency = (samples: readonly number[], median: number | null): string =>
-  median === null || samples.length === 0
-    ? 'Mediana até ler: sem amostra'
-    : `Mediana até ler: ${median} ms · n=${samples.length}`;
+export const formatReadLatency = (samples: readonly number[], median: number | null): string => {
+  if (median === null || samples.length === 0) return 'Mediana até ler: sem amostra';
+  // O P95 é a leitura quase mais lenta da sessão: é este número que a meta de
+  // 500 ms da agenda olha, e não a mediana, que esconde as leituras más.
+  const p95 = percentileOf(samples, 95);
+  return `Mediana até ler: ${median} ms${p95 === null ? '' : ` · P95 ${p95} ms`} · n=${samples.length}`;
+};
 
 /**
  * Captura 2b — a mediana do tempo entre a descodificação e a confirmação. É o
@@ -110,6 +134,56 @@ export const formatConfirmationPhase = (
   median === null || samples.length === 0
     ? `Confirmação — ${CONFIRMATION_PHASE_LABEL[phase]}: sem amostra`
     : `Confirmação — ${CONFIRMATION_PHASE_LABEL[phase]}: ${median} ms · n=${samples.length}`;
+
+/**
+ * Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+ * entregue. Uma amostra por abertura; sem amostra diz-se que não há, e não
+ * «0 ms», que se leria como leitura instantânea.
+ */
+export const formatStartToFirstRead = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Arranque até à 1.ª leitura: sem amostra'
+    : `Arranque até à 1.ª leitura: ${median} ms · n=${samples.length}`;
+
+/**
+ * Etapa 1 da agenda do leitor — gravadas contra recusadas pela base. Os dois
+ * números aparecem sempre: «12 gravadas, 0 recusadas» é tão informativo como
+ * «9 gravadas, 3 recusadas».
+ */
+export const formatReadingSaveCounts = (saved: number, refused: number): string =>
+  `Leituras gravadas: ${saved} · recusadas pela base: ${refused}`;
+
+/**
+ * Etapa 4 da agenda do leitor — quanto tempo a chamada à base leva. É este
+ * número que diz se o aviso «a gravar…» aparece sempre ou só nos casos lentos.
+ *
+ * Entram só as leituras com desfecho da base: gravadas e recusadas. Uma leitura
+ * sem gravação (`onScan` devolve `void`) não entra, e a linha diz isso por
+ * palavras para ninguém procurar no número o que ele não mede.
+ */
+export const formatSaveLatency = (samples: readonly number[], median: number | null): string =>
+  median === null || samples.length === 0
+    ? 'Tempo de gravação: sem amostra · gravadas e recusadas (leituras sem gravação não contam)'
+    : `Tempo de gravação: ${median} ms · n=${samples.length} · gravadas e recusadas (leituras sem gravação não contam)`;
+
+/**
+ * Etapa 1 — dois números que faltam no diagnóstico. Dizer na linha que não
+ * existem evita que alguém os procure ou os leia como zero.
+ */
+export const VOTES_UNAVAILABLE_LINE =
+  'Votos por leitura: não disponível — o ML Kit não expõe o número de votos';
+
+/**
+ * Etapa 2 — os três desfechos da caixa azul, sempre os três. «8 aceites · 3
+ * fora» diz que o filtro está a trabalhar; «0 aceites · 0 fora» diz que ainda
+ * não houve leitura nenhuma, e não que a caixa nunca recusa.
+ */
+export const formatBoxReadLine = (counts: {
+  inside: number;
+  outside: number;
+  unknown: number;
+}): string =>
+  `Caixa azul: ${counts.inside} aceites · ${counts.outside} fora (ignoradas) · ${counts.unknown} sem geometria`;
 
 const formatDuracao = (ms: number): string =>
   ms < 60000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60000).toFixed(1).replace('.', ',')} min`;

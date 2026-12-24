@@ -235,7 +235,9 @@ bloqueiam sync sem tenant na tela de login). Upsert `onConflict('tenantid, id')`
 `processDataSyncQueue`, `addCampaignToSyncQueue`, `checkHardwareSafety`.
 - **Envio do aparelho (`syncService.canPushToCloud`):** `processDataSyncQueue`,
   `processCampaignSyncQueue`, `photoSyncManager` e `runSyncLoopCycle` só correm com
-  `Capacitor.isNativePlatform()` **e** `isOnlineDatabaseMode(getDatabaseMode())` —
+  `Capacitor.isNativePlatform()` **e** `isOnlineDatabaseMode(getDatabaseMode())`
+  **e** com sessão da nuvem (`garantirSessaoNuvemParaEnvio` antes do primeiro
+  pedido — a fila de fotos e a de campanhas param sem gastar tentativas) —
   em BASE LOCAL (`INTERNAL`/`INTERNAL_PLUS`) o ciclo devolve 0 registos sem tocar
   na nuvem e `createCampaign` grava só no aparelho. O ecrã mostra um aviso
   permanente de que nada sai do aparelho e que desinstalar apaga a base. Até 2026-11 havia uma constante fixa

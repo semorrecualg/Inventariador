@@ -10,12 +10,28 @@ Complementa `docs/ARCHITECTURE.md`.
 
 ## 1. Mapa do estado atual
 
+### 1.0 Satélite puro vs rede
+
+O plugin `@capacitor/geolocation` (v6) não escolhe o fornecedor: no Android usa
+`FusedLocationProvider` com `PRIORITY_HIGH_ACCURACY`, que mistura satélite,
+Wi-Fi e antena de telemóvel. Com dados ligados, o telemóvel aceita um ponto de
+Wi-Fi e o pino cai dezenas de metros. Em modo avião não há rede e sobra o
+satélite — foi essa a condição das leituras de campo boas (21/12/2026).
+
+A ponte `window.GpsSateliteModule` (casco Android) escuta apenas
+`LocationManager.GPS_PROVIDER`. `getCurrentLocation` pede primeiro ao satélite
+puro e só cai no plugin quando não há ponto fresco. A âncora e o desvio fixo
+**não** substituem isto: com Wi-Fi ligado o ponto salta entre fornecedores e o
+desvio deixa de ser estável.
+
 ### 1.1 Captura (sensor)
 
 | Arquivo | Papel |
 |---|---|
 | `src/utils/gpsCore.ts` | **Núcleo único** (novo): validação, faixas de precisão, filtro anti-jitter, suavização e conversão de leitura. Puro, sem React/Capacitor. |
-| `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` (`watchPosition`), `calculateDistance`, `convertAltitudeToFloor`. |
+| `src/utils/gpsUtils.ts` | Porta de entrada do sensor: `getPreciseFix()` (leitura real ou `null`), `getCurrentDeviceLocation()` (contingência só com âncora da unidade; sem ela, `null`), `getCurrentLocation()` (cache de 30s; `null` sem leitura precisa), `startAutonomousTracking` / `stopAutonomousTracking` e `subscribeGpsLocation` (um só `watchPosition` partilhado), `calculateDistance`. |
+| `src/utils/gpsSatelite.ts` | **Satélite puro**: lê a ponte `window.GpsSateliteModule` do casco Android e devolve só pontos do `GPS_PROVIDER`, frescos. Sem ponte devolve `null` e a captura segue a via de sempre. |
+| `android-overlay/MainActivity.java` | Casco Android: expõe `window.ThermalModule` e `window.GpsSateliteModule`. A ponte de satélite escuta só o `GPS_PROVIDER` e fecha-se 60 s após o último pedido. |
 | `src/components/PermissionGate.tsx` | Pede a permissão de localização (`@capacitor/geolocation`). |
 | `src/services/permissionsService.ts` | Verifica/concede permissões de GPS no fluxo de onboarding. |
 
@@ -43,9 +59,9 @@ flags (`hasGps`, `requireNf`, …), `updated_at`, `updated_by`.
 | `src/types/inventory.ts` | Campos de posição do `Asset`: `latitude`, `longitude`, `_gps_accuracy`, `_gps_source`, `_gps_at` (declarados neste update), `gps_lat`/`gps_lng` (legado), `_altitude_metros`, `_id_andar`. |
 | `src/components/AssetDetail.tsx` | Carimba a posição do ativo na edição (antes somava âncora + deslocamento aleatório). |
 | `src/components/Inventory.tsx` | Configuração de âncora pelo mapa na tela de inventário. |
-| `src/App.tsx` | `patchAsset` com `latitude`/`longitude` + andar no histórico; merge em massa e conferência. |
+| `src/App.tsx` | `patchAsset` com `latitude`/`longitude` + precisão/origem/data no histórico e no patch; o andar não vem da altitude GPS. Merge em massa e conferência. |
 | `src/components/AssetControlModule.tsx` | Captura `gpsData` (`latitude`/`longitude`) no módulo contábil. |
-| `src/services/syncService.ts` | Mapeia `gps_lat`/`gps_lng` para a nuvem. |
+| `src/services/syncService.ts` | Mapeia o par e o trio de qualidade (`gps_lat`/`gps_lng`, `gps_accuracy`/`gps_source`/`gps_at`) para a nuvem. |
 
 ### 1.4 Mapa de Calor
 
@@ -123,9 +139,10 @@ Regras:
 | `latitude` | number | graus decimais, validado por `isValidCoordinate` |
 | `longitude` | number | idem |
 | `_gps_accuracy` | number (m) | precisão informada pelo sensor no momento da gravação |
-| `_gps_source` | `'sensor' \| 'synthetic'` | `synthetic` **nunca** entra no mapa |
+| `_gps_source` | `'sensor' \| 'manual' \| 'synthetic'` | `synthetic` **nunca** entra no mapa |
 | `_gps_at` | ISO string | instante da leitura |
-| `_altitude_metros`, `_id_andar` | number | andar derivado de altitude (3 m/pavimento) |
+| `_altitude_metros` | number | altitude bruta do sensor (metadado) |
+| `_id_andar` | number | andar do cadastro do ativo ou escolha do auditor; **nunca** derivado da altitude GPS |
 | `gps_lat`, `gps_lng` | number \| null | **legado** (carga de planilha); leitura apenas |
 
 ### 3.3 Contrato de precisão (`GPS_ACCURACY`)
@@ -166,7 +183,7 @@ quando o ativo tem leitura válida** (`assetGpsColumns` devolve `{}` sem leitura
 Um `gps_lat: null` num `ON CONFLICT DO UPDATE` apagaria o ponto que já está na
 nuvem; a coluna ausente deixa o valor existente intacto.
 
-**Não alterado nesta entrega.** O código novo não exige colunas novas: lat/lng continuam em `latitude`/`longitude` e `gps_lat`/`gps_lng`. A proposta da seção 5 (precisão, origem e data no servidor) é uma decisão de migração e fica para depois da aprovação do usuário.
+**Qualidade do ponto na nuvem.** A tabela `assets`recebe também `gps_accuracy`, `gps_source` e `gps_at` (migração em `scripts/assets-gps-qualidade.sql`). No envio, `assetGpsColumns` só inclui as colunas do trio quando existem no registo; um ponto manual envia `gps_accuracy = null` e `gps_source = 'manual'`. No pull, `mapCloudAssetRow` traduz o trio para `_gps_accuracy`/`_gps_source`/`_gps_at`. Sem a migração aplicada, o loop PGRST204 retira a coluna e o ativo sobe na mesma.
 
 ### 3.7 Âncora entre dispositivos (fila por subir)
 
@@ -260,6 +277,46 @@ Cada perímetro de endereço é um **retalho**; o conjunto dos retalhos visívei
   cartão «ÁREA DA COLCHA», calor na mesma rampa do mapa e lista de até 6
   retalhos (`+N outros`).
 
+### 3.9.1 Pontos fracos no painel
+
+O painel de informações do mapa de calor mostra a secção **Pontos fracos**
+quando há ativos que precisam de nova medição:
+
+- **GPS com precisão fraca**: precisão declarada acima de 25 m
+  (`GPS_QUALITY.MEDIA`), incluindo os pontos acima de 50 m que ainda entram no
+  mapa;
+- **Pino manual**: ponto com `_gps_source = 'manual'`, sem precisão de sensor.
+
+A lista usa a mesma população e os mesmos filtros do mapa (origem e
+localidade): ponto sintético e ruído acima de 150 m ficam de fora, salvo em
+endereço com contorno marcado à mão. Cada item mostra etiqueta, endereço,
+descrição e o motivo (`GPS ±N m` ou `Pino manual`). O toque centra o mapa no
+ponto (zoom mínimo 18). O cálculo vive em `utils/pontosFracos.ts`
+(`motivoDoPontoFraco`, `listarPontosFracos`).
+
+### 3.9.2 Rota de retorno pelos pontos fracos
+
+A mesma secção apresenta a **rota de retorno** de campo:
+
+- **Agrupada por endereço**: cada endereço é um grupo, com o número do
+  primeiro ponto e a distância da referência.
+- **Ordenada por proximidade**: parte do centro do mapa (referência). Os
+  endereços mais próximos vêm primeiro e, dentro de cada endereço, o próximo
+  ponto é sempre o mais perto do anterior. Sem centro do mapa, os endereços
+  ficam por ordem alfabética e o encadeamento por vizinho mais próximo mantém-se.
+- **Paragem numerada**: cada ponto tem o número da paragem na rota (1..N) e a
+  distância desde a referência ou da paragem anterior. O toque centra o mapa
+  no ponto, como antes.
+- **Marcar «Revisitar»**: o botão por ponto marca o ativo para nova leitura. A
+  marca fica guardada no aparelho (`gbr_revisitar_pontos_v1`) e sobrevive ao
+  fecho do mapa. Quando o ativo recebe uma leitura boa deixa de ser ponto fraco
+  e sai da rota.
+- A rota lê a **mesma** lista de pontos fracos e os **mesmos** filtros; não há
+  segundo cálculo. A lógica pura vive em `utils/rotaDeRetorno.ts`
+  (`construirRotaDeRetorno`, `alternarMarcaDeRevisita`,
+  `lerMarcasDeRevisita`, `gravarMarcasDeRevisita`). Testes:
+  `rotaRetornoPontosFracos.test.tsx`.
+
 ### 3.10 Calor em qualquer zoom
 
 O heatmap tinha `maxzoom: 15` e `heatmap-opacity` 1→0 entre 14 e 15: a mancha
@@ -335,12 +392,199 @@ passa unidade ativa e conhecidas).
 - O perímetro é uma **imagem derivada** da posição dos ativos; não substitui a
   âncora/geocerca da unidade (que continua a ser o portão do inventário).
 
+### 3.11 Qualidade do posicionamento (FILIAL, ENDEREÇOS, ATIVOS)
+
+- **Leitura fresca no navegador**: com `forceRefresh` (ativo, canto do contorno,
+  âncora) o pedido web usa `enableHighAccuracy: true` e `maximumAge: 0`. Sem
+  `forceRefresh` mantém-se a leitura de rede, para poupar bateria.
+- **Média de leituras** (`getAveragedLocation` + `mediaDeLeiturasGps`): FILIAL,
+  ENDEREÇOS e ATIVOS pedem 3 leituras frescas (sem memória nem cache), recusam
+  cada leitura acima de 50 m e exigem pelo menos 2 leituras boas. A posição sai
+  do procedimento único `consolidarLeituras` (o mesmo do canto do contorno):
+  média ponderada por 1/erro², com o piso do erro. A precisão gravada nunca é
+  menor do que essa consolidada nem do que a dispersão das leituras. Sem
+  leituras boas suficientes o resultado é `null` — nunca há posição inventada.
+- **Âncora da filial** (`UnitConfigurator`): «Minha Posição» usa a média de 3
+  leituras, sem posição antiga em memória. A precisão do sensor é guardada em
+  `UnitConfig.accuracy`, no JSON local e em `inventory_config.data` (JSONB, sem
+  coluna nova); `unit_configs` continua a ser a linha canónica da âncora. O ecrã
+  mostra «Precisão GPS ±N m» no painel inferior e avisa quando a precisão passa
+  de 50 m.
+- **Geocerca da filial**: a guarda exige `hasRealAnchor` e uma leitura fiável
+  (`≤ 150 m`), validada por `gpsCore`; leitura imprecisa não decide perímetro.
+  O cartão do contrato mostra «SEM SINAL GPS» quando não há leitura — já não
+  afirma «DENTRO DO PERÍMETRO» sem posição.
+- **Ativos**: a captura por conferência e o lote usam a média de leituras e
+  gravam o trio `_gps_accuracy`, `_gps_source`, `_gps_at`. O cartão do ativo na
+  lista mostra «GPS ±N m» com a precisão guardada.
+- **Captura do ativo mais longa** (`capturarGpsDoAtivo`): pede 5 leituras
+  frescas com 700 ms de pausa, exige 3 boas, recusa o conjunto com dispersão
+  acima de 8 m e, com sinal fraco, cai na contingência curta (3 leituras,
+  mínimo 2) para não deixar o ativo sem ponto. As leituras entram na mesma
+  janela do contorno (`juntarLeitura`: 12 s, máximo 6, sem recomeço por
+  distância — quem recusa o conjunto espalhado é a dispersão de 8 m) e a
+  média é a mesma `consolidarLeituras`. A qualidade sai da precisão gravada
+  (`classificarQualidadeGps`): **boa** até 10 m, **média** até 25 m, **fraca**
+  até 50 m. A ficha mostra a precisão e a classe.
+- **Desvio fixo corrigido no ponto do ativo** (`calibracaoGps.ts`): teste de
+  campo em modo avião, só satélite, área livre — a app declarou ±7 m e o pino
+  ficou 17 m fora. Média não tira erro de sistema. O desvio medido no ecrã do
+  contorno (um toque no canto da laje que o operador vê na imagem) passa a ser
+  guardado por endereço em `gbr_calibracao_gps_v1`, com validade de duas horas e
+  limite de 50 m. `capturarGpsDoAtivo(calibracao)` soma o desvio ao ponto médio e devolve
+  `desvioM`; a conferência e o lote leem a calibração do endereço do inventário
+  (`lerCalibracao`) e o histórico do ativo regista «desvio N m corrigido».
+  «Sem correção» no contorno apaga a calibração. Sem calibração, o ponto é a
+  leitura crua do sensor.
+- **Pino manual no satélite** (`AjustarPosicaoModal` na ficha do ativo): o
+  auditor arrasta o pino ou toca no lugar físico do ativo sobre imagens Esri.
+  A gravação usa `latitude`/`longitude`/`gps_lat`/`gps_lng`, `_gps_source =
+  'manual'`, `_gps_accuracy = null` e `_gps_at`, e guarda o ponto anterior no
+  histórico (`AJUSTE MANUAL DE POSIÇÃO`). O ponto manual entra no mapa de calor
+  e a lista mostra «Pino manual». Enquanto o ponto for manual, editar a ficha
+  não volta a pedir GPS ao sensor (`temPontoManual`).
+- **Endereços**: o contorno usa o pino ao vivo do GPS (leitura fresca, sem
+  memória, precisão visível em metros) e o auditor marca o canto quando aceita a
+  leitura. O contorno marcado decide dentro/fora; o mapa e a colcha H3 aceitam o
+  ativo dentro do polígono mesmo com precisão acima de 150 m / 20 m. A
+  âncora/geocerca da filial não é substituída pelo contorno.
+
+### 3.12 Marcar os cantos do endereço (satélite, roteiro e GPS)
+
+- **Base de satélite por omissão**: o ecrã de mapear contorno abre com imagens
+  reais (Esri World Imagery) para o auditor ver o telhado e tocar no canto
+  físico. O botão «Ruas» troca para o estilo limpo; a escolha fica guardada no
+  aparelho (`gbr_contorno_basemapa_v1`). A troca de base repõe o desenho.
+- **Roteiro de leitura**: uma faixa fina no topo do mapa mostra os cantos
+  numerados e setas na ordem `1 porta → 2 parede da direita → 3 fundo à
+  direita → 4 fundo à esquerda → 1`. Depois de 4 cantos válidos o ecrã diz «CONTORNO PRONTO» e
+  pede para gravar; locais irregulares continuam a aceitar mais cantos.
+- **Fecho do anel**: tocar a menos de 1 m do primeiro canto (com 3 ou mais
+  marcados) fecha o desenho e não cria um ponto sobreposto na porta.
+- **Mapa estável**: sem rotação, sem duplo-toque de zoom e sem recentrar depois
+  do primeiro canto — o mapa não pode deslocar a referência visual do auditor.
+- **Pino ao vivo**: o ecrã tem UM só pino de canto (o número do próximo canto),
+  alimentado por leitura fresca do sensor a cada 1,2 s
+  (`getCurrentLocation(true, { permitirMemoria: false })`, sem abrir um segundo
+  `watchPosition`). Em volta do pino aparece o círculo do erro e o rodapé mostra
+  `GPS ±N m` com o nível: excelente (≤ 5 m), boa (≤ 10 m), aceitável (≤ 25 m)
+  ou fraca (> 25 m).
+- **Leitura consolidada**: cada leitura fresca espera até 8 s pelo sensor e
+  entra numa média ponderada (1/erro²) das últimas 6 leituras, com janela de
+  12 s (`consolidarLeituras` / `juntarLeitura`, no `gpsCore`). É o MESMO
+  procedimento da leitura do ativo no inventário. O erro mostrado nunca é menor
+  do que metade do melhor erro lido (leituras seguidas do mesmo sensor não são
+  independentes) nem menor do que 2 m.
+- **Sem recomeço por distância**: a janela só perde leituras pelo tempo (12 s)
+  e pelo máximo de 6. Não há reinício quando a leitura salta: as leituras do
+  contorno chegam a cada 1,2 s, e uma caminhada normal não faz 5 m entre duas
+  delas. Medido com ruído de ±3 m e o operador parado, o reinício antigo
+  disparava a cada ~8 leituras. Um conjunto espalhado é recusado pela
+  dispersão da média (`dispersaoMaximaM`), não por reinício da janela.
+- **Poda da janela**: uma leitura que fica fora da nuvem não entra na média.
+  O limite é a maior distância entre 10 m e o dobro do erro que a própria
+  leitura declara (`leituraDentroDaNuvem`, no `gpsCore`). Medido em campo: com
+  o operador parado, o pino pulsava a cada 1,2 s e nunca se aproximou; a nuvem
+  misturava posição de satélite com posição de rede/Wi-Fi. Três leituras
+  seguidas fora da nuvem trocam a nuvem inteira, para um primeiro fix mau não
+  prender o pino no ponto errado.
+- **Precisão nunca melhor do que o sensor declarou**: a média baixa o erro
+  indicado (1/√n), mas leituras seguidas do mesmo sensor não são
+  independentes. O número mostrado tem como piso a melhor precisão declarada
+  na janela (`precisaoDaJanela`), não o erro da média.
+- **Sem passo obrigatório de tocar no mapa**: o ecrã abre no pino ao vivo e no
+  botão «Marcar canto N». Dentro de uma área coberta o operador não se
+  reconhece no satélite, por isso pedir «toque no ponto onde está de pé» não
+  tinha resposta: o toque era adivinhação e o botão do canto ficava desligado
+  até ele acabar. O GPS marca e o operador confirma.
+- **Estabilidade do pino**: o círculo do erro não encolhe até metros dentro de
+  um galpão. O rodapé mostra o que é mensurável: «parado N s · melhor ±M m» e,
+  com a melhor leitura dentro do limite do canto e o pino parado há
+  `SEGUNDOS_PARA_PINO_ESTAVEL` (6 s), «estável, pode marcar». Sem isso diz
+  «ainda a melhorar» ou «espere o sinal». Um pino que se afasta mais de
+  `DESLOCAMENTO_QUE_RECOMECA_M` (5 m) recomeça a contagem. Conta pura em
+  `estabilidadeDoPino`.
+- **Correção do desvio com ponto de referência**: desvio fixo (medido: 15 a
+  18 m com a app a declarar ±7 m) não sai com média nenhuma. O botão
+  «Corrigir desvio do GPS» pede **um** toque no canto da laje que o operador vê
+  na imagem — um ponto que ele e o mapa vêem ao mesmo tempo, e não «onde estou».
+  A app mede a diferença (`desvioAteReferencia`), mostra-a em metros, aplica-a
+  às leituras seguintes (`aplicarDesvio`) e grava o canto com `desvioM`, para o
+  registo dizer que houve correção. Desvio acima de 50 m é recusado com aviso e
+  pede outro toque (`desvioDeReferenciaAceitavel`): um dedo a escorregar no mapa
+  deslocaria todos os cantos. «Sem correção» volta à leitura crua. Isto
+  não fere a regra 1 do § 4: não inventa coordenada — parte de uma leitura
+  real do sensor e de um toque explícito do operador, e a correção é visível e
+  reversível.
+- **Área útil do mapa**: o ecrã não tem cartão grande, botões empilhados nem
+  linhas de leituras antigas. Sobram a faixa do roteiro, três botões de mapa
+  numa coluna à direita (centrar, desfazer, recomeçar), a base do mapa em baixo
+  à esquerda e o rodapé com os números, o botão «Marcar canto N» e «Gravar»
+  (este só aparece com 3 cantos). `ResizeObserver` + `map.resize()` mantêm o
+  desenho e a atribuição no sítio quando o rodapé muda de altura.
+- **Abrir um contorno gravado**: a vista abre sobre o centro do contorno
+  existente, não sobre o GPS, para o auditor corrigir cantos onde eles estão.
+- **Marcar e avançar**: um só botão grande «Marcar canto N» fica no rodapé
+  (os dois botões de GPS repetidos foram removidos). O toque grava a posição
+  do pino, vibra, avança o roteiro para o canto N+1 e recentra o mapa no
+  operador. Com precisão fraca o botão fica âmbar e avisa; o auditor pode
+  esperar ou ajustar o pino. A gravação continua bloqueada sem leitura e sem
+  toque no mapa.
+- **Ajustar o pino**: tocar no mapa coloca o pino nesse ponto (passa a ponto de
+  mapa, sem precisão de sensor); arrastar o pino ou qualquer canto numerado
+  corrige a posição. Um canto arrastado passa a `origem: 'mapa'`. O botão
+  «Voltar ao GPS» repõe o pino na leitura do sensor e o ponto real fica
+  visível enquanto o pino está à mão.
+- **Linha-guia e distâncias**: uma linha tracejada liga o último canto ao pino,
+  e o rodapé mostra a distância ao canto anterior e ao canto 1 (avisa quando o
+  pino está a menos de 1 m da porta, onde o desenho fecha).
+- **Leitura ao vivo**: uma leitura acima de `PRECISAO_DE_DESCARTE_M` (150 m,
+  `GPS_ACCURACY.DISCARD`) é lixo e não desenha o pino. Não é a precisão que se
+  aceita num canto: dentro de um armazém o sensor fica entre 60 e 150 m. O
+  canto que serve sem aviso é até `PRECISAO_MAXIMA_DO_CANTO_M` (25 m, banda
+  `GPS_QUALITY.MEDIA`); acima disso o nível é `fraca` e o ecrã pede para
+  aguardar o sinal ou ajustar no mapa, mas o canto pode ser marcado.
+- **Cantos que cruzam paredes**: o ecrã avisa «OS CANTOS CRUZAM AS PAREDES» e
+  pede para desfazer o último canto e seguir o roteiro.
+- **Aviso de precisão acima de metade do menor lado**: quando um canto lido com
+  GPS tem precisão maior do que metade do menor lado do contorno (arestas entre
+  cantos seguidos, com a aresta de fecho), o ecrã avisa e pede para repetir a
+  leitura ou ajustar o pino sobre o satélite. O aviso não bloqueia a gravação. O
+  cálculo vive em `menorLadoDoContornoM` e
+  `cantosComPrecisaoAcimaDeMetadeDoMenorLado`; o nível da leitura vive em
+  `nivelDaPrecisaoDoCanto` (`utils/contornoDoEndereco.ts`).
+
+### 3.13 Porta única do GPS e um só `watchPosition`
+
+- **Um só rastreio contínuo**: `gpsUtils` é o dono do único `watchPosition`
+  do app. `startAutonomousTracking` (ecrãs de conferência) e
+  `subscribeGpsLocation` (guarda de conformidade, contrato de trabalho)
+  partilham a mesma escuta; ela para quando não há pedido do App nem
+  assinantes. O watch continua com `enableHighAccuracy: false`, `maximumAge: 0`
+  e passa pelo filtro anti-jitter.
+- **Assinantes**: `subscribeGpsLocation(assinante)` recebe cada leitura aceite
+  (`GpsLocation`, com `accuracy`) e devolve a função de cancelar a assinatura.
+- **Guarda de conformidade** (`GPSComplianceGuard`): já não abre
+  `watchPosition` próprio; assina o rastreio único e entrega as leituras ao
+  `DecisorDePerimetro`.
+- **Contrato de trabalho** (`WorkContextSelector`): pede uma leitura fresca
+  com `getCurrentLocation(true, { permitirMemoria: false })` e assina o
+  rastreio único para a posição continuar a atualizar. Sem geolocalização, o
+  cartão mostra «SEM SINAL GPS».
+- **Endereço automático** (`Inventory`, `AssetDetail`): usa
+  `getCurrentLocation(true)`; sem leitura válida avisa «Sem sinal de GPS.» e
+  não chama o serviço de endereço.
+- Nenhum componente chama `navigator.geolocation` diretamente. Testes:
+  `portaUnicaGps.test.ts`, `workContextGeofence.test.tsx`.
+
 ---
 
 ## 4. Regras para novas rotinas (obrigatórias)
 
-1. **Nunca** gere coordenada com `Math.random()`, média de coordenadas, nem
-   "âncora + desvio". Sem leitura, o resultado é `null` e a UI mostra *sem sinal*.
+1. **Nunca** gere coordenada com `Math.random()`, "âncora + desvio" nem média de
+   pontos sem leitura. A média só é permitida sobre leituras reais do sensor
+   (`getAveragedLocation`), com recusa das leituras fracas. Sem leitura, o
+   resultado é `null` e a UI mostra *sem sinal*.
 2. Valide com `isValidCoordinate` / `hasMapCoords` **antes** de gravar, plotar ou
    agregar.
 3. Grave sempre o trio `_gps_accuracy`, `_gps_source`, `_gps_at` junto das
@@ -356,13 +600,15 @@ passa unidade ativa e conhecidas).
 
 ## 5. Evolução sugerida (reestruturação)
 
-1. **Persistir a qualidade na nuvem.** Hoje `assets` recebe `gps_lat/gps_lng`, mas
-   não a precisão. Proposta (não executar ainda — avaliar junto da migração):
+1. **Persistir a qualidade na nuvem (feito).** `assets` recebe agora
+   `gps_accuracy`, `gps_source` e `gps_at`, aplicados por
+   `scripts/assets-gps-qualidade.sql`. Sem `default`: linhas antigas ficam sem
+   proveniência até uma nova leitura as atualizar.
 
    ```sql
    alter table assets
      add column if not exists gps_accuracy numeric(8,2),
-     add column if not exists gps_source   text default 'sensor',
+     add column if not exists gps_source   text,
      add column if not exists gps_at       timestamptz;
    create index if not exists assets_gps_idx
      on assets (tenantid, filial) where gps_accuracy is not null;

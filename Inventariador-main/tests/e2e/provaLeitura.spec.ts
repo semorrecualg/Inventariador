@@ -67,6 +67,6 @@ test.describe('Leitura real — câmara sintética', () => {
     const diagnostico = await page.getByTestId('prova-leitura-diagnostico').textContent();
     expect(diagnostico).toContain('Diagnóstico de Leitura — Scanner');
     expect(diagnostico).toContain('Rearmes por falta de recorte: 0');
-    expect(diagnostico).toMatch(/Mediana até ler: (sem amostra|\d+ ms · n=1)/);
+    expect(diagnostico).toMatch(/Mediana até ler: (sem amostra|\d+ ms · P95 \d+ ms · n=1)/);
   });
 });

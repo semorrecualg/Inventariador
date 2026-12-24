@@ -8,15 +8,26 @@ import { NORMALIZE_ON_UPGRADE } from '../utils/normalize';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { carimbarFalhaEnvio } from '../utils/syncFalha';
 import { isConferido, normalizarMarcaConferencia, type MarcaDeConferencia } from '../utils/conferencia';
+import { preservarValorDeAquisicaoNoLote, valorDeAquisicao } from '../utils/valorAquisicao';
 import { assetGpsPair, reporPontoMaisRecente } from '../utils/assetGps';
+import { pickAssetAddress } from '../utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, filterPhantomConfigKeys } from '../utils/unitContextUtils';
 import { uniqueAssetsForDisplay } from '../utils/dedupAssets';
+import { linhasDoContrato, type TabelaPorContrato } from './leituraDoContrato';
 import { serializarHistorico } from '../utils/historicoDoAtivo';
 import { listasDoEstado } from '../utils/estadoInventario';
 import { runMigrationV5DryRun as runMigrationV5DryRunOn, runV5Upgrade, type V5DryRunReport, type V5Source } from './migrationV5';
 import { registarResgateEExtincaoDoEspelho } from './migrationEspelhoAssets';
 import { registarReparacaoDaFilaContaFiscal } from './migrationFilaContaFiscal';
 import { registarIndiceEstadoSyncDaTrilha, registarIndiceLoteDaTrilha } from './migrationTrilhaSync';
+import {
+  registarIndiceDoPainel,
+  registarHooksDoPainel,
+  contarPainelPorIndice,
+  type TabelaDeAtivos
+} from './painelAtivosPorIndice';
+import { registarIndiceDaUnidade, registarHooksDaUnidade } from './indiceDaUnidade';
+import { registarSessaoDeSync, type DexieSessaoDeSync } from './syncSessionSchema';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -225,6 +236,27 @@ const ehJsonObjeto = (valor: string | null): boolean => {
  *   a ter o estado novo gravado, em vez de viver só no espelho legado;
  * - `_synced: 0` põe o evento na fila da nuvem, salvo indicação em contrário.
  */
+/**
+ * Data do evento em texto, ou a hora de agora quando o valor não é uma data.
+ *
+ * Um carimbo inválido (`"nao-e-data"`) entrava na fila como qualquer outro e só
+ * era recusado pela nuvem: `22007`, `invalid input syntax for type timestamp
+ * with time zone`. Gastava tentativa em cada ciclo e, ao fim de
+ * `MAXIMO_TENTATIVAS_AUDITORIA`, o evento ficava de lado sem nunca subir — a
+ * trilha perdia-o. A data é acertada quando o evento nasce; o evento fica.
+ */
+export const dataDoEvento = (valor?: string | null, agora: number = Date.now()): string => {
+  const texto = typeof valor === 'string' ? valor.trim() : '';
+  if (texto && Number.isFinite(Date.parse(texto))) return texto;
+  const agoraIso = new Date(agora).toISOString();
+  if (texto) {
+    logger.warn(
+      `>>> [Auditoria] data inválida no evento ("${texto}") — gravada com a hora local (${agoraIso}).`
+    );
+  }
+  return agoraIso;
+};
+
 export const construirAuditoria = (entrada: EntradaAuditoriaLocal): DexieAuditLog => {
   const delta = entrada.delta ?? null;
   const temEstadoProprio = entrada.new_data != null || entrada.old_data != null;
@@ -238,7 +270,7 @@ export const construirAuditoria = (entrada: EntradaAuditoriaLocal): DexieAuditLo
     delta,
     new_data: entrada.new_data ?? (temEstadoProprio || !ehJsonObjeto(delta) ? null : delta),
     old_data: entrada.old_data ?? null,
-    updated_at: entrada.updated_at || new Date().toISOString(),
+    updated_at: dataDoEvento(entrada.updated_at),
     tenantid: String(entrada.tenantid || getCurrentTenantid() || ''),
     _synced: entrada._synced ?? 0,
   };
@@ -249,31 +281,6 @@ export const gravarAuditoria = async (entrada: EntradaAuditoriaLocal): Promise<s
   const linha = construirAuditoria(entrada);
   await db.audit_logs.put(linha);
   return linha.id;
-};
-
-/**
- * Contagem do selo de sincronização: ativos pendentes e pendentes com falha.
- *
- * Lê pelo índice `_is_synced` e percorre cada linha uma só vez, sem as guardar.
- * O selo repete esta leitura a cada 5 s e o `toArray()` anterior trazia os
- * registos inteiros (com fotos) para a memória. `_is_deleted` ausente conta
- * como ativo vivo: é o que a contagem sempre fez (só o valor `1` apaga).
- */
-export const contarPendentesDoAparelho = async (): Promise<{
-  pendentes: number;
-  falhas: number;
-}> => {
-  let pendentes = 0;
-  let falhas = 0;
-  await db.local_assets
-    .where('_is_synced')
-    .equals(0)
-    .each((linha) => {
-      if (linha._is_deleted === 1) return;
-      pendentes += 1;
-      if (linha._syncFailAt) falhas += 1;
-    });
-  return { pendentes, falhas };
 };
 
 export interface DexieCampaign {
@@ -309,6 +316,8 @@ export interface DexieUnitConfig {
   updated_at?: string;
   /** Proveniência da âncora: `manual` = pino no mapa, não é leitura de sensor. */
   source?: AnchorSource | null;
+  /** Precisão declarada do sensor no momento da âncora (m). */
+  accuracy?: number;
 }
 
 export interface DexieCampaignSnapshot {
@@ -390,6 +399,11 @@ class InventoryDexieDatabase extends Dexie {
    * próprio ativo (`services/syncOutbox`).
    */
   sync_outbox!: Dexie.Table<DexieSyncOutbox, string>;
+  /**
+   * Recibo da sessão de sincronização (v19, F2): contagens, lotes e rejeições.
+   * Tabela nova; nenhuma tabela existente muda.
+   */
+  sync_sessions!: Dexie.Table<DexieSessaoDeSync, string>;
 
   constructor() {
     super('InventoryLocalStore');
@@ -589,6 +603,19 @@ class InventoryDexieDatabase extends Dexie {
     // v16 — índice composto `[_synced+updated_at]`: o lote da fila passa a ler os
     // pendentes já por idade, sem `filter` sobre a tabela. Só um índice novo.
     registarIndiceLoteDaTrilha(this);
+    // v17 — índices da CONTAGEM DO PAINEL (`[_pVivo+_pConf+_pDiv]` e
+    // `[_pFilial+_pVivo+_pConf+_pDiv]`). A contagem deixa de ler `ativos` com
+    // `toArray()`: passa a ser `count()` sobre chaves de índice. A etapa de dados
+    // carimba os quatro derivados nas linhas antigas (ver painelAtivosPorIndice).
+    registarIndiceDoPainel(this);
+    // v18 — índices da UNIDADE (`_pUnid` e `_pCod`) nas duas tabelas de ativos.
+    // A tela da unidade deixa de ler as linhas do contrato (ou a tabela) e
+    // filtrar em memória: desce só a unidade, pela regra canónica. A etapa de
+    // dados carimba as linhas antigas (ver indiceDaUnidade).
+    registarIndiceDaUnidade(this);
+    // v19 — RECIBO DA SESSÃO DE SINCRONIZAÇÃO (F2): tabela nova `sync_sessions`.
+    // Guarda os seis passos, as contagens, os lotes e as rejeições com motivo.
+    registarSessaoDeSync(this);
   }
 }
 
@@ -601,6 +628,14 @@ export const runMigrationV5DryRun = (): Promise<V5DryRunReport> =>
   runMigrationV5DryRunOn(db as unknown as V5Source);
 
 export const db = new InventoryDexieDatabase();
+
+// Cada escrita de `ativos` deriva os campos que a contagem do painel indexa.
+// Antes da primeira leitura, para nenhuma escrita ficar sem os derivados.
+registarHooksDoPainel(db.ativos as unknown as TabelaDeAtivos);
+// E cada escrita das duas tabelas deriva os campos da unidade (v18): uma linha
+// gravada sem eles não teria chave no índice e desaparecia da tela.
+registarHooksDaUnidade(db.ativos);
+registarHooksDaUnidade(db.local_assets);
 
 // Uma base com 8 versões e sem estes guardas fica à espera para sempre quando
 // outra aba segura a versão antiga (`blocked`) ou quando a versão muda noutra
@@ -786,16 +821,39 @@ export class SqliteService {
       is_active: cfg.is_active !== false ? 1 : 0,
       // Proveniência da âncora (sensor | manual) preservada no espelho físico.
       source: cfg.source === 'sensor' ? 'sensor' : cfg.source === 'manual' ? 'manual' : undefined,
+      // Precisão do sensor preservada no espelho físico (só quando válida).
+      accuracy: Number.isFinite(Number(cfg.accuracy)) && Number(cfg.accuracy) > 0 ? Number(cfg.accuracy) : undefined,
       updated_at: String(cfg.updated_at || '')
     }));
     await db.unit_configs.bulkPut(mapped);
   }
 
+  /**
+   * Unidades operacionais com pelo menos uma linha viva em `local_assets`.
+   *
+   * A leitura desce pelo índice `filial` só para as chaves distintas
+   * (`uniqueKeys`) e confirma cada chave com uma leitura pequena pelo mesmo
+   * índice. O `toArray()` anterior trazia a tabela inteira para a memória.
+   *
+   * SEM PERDER LINHAS ANTIGAS: a unidade continua a nascer das linhas vivas
+   * (`_is_deleted === 0`), como antes. Uma linha sem `filial` não tem chave no
+   * índice e deixava de aparecer como a unidade de texto «undefined»; nunca foi
+   * uma unidade real — `getOperationalUnitsWithStats` já a excluía.
+   */
   public async getOperationalUnits(): Promise<string[]> {
     try {
-      const list = await db.local_assets.toArray();
-      const nonDeleted = list.filter(a => a._is_deleted === 0);
-      const filiais = Array.from(new Set(nonDeleted.map(a => String(a.filial)).filter(f => f && f.trim() !== '')));
+      const chaves = await db.local_assets.orderBy('filial').uniqueKeys();
+      const filiais: string[] = [];
+      for (const chave of chaves) {
+        const f = String(chave ?? '');
+        if (!f.trim()) continue;
+        const viva = await db.local_assets
+          .where('filial')
+          .equals(chave)
+          .filter(a => a._is_deleted === 0)
+          .first();
+        if (viva) filiais.push(f);
+      }
       return filiais.sort();
     } catch {
       return [];
@@ -816,8 +874,16 @@ export class SqliteService {
       if (tenantid) {
         logger.info(">>> [SqliteService] getOperationalUnitsWithStats requested for tenant:", tenantid);
       }
-      const list = await db.local_assets.toArray();
       const tenantScope = String(tenantid || '').trim().toUpperCase();
+      // Só descem as linhas do contrato (+ a carga antiga sem contrato). Antes
+      // vinha a tabela `local_assets` inteira, com os outros contratos, e o
+      // filtro de contrato corria em memória.
+      const list = tenantScope
+        ? await linhasDoContrato(
+            db.local_assets as unknown as TabelaPorContrato<DexieAsset>,
+            tenantScope
+          )
+        : await db.local_assets.toArray();
       // SRE ISOLAMENTO + CÓPIA POR CONTRATO: a MESMA linha pode existir com o
       // contrato do perfil e com `tenantid` vazio (carga antiga). As duas cópias
       // convivem na chave composta e a contagem somava as duas no cartão da
@@ -885,20 +951,40 @@ export class SqliteService {
     recentLogs: Record<string, unknown>[];
   }> {
     try {
-      let assets = await db.ativos.toArray();
-      assets = assets.filter(a => a._is_deleted === 0);
-      if (filial) {
-        assets = assets.filter(a => String(a.filial).toUpperCase() === String(filial).toUpperCase());
-      }
-
-      const totalAssets = assets.length;
-      const checkedAssets = assets.filter(a => isConferido(a)).length;
+      // CONTAGEM POR ÍNDICE (v17): quatro `count()` sobre os índices derivados.
+      //
+      // O histórico desta leitura está no comentário do módulo
+      // `painelAtivosPorIndice`: o `toArray()` gastava ~579 ms em 50 000 linhas
+      // (medido em `bench/leituraBarata.bench.ts`) porque descia a tabela
+      // inteira; o cursor com `filter()` era pior. Aqui o motor percorre só as
+      // CHAVES de `[_pVivo+_pConf+_pDiv]` (ou do índice por filial) e nenhum
+      // registo é deserializado.
+      //
+      // Os números são os mesmos de antes: a decisão de cada linha é a mesma
+      // (`_is_deleted === 0`, `isConferido`, `_is_divergent_baixa === 1`, filial
+      // em UPPER), tomada uma vez na escrita e carimbada nas linhas antigas pela
+      // migração v17.
+      const { totalAssets, checkedAssets, discrepancyCount } = await contarPainelPorIndice(
+        db.ativos as unknown as TabelaDeAtivos,
+        filial
+      );
       const pendingAssets = totalAssets - checkedAssets;
-      const discrepancyCount = assets.filter(a => a._is_divergent_baixa === 1).length;
 
-      const logs = await db.audit_logs.toArray();
-      logs.sort((a, b) => b.id.localeCompare(a.id));
-      const recentLogs = logs.slice(0, 5) as unknown as Record<string, unknown>[];
+      // Os 5 eventos mais recentes mantêm a ORDEM DE ANTES: `localeCompare`
+      // descendente no `id`. A ordem do índice `id` é a dos code points, e as
+      // duas não coincidem — em `localeCompare`, `LOG2` vem depois de
+      // `LOG_1700...`; no índice vem antes. Uma leitura pelo índice trocava a
+      // ordem do painel.
+      //
+      // O que fica barato é a leitura: descem só as CHAVES pelo índice `id`
+      // (sem os registos), a ordenação é feita nessas strings e só os 5 ids
+      // escolhidos são lidos. Antes vinha a `audit_logs` inteira para a
+      // memória.
+      const ids = (await db.audit_logs.orderBy('id').primaryKeys()) as string[];
+      const escolhidos = [...ids].sort((a, b) => b.localeCompare(a)).slice(0, 5);
+      const recentLogs = (
+        (await db.audit_logs.bulkGet(escolhidos)).filter(Boolean)
+      ) as unknown as Record<string, unknown>[];
 
       return {
         totalAssets,
@@ -920,33 +1006,63 @@ export class SqliteService {
     }
   }
 
+  /**
+   * Localidades/endereços disponíveis no aparelho para a busca da âncora.
+   *
+   * Lê as duas tabelas de trabalho (`ativos` viva + `local_assets` baseline) e
+   * o índice `addresses`, usa o endereço efetivo (`pickAssetAddress`: local
+   * auditado, `endereco`, `LOCALIZACAO`, `CENTRO_CUSTO`) e junta o GPS de
+   * qualquer linha da mesma localidade. Antes lia só `db.ativos` e só a coluna
+   * `endereco`, e guardava o GPS da primeira linha — uma localidade sem GPS na
+   * primeira linha perdia a coordenada que outra linha já tinha, e um endereço
+   * que só existia em `local_assets` ou no índice não era encontrado offline.
+   */
   public async getAddressesFromAssetsCounting(tenantid?: string): Promise<{ endereco: string; filial: string; lat?: number; lng?: number }[]> {
     try {
-      const list = await db.ativos.toArray();
-      const filtered = tenantid
-        ? list.filter(a => {
-            const val = (a.tenantid || a.tenantid || '').toLowerCase();
-            const q = tenantid.toLowerCase();
-            return val.includes(q) || q.includes(val);
-          })
-        : list;
-
+      const scope = String(tenantid || '').trim().toUpperCase();
+      const pertencemAoContrato = (valor: unknown): boolean => {
+        if (!scope) return true;
+        const val = String(valor || '').trim().toUpperCase();
+        if (!val) return true; // linha legada sem contrato continua visível
+        return val === scope || val.includes(scope) || scope.includes(val);
+      };
       const results: { endereco: string; filial: string; lat?: number; lng?: number }[] = [];
-      const seen = new Set<string>();
+      const indexByKey = new Map<string, number>();
+      const registar = (filialBruta: unknown, enderecoBruto: unknown, gps: { lat: number; lng: number } | null) => {
+        const filial = String(filialBruta || '').trim();
+        const endereco = String(enderecoBruto || '').trim();
+        if (!endereco) return;
+        const key = `${filial.toUpperCase()}|${endereco.toUpperCase()}`;
+        const idx = indexByKey.get(key);
+        if (idx === undefined) {
+          indexByKey.set(key, results.length);
+          results.push({ endereco, filial, ...(gps ? { lat: gps.lat, lng: gps.lng } : {}) });
+          return;
+        }
+        const atual = results[idx];
+        if ((atual.lat === undefined || atual.lng === undefined) && gps) {
+          atual.lat = gps.lat;
+          atual.lng = gps.lng;
+        }
+      };
 
-      for (const a of filtered) {
-        const key = `${a.filial || ''}|${a.endereco || ''}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          const gps = assetGpsPair(a);
-          results.push({
-            endereco: a.endereco || '',
-            filial: a.filial || '',
-            lat: gps?.lat,
-            lng: gps?.lng
-          });
+      for (const tabela of [db.ativos, db.local_assets]) {
+        const list = await tabela.toArray();
+        for (const a of list) {
+          if (a._is_deleted === 1) continue;
+          if (!pertencemAoContrato(a.tenantid)) continue;
+          registar(a.filial, pickAssetAddress(a), assetGpsPair(a));
         }
       }
+
+      try {
+        const enderecos = await db.addresses.toArray();
+        for (const row of enderecos) {
+          if (!pertencemAoContrato(row.tenantid)) continue;
+          registar(row.filial, row.codigo_endereco, null);
+        }
+      } catch { /* índice opcional */ }
+
       return results;
     } catch {
       return [];
@@ -1135,7 +1251,7 @@ export class SqliteService {
       databaixa: asset.databaixa !== undefined && asset.databaixa !== null ? String(asset.databaixa) : null,
       contacontabil: asset.contacontabil !== undefined && asset.contacontabil !== null ? String(asset.contacontabil) : null,
       centrodecusto: asset.centrodecusto !== undefined && asset.centrodecusto !== null ? String(asset.centrodecusto) : null,
-      vlraquisic: Number(asset.vlraquisic ?? 0),
+      vlraquisic: valorDeAquisicao(asset),
       sn1_recno: asset.sn1_recno !== undefined && asset.sn1_recno !== null ? Number(asset.sn1_recno) : null,
       sn3_recno: asset.sn3_recno !== undefined && asset.sn3_recno !== null ? Number(asset.sn3_recno) : null,
       _is_synced: markSynced ? 1 : (Number(asset._is_synced) === 1 ? 1 : 0),
@@ -1218,6 +1334,20 @@ export class SqliteService {
     return mapped;
   }
 
+  /**
+   * O PULL NÃO APAGA A PROVA DA PLANILHA NEM O VALOR DO APARELHO.
+   *
+   * A nuvem não guarda `_sourceRow` e pode ainda ter `vlraquisic = 0`. Antes do
+   * `bulkPut`, a linha existente do mesmo contrato devolve, pela regra única
+   * (`preservarValorDeAquisicaoLocal`), a prova literal e o valor que a linha
+   * que desceu não traz.
+   */
+  private preservarDadosDaLinhaLocal(mapped: DexieAsset[]): Promise<DexieAsset[]> {
+    return preservarValorDeAquisicaoNoLote(mapped, (chaves) =>
+      db.ativos.where('primarykey').anyOf(chaves).toArray()
+    );
+  }
+
   public async bulkInsertAssetsOfflineFirst(
     assets: Record<string, unknown>[],
     onProgress?: (processed: number, total: number) => void,
@@ -1238,8 +1368,8 @@ export class SqliteService {
         for (let i = 0; i < total; i += CHUNK_SIZE) {
           const chunk = assets.slice(i, i + CHUNK_SIZE);
           
-          const mappedChunk: DexieAsset[] = chunk.map(asset =>
-            this.mapAssetToDexie(asset, !!options?.markSynced)
+          const mappedChunk: DexieAsset[] = await this.preservarDadosDaLinhaLocal(
+            chunk.map(asset => this.mapAssetToDexie(asset, !!options?.markSynced))
           );
 
           // SRE ISOLAMENTO (local): nunca sobrescrever registros de OUTRO contrato
@@ -1465,13 +1595,33 @@ export class SqliteService {
     const t = String(tenantid || '').trim().toUpperCase();
     if (!t) return await this.getAssetCount();
     try {
-      const [localAssets, ativos] = await Promise.all([
-        db.local_assets.toArray(),
-        db.ativos.toArray()
-      ]);
-      const countOf = (list: { tenantid?: unknown }[]) =>
-        list.filter(a => String(a.tenantid || '').trim().toUpperCase() === t).length;
-      return Math.max(countOf(localAssets as { tenantid?: unknown }[]), countOf(ativos as { tenantid?: unknown }[]));
+      // A contagem desce pela chave primária `[tenantid+primarykey]` e só soma
+      // — o `toArray()` anterior trazia os dois espelhos inteiros para contar
+      // por filtro em memória.
+      //
+      // SEM PERDER LINHAS ANTIGAS: até a migração de casing correr, uma linha
+      // pode ter `tenantid` em minúsculas e ficaria fora da faixa exacta; nesse
+      // caso (sem marcador) a contagem percorre a tabela com o mesmo cursor e a
+      // mesma comparação de antes. Quando o marcador existe, a migração já
+      // normalizou todas as linhas para UPPER e a faixa vê-as a todas.
+      const canonicalized = await db.SYSTEM_CONTEXT.get(TENANT_CASE_MARKER)
+        .then(Boolean)
+        .catch(() => false);
+      const contar = async (tabela: 'local_assets' | 'ativos'): Promise<number> => {
+        if (canonicalized) {
+          return await db[tabela]
+            .where('[tenantid+primarykey]')
+            .between([t, Dexie.minKey], [t, Dexie.maxKey])
+            .count();
+        }
+        let total = 0;
+        await db[tabela].each(a => {
+          if (String(a.tenantid || '').trim().toUpperCase() === t) total += 1;
+        });
+        return total;
+      };
+      const [localAssets, ativos] = await Promise.all([contar('local_assets'), contar('ativos')]);
+      return Math.max(localAssets, ativos);
     } catch {
       return 0;
     }
@@ -1702,6 +1852,50 @@ export class SqliteService {
     return removidos;
   }
 
+  /**
+   * EXCLUSÃO DEFINITIVA — o registo local sai com a linha da nuvem.
+   *
+   * O `delete` da Nuvem apagava a linha remota e o ecrã tirava o ativo da lista,
+   * mas as cópias Dexie (`local_assets`/`ativos`) ficavam no disco. Ao reiniciar,
+   * o ativo voltava — e ainda com `_is_synced = 0`, a pedir subida outra vez.
+   *
+   * A remoção é por `primarykey` (índice) e pelo contrato, na mesma transação, e
+   * a pendência da `sync_outbox` sai com ela: nada fica a subir um ativo que já
+   * não existe. Devolve o número de registos removidos das tabelas de ativos.
+   */
+  public async deleteLocalAssetByPrimaryKey(
+    primarykey: string,
+    tenantid?: string | null
+  ): Promise<number> {
+    const chave = String(primarykey ?? '').trim();
+    if (!chave) return 0;
+    const contrato = String(tenantid ?? '').trim().toUpperCase();
+    const doContrato = (rec: unknown): boolean => {
+      if (!contrato) return true;
+      const registo = rec as Record<string, unknown>;
+      return String(registo.tenantid ?? '').trim().toUpperCase() === contrato;
+    };
+
+    let removidos = 0;
+    await db.transaction('rw', [db.ativos, db.local_assets, db.sync_outbox], async () => {
+      for (const tabela of [db.ativos, db.local_assets]) {
+        const chaves = await tabela.where('primarykey').equals(chave).filter(doContrato).primaryKeys();
+        if (chaves.length === 0) continue;
+        await tabela.bulkDelete(chaves);
+        removidos = Math.max(removidos, chaves.length);
+      }
+
+      const pendentes = await db.sync_outbox.where('primarykey').equals(chave).toArray();
+      const alvos = pendentes.filter(doContrato).map(entrada => entrada.key);
+      if (alvos.length > 0) await db.sync_outbox.where('key').anyOf(alvos).delete();
+    });
+
+    if (removidos > 0) {
+      logger.info(`>>> [SqliteService] Exclusão definitiva: ${removidos} registo(s) local(is) removido(s) (${chave}).`);
+    }
+    return removidos;
+  }
+
   public async forcePurgeAndConnect(): Promise<void> {
     logger.info(">>> [SqliteService SRE] Iniciando expurgo imperativo do banco local...");
     this.isImportingBatch = true;
@@ -1741,13 +1935,45 @@ export class SqliteService {
    */
   public async persistAssetsBatch(assets: Record<string, unknown>[]): Promise<number> {
     if (assets.length === 0) return 0;
-    const mapped = assets.map(asset => this.mapAssetToDexie(asset, false));
+    const mapped = await this.preservarDadosDaLinhaLocal(
+      assets.map(asset => this.mapAssetToDexie(asset, false))
+    );
     const safe = await this.filterCrossTenantWrites(mapped);
     await db.transaction('rw', [db.ativos, db.local_assets], async () => {
       await db.ativos.bulkPut(safe);
       await db.local_assets.bulkPut(safe);
     });
     return safe.length;
+  }
+
+  /**
+   * CHAVES QUE O DISCO AINDA TEM POR ENVIAR (`_is_synced = 0`)
+   * ============================================================================
+   * O pull tem de decidir a pendência pelo disco, não pelo estado em memória:
+   * o envio marca `_is_synced = 1` no Dexie antes de o estado acompanhar, e o
+   * pull que corresse nesse intervalo regravava a pendência que a nuvem já
+   * aceitou (a caixa amarela voltava com os mesmos ativos). Devolve os ids e
+   * as `primarykey` da fila — as duas grafias que o estado usa.
+   *
+   * `null` = a leitura falhou: o chamador mantém o comportamento antigo em vez
+   * de tratar tudo como sincronizado e apagar trabalho de campo.
+   */
+  public async lerChavesPendentes(): Promise<Set<string> | null> {
+    try {
+      const chaves = new Set<string>();
+      await db.local_assets
+        .where('_is_synced')
+        .equals(0)
+        .each(linha => {
+          const registo = linha as unknown as Record<string, unknown>;
+          if (registo.id !== null && registo.id !== undefined) chaves.add(String(registo.id));
+          if (registo.primarykey) chaves.add(String(registo.primarykey));
+        });
+      return chaves;
+    } catch (e) {
+      logger.warn('>>> [sqliteService] Não foi possível ler as chaves pendentes do disco; o pull mantém a pendência do estado em memória:', e);
+      return null;
+    }
   }
 
   /**

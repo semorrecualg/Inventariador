@@ -32,10 +32,8 @@ vi.mock('html5-qrcode', () => {
   class FakeHtml5Qrcode {
     static getCameras = vi.fn(async () => []);
 
-    qrRegion?: { x: number; y: number; width: number; height: number };
-
-    constructor() {
-      if (fake.region) this.qrRegion = { ...fake.region };
+    get qrRegion(): { x: number; y: number; width: number; height: number } | undefined {
+      return fake.region ? { ...fake.region } : undefined;
     }
 
     start = vi.fn(
@@ -183,6 +181,11 @@ describe('Scanner — feedback distinto por motivo (captura 11)', () => {
     expect(playScanFeedback).toHaveBeenCalledTimes(1);
 
     await flush(2600);
+    // Fecha a série anterior com um recorte demasiado pequeno (não sinaliza) e
+    // abre uma série nova de `decodeFailed` já fora do cooldown.
+    fake.region = { x: 0, y: 0, width: 40, height: 20 };
+    await quadros(1);
+    fake.region = { x: 0, y: 0, width: 280, height: 95 };
     await quadros(2);
 
     expect(playScanFeedback).toHaveBeenCalledTimes(2);

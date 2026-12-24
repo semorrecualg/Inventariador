@@ -8,35 +8,55 @@
 import React, { useCallback, useState } from 'react';
 import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
+  boxGeometryText,
+  boxReadCounts,
   cameraRescanCount,
+  cameraRestartCount,
+  cameraStopCounts,
   confirmationLatencyMedian,
   confirmationLatencySamples,
   confirmationPhaseMedian,
   confirmationPhaseSamples,
   CONFIRMATION_PHASES,
   manualCameraRetryCount,
-  NO_REGION_REARM_THRESHOLD,
+  NO_REGION_REARM_DELAY_MS,
   noRegionRearmCount,
   noRegionRearmResolvedCount,
   readLatencyMedian,
   readLatencySamples,
+  readingSaveCounts,
   recentScanAttempts,
-  resetScanDiagnostics
+  resetScanDiagnostics,
+  saveLatencyMedian,
+  saveLatencySamples,
+  startToFirstReadMedian,
+  startToFirstReadSamples
 } from '../utils/scanDiagnostics';
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
+  formatBoxReadLine,
+  formatCameraCycleLine,
   formatCameraStartLine,
   formatConfirmationLatency,
   formatConfirmationPhase,
   formatReadLatency,
+  formatReadingSaveCounts,
+  formatSaveLatency,
   formatScanDiagnosticsReport,
+  formatStartToFirstRead,
   formatThermalBudget,
-  summarizeScanAttempts
+  summarizeScanAttempts,
+  VOTES_UNAVAILABLE_LINE
 } from '../utils/scanDiagnosticsReport';
 import {
   buildScanDiagnosticsExport,
   copyScanDiagnosticsToClipboard
 } from '../utils/scanDiagnosticsExport';
+import {
+  formatMlKitDiagnostic,
+  isMlKitReaderEnabled,
+  setMlKitReaderEnabled
+} from '../utils/mlkitScanner';
 
 /**
  * O que o painel mostra do ring: agregado das tentativas, o par de rearmes do
@@ -48,12 +68,20 @@ const lerDiagnostico = () => ({
   resolvidos: noRegionRearmResolvedCount(),
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
+  cicloCamara: formatCameraCycleLine(cameraStopCounts(), cameraRestartCount()),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
+  arranque: formatStartToFirstRead(startToFirstReadSamples(), startToFirstReadMedian()),
+  gravacoes: formatReadingSaveCounts(readingSaveCounts().saved, readingSaveCounts().refused),
+  tempoGravacao: formatSaveLatency(saveLatencySamples(), saveLatencyMedian()),
+  notaVotos: VOTES_UNAVAILABLE_LINE,
+  caixa: formatBoxReadLine(boxReadCounts()),
+  geometria: boxGeometryText(),
   confirmacao: formatConfirmationLatency(confirmationLatencySamples(), confirmationLatencyMedian()),
   fases: CONFIRMATION_PHASES.map(phase =>
     formatConfirmationPhase(phase, confirmationPhaseSamples(phase), confirmationPhaseMedian(phase))
   ),
-  termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian())
+  termico: formatThermalBudget(thermalBudgetSamples(), thermalBudgetMedian()),
+  mlkit: formatMlKitDiagnostic()
 });
 
 export const ScanDiagnosticsPanel: React.FC = () => {
@@ -62,6 +90,18 @@ export const ScanDiagnosticsPanel: React.FC = () => {
   // verdade: `null` enquanto não se tentou, `false` quando o navegador recusou.
   const [exportText, setExportText] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null);
+  // Fase 8 — o leitor nativo ML Kit é o leitor por omissão no Android. Este
+  // botão guarda a recusa e devolve o leitor antigo. Vale no próximo leitor
+  // que abrir.
+  const [nativo, setNativo] = useState<boolean>(() => isMlKitReaderEnabled());
+
+  const alternarNativo = useCallback(() => {
+    setNativo(anterior => {
+      const seguinte = !anterior;
+      setMlKitReaderEnabled(seguinte);
+      return seguinte;
+    });
+  }, []);
 
   // O Scanner corre noutro ecrã: sem um botão, o painel só veria o histórico do
   // momento em que o Gestor abriu.
@@ -110,11 +150,11 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         {headline}
       </p>
 
-      {/* A9b — o limiar de 3 só se afina com números: quantos rearmes a sessão
-          já gastou. «Limpar» repõe este contador, como o ring. */}
+      {/* A9b — o limiar de tempo só se afina com números: quantos rearmes a
+          sessão já gastou. «Limpar» repõe este contador, como o ring. */}
       <p id="scan-diagnostics-rearms" className="text-[9px] font-mono text-slate-400 break-words">
-        Rearmes por falta de recorte: {state.rearms} (resolveram: {state.resolvidos}) · dispara ao{' '}
-        {NO_REGION_REARM_THRESHOLD}.º quadro seguido sem recorte
+        Rearmes por falta de recorte: {state.rearms} (resolveram: {state.resolvidos}) · dispara após{' '}
+        {Math.round(NO_REGION_REARM_DELAY_MS / 1000)} s sem recorte
       </p>
 
       {/* Captura 5 — simetria do arranque: além do rearme do A9b contam-se a
@@ -125,10 +165,23 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         {formatCameraStartLine(state.retomadas, state.manuais)}
       </p>
 
+      {/* Etapa 6 — uma paragem por janela aberta. A janela deve custar uma
+          paragem; duas no mesmo evento denunciam a pausa dupla. */}
+      <p id="scan-diagnostics-camera-cycle" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.cicloCamara}
+      </p>
+
       {/* Captura 2 — quanto tempo passa entre o primeiro quadro legível-mas-não-
           -lido e a leitura. É o número que separa «demorou» de «não lê». */}
       <p id="scan-diagnostics-latency" className="text-[9px] font-mono text-slate-400 break-words">
         {state.latencia}
+      </p>
+
+      {/* Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+          entregue. É este número que diz se o operador espera pelo motor ou se
+          demora a apontar. */}
+      <p id="scan-diagnostics-start" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.arranque}
       </p>
 
       {/* Captura 2b — quanto tempo passa entre a descodificação e a confirmação
@@ -157,6 +210,54 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-thermal" className="text-[9px] font-mono text-slate-400 break-words">
         {state.termico}
       </p>
+
+      {/* Etapa 1 da agenda do leitor — o desfecho da gravação, que é o que o
+          operador sente: a leitura entrou ou a base recusou. */}
+      <p id="scan-diagnostics-saves" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.gravacoes}
+      </p>
+
+      {/* Etapa 4 — quanto tempo a chamada à base leva. Uma recusa lenta explica
+          a espera do operador; uma gravação lenta justifica o aviso «a gravar…». */}
+      <p id="scan-diagnostics-save-time" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.tempoGravacao}
+      </p>
+
+      {/* Etapa 2 — a caixa azul deixou de ser uma promessa do ecrã: estes três
+          números dizem quantas leituras ela aceitou, quantas ignorou e quantas
+          não pôde julgar. A geometria fica ao lado para corrigir sem adivinhar. */}
+      <div id="scan-diagnostics-box" className="space-y-0.5">
+        <p className="text-[9px] font-mono text-slate-400 break-words">{state.caixa}</p>
+        {state.geometria && (
+          <p className="text-[9px] font-mono text-ink-muted break-words">{state.geometria}</p>
+        )}
+      </div>
+
+      {/* Etapa 1 — o número que ainda não existe, dito por palavras: um zero
+          seria lido como «nunca acontece». */}
+      <div id="scan-diagnostics-not-measured" className="space-y-0.5">
+        <p className="text-[9px] font-mono text-ink-muted break-words">{state.notaVotos}</p>
+      </div>
+
+      {/* Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (módulo,
+          permissão, lanterna e zoom). Fase 8 — o leitor nativo é o leitor por
+          omissão no Android; este botão devolve o leitor antigo. */}
+      <p id="scan-diagnostics-mlkit" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.mlkit}
+      </p>
+      <button
+        id="scan-diagnostics-toggle-mlkit"
+        type="button"
+        onClick={alternarNativo}
+        aria-pressed={nativo}
+        className={`px-4 py-2 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border ${
+          nativo
+            ? 'bg-emerald-950/40 hover:bg-emerald-900/40 text-emerald-200 border-emerald-900/40'
+            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700/50'
+        }`}
+      >
+        Leitor nativo (ML Kit): {nativo ? 'LIGADO' : 'DESLIGADO'}
+      </button>
 
       {rows.length > 0 && (
         <div className="space-y-1">

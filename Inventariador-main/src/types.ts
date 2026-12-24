@@ -399,6 +399,12 @@ export interface UnitConfig {
   is_active: boolean;
   /** Como a âncora foi obtida — ausente em registros legados (tratados como manual). */
   source?: AnchorSource;
+  /**
+   * Precisão declarada pelo sensor no momento da âncora, em metros. Existe só
+   * quando a âncora veio de leitura do aparelho (`source: 'sensor'`). Fica no
+   * JSON local e em `inventory_config.data`; não cria coluna nova.
+   */
+  accuracy?: number;
   /** Flags de política da unidade — sincronizadas em `unit_configs.flags`. */
   hasGps?: boolean;
   requireNf?: boolean;

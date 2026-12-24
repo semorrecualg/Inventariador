@@ -153,6 +153,14 @@ describe('ligação real — serviço, ecrã e Base Local', () => {
     expect(codigo).toContain('item.localMaster');
   });
 
+  it('o painel abre numa área rolável e é levado à vista ao clicar', () => {
+    const codigo = semComentarios(fonte('components/SyncManager.tsx'));
+    expect(codigo).toContain('flex-1 min-h-0 overflow-y-auto no-scrollbar');
+    expect(codigo).toContain('ref={painelForaRef}');
+    expect(codigo).toContain('scrollIntoView');
+    expect(codigo).toContain('Ocultar ativos que ficam de fora');
+  });
+
   it('o ecrã abre também em Base Local: o bloqueio do INTERNAL saiu', () => {
     const app = semComentarios(fonte('App.tsx'));
     expect(app).not.toContain(

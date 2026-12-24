@@ -29,6 +29,7 @@
 
 import type { Asset } from '../types';
 import { mesclarConflitoPorCampo, type GrupoDeCampo } from './mergePorCampo';
+import { preservarValorDeAquisicaoLocal } from './valorAquisicao';
 
 type Linha = Record<string, unknown>;
 
@@ -93,13 +94,38 @@ const preservaCamposLocais = (registo: Asset, local: Asset): boolean => {
 };
 
 /**
+ * ONDE ESTÁ NO ESTADO O ATIVO QUE O EVENTO TOCOU
+ * ============================================================================
+ * O `id` da nuvem pode não ser o `id` local: um registo importado da planilha
+ * tem a `primarykey` como `id` e a nuvem pode usar outro id para a mesma linha.
+ * Quando o id não bate, procura-se pelo par contrato + `primarykey`. Sem isto,
+ * um INSERT de um ativo que este aparelho já tem parecia um ativo desconhecido
+ * e substituía o registo local pelo da nuvem sem passar pela regra do valor.
+ */
+export const indiceDoAtivoLocal = (ativos: readonly Asset[], nuvem: Asset): number => {
+  const porId = ativos.findIndex((a) => String(a.id) === String(nuvem.id));
+  if (porId !== -1) return porId;
+  const linhaNuvem = nuvem as unknown as Linha;
+  const pk = String(linhaNuvem.primarykey ?? '').trim();
+  if (!pk) return -1;
+  const tenant = String(linhaNuvem.tenantid ?? '').trim().toUpperCase();
+  return ativos.findIndex((a) => {
+    const linha = a as unknown as Linha;
+    return String(linha.primarykey ?? '').trim() === pk &&
+      String(linha.tenantid ?? '').trim().toUpperCase() === tenant;
+  });
+};
+
+/**
  * Decide o que fazer com a linha que chegou pelo realtime.
  *
  * `nuvem` já vem mapeada (`mapCloudAssetRow`): o payload do canal é a linha
  * CRUA do Postgres e, sem o mapeamento, o estado recebia `gps_lat`/
  * `data_leitura` em vez de `latitude`/`_dataLeitura`.
  *
- * - ativo desconhecido → entra como está (o evento também é uma descoberta);
+ * - ativo desconhecido → entra pela mesma regra (o evento também é uma
+ *   descoberta) e a linha é procurada pelo `id` ou pelo par contrato +
+ *   `primarykey` (`indiceDoAtivoLocal`), porque a nuvem pode usar outro `id`;
  * - sem pendência local → a nuvem fica, como antes;
  * - com pendência local → merge por campo: a nuvem só ganha a conferência e o
  *   ponto quando a leitura dela é a mais recente; o resto é deste aparelho.
@@ -109,17 +135,30 @@ export const mesclarEventoDeAtivo = (
   nuvem: Asset,
   pendente: boolean
 ): EventoMesclado => {
-  if (!local) return { registo: nuvem, conflitos: [], alterou: true };
+  // A nuvem não guarda `_sourceRow` e pode ter `vlraquisic = 0`: o valor e a
+  // prova da planilha que só este aparelho tem não se perdem no evento. A
+  // regra corre também no INSERT de um ativo que o estado ainda não tem.
+  const valorDaqui = preservarValorDeAquisicaoLocal(
+    nuvem as unknown as Linha,
+    local as unknown as Linha | undefined
+  );
+  const nuvemPreservada = (Object.keys(valorDaqui).length > 0
+    ? { ...nuvem, ...valorDaqui }
+    : nuvem) as Asset;
+
+  if (!local) return { registo: nuvemPreservada, conflitos: [], alterou: true };
 
   if (!pendente) {
-    return { registo: nuvem, conflitos: [], alterou: !mesmoConteudo(nuvem, local) };
+    return { registo: nuvemPreservada, conflitos: [], alterou: !mesmoConteudo(nuvemPreservada, local) };
   }
 
   const porCampo = mesclarConflitoPorCampo(
-    nuvem as unknown as Linha,
+    nuvemPreservada as unknown as Linha,
     local as unknown as Linha
   );
-  const registo = porCampo.registo as unknown as Asset;
+  // A cópia local entra por cima (traz `vlraquisic` da linha gravada): a regra
+  // única volta a fechar o valor a partir da prova da planilha.
+  const registo = { ...(porCampo.registo as unknown as Linha), ...valorDaqui } as unknown as Asset;
 
   return {
     registo,

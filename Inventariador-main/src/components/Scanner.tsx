@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
@@ -18,7 +19,7 @@ import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZo
 import {
   classifyScanAttempt,
   describeScanAttempt,
-  NO_REGION_REARM_THRESHOLD,
+  NO_REGION_REARM_DELAY_MS,
   recentScanAttempts,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
@@ -29,46 +30,16 @@ import {
   recordManualCameraRetry,
   recordReadLatency,
   recordScanAttempt,
+  markReaderOpened,
+  recordReadingRefused,
+  recordReadingSaved,
+  recordStartToFirstRead,
   ScanAttempt
 } from '../utils/scanDiagnostics';
-
-interface ScannerProps {
-  mode: ScannerMode;
-  /**
-   * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
-   * mostra o cartão de aviso). **`false`** = não houve gravação: janela de
-   * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
-   * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
-   * que falta é a superfície que o consumidor abre por cima do leitor.
-   * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
-   * amostras do tempo total e das fases (capturas 2b/2c), para as duas
-   * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
-   * «gravado» mantém o feedback dele, mas não entra nessas amostras.
-   */
-  onScan: (result: string) => void | boolean | Promise<void | boolean>;
-  onClose: () => void;
-  onModeChange?: (mode: ScannerMode) => void;
-  onManualInput?: () => void;
-  isInline?: boolean;
-  isPaused?: boolean;
-  children?: React.ReactNode;
-  scanFeedbackMode?: ScanFeedbackMode;
-  batterySaver?: boolean;
-  torch?: 'on' | 'off';
-  onTorchToggle?: () => void;
-  /**
-   * Identidade do contexto onde as leituras serão gravadas (ex.: unidade +
-   * local). Muda → o texto retido de uma gravação recusada morre: repeti-lo
-   * gravaria o item no inventário errado.
-   */
-  scanContext?: string;
-  /**
-   * Confirmação da gravação (ativo conferido, baixado, divergente). Vive
-   * DENTRO do leitor: a faixa da página ficava por baixo do portal de ecrã
-   * cheio e o operador não a via enquanto a câmara estava aberta.
-   */
-  scanConfirmation?: { type: 'success' | 'warning' | 'error' | 'info'; message: string; subText?: string } | null;
-}
+import NativeScanner from './NativeScanner';
+import type { ScannerProps } from './scannerTypes';
+import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
+import { normalizeScanLabel } from '../utils/scanLabel';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -128,7 +99,7 @@ const MISS_FEEDBACK_COOLDOWN_MS = 2500;
 const RESCAN_MAX_ATTEMPTS = 3;
 const RESCAN_DELAY_MS = 1500;
 
-const Scanner: React.FC<ScannerProps> = ({ 
+const WebScanner: React.FC<ScannerProps> = ({ 
   mode, 
   onScan, 
   onClose, 
@@ -151,7 +122,7 @@ const Scanner: React.FC<ScannerProps> = ({
   // o obrigar a recriar-se (recriar reiniciava a câmara a cada toque).
   const torchRef = useRef<'on' | 'off'>(torch);
   // O `onScan` do inventário muda de identidade a cada leitura (depende de
-  // `isCoolingDown`/`isPersistingScan`). Se `startScanner` o tivesse nas
+  // `isThermalBlocked`/`isPersistingScan`). Se `startScanner` o tivesse nas
   // dependências, cada leitura recriava o arranque e o efeito de mount parava
   // e reabria a câmara. A ref mantém a câmara viva: só reinicia quando muda a
   // câmara, o modo ou o perfil de consumo.
@@ -229,9 +200,11 @@ const Scanner: React.FC<ScannerProps> = ({
   const rescanAttemptsRef = useRef(0);
   const rescanTimerRef = useRef<NodeJS.Timeout | null>(null);
   const startScannerRef = useRef<() => Promise<void>>(async () => {});
-  // A9b — série de quadros sem recorte e a trava de «já rearmou nesta série».
-  const noRegionStreakRef = useRef(0);
+  // A9b — instante do primeiro quadro sem recorte desta série, a trava de
+  // «já rearmou nesta série» e se a câmara já está viva (o arranque não conta).
+  const noRegionSinceRef = useRef<number | null>(null);
   const noRegionRearmedRef = useRef(false);
+  const cameraLiveRef = useRef(false);
   // Captura 11 — quantos quadros seguidos têm o mesmo motivo de falha e quando
   // foi o último estímulo, para o som/vibração seguir o motivo e não o quadro.
   const missFeedbackRef = useRef<{ kind: 'noRegion' | 'decodeFailed'; frames: number } | null>(null);
@@ -407,12 +380,12 @@ const Scanner: React.FC<ScannerProps> = ({
 
     setZoomRange({ min: SOFTWARE_ZOOM_MIN, max: SOFTWARE_ZOOM_MAX, step: SOFTWARE_ZOOM_STEP });
     const factor = savedFactor === null
-      ? (mode === ScannerMode.BARCODE ? clampSoftwareZoom(1.5) : SOFTWARE_ZOOM_MIN)
+      ? SOFTWARE_ZOOM_MIN
       : clampSoftwareZoom(savedFactor);
     setZoomLevel(factor);
-          // Sem região de leitura não há zoom digital honesto: o controlo fica
+      // Sem região de leitura não há zoom digital honesto: o controlo fica
       // desactivado em vez de ampliar a imagem sem ampliar a leitura.
-      // Nos barras o default é 1.5x para ler etiquetas a 18–25 cm; se a
+      // O padrão é 1.0x (o mínimo): 1.5x só quando o operador o guarda. Se a
       // região não existir, o leitor volta a NÃO ter zoom digital — o zoom
       // inicial do modo continua a ser o que `setZoomLevel` já fixou.
       setZoomMode(applySoftwareZoom(factor) ? 'software' : null);
@@ -435,6 +408,8 @@ const Scanner: React.FC<ScannerProps> = ({
     if (stopPromiseRef.current) return stopPromiseRef.current;
 
     const paragem = (async () => {
+      cameraLiveRef.current = false;
+      noRegionSinceRef.current = null;
       // Se estiver iniciando, espera um pouco para não interromper o play()
       if (isStartingRef.current) {
         await new Promise(resolve => setTimeout(resolve, 800));
@@ -551,30 +526,32 @@ const Scanner: React.FC<ScannerProps> = ({
       // `decodeFailed` e `regionTooSmall` têm recorte: o problema é
       // enquadramento ou zoom, do operador — não se reinicia a câmara.
       if (attempt.outcome !== 'noRegion') {
-        noRegionStreakRef.current = 0;
+        noRegionSinceRef.current = null;
         noRegionRearmedRef.current = false;
         return;
       }
 
       // A9b — sem recorte não há imagem para o ZXing: o pipeline está partido,
-      // não a pontaria. Rearma-se uma vez por série (nunca em ciclo).
-      noRegionStreakRef.current += 1;
-      if (noRegionStreakRef.current < NO_REGION_REARM_THRESHOLD) return;
+      // não a pontaria. O relógio só corre com a câmara viva: os primeiros
+      // quadros do arranque ainda não têm recorte e não podem disparar o
+      // reinício. Rearma-se uma vez por série (nunca em ciclo).
+      if (!cameraLiveRef.current) return;
+      if (noRegionSinceRef.current === null) noRegionSinceRef.current = Date.now();
+      if (Date.now() - noRegionSinceRef.current < NO_REGION_REARM_DELAY_MS) return;
       if (noRegionRearmedRef.current) return;
       // Pausado, em segundo plano ou inativo: rearmar agora gastaria sensor
       // para nada. A trava fica em aberto para a próxima tentativa.
       if (!isMounted.current || isPausedRef.current || isTabHiddenRef.current || isInactiveRef.current) return;
 
       noRegionRearmedRef.current = true;
-      // Contador de sessão: é o que dá dados de campo sobre o limiar de 3 —
-      // total e resolvidos, para o par ter veredicto.
+      // Contador de sessão: é o que dá dados de campo sobre o limiar de tempo.
       recordNoRegionRearm();
       noRegionRearmPendingRef.current = true;
       // O rearme reinicia o pipeline: a espera medida recomeça do zero, senão o
       // tempo do arranque entrava na conta como se fosse o operador a demorar.
       firstUndecodedAtRef.current = null;
       logger.warn(
-        `>>> [Scanner] ${noRegionStreakRef.current} quadros sem recorte; a rearmar a câmara uma vez (A9b)`
+        `>>> [Scanner] ${NO_REGION_REARM_DELAY_MS} ms sem recorte; a rearmar a câmara uma vez (A9b)`
       );
       void stopScannerRef.current().then(() => startScannerRef.current());
     },
@@ -624,6 +601,8 @@ const Scanner: React.FC<ScannerProps> = ({
     }
 
     currentModeRef.current = mode;
+    cameraLiveRef.current = false;
+    noRegionSinceRef.current = null;
 
     const isBarcode = mode === ScannerMode.BARCODE;
 
@@ -712,10 +691,12 @@ const Scanner: React.FC<ScannerProps> = ({
         // janela de guarda não voltam a apitar nem a reabrir a consulta.
         if (isHandlingScanRef.current) return;
         const now = Date.now();
-        const isRepeat = decodedText === lastReadRef.current.text
+        // Etapa 7 — a comparação é pela etiqueta normalizada.
+        const etiqueta = normalizeScanLabel(decodedText);
+        const isRepeat = etiqueta === lastReadRef.current.text
           && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
         if (isRepeat) return;
-        lastReadRef.current = { text: decodedText, at: now };
+        lastReadRef.current = { text: etiqueta, at: now };
         // Captura 2b/2c — a medição abre na descodificação e só é fechada
         // quando o consumidor confirmar a gravação com `true`. As fases que o
         // `handleScan` marcar ficam em buffer até lá: total e fases têm o
@@ -724,7 +705,7 @@ const Scanner: React.FC<ScannerProps> = ({
         isHandlingScanRef.current = true;
         // A9b — leitura confirmada prova que há recorte: a série sem recorte
         // terminou e uma próxima pode voltar a rearmar.
-        noRegionStreakRef.current = 0;
+        noRegionSinceRef.current = null;
         noRegionRearmedRef.current = false;
         // E, se havia um rearme à espera de veredicto, esta leitura fecha-o.
         if (noRegionRearmPendingRef.current) {
@@ -746,6 +727,8 @@ const Scanner: React.FC<ScannerProps> = ({
         try {
           const desfecho = await onScanRef.current(decodedText);
           if (desfecho === false) {
+            // Etapa 1 — a base recusou: conta-se à parte das gravadas.
+            recordReadingRefused();
             // O consumidor não gravou: janela de guarda, cooldown, modal
             // aberto, ficha de confirmação à espera do toque, ativo divergente
             // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
@@ -760,6 +743,8 @@ const Scanner: React.FC<ScannerProps> = ({
           // rotulagem) mantém o feedback dele, mas não entra nas amostras: o
           // total e as fases ficam com o mesmo n.
           if (desfecho === true) {
+            recordReadingSaved();
+            recordStartToFirstRead();
             commitConfirmationMeasure(Date.now());
           } else {
             discardConfirmationMeasure();
@@ -777,6 +762,7 @@ const Scanner: React.FC<ScannerProps> = ({
           }, 150);
         } catch (err) {
           logger.error(">>> [SCAN] Falha na persistência pós-scan:", err);
+          recordReadingRefused();
           discardConfirmationMeasure();
           if (!isMounted.current) return;
           // O código foi descodificado mas o banco recusou a gravação. Um
@@ -851,6 +837,9 @@ const Scanner: React.FC<ScannerProps> = ({
 
       setIsLoading(false);
       isStartingRef.current = false;
+      cameraLiveRef.current = true;
+      // Etapa 1 — aqui começa a espera do operador pela primeira leitura.
+      markReaderOpened();
 
       // Câmara viva: a contagem de retomadas volta a zero (A9).
       rescanAttemptsRef.current = 0;
@@ -901,6 +890,8 @@ const Scanner: React.FC<ScannerProps> = ({
 
     } catch (err) {
       isStartingRef.current = false;
+      cameraLiveRef.current = false;
+      noRegionSinceRef.current = null;
 
       // A instância que falhou fica meio-aberta: `scannerRef` já apontava para
       // ela e a guarda de arranque devolvia cedo em qualquer nova tentativa,
@@ -1055,9 +1046,12 @@ const Scanner: React.FC<ScannerProps> = ({
         // O consumidor devolveu cedo (janela de guarda, cooldown, modal
         // aberto): nada foi gravado, logo nada a confirmar. O texto continua
         // retido e o aviso diz porque não houve confirmação.
+        recordReadingRefused();
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }
+      recordReadingSaved();
+      recordStartToFirstRead();
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -1070,6 +1064,7 @@ const Scanner: React.FC<ScannerProps> = ({
       }, 150);
     } catch (err) {
       logger.error('>>> [SCAN] Falha na repetição da gravação:', err);
+      recordReadingRefused();
       if (!isMounted.current) return;
       const reason = err instanceof Error ? err.message : String(err ?? '').trim();
       setIsFailureFlashing(true);
@@ -1523,6 +1518,28 @@ const Scanner: React.FC<ScannerProps> = ({
 
   if (isInline) return scannerContent;
   return createPortal(scannerContent, document.body);
+};
+
+/**
+ * Porta única do leitor. No Android, com a marca local ligada no Gestor de
+ * Base, abre o leitor nativo ML Kit (fase 6 da agenda); em qualquer outro caso
+ * — ou se o nativo devolver o controlo — abre o leitor web (html5-qrcode +
+ * ZXing), que continua a ser o leitor de omissão até o teste em campo mostrar
+ * ganho real (fase 8).
+ */
+const Scanner: React.FC<ScannerProps> = (props) => {
+  const [usarNativo, setUsarNativo] = useState(() =>
+    shouldUseNativeReader({
+      isNative: typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform(),
+      platform: typeof Capacitor !== 'undefined' ? Capacitor.getPlatform() : 'web',
+      enabled: isMlKitReaderEnabled()
+    })
+  );
+
+  if (usarNativo) {
+    return <NativeScanner {...props} onFallback={() => setUsarNativo(false)} />;
+  }
+  return <WebScanner {...props} />;
 };
 
 export default React.memo(Scanner);

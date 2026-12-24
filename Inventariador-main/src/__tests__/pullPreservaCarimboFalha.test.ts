@@ -81,9 +81,11 @@ describe('o pull da nuvem não apaga o carimbo de falha', () => {
   });
 
   it('o merge do pull parte do registo local inteiro, não só da data', () => {
-    const fonte = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const completo = readFileSync(join(process.cwd(), 'src', 'utils', 'mergePullCompleto.ts'), 'utf8');
 
-    expect(fonte).toContain('preservarPendenciaLocal(local, cloudAsset)');
-    expect(fonte).not.toContain('preservarPendenciaLocal(local._lastUpdated');
+    expect(completo).toContain('preservarPendenciaLocal(local, cloudAsset)');
+    expect(completo).not.toContain('preservarPendenciaLocal(local._lastUpdated');
+    expect(app).toContain('mesclarLinhaDoPull(cloudAsset, local)');
   });
 });

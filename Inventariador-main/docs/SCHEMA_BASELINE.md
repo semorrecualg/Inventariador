@@ -1,7 +1,7 @@
 # GBR KARDEK – Inventariador · Baseline de Schema (Fase 0)
 
-> **Status:** CONGELADO ✅ · **Data:** 2026-08-06 (v4) · **v5:** 2026-08-07 (Fase C4) · **v7:** 2026-08-12 (Muro multi-tenant) · **v8:** 2026-11-22 (backup da limpeza de cópias exatas) · **v9:** 2026-11-25 (fila de subida durável) · **v10:** 2026-11-25 (resgate do terceiro espelho) · **v11:** 2026-11-25 (remoção do terceiro espelho) · **v12:** 2026-11-29 (reparação única da fila da conta 131105001) · **v13:** 2026-12-02 (índices da etiqueta para a leitura do scanner) · **v14:** 2026-12-13 (índice do estado de lado da trilha) · **v15:** 2026-12-13 (índice do estado de sincronização da trilha) · **v16:** 2026-12-13 (índice do lote da fila da trilha)
-> **Banco:** `InventoryLocalStore` (`class InventoryDexieDatabase`) · **Versão atual:** **16**
+> **Status:** CONGELADO ✅ · **Data:** 2026-08-06 (v4) · **v5:** 2026-08-07 (Fase C4) · **v7:** 2026-08-12 (Muro multi-tenant) · **v8:** 2026-11-22 (backup da limpeza de cópias exatas) · **v9:** 2026-11-25 (fila de subida durável) · **v10:** 2026-11-25 (resgate do terceiro espelho) · **v11:** 2026-11-25 (remoção do terceiro espelho) · **v12:** 2026-11-29 (reparação única da fila da conta 131105001) · **v13:** 2026-12-02 (índices da etiqueta para a leitura do scanner) · **v14:** 2026-12-13 (índice do estado de lado da trilha) · **v15:** 2026-12-13 (índice do estado de sincronização da trilha) · **v16:** 2026-12-13 (índice do lote da fila da trilha) · **v17:** 2026-12-14 (índices da contagem do painel) · **v18:** 2026-12-14 (índices da unidade) · **v19:** 2026-12-15 (recibo da sessão de sincronização)
+> **Banco:** `InventoryLocalStore` (`class InventoryDexieDatabase`) · **Versão atual:** **19**
 > **Fase:** 0 do plano `docs/MIGRACAO_HIBRIDA.md` (baseline estável) + Fase C4
 > (`docs/PLANO_FASE_C_HIGIENIZACAO.md` §6 — v5 = v4 **sem mudança estrutural**, apenas etapa de dados)
 > + Muro multi-tenant (v6→v7 — chave composta `[tenantid+primarykey]`, ver §1).
@@ -34,6 +34,9 @@
 | **v14** | **Índice do estado de lado da trilha** — `_syncPaused` passa a índice em `audit_logs`. `contarAuditoriaDeLado` e `devolverEventosDeLado` usavam `filter(...)` sobre a tabela inteira e o cartão global de pendentes repete a contagem a cada 5 s, em todos os ecrãs. Com o índice, a consulta lê só os eventos postos de lado. Nenhuma chave/coluna muda e nenhum dado é reescrito (só um índice novo). Módulo: `src/services/auditoriaNuvem.ts` · Prova: `src/__tests__/auditoriaNuvem.test.ts` |
 | **v15** | **Índice do estado de sincronização da trilha** — `_synced` passa a índice em `audit_logs`, e a etapa de dados carimba `_synced = 0` nos eventos antigos sem o campo. `contarAuditoriaPendente` usava `filter(...)` sobre a tabela inteira e o cartão global de pendentes repete a contagem em todos os ecrãs; com o índice lê só a fila activa. O carimbo é o estado que a fila já dava a essas linhas (`_synced !== 1` = pendente), por isso a contagem não as perde. Nenhuma chave muda. O restauro de um pacote antigo carimba as mesmas linhas. Módulo: `src/services/migrationTrilhaSync.ts` · Prova: `src/__tests__/migracaoTrilhaSync.test.ts` |
 | **v16** | **Índice do lote da fila da trilha** — `[_synced+updated_at]` passa a índice composto em `audit_logs`. `enviarFilaAuditoria` escolhia o lote com `orderBy('updated_at').filter(...)` (a tabela inteira, a cada ciclo) e `motivoDoBloqueioDaFila` tinha um segundo `filter(...)` sobre a tabela. Com o índice, a escolha do lote lê os pendentes já por idade e o motivo só abre a fila. A v15 já carimbou `_synced` em todas as linhas, por isso nenhum evento antigo fica fora. Nenhuma chave/coluna muda e nenhum dado é reescrito (só um índice novo). Módulo: `src/services/migrationTrilhaSync.ts` · Prova: `src/__tests__/migracaoTrilhaSync.test.ts`, `src/__tests__/auditoriaNuvem.test.ts` |
+| **v17** | **Índices da contagem do painel** — `ativos` guarda quatro campos derivados (`_pVivo`, `_pConf`, `_pDiv`, `_pFilial`) e dois índices compostos: `[_pVivo+_pConf+_pDiv]` (contagem global) e `[_pFilial+_pVivo+_pConf+_pDiv]` (contagem da unidade). `getOperationalStats` lia `db.ativos.toArray()` (a tabela inteira, com `_sourceRow`, histórico e fotos) e contava em memória; agora faz quatro `count()` de intervalos de índice e não deserializa nenhum registo. Os derivados guardam a DECISÃO já tomada (`_is_deleted === 0`, `isConferido`, `_is_divergent_baixa === 1`, `filial` em UPPER), porque os campos crus têm várias grafias (`1`/`true`/em falta) e um índice sobre eles responderia só a uma. A etapa de dados carimba as linhas antigas (sem elas o índice não as via — subcontagem) e os hooks `creating`/`updating` derivam em cada escrita, inclusive num `put` que traga a linha sem os campos. Só `ativos` muda; `local_assets` e a trilha ficam como estavam. Módulo: `src/services/painelAtivosPorIndice.ts` · Prova: `src/__tests__/contagemPainelPorIndice.test.ts`, `src/__tests__/leituraDoContrato.test.ts` e `bench/leituraBarata.bench.ts` |
+| **v19** | **Recibo da sessão de sincronização (F2)** — tabela nova `sync_sessions` (`id`, índices `tenantid` e `abertaEm`). Guarda o contrato de seis passos, as contagens do recibo (enviados, aceitos, rejeitados, recebidos, faltantes), os lotes com chave de idempotência e as rejeições com motivo. O envio existente não muda: `comReciboDeSync` chama `processDataSyncQueue` pela porta real do contrato (`src/services/syncSessionPort.ts`) e grava o recibo do que ela devolveu, incluindo o motivo de rejeição por ativo e os recebidos da nuvem (só contagem). Retenção de 90 dias. Nenhuma tabela existente muda de chave/índices. Módulo: `src/services/syncSessionService.ts` · Prova: `src/__tests__/syncSessionService.test.ts` |
+| **v18** | **Índices da unidade** — as duas tabelas de ativos guardam dois campos derivados (`_pUnid`, a chave canónica da unidade — a mesma de `pertenceAUnidade`; `_pCod`, os dígitos iniciais dessa chave) e um índice em cada. A tela da unidade deixou de ler as linhas do contrato (ou a tabela) e de filtrar em memória com `includes`/`_unitid`: a leitura é uma igualdade pelo código (ou pela chave, sem código) e descem só as linhas da unidade. A regra é a canónica: filial exata (maiúsculas, sem acentos, `_`/`-` como espaço, espaços colapsados) ou o mesmo código. A etapa de dados carimba as linhas antigas das duas tabelas e os hooks `creating`/`updating` derivam em cada escrita. Módulo: `src/services/indiceDaUnidade.ts` · Prova: `src/__tests__/indiceDaUnidade.test.ts` e `bench/leituraBarata.bench.ts` |
 | **v13** | **Índices da etiqueta (leitura do scanner)** — `etiqueta`, `[etiqueta+filial]` e `[etiqueta+_unitid]` passam a índices nas 2 tabelas de ativos. O `scanAsset` lia `db.ativos.toArray()` (a tabela inteira) e o fallback do `handleScan` repetia a varredura 2 a 4 vezes por etiqueta; com estes índices a leitura é uma consulta de chave. Nenhuma chave primária muda, nenhuma coluna é reescrita e a etapa de dados é nenhuma (só índices novos). Módulo: `src/services/localDbService.ts` · Prova: `src/__tests__/scanAsset.index.test.ts` |
 | **v12** | **Reparação única da fila da conta 131105001** — a regra fiscal antiga marcava estes ativos `_is_synced = 1` sem os enviar. A etapa de dados (sem mudança de chave/índices) repõe como pendentes os registos **vivos** dessa conta nos dois espelhos (`local_assets`, `ativos`), preservando `_lastUpdated`, limpa o carimbo de recusa (`_syncFailAt`/`_syncFailReason`) e remove o envelope de recuo da `sync_outbox` desses ativos (a primeira tentativa volta a criá-lo se falhar). Outra conta, pendentes, apagados e recuos alheios ficam intactos. Idempotente (`modify` só escreve o que muda). Módulo: `src/services/migrationFilaContaFiscal.ts` · Prova: `src/__tests__/migracaoFilaContaFiscal.test.ts` |
 
@@ -43,12 +46,12 @@ atualização **deste** documento e do teste de contrato. Proibido editar `versi
 
 ---
 
-## 2. Tabelas — snapshot canônico v16 (10 tabelas + 3 backups transitórios descartados em v6)
+## 2. Tabelas — snapshot canônico v19 (11 tabelas + 3 backups transitórios descartados em v6)
 
 | Tabela | Chave primária | Índices | Tipo (fonte) |
 |---|---|---|---|
-| `local_assets` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]`, `etiqueta`, `[etiqueta+filial]`, `[etiqueta+_unitid]` | `DexieAsset` |
-| `ativos` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]`, `etiqueta`, `[etiqueta+filial]`, `[etiqueta+_unitid]` | `DexieAsset` |
+| `local_assets` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]`, `etiqueta`, `[etiqueta+filial]`, `[etiqueta+_unitid]`, `_pUnid`, `_pCod` | `DexieAsset` |
+| `ativos` | **`[tenantid+primarykey]`** (composta) | `primarykey`, `filial`, `_is_synced`, `[tenantid+filial]`, `etiqueta`, `[etiqueta+filial]`, `[etiqueta+_unitid]`, `[_pVivo+_pConf+_pDiv]`, `[_pFilial+_pVivo+_pConf+_pDiv]`, `_pUnid`, `_pCod` | `DexieAsset` |
 | `audit_logs` | `id` | `updated_at`, `_syncPaused`, `_synced`, `[_synced+updated_at]` | `DexieAuditLog` |
 | `campaigns` | `id` | `tenantid` | `DexieCampaign` |
 | `SYSTEM_CONTEXT` | `key` | — | `DexieSystemContext` |
@@ -57,6 +60,7 @@ atualização **deste** documento e do teste de contrato. Proibido editar `versi
 | `addresses` | `++id` (auto) | `[tenantid+filial]`, `codigo_endereco`, `setor`, `bloco`, `_is_synced` | `DexieAddress` |
 | `asset_cleanup_backups` | `++seq` (auto) | `cleanup_id`, `kind` | `DexieAssetCleanupBackup` |
 | `sync_outbox` | `key` (`tenantid\|primarykey`) | `primarykey`, `tenantid`, `status`, `next_attempt_at` | `DexieSyncOutbox` |
+| `sync_sessions` | `id` | `tenantid`, `abertaEm` | `DexieSessaoDeSync` |
 
 Fonte das definições: `src/services/sqliteService.ts` (interfaces exportadas;
 classe `InventoryDexieDatabase`). Declaração das tabelas no Dexie:
@@ -86,6 +90,8 @@ Duas tabelas espelho (mesmo tipo/shape). `assets` saiu na v11 (resgate na v10). 
 | `vlraquisic` | `number` | Valor de aquisição |
 | `sn1_recno`, `sn3_recno` | `number \| null` | Recnos Protheus |
 | `_is_synced`, `_is_deleted`, `_conferido`, `_plaquetado`, `_aprovado`, `_isNew`, `_is_unitized`, `_is_divergent_baixa` | `number` | Flags `0\|1` |
+| `_pVivo`, `_pConf`, `_pDiv`, `_pFilial` | `number` / `string` | v17 — derivados da contagem do painel (`0\|1` e a filial em UPPER). Escritos pelos hooks de `ativos` e carimbados pela migração v17. Não são colunas do contrato nem viajam para a nuvem |
+| `_pUnid`, `_pCod` | `string` | v18 — derivados da unidade (chave canónica e os dígitos iniciais). Escritos pelos hooks das duas tabelas de ativos e carimbados pela migração v18. Não são colunas do contrato nem viajam para a nuvem |
 | `_history`, `DE_PARA`, `_photoUrl` | `string \| null` | Histórico, de-para, foto |
 | `gps_lat`, `gps_lng` | `number \| null` | Geolocalização |
 | `currentCampaignId?`, `tag_atual?`, `status_auditoria?`, `descricao?`, `codigo_barra_coletado?` | opcionais | Metadados de auditoria |
@@ -192,12 +198,12 @@ de Base lê (`services/assetMirrorCleanupService`); ver `docs/LIMPEZA_COPIAS_EXA
 
 ## 5. Garantias do congelamento
 
-1. **Contrato automatizado:** `src/__tests__/schemaBaseline.test.ts` (node) asserta
-   `db.verno === 16`, o conjunto exato das tabelas, a assinatura de chave/índices de cada
+1. **Contrato automatizado:**    `src/__tests__/schemaBaseline.test.ts` (node) asserta
+   `db.verno === 18`, o conjunto exato das tabelas, a assinatura de chave/índices de cada
    tabela e a presença dos 21 canônicos em `DB_ASSET_COLUMNS`. Drift → teste vermelho.
 2. **Fingerprint de drift:** a assinatura canônica congelada das 10 tabelas é:
-   `local_assets: [tenantid+primarykey],primarykey,filial,_is_synced,[tenantid+filial],etiqueta,[etiqueta+filial],[etiqueta+_unitid]` ·
-   `ativos: idem` · `audit_logs: id,updated_at,_syncPaused,_synced,[_synced+updated_at]` · `campaigns: id,tenantid` ·
+   `local_assets: [tenantid+primarykey],primarykey,filial,_is_synced,[tenantid+filial],etiqueta,[etiqueta+filial],[etiqueta+_unitid],_pUnid,_pCod` ·
+   `ativos: idem + [_pVivo+_pConf+_pDiv],[_pFilial+_pVivo+_pConf+_pDiv]` · `audit_logs: id,updated_at,_syncPaused,_synced,[_synced+updated_at]` · `campaigns: id,tenantid` ·
    `SYSTEM_CONTEXT: key` · `unit_configs: id,filial` ·
    `campaign_snapshots: id,campaign_id` · `addresses: ++id,[tenantid+filial],codigo_endereco,setor,bloco,_is_synced` ·
    `asset_cleanup_backups: ++seq,cleanup_id,kind` ·
