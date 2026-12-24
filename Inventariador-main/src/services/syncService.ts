@@ -4,6 +4,7 @@ import { isQuotaExceededError, supabase, registerCampaignSyncQueueDelegate, getD
 import { MENSAGEM_SESSAO_AUSENTE, mensagemDeRecusa42501, type EstadoSessaoNuvem } from '../utils/sessaoNuvem';
 import { BaseGenerationBlockedError } from '../utils/baseGeneration';
 import { canPushToCloud } from './pushGate';
+import { exigirSessaoParaUpload } from './sessionGate';
 import { enviarFilaAuditoria } from './auditoriaNuvem';
 import { sqliteService, db } from './sqliteService';
 import { logger } from '../utils/logger';
@@ -560,6 +561,17 @@ export const processCampaignSyncQueue = async (): Promise<{ success: boolean; pr
   if (!canPushToCloud()) {
     return { success: true, processedCount: 0 };
   }
+  // SESSÃO DA NUVEM: sem token o DELETE/UPDATE ia como `anon`, era recusado e
+  // ficava só no log. A fila para aqui, antes de tocar na nuvem, e o aviso
+  // «sem sessão · entrar» sobe pelo portão.
+  try {
+    await exigirSessaoParaUpload();
+  } catch (err) {
+    if (err instanceof SessaoNuvemAusenteError) {
+      return { success: false, processedCount: 0 };
+    }
+    throw err;
+  }
   const user = getUserFromLocalStorage();
   const rawTenant = user ? resolveTenantId(user) : null;
   const rawFilial = readActiveFilial();
@@ -585,6 +597,20 @@ export const processCampaignSyncQueue = async (): Promise<{ success: boolean; pr
   try {
     const items = await getPendingCampaignSyncItems();
     if (items.length === 0) return { success: true, processedCount: 0 };
+
+    // SESSÃO DA NUVEM — antes do primeiro pedido. Sem token o DELETE/UPDATE
+    // chega ao PostgREST como `anon` e é recusado (42501); o item ficava na
+    // fila a repetir o erro a cada ciclo. O item NÃO sai da fila: fica à
+    // espera da entrada com e-mail e senha.
+    try {
+      await garantirSessaoNuvemParaEnvio();
+    } catch (err) {
+      if (err instanceof SessaoNuvemAusenteError) {
+        logger.warn(`>>> [Sync Campaign] Envio suspenso: ${err.message}`);
+        return { success: false, processedCount: 0 };
+      }
+      throw err;
+    }
 
     logger.info(`>>> [Sync Campaign] Processando ${items.length} campanhas pendentes...`);
     let processedCount = 0;
@@ -636,6 +662,17 @@ export const photoSyncManager = {
     if (!canPushToCloud()) {
       return { success: true, uploadCount: 0, failedCount: 0 };
     }
+    // SESSÃO DA NUVEM: sem token cada upload ia como `anon`, o Storage recusava
+    // com 42501, a tentativa contava e à terceira o item era expurgado (foto
+    // perdida). A fila para aqui, antes de incrementar tentativas.
+    try {
+      await exigirSessaoParaUpload();
+    } catch (err) {
+      if (err instanceof SessaoNuvemAusenteError) {
+        return { success: false, uploadCount: 0, failedCount: 0 };
+      }
+      throw err;
+    }
     const user = getUserFromLocalStorage();
     const rawTenant = user ? resolveTenantId(user) : null;
     const rawFilial = readActiveFilial();
@@ -668,7 +705,22 @@ export const photoSyncManager = {
     let failedCount = 0;
     try {
       const keys = await photoQueueStore.keys();
-      
+      if (keys.length === 0) return { success: true, uploadCount: 0, failedCount: 0 };
+
+      // SESSÃO DA NUVEM — antes do primeiro upload. Sem token o Storage recusa
+      // cada foto, `attempts` subia a cada ciclo e ao chegar a 3 o item era
+      // expurgado: a foto perdia-se sem nunca ter sido tentada com sessão.
+      // Aqui a fila para intacta (nem tentativas nem expurgação) e pede entrada.
+      try {
+        await garantirSessaoNuvemParaEnvio();
+      } catch (err) {
+        if (err instanceof SessaoNuvemAusenteError) {
+          logger.warn(`>>> [Sync Photo] Envio suspenso: ${err.message}`);
+          return { success: false, uploadCount: 0, failedCount: 0 };
+        }
+        throw err;
+      }
+
       for (const key of keys) {
         const item = await photoQueueStore.getItem<SyncQueueItem>(key);
         if (!item) continue;
@@ -1807,49 +1859,125 @@ export const relatorioPendentes = async (): Promise<RelatorioPendentesResultado>
   };
 };
 
-export const getUnsyncedAssetsCount = async (): Promise<number> => {
-   try {
-     const user = getUserFromLocalStorage();
-     const rawTenant = user ? resolveTenantId(user) : null;
-     const rawFilial = readActiveFilial();
-     const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
-     const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+/**
+ * O CONTADOR ÚNICO DOS ATIVOS POR SUBIR.
+ *
+ * O selo do cabeçalho, o cartão «por enviar» e o Gestor de Sincronização
+ * contavam de maneiras diferentes: o selo lia `contarPendentesDoAparelho`
+ * (todas as unidades e todos os contratos do aparelho) e os outros dois liam
+ * `getUnsyncedAssetsCount` (só o contrato e a filial da sessão). No mesmo ecrã
+ * apareciam dois números para a mesma fila.
+ *
+ * Passa a haver uma só leitura — esta — e os três ecrãs usam-na. A regra é a
+ * mesma do envio: `filialMatchesSession` (`matchUnitKeys`) para a filial e a
+ * comparação do contrato, sem trazer os registos inteiros para a memória (o
+ * selo repete a leitura a cada 5 s).
+ *
+ * EXCLUSÃO POR SUBIR CONTA: uma linha `_is_deleted = 1` com `_is_synced = 0`
+ * ainda tem de chegar à Nuvem (é a exclusão que falta subir). Filtrá-la aqui
+ * dava «Sincronizado» no selo com uma exclusão à espera na fila. Depois de a
+ * Nuvem aceitar, a linha fica `_is_synced = 1` e sai da contagem.
+ *
+ * `falhas` são os pendentes com carimbo de recusa: o selo pinta-se de vermelho
+ * com eles, mas o número de pendentes é o mesmo para todos.
+ */
+export interface FilaDeAtivosPorSubir {
+  pendentes: number;
+  falhas: number;
+}
 
-     // Percorre o índice `_is_synced` uma vez e só soma. Com `toArray()` cada
-     // leitura (15 s e fim de cada ciclo) trazia os pendentes inteiros, com as
-     // fotos, para a memória.
-     let total = 0;
-     await db.local_assets
-       .where('_is_synced')
-       .equals(0)
-       .each((linha) => {
-         if (!temSessao) {
-           total += 1;
-           return;
-         }
-         const record = linha as unknown as Record<string, unknown>;
-         // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
-         // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
-         // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário):
-         // o botão «Sincronizar Agora» ficava desactivado e nada subia, com o
-         // ciclo de envio a aceitar os mesmos registos.
-         const isTenantMatch = readLegacyRecordTenant(record).trim().toUpperCase() === tenantidClean;
-         if (!isTenantMatch) return;
-         if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
-         total += 1;
-       });
-     return total;
-   } catch (e) {
-     logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
-     try {
-       const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
-       const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
-       return unsynced.length;
-     } catch {
-       return 0;
-     }
-   }
+/**
+ * A ÚNICA passagem pela tabela: pendentes, falhas e (quando pedido) as chaves
+ * dos que falharam. O cartão, o selo, o Gestor e o «Tentar de novo» usam os
+ * três dados daqui, para não repetirem a mesma leitura.
+ */
+const lerFilaDeAtivosPorSubir = async (
+  comChavesComFalha = false
+): Promise<
+  FilaDeAtivosPorSubir & { chavesComFalha: string[]; motivoDaUltimaRecusa: string | null }
+> => {
+  const user = getUserFromLocalStorage();
+  const rawTenant = user ? resolveTenantId(user) : null;
+  const rawFilial = readActiveFilial();
+  const temSessao = !!user && !isStringInvalid(rawTenant) && !isStringInvalid(rawFilial);
+  const tenantidClean = temSessao ? String(rawTenant).trim().toUpperCase() : '';
+
+  let pendentes = 0;
+  let falhas = 0;
+  const chavesComFalha: string[] = [];
+  // Motivo da recusa mais recente: é o que o operador tem de corrigir antes
+  // de carregar em «Tentar de novo».
+  let motivoDaUltimaRecusa: string | null = null;
+  let recusaMaisRecente = -Infinity;
+  try {
+    await db.local_assets
+      .where('_is_synced')
+      .equals(0)
+      .each((linha) => {
+        const record = linha as unknown as Record<string, unknown>;
+        if (temSessao) {
+          // A MESMA comparação do envio (`filialMatchesSession` → `matchUnitKeys`).
+          // Comparar as strings cruas contava 0 pendentes com a fila cheia quando
+          // a sessão dizia `010101 CICOPAL GO` e a linha `010101` (ou ao contrário).
+          if (readLegacyRecordTenant(record).trim().toUpperCase() !== tenantidClean) return;
+          if (!filialMatchesSession(record.filial || record._unitid, String(rawFilial))) return;
+        }
+        pendentes += 1;
+        if (!linha._syncFailAt) return;
+        falhas += 1;
+        if (comChavesComFalha) {
+          const chave = sanitizeAssetKey(String(record.primarykey || record.id || ''));
+          if (chave) chavesComFalha.push(chave);
+        }
+        const motivo = String(record._syncFailReason ?? '').trim();
+        if (!motivo) return;
+        const quando = Date.parse(String(linha._syncFailAt));
+        if (Number.isFinite(quando) && quando >= recusaMaisRecente) {
+          recusaMaisRecente = quando;
+          motivoDaUltimaRecusa = motivo;
+        }
+      });
+  } catch (e) {
+    logger.error(">>> [Sync Guard] Erro ao contar ativos pendentes na tabela local_assets via Dexie, tentando fallbackStore:", e);
+    try {
+      const assets = await fallbackStore.getItem<Record<string, unknown>[]>('loaded_assets') || [];
+      const unsynced = assets.filter(a => a._is_synced === 0 || a._is_synced === false || a.sync_status === 'PENDING');
+      return { pendentes: unsynced.length, falhas: 0, chavesComFalha, motivoDaUltimaRecusa };
+    } catch {
+      return { pendentes: 0, falhas: 0, chavesComFalha, motivoDaUltimaRecusa };
+    }
+  }
+  return { pendentes, falhas, chavesComFalha, motivoDaUltimaRecusa };
 };
+
+export const contarAtivosPorSubir = async (): Promise<FilaDeAtivosPorSubir> => {
+  const { pendentes, falhas } = await lerFilaDeAtivosPorSubir();
+  return { pendentes, falhas };
+};
+
+/**
+ * O que o cartão precisa: pendentes, falhas e o motivo da recusa mais recente
+ * (`_syncFailReason`). Tudo numa passagem só pela tabela.
+ */
+export const lerFilaDoCartao = async (): Promise<
+  FilaDeAtivosPorSubir & { motivoDaUltimaRecusa: string | null }
+> => {
+  const { pendentes, falhas, motivoDaUltimaRecusa } = await lerFilaDeAtivosPorSubir();
+  return { pendentes, falhas, motivoDaUltimaRecusa };
+};
+
+/**
+ * As chaves dos pendentes com carimbo de recusa (`_syncFailAt`), no contrato e
+ * na filial da sessão. `processDataSyncQueue({ apenasChaves })` usa esta lista
+ * no «tentar de novo só estes» do cartão: o pedido dirigido não espera o recuo.
+ * Lê pela mesma passagem de `contarAtivosPorSubir`.
+ */
+export const chavesComFalhaDeEnvio = async (): Promise<string[]> =>
+  (await lerFilaDeAtivosPorSubir(true)).chavesComFalha;
+
+/** Quantos ativos deste contrato/filial faltam subir. Atalho do contador único. */
+export const getUnsyncedAssetsCount = async (): Promise<number> =>
+  (await contarAtivosPorSubir()).pendentes;
 
 /**
  * Diagnóstico do «zero»: a filial da sessão e as filiais dos pendentes.

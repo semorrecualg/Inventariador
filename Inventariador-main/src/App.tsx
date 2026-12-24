@@ -182,9 +182,10 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, SessaoNuvemAusenteError } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
-import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
+import { chavesComFalhaDeEnvio, getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
+import { registarAceitesDoEnvio, zerarAceitesDoEnvio } from './services/aceitesDoEnvio';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
 import {
   BIOMETRIC_FALLBACK_ACTION,
@@ -990,6 +991,11 @@ useEffect(() => {
   const [syncEtapa, setSyncEtapa] = useState<string>('');
   const [syncIniciadoEm, setSyncIniciadoEm] = useState<number | null>(null);
   const [syncAtivosBaixados, setSyncAtivosBaixados] = useState<number>(0);
+  // PROVA DO ENVIO: chaves que a Nuvem aceitou no último envio. O cartão só
+  // mostra a caixa verde com este número acima de zero — a contagem local a
+  // zero não prova que alguma linha chegou ao Supabase. Lê-se da loja para o
+  // botão e o ciclo de fundo escreverem o mesmo número pelo mesmo caminho.
+  const aceitesNoUltimoEnvio = useSyncStore((estado) => estado.aceitesNoUltimoEnvio);
   const [syncDecorridoS, setSyncDecorridoS] = useState<number>(0);
   const [isCloudUpdatePending, setIsCloudUpdatePending] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
@@ -1001,6 +1007,9 @@ useEffect(() => {
   const [avisoAreaNaNuvem, setAvisoAreaNaNuvem] = useState<boolean>(() => lerAvisoAreaNaNuvem());
   // Os cartões pendentes leem daqui se o aparelho está sem sessão da nuvem.
   const setSessaoNuvemAusente = useSyncStore((estado) => estado.setSessaoNuvemAusente);
+  // A fila da nuvem usa o mesmo sinal para saber quando retomar (ver
+  // `cloudSessionBlockedRef`): com sessão ausente ela para em vez de recuar.
+  const sessaoNuvemAusente = useSyncStore((estado) => estado.sessaoNuvemAusente);
   const [lastQueryLog, setLastQueryLog] = useState<string | null>(null);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [sqliteOperationalUnits, setSqliteOperationalUnits] = useState<Array<{ filial: string; displayName: string; total: number; checked: number; tenantid: string }>>([]);
@@ -1366,14 +1375,16 @@ useEffect(() => {
     }
   };
 
-  const showModal = (title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => {
+  // `useCallback` porque os handlers que abrem o modal entram em dependências
+  // de `useCallback` (ex.: `permanentDeleteAsset`).
+  const showModal = useCallback((title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => {
     setModalConfig({
       isOpen: true,
       title,
       message,
       type,
     });
-  };
+  }, []);
 
   // Monitor de Sincronização Offline
   useEffect(() => {
@@ -1970,7 +1981,7 @@ useEffect(() => {
     return () => {
       window.removeEventListener('gbr_session_expired', handleSessionExpired);
     };
-  }, [setHistory]);
+  }, [setHistory, showModal]);
 
   // GUARDA DE ENVIO (utils/cloudPushGuard): a nuvem recusa um payload com
   // cópias locais. O aviso sobe para a barra de sincronização em vez de ficar
@@ -2815,23 +2826,29 @@ useEffect(() => {
     return inventory.unitConfigs.find(c => normalizeKey(c.unit_id || c.filial || '') === target) || null;
   }, [inventory.unitConfigs, selectedUnit]);
 
-  const pushLocalChanges = useCallback(async (skipLoadingState = false) => {
-    if (!skipLoadingState && isSyncing) return;
-    if (databaseMode === DatabaseMode.INTERNAL) return;
+  /**
+   * Envia as alterações locais e devolve QUANTAS chaves a Nuvem aceitou.
+   * O número é a prova que o cartão usa para a caixa verde: este caminho sobe
+   * linhas que a fila da nuvem não vê (edições desta sessão), por isso tem de
+   * entrar na conta do mesmo envio.
+   */
+  const pushLocalChanges = useCallback(async (skipLoadingState = false): Promise<number> => {
+    if (!skipLoadingState && isSyncing) return 0;
+    if (databaseMode === DatabaseMode.INTERNAL) return 0;
     
     // GUARD: Check if online
     if (!navigator.onLine) {
       logger.info('Push ignorado: Dispositivo offline.');
-      return;
+      return 0;
     }
     
     const hasSupabase = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
-    if (!hasSupabase) return;
+    if (!hasSupabase) return 0;
 
     const effectiveTenantid = user?.tenantid;
 
     const dirtyIds = Array.from(dirtyAssetsRef.current);
-    if (dirtyIds.length === 0) return;
+    if (dirtyIds.length === 0) return 0;
 
     const dirtyAssets = dirtyIds.map(id => inventoryRef.current.assets.find(a => String(a.id) === id)).filter(Boolean) as Asset[];
 
@@ -2867,6 +2884,7 @@ useEffect(() => {
             tenantid: user?.tenantid || readSessionTenantId() || ''
           });
         }
+        return syncedIds.length;
       } catch (err) {
         // Bloqueio por cópias é política, não falha: o operador tem de ver o
         // número e a instrução de DIAGNÓSTICO DE CÓPIAS, não um "erro" genérico.
@@ -2881,6 +2899,7 @@ useEffect(() => {
         if (!skipLoadingState) setIsSyncing(false);
       }
     }
+    return 0;
   }, [databaseMode, user?.tenantid, isSyncing, user?.email]);
 
   const toggleFieldMode = useCallback(() => {
@@ -3009,18 +3028,22 @@ useEffect(() => {
     setIsCloudUpdatePending(false); // Reset pending flag immediately
     setSyncIniciadoEm(Date.now());
     setSyncAtivosBaixados(0);
+    zerarAceitesDoEnvio();
     setSyncEtapa('A preparar a sincronização…');
     try {
       // 1. REGRA DE OURO: SINCRONISMO DE SAÍDA PRIMEIRO (AUDITOR -> SERVIDOR)
       // Tentamos enviar as alterações locais, mas não bloqueamos o pull se falhar
       // Isso resolve casos de RLS ou conflitos que impedem o push mas permitem o pull
+      let aceitesNoPush = 0;
       try {
         setSyncEtapa('A enviar as alterações deste aparelho…');
         // O envio e a fila de fotos falam com a nuvem e com o nativo: sem tecto,
         // um pedido pendurado prendia o ecrã «SINCRONIZANDO BASE» antes de o
         // pull sequer começar. Esgotado o tempo, o pull segue — é ele que
         // interessa ao operador.
-        await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
+        // As chaves aceites aqui entram na conta do envio: sem elas, um envio
+        // que só subiu por este caminho ficava sem prova nenhuma.
+        aceitesNoPush = await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
         // FILA REAL (v3.1.1): o `pushLocalChanges` só envia os ativos editados
         // NESTA sessão (`dirtyAssetsRef`). Os pendentes que vieram da carga da
         // planilha, de outro arranque ou de uma conferência antiga ficavam fora
@@ -3039,6 +3062,10 @@ useEffect(() => {
         } else if (filaDeAtivos.processedCount > 0) {
           logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
         }
+        // `processedCount` só conta as chaves que a Nuvem aceitou: a soma com
+        // as do push é a prova que o cartão usa para a caixa verde. A conta
+        // vive em `aceitesDoEnvio` para o ciclo de fundo usar a mesma estrada.
+        registarAceitesDoEnvio(aceitesNoPush, filaDeAtivos);
         await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
         logger.warn('[Sync] Falha ao enviar alterações locais antes do pull. Continuando pull para restaurar integridade...', pushErr);
@@ -6059,8 +6086,13 @@ useEffect(() => {
   // Guarda de cópias (utils/cloudPushGuard): enquanto a base local tiver cópias
   // a fila fica retida e o recuo cresce — 1,2 s só repetia o mesmo aviso.
   const cloudBlockedBackoffRef = useRef<number>(0);
+  // Sem sessão da nuvem não há envio possível. A fila pára e espera o login:
+  // sem esta marca o ciclo repetia o lote a cada 5 s, cada repetição disparava
+  // o aviso «sem sessão» de novo e o operador via uma fila que nunca sossega.
+  const cloudSessionBlockedRef = useRef<boolean>(false);
 
   const scheduleCloudFlush = useCallback((delayMs: number = CLOUD_FLUSH_DELAY_MS) => {
+    if (cloudSessionBlockedRef.current) return;
     if (cloudQueueTimerRef.current) return;
     cloudQueueTimerRef.current = setTimeout(() => {
       cloudQueueTimerRef.current = null;
@@ -6116,6 +6148,15 @@ useEffect(() => {
         if (navigator.onLine) scheduleCloudFlush(delay);
         return;
       }
+      if (err instanceof SessaoNuvemAusenteError) {
+        // SESSÃO AUSENTE: não é falha de rede. O lote já foi devolvido à fila e
+        // aqui ele espera — sem recuo, sem nova tentativa, sem martelar a nuvem.
+        // O aviso «sem sessão · entrar» sobe pelo portão do envio; quando o
+        // operador entrar, `sessaoNuvemAusente` volta a falso e a fila retoma.
+        cloudSessionBlockedRef.current = true;
+        logger.warn('>>> [Sync Queue] Sem sessão da nuvem: envio parado e pendentes guardados até nova entrada.');
+        return;
+      }
       logger.warn('>>> [Sync Queue] Lote não enviado; mantido em fila para nova tentativa:', err);
       // Recuo: 5 s para não martelar a nuvem em erro persistente.
       if (navigator.onLine) scheduleCloudFlush(5000);
@@ -6125,6 +6166,15 @@ useEffect(() => {
   useEffect(() => {
     flushCloudQueueRef.current = flushCloudQueue;
   }, [flushCloudQueue]);
+
+  // Entrada nova na nuvem destranca a fila que parou por falta de sessão.
+  useEffect(() => {
+    if (sessaoNuvemAusente) return;
+    if (!cloudSessionBlockedRef.current) return;
+    cloudSessionBlockedRef.current = false;
+    logger.info('>>> [Sync Queue] Sessão da nuvem presente: fila retomada.');
+    if (cloudQueueRef.current.size > 0 && navigator.onLine) scheduleCloudFlush();
+  }, [sessaoNuvemAusente, scheduleCloudFlush]);
 
   const queueCloudSync = useCallback((assets: Asset[]) => {
     if (!databaseMode.startsWith('SUPABASE') || assets.length === 0) return;
@@ -6713,7 +6763,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [user, databaseMode]);
+  }, [user, databaseMode, showModal]);
 
   const restoreAsset = useCallback(async (assetId: string) => {
     const assetToRestore = inventory.assets.find(a => String(a.id) === String(assetId));
@@ -6756,21 +6806,68 @@ useEffect(() => {
   const permanentDeleteAsset = useCallback(async (assetId: string) => {
     if (!window.confirm('Deseja realmente excluir permanentemente este ativo? Esta ação não pode ser desfeita.')) return;
 
-    setInventory(prev => ({
-      ...prev,
-      assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
-      lastUpdated: new Date().toISOString()
-    }));
+    // PORTÃO DE SESSÃO: excluir é um pedido destrutivo à Nuvem. Sem sessão o
+    // pedido chega como `anon`, o RLS recusa (ou apaga zero linhas) e o ativo
+    // voltava no pull seguinte — com o operador a achar que já o tinha apagado.
+    // A pergunta é feita antes de mexer no ecrã: nada desaparece sem a Nuvem
+    // aceitar.
+    if (databaseMode === DatabaseMode.SUPABASE) {
+      try {
+        await garantirSessaoNuvemParaEnvio();
+      } catch (error) {
+        if (error instanceof SessaoNuvemAusenteError) {
+          showModal(
+            'Sessão da Nuvem expirada',
+            'A exclusão precisa da Nuvem. Entre com e-mail e senha e tente outra vez. O ativo continua na base.',
+            'error'
+          );
+          return;
+        }
+        throw error;
+      }
+    }
 
+    // A exclusão e a saída da lista seguem a mesma ordem: primeiro a Nuvem
+    // aceita, só depois o ativo sai do ecrã. Se o pedido falhar, o ativo fica.
     if (databaseMode === DatabaseMode.SUPABASE && supabase) {
       const { error } = await supabase
         .from('assets')
         .delete()
         .eq('id', assetId);
-      
-      if (error) logger.error('Erro ao excluir permanentemente:', error);
+
+      if (error) {
+        logger.error('Erro ao excluir permanentemente:', error);
+        showModal('Erro de Exclusão', 'A Nuvem não aceitou a exclusão. O ativo continua na base do aparelho.', 'error');
+        return;
+      }
     }
-  }, [databaseMode]);
+
+    // O REGISTO LOCAL SAI TAMBÉM. Sem esta remoção, a linha ficava no disco e o
+    // ativo voltava ao reiniciar — e voltava marcado como pendente de subida,
+    // porque a cópia local ainda guardava `_is_synced = 0`.
+    const alvoLocal = inventory.assets.find(a => String(a.id) === String(assetId)) as unknown as
+      | Record<string, unknown>
+      | undefined;
+    const chaveLocal = String(alvoLocal?.primarykey ?? assetId).trim();
+    const contratoLocal = String(alvoLocal?.tenantid ?? user?.tenantid ?? '');
+    try {
+      await sqliteService.deleteLocalAssetByPrimaryKey(chaveLocal, contratoLocal);
+    } catch (error) {
+      logger.error('Erro ao apagar o registo local do ativo:', error);
+      showModal(
+        'Exclusão incompleta',
+        'A Nuvem aceitou a exclusão, mas o registo local não saiu. Reinicie a app e tente outra vez.',
+        'error'
+      );
+      return;
+    }
+
+    setInventory(prev => ({
+      ...prev,
+      assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
+      lastUpdated: new Date().toISOString()
+    }));
+  }, [databaseMode, showModal, inventory.assets, user]);
 
   const deleteAsset = useCallback(async (assetId: string) => {
     const isAdmin = user?.role === UserRole.ADMIN || user?.role === UserRole.MASTER || user?.isAdmin || user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -6850,7 +6947,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inventory, user, databaseMode, history, popScreen]);
+  }, [inventory, user, databaseMode, history, popScreen, showModal]);
 
   const bulkUpdateAssets = useCallback(async (ids: string[], manualUpdates?: Partial<Asset>) => {
     const idSet = new Set(ids.map(id => String(id)));
@@ -7072,7 +7169,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inventoryLocation, determineTag, user, databaseMode, history, inventory.assets, queueCloudSync]);
+  }, [inventoryLocation, determineTag, user, databaseMode, history, inventory.assets, queueCloudSync, showModal]);
 
   const handleUpdateScannerMode = useCallback((mode: ScannerMode) => {
     setInventory(prev => ({ ...prev, scannerMode: mode }));
@@ -8386,10 +8483,23 @@ useEffect(() => {
             hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
             isSyncing={isSyncing}
             syncError={syncError}
+            aceitesNoUltimoEnvio={aceitesNoUltimoEnvio}
             onSync={() => { void syncFromCloud(); }}
             onReautenticar={reautenticarNaNuvem}
             onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}
             onAbrirGestor={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
+            onRetryFailed={async () => {
+              // Pedido dirigido: só as chaves com carimbo de recusa, sem
+              // esperar o recuo da outbox. As aceites contam para a caixa.
+              const chaves = await chavesComFalhaDeEnvio();
+              if (chaves.length === 0) return;
+              const resultado = await comTecto(
+                processDataSyncQueue({ apenasChaves: chaves }),
+                120_000,
+                'reenvio dos ativos com falha'
+              );
+              registarAceitesDoEnvio(0, resultado);
+            }}
           />
         )}
         

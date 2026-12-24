@@ -21,6 +21,10 @@
 //   (captura 2b), o número que mede o ganho dos índices em campo.
 // - `recordConfirmationPhase` — leitura/gravação/auditoria/callback (captura
 //   2c), para a próxima optimização ser medida e não inferida.
+// - `markReaderOpened` / `recordStartToFirstRead` — do arranque do leitor à
+//   primeira leitura entregue (etapa 1 da agenda do leitor).
+// - `recordReadingSaved` / `recordReadingRefused` — gravadas contra recusadas
+//   pela base, em contadores separados (etapa 1 da agenda do leitor).
 //
 // O que STAY-OUT, propositalmente:
 // - nenhum UI nem `console` neste módulo: o `Scanner.tsx` é que lê
@@ -328,6 +332,142 @@ export const confirmationPhaseSamples = (phase: ConfirmationPhase): readonly num
 export const confirmationPhaseMedian = (phase: ConfirmationPhase): number | null =>
   medianOf(_confirmationPhases[phase]);
 
+// Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+// entregue. Uma amostra por abertura: diz se o operador espera pelo motor ou se
+// demora a apontar. Em memória, como o resto.
+export const SCAN_START_SAMPLES = 30;
+let _readerOpenedAt: number | null = null;
+let _firstReadPending = false;
+let _startToFirstRead: number[] = [];
+
+/** Marca a abertura do leitor. Cada abertura espera uma primeira leitura. */
+export const markReaderOpened = (at: number = Date.now()): void => {
+  _readerOpenedAt = at;
+  _firstReadPending = true;
+};
+
+/**
+ * Fecha a espera na primeira leitura entregue. Devolve os ms medidos, ou `null`
+ * quando não havia abertura à espera (leitura seguinte da mesma sessão).
+ */
+export const recordStartToFirstRead = (at: number = Date.now()): number | null => {
+  if (_readerOpenedAt === null || !_firstReadPending) return null;
+  const ms = Math.max(0, at - _readerOpenedAt);
+  _startToFirstRead.push(ms);
+  while (_startToFirstRead.length > SCAN_START_SAMPLES) _startToFirstRead.shift();
+  _firstReadPending = false;
+  return ms;
+};
+
+export const startToFirstReadSamples = (): readonly number[] => [..._startToFirstRead];
+
+export const startToFirstReadMedian = (): number | null => medianOf(_startToFirstRead);
+
+// Etapa 1 da agenda do leitor — leituras gravadas e leituras recusadas pela
+// base, em contadores separados. O ring diz o motivo da tentativa; estes dois
+// dizem o desfecho da gravação, que é o que o operador sente.
+let _readingsSaved = 0;
+let _readingsRefused = 0;
+
+export const recordReadingSaved = (): void => {
+  _readingsSaved += 1;
+};
+
+export const recordReadingRefused = (): void => {
+  _readingsRefused += 1;
+};
+
+export const readingSaveCounts = (): { saved: number; refused: number } => ({
+  saved: _readingsSaved,
+  refused: _readingsRefused
+});
+
+// Etapa 4 da agenda do leitor — quanto tempo a chamada à base leva, medida na
+// chamada (`onScan`) do leitor. Entram gravadas E recusadas: uma recusa lenta
+// explica a espera do operador tão bem como uma gravação lenta, e é este o
+// número que justifica o aviso «a gravar…".
+//
+// Uma leitura sem gravação (`onScan` devolve `void`) NÃO entra: nada foi
+// gravado nem recusado, e misturá-la na mediana diluía o número que se quer
+// medir. Em memória, como o resto.
+export const SCAN_SAVE_TIME_SAMPLES = 30;
+
+let _saveTimes: number[] = [];
+
+export const recordSaveLatency = (ms: number): void => {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  _saveTimes.push(Math.round(ms));
+  while (_saveTimes.length > SCAN_SAVE_TIME_SAMPLES) {
+    _saveTimes.shift();
+  }
+};
+
+export const saveLatencySamples = (): readonly number[] => [..._saveTimes];
+
+export const saveLatencyMedian = (): number | null => medianOf(_saveTimes);
+
+// Etapa 6 da agenda do leitor — o ciclo da câmara do leitor nativo. Uma paragem
+// por janela aberta, sem pausas duplas: cada paragem tem um motivo, e cada
+// reabertura conta. Sem estes números, «a câmara reinicia» continua a ser
+// opinião.
+//
+// Quatro motivos chegam: `janela` é a paragem esperada (modal por cima do
+// leitor), `pausa` é o ecrã fora do leitor, `erro` é o ML Kit a falhar e
+// `fecho` é o leitor a fechar, a mudar de modo ou a ser reiniciado à mão.
+export type CameraStopReason = 'janela' | 'pausa' | 'erro' | 'fecho';
+
+export const CAMERA_STOP_REASONS: readonly CameraStopReason[] = [
+  'janela',
+  'pausa',
+  'erro',
+  'fecho'
+];
+
+type CameraStopCounts = Record<CameraStopReason, number>;
+
+const semParagens = (): CameraStopCounts =>
+  Object.fromEntries(CAMERA_STOP_REASONS.map(reason => [reason, 0])) as CameraStopCounts;
+
+let _cameraStops: CameraStopCounts = semParagens();
+let _cameraRestarts = 0;
+
+/** Conta uma paragem real da câmara (uma paragem pedida sem câmara não conta). */
+export const recordCameraStop = (reason: CameraStopReason): void => {
+  _cameraStops = { ..._cameraStops, [reason]: _cameraStops[reason] + 1 };
+};
+
+export const cameraStopCounts = (): CameraStopCounts => ({ ..._cameraStops });
+
+export const cameraStopTotal = (): number =>
+  CAMERA_STOP_REASONS.reduce((total, reason) => total + _cameraStops[reason], 0);
+
+/** Uma reabertura da câmara depois de uma paragem: a primeira abertura não conta. */
+export const recordCameraRestart = (): void => {
+  _cameraRestarts += 1;
+};
+
+export const cameraRestartCount = (): number => _cameraRestarts;
+
+// Etapa 2 da agenda do leitor — leituras julgadas pela caixa azul. Três
+// desfechos, porque a caixa não julga tudo: `inside` (aceite), `outside`
+// (ignorada) e `unknown` (o ML Kit não devolveu pontas, aceite como antes).
+export type BoxReadKind = 'inside' | 'outside' | 'unknown';
+export type BoxReadCounts = { inside: number; outside: number; unknown: number };
+
+let _boxReads: BoxReadCounts = { inside: 0, outside: 0, unknown: 0 };
+let _boxGeometry: string | null = null;
+
+/** Conta o desfecho da caixa e guarda a geometria daquele quadro. */
+export const recordBoxRead = (kind: BoxReadKind, geometry: string | null = null): void => {
+  _boxReads = { ..._boxReads, [kind]: _boxReads[kind] + 1 };
+  if (geometry) _boxGeometry = geometry;
+};
+
+export const boxReadCounts = (): BoxReadCounts => ({ ..._boxReads });
+
+/** A última geometria medida (caixa e centro), para corrigir sem adivinhar. */
+export const boxGeometryText = (): string | null => _boxGeometry;
+
 export const resetScanDiagnostics = (): void => {
   _ring.length = 0;
   _noRegionRearms = 0;
@@ -341,6 +481,16 @@ export const resetScanDiagnostics = (): void => {
   _confirmationPhases.audit = [];
   _confirmationPhases.callback = [];
   _pendingConfirmation = null;
+  _readerOpenedAt = null;
+  _firstReadPending = false;
+  _startToFirstRead = [];
+  _readingsSaved = 0;
+  _readingsRefused = 0;
+  _saveTimes = [];
+  _cameraStops = semParagens();
+  _cameraRestarts = 0;
+  _boxReads = { inside: 0, outside: 0, unknown: 0 };
+  _boxGeometry = null;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
   // inventário e o «Limpar» do painel repõem-no por aqui, e não cada um à sua
   // maneira (era assim que os dois resets podiam divergir).

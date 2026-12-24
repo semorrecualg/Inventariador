@@ -9,7 +9,7 @@ import {
   X
 } from 'lucide-react';
 import { DatabaseMode } from '../types';
-import { getSyncQueueLength, getUnsyncedAssetsCount } from '../services/syncService';
+import { getSyncQueueLength, lerFilaDoCartao } from '../services/syncService';
 import { contarAuditoriaDeLado, devolverEventosDeLado } from '../services/auditoriaNuvem';
 import { pareceFaltaDeSessao } from '../utils/sessaoNuvem';
 import { logger } from '../utils/logger';
@@ -61,6 +61,12 @@ interface NuvemPendentesCardProps {
   isSyncing: boolean;
   /** Último erro de sincronização, quando existe. */
   syncError?: string | null;
+  /**
+   * Chaves que a Nuvem ACEITOU no último envio (`processedCount` da fila).
+   * É a única prova de que algo chegou à Base Oficial: a caixa verde só
+   * aparece com este número acima de zero.
+   */
+  aceitesNoUltimoEnvio?: number;
   /** Envia as alterações locais e atualiza a partir da nuvem. */
   onSync: () => void;
   /** Sessão da nuvem ausente: sair e entrar outra vez. */
@@ -69,6 +75,11 @@ interface NuvemPendentesCardProps {
   onAtivarBaseOficial?: () => void;
   /** Abre o Gestor de Sincronização (detalhe da fila e dos motivos). */
   onAbrirGestor?: () => void;
+  /**
+   * Tenta subir outra vez só os ativos que ficaram com falha de envio.
+   * O pedido é dirigido: o recuo da outbox não trava estas chaves.
+   */
+  onRetryFailed?: () => void | Promise<void>;
 }
 
 const formatarNumero = (valor: number): string => valor.toLocaleString('pt-BR');
@@ -81,36 +92,60 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
   hasSupabase,
   isSyncing,
   syncError,
+  aceitesNoUltimoEnvio = 0,
   onSync,
   onReautenticar,
   onAtivarBaseOficial,
-  onAbrirGestor
+  onAbrirGestor,
+  onRetryFailed
 }) => {
   const [ativosPendentes, setAtivosPendentes] = useState(0);
+  /** Pendentes com carimbo de recusa (`_syncFailAt`): já falharam a subir. */
+  const [falhasDeEnvio, setFalhasDeEnvio] = useState(0);
+  /** Motivo da recusa mais recente (`_syncFailReason`), quando existe. */
+  const [motivoDaFalha, setMotivoDaFalha] = useState<string | null>(null);
+  const [aReenviarFalhas, setAReenviarFalhas] = useState(false);
   const [fotosPendentes, setFotosPendentes] = useState(0);
   /** Eventos da trilha recusados 5 vezes: estão de lado, fora da fila activa. */
   const [trilhaDeLado, setTrilhaDeLado] = useState(0);
   const [aDevolver, setADevolver] = useState(false);
   const [minimizado, setMinimizado] = useState(false);
-  /** Cartão verde de confirmação (envio concluído ou eventos devolvidos). */
-  const [confirmacao, setConfirmacao] = useState<{ titulo: string; detalhe: string } | null>(null);
+  /**
+   * Caixa de confirmação do fim de uma ação.
+   * `tom: 'nuvem'` só quando a Nuvem aceitou chaves — é o único caso verde.
+   * Devolver eventos à fila, ou terminar sem nada aceite, fica neutro.
+   */
+  const [confirmacao, setConfirmacao] = useState<{
+    titulo: string;
+    detalhe: string;
+    tom: 'nuvem' | 'local';
+  } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [online, setOnline] = useState<boolean>(() => navigator.onLine);
   const houveTentativaRef = useRef(false);
   /** O envio chegou a arrancar? Distingue «terminou» de «nem começou». */
   const envioIniciadoRef = useRef(false);
+  /**
+   * Maior número de aceites já visto. O ciclo de fundo de 60 s sobe-o sem
+   * passar por `isSyncing`; um aumento é a mesma prova de aceite do botão.
+   */
+  const aceitesVistosRef = useRef(Math.max(0, Number(aceitesNoUltimoEnvio) || 0));
 
   const baseOficial = databaseMode !== DatabaseMode.INTERNAL;
   const totalPendentes = ativosPendentes + fotosPendentes;
 
   const contar = useCallback(async (): Promise<number> => {
     try {
-      const [ativos, fotos, deLado] = await Promise.all([
-        getUnsyncedAssetsCount(),
+      // Uma leitura só da tabela: pendentes, falhas e o motivo vêm juntos.
+      const [fila, fotos, deLado] = await Promise.all([
+        lerFilaDoCartao(),
         getSyncQueueLength(),
         contarAuditoriaDeLado()
       ]);
+      const ativos = fila.pendentes;
       setAtivosPendentes(ativos);
+      setFalhasDeEnvio(fila.falhas);
+      setMotivoDaFalha(fila.motivoDaUltimaRecusa ?? null);
       setFotosPendentes(fotos);
       setTrilhaDeLado(deLado);
       return ativos + fotos;
@@ -151,11 +186,17 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
    * garantia que ele pediu («tudo está na Base Oficial») ficava por confirmar.
    */
   useEffect(() => {
+    const aceites = Math.max(0, Number(aceitesNoUltimoEnvio) || 0);
+    const subiu = aceites > aceitesVistosRef.current;
+    aceitesVistosRef.current = aceites;
+
     if (isSyncing) {
       houveTentativaRef.current = true;
       envioIniciadoRef.current = true;
       return;
     }
+    // O número subiu sem o botão: foi o ciclo de fundo que aceitou chaves.
+    if (subiu) houveTentativaRef.current = true;
     if (!houveTentativaRef.current) return;
     houveTentativaRef.current = false;
 
@@ -163,21 +204,41 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     void (async () => {
       const restantes = await contar();
       if (!activo) return;
-      if (restantes === 0) {
-        setAviso(null);
+      if (restantes > 0) {
+        setAviso('Continua pendente — veja Detalhes para o motivo.');
+        return;
+      }
+      setAviso(null);
+      // O envio terminou com erro: não há prova nenhuma e «nada por enviar»
+      // seria falso — alguma coisa ficou por subir.
+      if (syncError) {
+        setAviso('O envio não concluiu — veja Detalhes para o motivo.');
+        return;
+      }
+      const aceitesConfirmados = aceites;
+      if (aceitesConfirmados > 0) {
+        // Só aqui há prova: a fila devolveu chaves que a Nuvem aceitou.
         setConfirmacao({
           titulo: 'Tudo na Base Oficial',
-          detalhe: 'Os ativos deste aparelho estão no Supabase.'
+          detalhe: aceitesConfirmados === 1
+            ? '1 ativo aceite pela Nuvem.'
+            : `${formatarNumero(aceitesConfirmados)} ativos aceites pela Nuvem.`,
+          tom: 'nuvem'
         });
       } else {
-        setAviso('Continua pendente — veja Detalhes para o motivo.');
+        // Nada foi aceite: não se promete Nuvem nenhuma.
+        setConfirmacao({
+          titulo: 'Nada mais por enviar deste aparelho',
+          detalhe: 'A Nuvem não aceitou nenhum ativo neste envio.',
+          tom: 'local'
+        });
       }
     })();
 
     return () => {
       activo = false;
     };
-  }, [isSyncing, contar]);
+  }, [isSyncing, contar, aceitesNoUltimoEnvio, syncError]);
 
   useEffect(() => {
     if (!confirmacao) return;
@@ -211,7 +272,8 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
         titulo: n === 1
           ? '1 evento da trilha voltou à fila'
           : `${formatarNumero(n)} eventos da trilha voltaram à fila`,
-        detalhe: 'Sobem no próximo envio. Se voltarem a falhar, aparecem aqui outra vez.'
+        detalhe: 'Sobem no próximo envio. Se voltarem a falhar, aparecem aqui outra vez.',
+        tom: 'local'
       });
       const faltaSessao = !!syncError && pareceFaltaDeSessao(syncError);
       if (baseOficial && online && !faltaSessao) onSync();
@@ -223,20 +285,61 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
     }
   };
 
+  /**
+   * «Tentar de novo» só nos que falharam. Depois da tentativa a contagem é
+   * refeita: o cartão diz quantos continuam com falha, sem prometer nada.
+   */
+  const aoReenviarFalhas = async () => {
+    if (!onRetryFailed) return;
+    setAReenviarFalhas(true);
+    setAviso(null);
+    try {
+      await onRetryFailed();
+      await contar();
+    } catch (err) {
+      logger.warn('>>> [NuvemPendentes] Falha ao tentar de novo os ativos com falha:', err);
+      setAviso('Não foi possível tentar de novo agora.');
+    } finally {
+      setAReenviarFalhas(false);
+    }
+  };
+
   const posicao = { bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' } as React.CSSProperties;
 
   if (confirmacao) {
+    // Verde só no aceite da Nuvem. Os outros casos são neutros: dizer «tudo na
+    // Base Oficial» sem uma chave aceite era a promessa que o campo desmentia.
+    const verde = confirmacao.tom === 'nuvem';
     return (
       <div id="nuvem-pendentes-card" style={posicao} className="fixed inset-x-3 z-[9500] animate-fadeIn">
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 shadow-xl">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-            <CheckCircle2 size={18} />
+        <div
+          data-tom={confirmacao.tom}
+          className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 shadow-xl ${
+            verde
+              ? 'border-emerald-200 bg-emerald-50'
+              : 'border-slate-300 bg-surface'
+          }`}
+        >
+          <div
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              verde ? 'bg-emerald-100 text-emerald-700' : 'bg-accent-soft text-ink-muted'
+            }`}
+          >
+            {verde ? <CheckCircle2 size={18} /> : <Cloud size={18} />}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-black uppercase leading-tight tracking-wider text-emerald-900">
+            <p
+              className={`text-[10px] font-black uppercase leading-tight tracking-wider ${
+                verde ? 'text-emerald-900' : 'text-ink'
+              }`}
+            >
               {confirmacao.titulo}
             </p>
-            <p className="mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide text-emerald-800/80">
+            <p
+              className={`mt-0.5 truncate text-[8px] font-bold uppercase tracking-wide ${
+                verde ? 'text-emerald-800/80' : 'text-ink-muted'
+              }`}
+            >
               {confirmacao.detalhe}
             </p>
           </div>
@@ -401,6 +504,41 @@ export const NuvemPendentesCard: React.FC<NuvemPendentesCardProps> = ({
             <X size={14} />
           </button>
         </div>
+
+        {falhasDeEnvio > 0 && (
+          <div className="mt-2 rounded-xl border border-red-300 bg-red-50 px-2 py-1.5">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={12} className="shrink-0 text-red-600" />
+              <p className="min-w-0 flex-1 text-[8px] font-bold uppercase leading-tight tracking-wide text-red-800">
+                {falhasDeEnvio === 1
+                  ? '1 ativo com falha de envio'
+                  : `${formatarNumero(falhasDeEnvio)} ativos com falha de envio`}
+              </p>
+              {onRetryFailed && (
+                <button
+                  id="nuvem-reenviar-falhas-btn"
+                  type="button"
+                  onClick={() => void aoReenviarFalhas()}
+                  disabled={aReenviarFalhas || isSyncing || !online}
+                  className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1.5 text-[8px] font-black uppercase tracking-widest text-white shadow-sm active:scale-95 disabled:opacity-40"
+                >
+                  {aReenviarFalhas ? 'A tentar…' : 'Tentar de novo'}
+                </button>
+              )}
+            </div>
+            {motivoDaFalha && (
+              // O motivo vem da recusa mais recente (`_syncFailReason`): o
+              // operador vê o que corrigir antes de tentar outra vez.
+              <p
+                id="nuvem-motivo-falha"
+                title={motivoDaFalha}
+                className="mt-1 line-clamp-2 text-[8px] font-bold uppercase leading-tight tracking-wide text-red-700/80"
+              >
+                Última recusa: {encurtar(motivoDaFalha)}
+              </p>
+            )}
+          </div>
+        )}
 
         {trilhaDeLado > 0 && (
           <div className="mt-2 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-2 py-1.5">

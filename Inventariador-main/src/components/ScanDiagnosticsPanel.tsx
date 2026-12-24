@@ -8,7 +8,11 @@
 import React, { useCallback, useState } from 'react';
 import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import {
+  boxGeometryText,
+  boxReadCounts,
   cameraRescanCount,
+  cameraRestartCount,
+  cameraStopCounts,
   confirmationLatencyMedian,
   confirmationLatencySamples,
   confirmationPhaseMedian,
@@ -20,18 +24,29 @@ import {
   noRegionRearmResolvedCount,
   readLatencyMedian,
   readLatencySamples,
+  readingSaveCounts,
   recentScanAttempts,
-  resetScanDiagnostics
+  resetScanDiagnostics,
+  saveLatencyMedian,
+  saveLatencySamples,
+  startToFirstReadMedian,
+  startToFirstReadSamples
 } from '../utils/scanDiagnostics';
 import { thermalBudgetMedian, thermalBudgetSamples } from '../utils/thermalBudget';
 import {
+  formatBoxReadLine,
+  formatCameraCycleLine,
   formatCameraStartLine,
   formatConfirmationLatency,
   formatConfirmationPhase,
   formatReadLatency,
+  formatReadingSaveCounts,
+  formatSaveLatency,
   formatScanDiagnosticsReport,
+  formatStartToFirstRead,
   formatThermalBudget,
-  summarizeScanAttempts
+  summarizeScanAttempts,
+  VOTES_UNAVAILABLE_LINE
 } from '../utils/scanDiagnosticsReport';
 import {
   buildScanDiagnosticsExport,
@@ -53,7 +68,14 @@ const lerDiagnostico = () => ({
   resolvidos: noRegionRearmResolvedCount(),
   retomadas: cameraRescanCount(),
   manuais: manualCameraRetryCount(),
+  cicloCamara: formatCameraCycleLine(cameraStopCounts(), cameraRestartCount()),
   latencia: formatReadLatency(readLatencySamples(), readLatencyMedian()),
+  arranque: formatStartToFirstRead(startToFirstReadSamples(), startToFirstReadMedian()),
+  gravacoes: formatReadingSaveCounts(readingSaveCounts().saved, readingSaveCounts().refused),
+  tempoGravacao: formatSaveLatency(saveLatencySamples(), saveLatencyMedian()),
+  notaVotos: VOTES_UNAVAILABLE_LINE,
+  caixa: formatBoxReadLine(boxReadCounts()),
+  geometria: boxGeometryText(),
   confirmacao: formatConfirmationLatency(confirmationLatencySamples(), confirmationLatencyMedian()),
   fases: CONFIRMATION_PHASES.map(phase =>
     formatConfirmationPhase(phase, confirmationPhaseSamples(phase), confirmationPhaseMedian(phase))
@@ -143,10 +165,23 @@ export const ScanDiagnosticsPanel: React.FC = () => {
         {formatCameraStartLine(state.retomadas, state.manuais)}
       </p>
 
+      {/* Etapa 6 — uma paragem por janela aberta. A janela deve custar uma
+          paragem; duas no mesmo evento denunciam a pausa dupla. */}
+      <p id="scan-diagnostics-camera-cycle" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.cicloCamara}
+      </p>
+
       {/* Captura 2 — quanto tempo passa entre o primeiro quadro legível-mas-não-
           -lido e a leitura. É o número que separa «demorou» de «não lê». */}
       <p id="scan-diagnostics-latency" className="text-[9px] font-mono text-slate-400 break-words">
         {state.latencia}
+      </p>
+
+      {/* Etapa 1 da agenda do leitor — do arranque do leitor à primeira leitura
+          entregue. É este número que diz se o operador espera pelo motor ou se
+          demora a apontar. */}
+      <p id="scan-diagnostics-start" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.arranque}
       </p>
 
       {/* Captura 2b — quanto tempo passa entre a descodificação e a confirmação
@@ -175,6 +210,34 @@ export const ScanDiagnosticsPanel: React.FC = () => {
       <p id="scan-diagnostics-thermal" className="text-[9px] font-mono text-slate-400 break-words">
         {state.termico}
       </p>
+
+      {/* Etapa 1 da agenda do leitor — o desfecho da gravação, que é o que o
+          operador sente: a leitura entrou ou a base recusou. */}
+      <p id="scan-diagnostics-saves" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.gravacoes}
+      </p>
+
+      {/* Etapa 4 — quanto tempo a chamada à base leva. Uma recusa lenta explica
+          a espera do operador; uma gravação lenta justifica o aviso «a gravar…». */}
+      <p id="scan-diagnostics-save-time" className="text-[9px] font-mono text-slate-400 break-words">
+        {state.tempoGravacao}
+      </p>
+
+      {/* Etapa 2 — a caixa azul deixou de ser uma promessa do ecrã: estes três
+          números dizem quantas leituras ela aceitou, quantas ignorou e quantas
+          não pôde julgar. A geometria fica ao lado para corrigir sem adivinhar. */}
+      <div id="scan-diagnostics-box" className="space-y-0.5">
+        <p className="text-[9px] font-mono text-slate-400 break-words">{state.caixa}</p>
+        {state.geometria && (
+          <p className="text-[9px] font-mono text-ink-muted break-words">{state.geometria}</p>
+        )}
+      </div>
+
+      {/* Etapa 1 — o número que ainda não existe, dito por palavras: um zero
+          seria lido como «nunca acontece». */}
+      <div id="scan-diagnostics-not-measured" className="space-y-0.5">
+        <p className="text-[9px] font-mono text-ink-muted break-words">{state.notaVotos}</p>
+      </div>
 
       {/* Fase 7 — diagnóstico de câmara do leitor nativo ML Kit (módulo,
           permissão, lanterna e zoom). Fase 8 — o leitor nativo é o leitor por

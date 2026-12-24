@@ -100,11 +100,11 @@ describe('ligação real — o contador usa a mesma regra do envio', () => {
   const semComentarios = (codigo: string): string =>
     codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-  it('`getUnsyncedAssetsCount` compara a filial com `filialMatchesSession`', () => {
+  it('o contador único compara a filial com `filialMatchesSession`', () => {
     const codigo = semComentarios(
       readFileSync(join(srcRoot, 'services/syncService.ts'), 'utf8')
     );
-    const inicio = codigo.indexOf('export const getUnsyncedAssetsCount');
+    const inicio = codigo.indexOf('export const contarAtivosPorSubir');
     expect(inicio).toBeGreaterThan(-1);
     const fim = codigo.indexOf('const contarPendentesDoReenvio');
     expect(fim).toBeGreaterThan(inicio);

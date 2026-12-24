@@ -75,11 +75,19 @@ export type MlKitDiagnostic = {
   lanterna: boolean | null;
   zoomMin: number | null;
   zoomMax: number | null;
+  /** Etapa 3 — valor pedido ao plugin ao abrir o leitor (zoom do aparelho). */
+  zoomArranque: number | null;
   ultimoErro: string | null;
   /** Total de eventos `barcodesScanned` recebidos do plugin. */
   leituras: number;
   /** Último texto devolvido pelo plugin (mesmo que a app o tenha recusado). */
   ultimoTexto: string | null;
+  /**
+   * Etapa 7 — leituras em que o plugin não deu `rawValue` e o texto veio de
+   * `displayValue`. Um número alto diz que se está a ler um valor formatado,
+   * não o conteúdo do código.
+   */
+  displayValue: number;
 };
 
 let diagnostico: MlKitDiagnostic | null = null;
@@ -92,9 +100,11 @@ export const recordMlKitDiagnostic = (patch: Partial<MlKitDiagnostic>): void => 
     lanterna: null,
     zoomMin: null,
     zoomMax: null,
+    zoomArranque: null,
     ultimoErro: null,
     leituras: 0,
     ultimoTexto: null,
+    displayValue: 0,
     ...diagnostico,
     ...patch
   };
@@ -124,7 +134,14 @@ export const formatMlKitDiagnostic = (diag: MlKitDiagnostic | null = diagnostico
     `permissão ${diag.permissao ?? 'n/d'}`,
     `lanterna ${diag.lanterna === null ? 'n/d' : diag.lanterna ? 'sim' : 'não'}`,
     `zoom ${numberToText(diag.zoomMin)}–${numberToText(diag.zoomMax)}`,
+    // O intervalo real do aparelho é a medida da etapa 3: sem ele não se sabe se
+    // um arranque a 1,5x no QR foi mesmo aplicado ou ficou no mínimo.
+    ...(diag.zoomArranque === null || diag.zoomArranque === undefined
+      ? []
+      : [`arranque ${numberToText(diag.zoomArranque)}`]),
     `leituras ${diag.leituras ?? 0}`,
+    // Só aparece quando aconteceu: o texto veio de `displayValue`.
+    ...(diag.displayValue ? [`displayValue ${diag.displayValue}`] : []),
     `último: ${shortText(diag.ultimoTexto ?? null)}`
   ];
   if (diag.ultimoErro) partes.push(`erro: ${diag.ultimoErro}`);

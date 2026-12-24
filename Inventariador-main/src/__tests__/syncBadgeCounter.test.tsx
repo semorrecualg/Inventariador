@@ -12,10 +12,17 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 
-vi.mock('../services/syncService', () => ({
-  syncService: { processDataSyncQueue: vi.fn().mockResolvedValue({ success: true, processedCount: 0 }) },
-  photoSyncManager: { processPhotoSyncQueue: vi.fn().mockResolvedValue({ success: true, uploadCount: 0 }) },
-}));
+// O contador é o real (`contarAtivosPorSubir`): o alvo destes testes é o selo,
+// mas o número que ele mostra vem do único contador do app — substituí-lo por
+// um mock aqui provaria só o mock.
+vi.mock('../services/syncService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/syncService')>();
+  return {
+    ...actual,
+    syncService: { processDataSyncQueue: vi.fn().mockResolvedValue({ success: true, processedCount: 0 }) },
+    photoSyncManager: { processPhotoSyncQueue: vi.fn().mockResolvedValue({ success: true, uploadCount: 0 }) },
+  };
+});
 
 import { db } from '../services/sqliteService';
 import SyncBadge from '../components/SyncBadge';
@@ -61,8 +68,19 @@ describe('SyncBadge — contador de pendentes', () => {
     expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('não conta registos apagados', async () => {
+  // A exclusão também sobe: uma linha apagada com `_is_synced = 0` é trabalho
+  // por enviar. Dizer «Sincronizado» aqui escondia a exclusão à espera na fila.
+  it('conta a exclusão que ainda não subiu', async () => {
     await db.local_assets.put(linha({ _is_synced: 0, _is_deleted: 1 }) as never);
+
+    render(<SyncBadge />);
+
+    await waitFor(() => expect(screen.getByText('1 pendentes')).toBeTruthy());
+    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a exclusão já aceita pela nuvem não conta', async () => {
+    await db.local_assets.put(linha({ _is_synced: 1, _is_deleted: 1 }) as never);
 
     render(<SyncBadge />);
 
@@ -107,7 +125,9 @@ describe('SyncBadge — contador de pendentes', () => {
 
     render(<SyncBadge />);
 
-    await waitFor(() => expect(screen.getByText('2 pendentes')).toBeTruthy());
+    // Os 3 pendentes contam (incluindo a exclusão por subir) e as linhas não
+    // são trazidas inteiras para a memória.
+    await waitFor(() => expect(screen.getByText('3 pendentes')).toBeTruthy());
     expect(toArraySpy).not.toHaveBeenCalled();
   });
 

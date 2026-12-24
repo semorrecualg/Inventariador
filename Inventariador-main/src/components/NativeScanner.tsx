@@ -16,11 +16,29 @@ import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
+import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
+import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import { normalizeScanLabel } from '../utils/scanLabel';
 import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
-  discardConfirmationMeasure
+  discardConfirmationMeasure,
+  markReaderOpened,
+  recordBoxRead,
+  recordCameraRestart,
+  recordCameraStop,
+  type CameraStopReason,
+  recordReadingRefused,
+  recordReadingSaved,
+  recordSaveLatency,
+  recordStartToFirstRead
 } from '../utils/scanDiagnostics';
+import {
+  boxFromViewport,
+  centerOfCorners,
+  describeBoxGeometry,
+  selectBarcodeInBox
+} from '../utils/scanBoxGeometry';
 import {
   formatMlKitDiagnostic,
   getMlKitDiagnostic,
@@ -46,6 +64,11 @@ import type {
 type MlKitPlugin = BarcodeScannerPlugin;
 
 const REPEAT_SCAN_GUARD_MS = 2000;
+
+// Etapa 4 — os dois motivos de «lido, não gravado». A base recusou, ou entregou
+// a leitura sem gravar. O cartão diz qual dos dois foi.
+const MOTIVO_RECUSA = 'A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».';
+const MOTIVO_SEM_GRAVACAO = 'Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.';
 
 interface NativeScannerProps extends ScannerProps {
   /** Devolve o controlo ao leitor web (html5-qrcode + ZXing). */
@@ -82,6 +105,14 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const lastReadRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const isHandlingScanRef = useRef(false);
   const onScanFallbackRef = useRef(onFallback);
+  // Etapa 6 — o ciclo da câmara. `permissaoConcedidaRef` evita pedir a
+  // permissão outra vez depois de uma janela; `aberturasRef` separa a primeira
+  // abertura das reaberturas.
+  const permissaoConcedidaRef = useRef(false);
+  const aberturasRef = useRef(0);
+  // Um `startScan` demora (import, permissão, módulo, câmara). Se a câmara for
+  // parada a meio, este número muda e o arranque sabe que já não manda nada.
+  const startTokenRef = useRef(0);
 
   const [torchSupported, setTorchSupported] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -90,6 +121,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const [zoomRange, setZoomRange] = useState({ min: 1, max: 1 });
   const [zoomReady, setZoomReady] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  // Etapa 4 — o aviso «a gravar…»: a leitura já foi descodificada e o ecrã não
+  // pode ficar mudo enquanto a base grava. Nenhum sinal de sucesso aparece
+  // antes de `onScan` terminar.
+  const [isSaving, setIsSaving] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
   const [isFailureFlashing, setIsFailureFlashing] = useState(false);
   const [scanFailure, setScanFailure] = useState<string | null>(null);
@@ -97,6 +132,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   // próprio para o ecrã a mostrar de imediato a cada leitura (contador).
   const [diagnosticLine, setDiagnosticLine] = useState<string>(() => formatMlKitDiagnostic());
   const [retainedRead, setRetainedRead] = useState<{ text: string; context: string } | null>(null);
+  // Etapa 2 — a caixa azul medida em coordenadas do ecrã. O aviso de «fora da
+  // caixa» existe para o operador saber que o leitor viu o código e o recusou,
+  // em vez de achar que a câmara não lê.
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [boxMiss, setBoxMiss] = useState(false);
+  const boxMissTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retainedForContext = retainedRead && retainedRead.context === scanContext ? retainedRead : null;
 
   const [isTabHidden, setIsTabHidden] = useState(false);
@@ -159,6 +200,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       document.removeEventListener('visibilitychange', handleEvents);
       window.removeEventListener('focus', handleEvents);
       if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
+      if (boxMissTimeoutRef.current) clearTimeout(boxMissTimeoutRef.current);
       void stopScannerRef.current();
     };
   }, []);
@@ -183,23 +225,57 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     if (!isMounted.current) return;
     if (isHandlingScanRef.current) return;
     const now = Date.now();
-    const isRepeat = decodedText === lastReadRef.current.text && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
+    // Etapa 7 — a comparação é pela etiqueta normalizada.
+    const etiqueta = normalizeScanLabel(decodedText);
+    const isRepeat = etiqueta === lastReadRef.current.text && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
     if (isRepeat) return;
-    lastReadRef.current = { text: decodedText, at: now };
+    lastReadRef.current = { text: etiqueta, at: now };
     beginConfirmationMeasure(Date.now());
     isHandlingScanRef.current = true;
     resetInactivityTimeout();
     setScanFailure(null);
     setRetainedRead(null);
     setIsFailureFlashing(false);
+
+    /**
+     * Uma só saída de «lido, não gravado»: sinal, cartão e texto retido.
+     * O flash vermelho é só da recusa: numa leitura sem gravação nada falhou.
+     */
+    const marcarNaoGravado = (motivo: string, resultado: 'refused' | 'unsaved') => {
+      if (resultado === 'refused') {
+        setIsFailureFlashing(true);
+        setTimeout(() => {
+          if (isMounted.current) setIsFailureFlashing(false);
+        }, 700);
+      }
+      playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
+      setScanFailure(motivo);
+      setRetainedRead({ text: decodedText, context: scanContextRef.current });
+    };
+
+    const gravacaoIniciadaEm = Date.now();
+    setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(decodedText);
-      if (desfecho === false) {
+      const resultado = classifyReadingOutcome(desfecho);
+      // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
+      // recusou. Uma leitura sem gravação (`void`) não entra na amostra.
+      if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      if (resultado !== 'saved') {
         discardConfirmationMeasure();
+        // Etapa 1 — a base recusou: conta-se à parte das gravadas.
+        if (resultado === 'refused') recordReadingRefused();
+        // Etapa 4 — nada de «Lido!»: sinal grave, cartão com o motivo e o
+        // texto retido para «Repetir gravação».
+        marcarNaoGravado(
+          resultado === 'refused' ? MOTIVO_RECUSA : MOTIVO_SEM_GRAVACAO,
+          resultado
+        );
         return;
       }
-      if (desfecho === true) commitConfirmationMeasure(Date.now());
-      else discardConfirmationMeasure();
+      recordReadingSaved();
+      recordStartToFirstRead();
+      commitConfirmationMeasure(Date.now());
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -212,6 +288,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     } catch (err) {
       logger.error('>>> [NativeScanner] Falha na persistência pós-scan:', err);
       discardConfirmationMeasure();
+      recordSaveLatency(Date.now() - gravacaoIniciadaEm);
       if (!isMounted.current) return;
       lastReadRef.current = { text: '', at: 0 };
       const reason = err instanceof Error ? err.message : String(err ?? '').trim();
@@ -219,15 +296,26 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       setTimeout(() => {
         if (isMounted.current) setIsFailureFlashing(false);
       }, 700);
-      setScanFailure(reason || 'O registro não foi gravado na base local.');
-      setRetainedRead({ text: decodedText, context: scanContextRef.current });
+      recordReadingRefused();
+      // Etapa 4 — a falha da base tem o sinal da recusa, nunca o do sucesso.
+      marcarNaoGravado(reason || 'O registro não foi gravado na base local.', 'refused');
       applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
     } finally {
       isHandlingScanRef.current = false;
+      if (isMounted.current) setIsSaving(false);
     }
-  }, [playBeep, resetInactivityTimeout, applyDiagnostic]);
+  }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver]);
 
-  const stopScanner = useCallback(async () => {
+  /**
+   * Etapa 6 — uma só paragem por evento. O efeito do ciclo de vida corria o
+   * cleanup e o corpo na mesma passagem, e o `startScanner` parava outra vez
+   * por sua conta: uma janela aberta gastava duas paragens. Uma paragem pedida
+   * sem câmara viva não faz nada e não conta.
+   */
+  const stopScanner = useCallback(async (motivo: CameraStopReason = 'fecho') => {
+    // Cancela qualquer arranque a meio, mesmo o que ainda não abriu câmara.
+    startTokenRef.current += 1;
+    const tinhaCamara = runningRef.current || pluginRef.current !== null;
     runningRef.current = false;
     if (!isInline) document.body.classList.remove('barcode-scanner-active');
     const listener = listenerRef.current;
@@ -245,15 +333,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         logger.warn('NativeScanner stop error (might already be stopped)', err);
       }
     }
+    if (!tinhaCamara) return;
+    recordCameraStop(motivo);
     applyDiagnostic({ ativo: false });
   }, [isInline, applyDiagnostic]);
 
   const startScanner = useCallback(async () => {
     if (isStartingRef.current) return;
     if (pluginRef.current && runningRef.current && currentModeRef.current === mode) return;
-    await stopScanner();
+    await stopScanner('fecho');
 
     isStartingRef.current = true;
+    const token = (startTokenRef.current += 1);
     currentModeRef.current = mode;
     setIsLoading(true);
     setError(null);
@@ -265,10 +356,17 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       const { supported } = await plugin.isSupported().catch(() => ({ supported: false }));
       if (!supported) throw new Error('Leitor nativo ML Kit não suportado neste aparelho.');
 
-      const permissaoInicial = await plugin.checkPermissions().catch(() => ({ camera: 'denied' }));
-      let camera = permissaoInicial.camera;
-      if (camera !== 'granted') {
-        camera = (await plugin.requestPermissions().catch(() => ({ camera: 'denied' }))).camera;
+      // Etapa 6 — concedida uma vez nesta sessão, a permissão não volta a ser
+      // pedida: uma janela aberta não pode abrir um diálogo do sistema.
+      let camera: string;
+      if (permissaoConcedidaRef.current) {
+        camera = 'granted';
+      } else {
+        camera = (await plugin.checkPermissions().catch(() => ({ camera: 'denied' }))).camera;
+        if (camera !== 'granted') {
+          camera = (await plugin.requestPermissions().catch(() => ({ camera: 'denied' }))).camera;
+        }
+        if (camera === 'granted') permissaoConcedidaRef.current = true;
       }
       applyDiagnostic({ permissao: camera });
       if (camera !== 'granted') {
@@ -289,12 +387,52 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       // não apareceu». Conta todos os eventos recebidos, mesmo sem texto.
       const barcodesHandle = await plugin.addListener('barcodesScanned', (event) => {
         const lista = event.barcodes ?? [];
-        const texto = lista[0]?.rawValue || lista[0]?.displayValue || '';
+        // Etapa 2 — a caixa do ecrã traduzida para o espaço das pontas do ML Kit
+        // (pixels do aparelho). Sem caixa medida, aceita-se o primeiro código
+        // como antes: nunca se perde uma leitura por falta de geometria.
+        const caixaCss = boxRef.current?.getBoundingClientRect() ?? null;
+        const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+        const caixa = caixaCss ? boxFromViewport(caixaCss, pixelRatio) : null;
+        // Etapa 7 — sem geometria, escolhe-se o primeiro código com texto, não
+        // o primeiro da lista: um código vazio não é leitura.
+        const comTexto = lista.findIndex(b => (b.rawValue || b.displayValue || '').trim().length > 0);
+        const escolha = caixa
+          ? selectBarcodeInBox(lista.map(b => b.cornerPoints), caixa)
+          : {
+              chosenIndex: comTexto >= 0 ? comTexto : null,
+              reason: comTexto >= 0 ? ('without-geometry' as const) : ('empty' as const),
+              insideCount: 0,
+              outsideCount: 0,
+              withoutGeometryCount: lista.length
+            };
+        const geometria = describeBoxGeometry(
+          caixa,
+          escolha.chosenIndex === null ? null : centerOfCorners(lista[escolha.chosenIndex]?.cornerPoints)
+        );
+        const escolhido = escolha.chosenIndex === null ? undefined : lista[escolha.chosenIndex];
+        // Etapa 7 — `rawValue` manda; `displayValue` é recurso e conta-se.
+        const texto = escolhido?.rawValue || escolhido?.displayValue || '';
+        const veioDeDisplayValue = !escolhido?.rawValue && !!escolhido?.displayValue;
         const anterior = getMlKitDiagnostic();
         applyDiagnostic({
           leituras: (anterior?.leituras ?? 0) + 1,
+          displayValue: (anterior?.displayValue ?? 0) + (veioDeDisplayValue ? 1 : 0),
           ultimoTexto: texto || anterior?.ultimoTexto || null
         });
+        if (escolha.chosenIndex === null) {
+          // Nada com o centro dentro da caixa: não se entrega leitura nenhuma.
+          if (escolha.reason === 'outside') {
+            recordBoxRead('outside', geometria);
+            logger.info('>>> [NativeScanner] Leitura ignorada: código fora da caixa azul');
+            setBoxMiss(true);
+            if (boxMissTimeoutRef.current) clearTimeout(boxMissTimeoutRef.current);
+            boxMissTimeoutRef.current = setTimeout(() => {
+              if (isMounted.current) setBoxMiss(false);
+            }, 1200);
+          }
+          return;
+        }
+        recordBoxRead(escolha.reason === 'inside' ? 'inside' : 'unknown', geometria);
         if (texto) void handleDecodedText(texto);
       });
       const scanErrorHandle = await plugin.addListener('scanError', (event) => {
@@ -302,7 +440,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         logger.warn('>>> [NativeScanner] Erro de leitura ML Kit:', mensagem);
         applyDiagnostic({ ultimoErro: mensagem });
         void (async () => {
-          await stopScanner();
+          await stopScanner('erro');
           if (!isMounted.current) return;
           setError(mensagem);
           setIsLoading(false);
@@ -321,12 +459,26 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         lensFacing: 'BACK' as unknown as LensFacing
       };
       await plugin.startScan(opcoes);
-      if (!isMounted.current) {
-        await stopScanner();
+      // Etapa 6 — um arranque lento pode acabar depois de uma paragem, e nesse
+      // caso a câmara ficaria viva por trás da app. A paragem já contou; aqui
+      // desfaz-se o que este arranque abriu, sem contar outra.
+      if (!isMounted.current || token !== startTokenRef.current) {
+        await listenerRef.current?.remove().catch(() => {});
+        listenerRef.current = null;
+        await plugin.stopScan().catch(() => {});
+        if (pluginRef.current === plugin) pluginRef.current = null;
+        runningRef.current = false;
+        if (!isInline) document.body.classList.remove('barcode-scanner-active');
         return;
       }
 
       runningRef.current = true;
+      // Etapa 6 — reabertura depois de uma paragem: a primeira abertura da
+      // sessão não conta como reinício.
+      if (aberturasRef.current > 0) recordCameraRestart();
+      aberturasRef.current += 1;
+      // Etapa 1 — aqui começa a espera do operador pela primeira leitura.
+      markReaderOpened();
       setIsLoading(false);
       setError(null);
 
@@ -353,13 +505,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           zoomMin = min;
           zoomMax = max;
           setZoomRange({ min, max });
-          const savedFactor = loadScannerZoomFactor(mode);
-          const alvo = savedFactor === null
-            ? min
-            : Math.max(min, Math.min(max, min * savedFactor));
+          // Etapa 3 — o arranque é uma regra por modo (barras 1,0x, QR 1,5x),
+          // limitada ao intervalo real do aparelho; a escolha guardada do
+          // operador, se existir, ganha sempre.
+          const alvo = resolveStartZoom({
+            mode,
+            range: { min, max },
+            savedFactor: loadScannerZoomFactor(mode)
+          });
           await plugin.setZoomRatio({ zoomRatio: alvo }).catch(() => {});
           setZoomLevel(alvo);
           setZoomReady(true);
+          applyDiagnostic({ zoomArranque: alvo });
         }
       } catch (err) {
         logger.warn('>>> [NativeScanner] Zoom nativo indisponível', err);
@@ -396,15 +553,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   // divergência) não se veria e as leituras seguintes seriam descartadas pelo
   // guarda de modal. Com um modal aberto a leitura para, a classe do body sai
   // e a app volta a ser visível; quando o modal fecha, a câmara abre outra vez.
+  //
+  // Etapa 6 — o motivo da paragem vai no contador. O cleanup desta efeito não
+  // pára nada: o desmonte já pára no efeito de arranque, e um segundo
+  // `stopScanner` aqui era a pausa dupla que a etapa veio tirar.
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive && !isCoveredByModal) {
       void startScanner();
     } else {
-      void stopScanner();
+      void stopScanner(isCoveredByModal ? 'janela' : 'pausa');
     }
-    return () => {
-      void stopScanner();
-    };
   }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive, isCoveredByModal]);
 
   // Lanterna: a prop `torch` é controlada pelo ecrã de origem. O plugin só
@@ -436,7 +594,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     if (!plugin || !zoomReady) return;
     const { min, max } = zoomRange;
     const increment = Math.max(0.1, (max - min) / 10);
-    const next = Math.max(min, Math.min(max, zoomLevel + direction * increment));
+    // Etapa 3 — nunca abaixo de 1,0x, mesmo quando a câmara abre a 0,5x.
+    const piso = Math.min(max, Math.max(1, min));
+    const next = Math.max(piso, Math.min(max, zoomLevel + direction * increment));
     if (next === zoomLevel) return;
     setZoomLevel(next);
     void plugin.setZoomRatio({ zoomRatio: next }).catch((err) => {
@@ -445,7 +605,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     saveScannerZoomFactor(mode, min > 0 ? next / min : next);
   };
 
-  const zoomDisplay = zoomRange.min > 0 ? zoomLevel / zoomRange.min : zoomLevel;
+  // O número no ecrã é o zoom do aparelho (1,0x = sem ampliação), para bater
+  // certo com o valor de arranque e com o do diagnóstico. Uma casa decimal.
+  const zoomDisplay = formatZoomFactor(zoomLevel);
 
   const toggleMode = useCallback(() => {
     if (!onModeChange) return;
@@ -461,12 +623,23 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     const retained = retainedForContext;
     if (!retained) return;
     setScanFailure(null);
+    const gravacaoIniciadaEm = Date.now();
+    setIsSaving(true);
     try {
       const desfecho = await onScanRef.current(retained.text);
-      if (desfecho === false) {
+      const resultado = classifyReadingOutcome(desfecho);
+      if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      if (resultado !== 'saved') {
+        if (resultado === 'refused') recordReadingRefused();
+        // A recusa da repetição também tem sinal próprio: sem ele o operador
+        // não sabia se o toque tinha feito alguma coisa. Um `void` aqui é a
+        // mesma coisa que no leitor: nada foi gravado.
+        playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
         setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
         return;
       }
+      recordReadingSaved();
+      recordStartToFirstRead();
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -479,9 +652,13 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       }, 150);
     } catch (err) {
       logger.error('>>> [NativeScanner] Falha na repetição da gravação:', err);
+      recordSaveLatency(Date.now() - gravacaoIniciadaEm);
       if (!isMounted.current) return;
       const reason = err instanceof Error ? err.message : String(err ?? '').trim();
+      playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
       setScanFailure(reason || 'O registro não foi gravado na base local.');
+    } finally {
+      if (isMounted.current) setIsSaving(false);
     }
   };
 
@@ -580,18 +757,25 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       )}
 
       <div className={`absolute inset-0 pointer-events-none flex flex-col items-center justify-center transition-opacity duration-300 ${isPaused ? 'opacity-0' : 'opacity-100'}`}>
-        <div className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
-          mode === ScannerMode.BARCODE
-            ? (isInline ? 'w-[240px] h-[85px]' : 'w-[76vw] max-w-[300px] h-[96px]')
-            : (isInline ? 'w-[200px] h-[200px]' : 'w-[68vw] max-w-[260px] h-[68vw] max-h-[260px]')
-        }`}>
+        {/* Etapa 2 — o tamanho da caixa é o do recorte do leitor web (`qrbox`:
+            280×95 para barras, 250×250 para QR). Os dois leitores marcam a mesma
+            zona, e o número do diagnóstico vale para os dois. */}
+        <div
+          ref={boxRef}
+          id="scanner-scan-box"
+          className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
+            mode === ScannerMode.BARCODE
+              ? (isInline ? 'w-[240px] h-[80px]' : 'w-[280px] max-w-[86vw] h-[95px]')
+              : (isInline ? 'w-[200px] h-[200px]' : 'w-[250px] max-w-[86vw] h-[250px] max-h-[86vw]')
+          }`}
+        >
           {!isPaused && (
             <div
               className="absolute left-0 right-0 top-0 h-0.5 bg-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.8)] animate-scanLine"
               style={{
                 '--scan-travel': isInline
-                  ? (mode === ScannerMode.BARCODE ? '83px' : '198px')
-                  : (mode === ScannerMode.BARCODE ? '94px' : '278px')
+                  ? (mode === ScannerMode.BARCODE ? '78px' : '198px')
+                  : (mode === ScannerMode.BARCODE ? '93px' : '248px')
               } as React.CSSProperties}
             />
           )}
@@ -600,6 +784,26 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           <div className="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-blue-500 rounded-bl-lg"></div>
           <div className="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-blue-500 rounded-br-lg"></div>
         </div>
+
+        {isSaving && !isPaused && !error && (
+          <p
+            id="scanner-saving"
+            role="status"
+            className="mt-3 text-[10px] font-black uppercase tracking-widest text-blue-300 text-center px-6"
+          >
+            A gravar…
+          </p>
+        )}
+
+        {boxMiss && !isPaused && (
+          <p
+            id="scanner-box-miss"
+            role="status"
+            className="mt-3 text-[10px] font-black uppercase tracking-widest text-amber-400 text-center px-6"
+          >
+            Código fora da caixa — aponte ao centro
+          </p>
+        )}
 
         {!isInline && (
           <div className="mt-12 text-center px-8">
@@ -643,7 +847,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
 
             <button
               onClick={() => {
-                void stopScanner().then(() => startScannerRef.current());
+                void stopScanner('fecho').then(() => startScannerRef.current());
               }}
               className={`p-3 bg-white/10 backdrop-blur-md rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center ${isInline ? 'min-w-[48px]' : 'min-w-[64px]'} pointer-events-auto shadow-xl`}
               title="Reiniciar Câmera"
@@ -681,7 +885,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
             >
               <Minimize size={20} />
             </button>
-            <span className="text-white text-[10px] font-bold w-10 text-center tabular-nums">{zoomDisplay.toFixed(1)}x</span>
+            <span
+              id="scanner-zoom-factor"
+              className="text-white text-[10px] font-bold w-10 text-center tabular-nums"
+            >
+              {zoomDisplay}
+            </span>
             <button
               onClick={() => handleZoom(1)}
               disabled={!zoomReady}

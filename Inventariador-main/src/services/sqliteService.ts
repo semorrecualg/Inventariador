@@ -262,31 +262,6 @@ export const gravarAuditoria = async (entrada: EntradaAuditoriaLocal): Promise<s
   return linha.id;
 };
 
-/**
- * Contagem do selo de sincronização: ativos pendentes e pendentes com falha.
- *
- * Lê pelo índice `_is_synced` e percorre cada linha uma só vez, sem as guardar.
- * O selo repete esta leitura a cada 5 s e o `toArray()` anterior trazia os
- * registos inteiros (com fotos) para a memória. `_is_deleted` ausente conta
- * como ativo vivo: é o que a contagem sempre fez (só o valor `1` apaga).
- */
-export const contarPendentesDoAparelho = async (): Promise<{
-  pendentes: number;
-  falhas: number;
-}> => {
-  let pendentes = 0;
-  let falhas = 0;
-  await db.local_assets
-    .where('_is_synced')
-    .equals(0)
-    .each((linha) => {
-      if (linha._is_deleted === 1) return;
-      pendentes += 1;
-      if (linha._syncFailAt) falhas += 1;
-    });
-  return { pendentes, falhas };
-};
-
 export interface DexieCampaign {
   id: string;
   name: string;
@@ -1852,6 +1827,50 @@ export class SqliteService {
     });
     if (removidos > 0) {
       logger.info(`>>> [SqliteService] Limpeza local: ${removidos} ativo(s) removido(s) dos espelhos (unidades: ${[...alvos].join(', ')}).`);
+    }
+    return removidos;
+  }
+
+  /**
+   * EXCLUSÃO DEFINITIVA — o registo local sai com a linha da nuvem.
+   *
+   * O `delete` da Nuvem apagava a linha remota e o ecrã tirava o ativo da lista,
+   * mas as cópias Dexie (`local_assets`/`ativos`) ficavam no disco. Ao reiniciar,
+   * o ativo voltava — e ainda com `_is_synced = 0`, a pedir subida outra vez.
+   *
+   * A remoção é por `primarykey` (índice) e pelo contrato, na mesma transação, e
+   * a pendência da `sync_outbox` sai com ela: nada fica a subir um ativo que já
+   * não existe. Devolve o número de registos removidos das tabelas de ativos.
+   */
+  public async deleteLocalAssetByPrimaryKey(
+    primarykey: string,
+    tenantid?: string | null
+  ): Promise<number> {
+    const chave = String(primarykey ?? '').trim();
+    if (!chave) return 0;
+    const contrato = String(tenantid ?? '').trim().toUpperCase();
+    const doContrato = (rec: unknown): boolean => {
+      if (!contrato) return true;
+      const registo = rec as Record<string, unknown>;
+      return String(registo.tenantid ?? '').trim().toUpperCase() === contrato;
+    };
+
+    let removidos = 0;
+    await db.transaction('rw', [db.ativos, db.local_assets, db.sync_outbox], async () => {
+      for (const tabela of [db.ativos, db.local_assets]) {
+        const chaves = await tabela.where('primarykey').equals(chave).filter(doContrato).primaryKeys();
+        if (chaves.length === 0) continue;
+        await tabela.bulkDelete(chaves);
+        removidos = Math.max(removidos, chaves.length);
+      }
+
+      const pendentes = await db.sync_outbox.where('primarykey').equals(chave).toArray();
+      const alvos = pendentes.filter(doContrato).map(entrada => entrada.key);
+      if (alvos.length > 0) await db.sync_outbox.where('key').anyOf(alvos).delete();
+    });
+
+    if (removidos > 0) {
+      logger.info(`>>> [SqliteService] Exclusão definitiva: ${removidos} registo(s) local(is) removido(s) (${chave}).`);
     }
     return removidos;
   }

@@ -35,6 +35,12 @@ export interface SyncStoreState {
   refreshVersion: number;
   /** Number of photos pending upload */
   pendingPhotosCount: number;
+  /**
+   * Chaves que a Nuvem aceitou no último envio. Vive na loja (e não no `App`)
+   * porque o botão e o ciclo de fundo de 60 s escrevem o mesmo número pelo
+   * mesmo caminho (`services/aceitesDoEnvio`).
+   */
+  aceitesNoUltimoEnvio: number;
   /** Last query log entry */
   lastQueryLog: string | null;
 
@@ -53,13 +59,14 @@ export interface SyncStoreState {
   setShowReconnectOverlay: (show: boolean) => void;
   setRefreshVersion: (v: number) => void;
   setPendingPhotosCount: (count: number) => void;
+  setAceitesNoUltimoEnvio: (aceites: number) => void;
   setLastQueryLog: (log: string | null) => void;
   /** Increment refresh version to trigger re-renders */
   bumpRefreshVersion: () => void;
   reset: () => void;
 }
 
-const initialState: Omit<SyncStoreState, 'setSyncQueueLength' | 'setUnsyncedAssetsCount' | 'setIsSyncLocked' | 'setIsSyncing' | 'setLastSyncTime' | 'setLastLocalSave' | 'setSyncError' | 'setSessaoNuvemAusente' | 'setBaseLocal' | 'setIsCloudUpdatePending' | 'setIsReconnecting' | 'setShowReconnectOverlay' | 'setRefreshVersion' | 'setPendingPhotosCount' | 'setLastQueryLog' | 'bumpRefreshVersion' | 'reset'> = {
+const initialState: Omit<SyncStoreState, 'setSyncQueueLength' | 'setUnsyncedAssetsCount' | 'setIsSyncLocked' | 'setIsSyncing' | 'setLastSyncTime' | 'setLastLocalSave' | 'setSyncError' | 'setSessaoNuvemAusente' | 'setBaseLocal' | 'setIsCloudUpdatePending' | 'setIsReconnecting' | 'setShowReconnectOverlay' | 'setRefreshVersion' | 'setPendingPhotosCount' | 'setAceitesNoUltimoEnvio' | 'setLastQueryLog' | 'bumpRefreshVersion' | 'reset'> = {
   syncQueueLength: 0,
   unsyncedAssetsCount: 0,
   isSyncLocked: false,
@@ -74,6 +81,7 @@ const initialState: Omit<SyncStoreState, 'setSyncQueueLength' | 'setUnsyncedAsse
   showReconnectOverlay: false,
   refreshVersion: 0,
   pendingPhotosCount: 0,
+  aceitesNoUltimoEnvio: 0,
   lastQueryLog: null,
 };
 
@@ -94,6 +102,7 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
   setShowReconnectOverlay: (showReconnectOverlay) => set({ showReconnectOverlay }),
   setRefreshVersion: (refreshVersion) => set({ refreshVersion }),
   setPendingPhotosCount: (pendingPhotosCount) => set({ pendingPhotosCount }),
+  setAceitesNoUltimoEnvio: (aceitesNoUltimoEnvio) => set({ aceitesNoUltimoEnvio }),
   setLastQueryLog: (lastQueryLog) => set({ lastQueryLog }),
   bumpRefreshVersion: () =>
     set((state) => ({ refreshVersion: state.refreshVersion + 1 })),

@@ -128,10 +128,13 @@ A partir desta versão o próprio cartão diz qual dos casos é:
   vier com sessão válida, continua a ser erro de dados: a descida falha com o
   erro de rede habitual, não com o pedido de entrada.
 - **O envio recusa sem sessão.** `garantirSessaoNuvemParaEnvio` fecha o portão
-  do envio em massa (`syncAssetsToCloud`) e da fila (`processDataSyncQueue`) com
-  `SessaoNuvemAusenteError`, e o aviso «Sem sessão da nuvem neste aparelho —
-  saia e entre com e-mail e senha para enviar.» sobe para a barra de
-  sincronização.
+  do envio em massa (`syncAssetsToCloud`), da fila (`processDataSyncQueue`), da
+  fila de fotos (`photoSyncManager.processPhotoSyncQueue`, antes do primeiro
+  upload) e da fila de campanhas (`processCampaignSyncQueue`, antes do primeiro
+  DELETE/UPDATE) com `SessaoNuvemAusenteError`, e o aviso «Sem sessão da nuvem
+  neste aparelho — saia e entre com e-mail e senha para enviar.» sobe para a
+  barra de sincronização. As fotos e as campanhas ficam intactas na fila: sem
+  token nenhuma tentativa é gasta e nada é expurgado.
 - **Os pendentes ficam «à espera de sessão»:** um 42501 de pedido `anon` (ou o
   portão a disparar a meio do ciclo) não escreve `_syncFailAt` — o registo
   continua pendente e o cartão mostra «À espera de sessão · entre com e-mail e

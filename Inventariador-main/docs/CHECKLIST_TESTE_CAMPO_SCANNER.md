@@ -287,7 +287,7 @@ copiado anexado ao registo.
 > aparelho, aplicar o mesmo critério: nada grava enquanto está aberta e a
 > câmara volta sem ecrã preto.
 
-### SC-09 — Zoom padrão 1.0x no modo barras e no modo QR
+### SC-09 — Zoom de arranque: barras 1.0x e QR 1.5x
 
 - **Obrigatório:** Sim para barras. Para QR, só se houver etiqueta QR; caso
   contrário N/A.
@@ -298,11 +298,15 @@ copiado anexado ao registo.
      zoom (mostra `1.0x`).
   2. Tocar em **p/ QR** para mudar para **Modo QR Code**. Ler o valor do zoom.
      Se houver etiqueta QR, apontar para **Q** e confirmar que lê à primeira
-     tentativa em 1.0x.
+     tentativa.
   3. Voltar a **p/ Barras**.
 - **Aceitação:**
-  - Barras: mostra **1.0x** ao abrir, sem preferência anterior.
-  - QR: mostra **1.0x** ao abrir no modo QR, sem preferência anterior.
+  - Barras: mostra **1.0x** ao abrir, sem preferência anterior (ou o mínimo do
+    aparelho, se for maior do que 1,0x — anotar o valor).
+  - QR: mostra **1.5x** ao abrir no modo QR, sem preferência anterior (ou o
+    máximo do aparelho, se for menor do que 1,5x — anotar o valor).
+  - O diagnóstico mostra o intervalo do aparelho e o valor de arranque
+    (`arranque 1.0x` nas barras, `arranque 1.5x` no QR). Anotar o intervalo.
   - Se havia preferência antiga guardada no aparelho (instalação por cima), o
     valor antigo pode aparecer; nesse caso SC-09 fica **N/A** e anota-se o
     valor. Não é FAIL se a instalação não foi limpa.
@@ -382,6 +386,122 @@ copiado anexado ao registo.
 - **Aceitação:** todos os textos e a reposição do LIMPAR estão corretos.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado:**
+
+### SC-13 — Um sinal só, depois de gravar (etapa 4)
+
+- **Obrigatório:** Sim.
+- **Preparação:** Modo de retorno do leitor em **«Ambos»** (som e vibração).
+  Leitor nativo (ML Kit) ligado.
+- **Passos:**
+  1. Abrir o leitor e apontar para **A**.
+  2. Observar o ecrã entre a imagem e o «Lido!»: deve aparecer o aviso
+     **«A gravar…»**, sem som nem vibração de sucesso.
+  3. Depois do «Lido!», confirmar **um** sinal apenas: o som, sem vibração
+     (em «Ambos», economia de bateria desligada).
+  4. Ler **B** com economia de bateria ligada (Gestor de Base → preferências):
+     o sinal passa a ser **só a vibração**, sem som.
+  5. Provocar uma recusa: apontar para **C**, ativo já conferido no mesmo
+     endereço, e confirmar a janela «Item já Conferido».
+  6. Ler o painel: **Gestor de Base → Diagnóstico de Leitura → ATUALIZAR** e a
+     linha **«Tempo de gravação: N ms · n=N»**.
+- **Aceitação:**
+  - Nenhum som nem vibração de sucesso antes de a gravação terminar.
+  - Um sinal por leitura gravada: som em «Ambos» sem economia; vibração em
+    «Ambos» com economia de bateria.
+  - A recusa tem sinal próprio (tom grave e curto; um toque seco em «Vibrar»),
+    e **não** mostra «Lido!».
+  - Uma leitura entregue sem gravação (o consumidor devolve `void`) também é
+    «lido, não gravado»: sem «Lido!», sem sinal de sucesso, com o cartão e o
+    botão «Repetir gravação». O sinal dela é neutro (tom médio, curto) e
+    **não** há flash vermelho — o flash e o tom grave são só da recusa.
+  - A linha «Tempo de gravação» tem amostras depois destas leituras (só
+    gravadas e recusadas; uma leitura sem gravação não conta), e o texto
+    copiado no COPIAR DIAGNÓSTICO contém a mesma linha.
+- **Nota:** no **leitor web** a recusa por `false` continua sem sinal nem
+  cartão — este item mede o leitor nativo. Marcar N/A se o aparelho estiver no
+  leitor web.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (sinal em A / sinal em B / tempo de gravação):**
+
+### SC-14 — Uma paragem por janela e a câmara volta (etapa 6)
+
+- **Obrigatório:** Sim, com o leitor nativo (ML Kit) ligado.
+- **Preparação:** Gestor de Base → Diagnóstico de Leitura → **LIMPAR**, para a
+  linha da câmara começar em `0 paragens`.
+- **Passos:**
+  1. Abrir o leitor e ler **A**, para a câmara estar viva.
+  2. Provocar uma janela (por exemplo «Bem não localizado» com **X**, ou
+     «Confirmar Inventário» com **A**) e **fechar** a janela.
+  3. Voltar ao Gestor de Base → Diagnóstico de Leitura → **ATUALIZAR** e ler a
+     linha **«Câmara: N paragens (…) · M reaberturas»**.
+  4. Repetir com o leitor em pausa e com a app em segundo plano, e ler a linha
+     outra vez.
+- **Aceitação:**
+  - Uma janela aberta e fechada soma **uma** paragem, com o motivo `janela`,
+    e **uma** reabertura.
+  - Fechar a janela devolve a imagem da câmara, sem ecrã preto nem pedido de
+    permissão novo.
+  - Lanterna e zoom ficam como estavam antes da janela.
+  - O texto copiado no COPIAR DIAGNÓSTICO contém a mesma linha da câmara.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (paragens / reaberturas / motivo):**
+
+### SC-15 — A mesma etiqueta não conta duas vezes (etapa 7)
+
+- **Obrigatório:** Sim, no leitor em uso (nativo ou web).
+- **Preparação:** Gestor de Base → Diagnóstico de Leitura → **LIMPAR**.
+- **Passos:**
+  1. Ler **A** duas vezes seguidas, com a etiqueta quase parada à frente da
+     câmara (dentro de 2 s).
+  2. Repetir com a etiqueta a mudar de posição, e uma vez com a câmara mais
+     perto e outra mais longe.
+  3. Ler **B** e, sem esperar, voltar a **A**.
+- **Aceitação:**
+  - As duas leituras de **A** dentro de 2 s dão **um** só aviso de gravação.
+  - **A** depois de **B** conta como leitura nova.
+  - O COPIAR DIAGNÓSTICO mostra `1` leitura gravada, não `2`.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (leituras em A / leituras em B):**
+
+### SC-16 — Texto do código e formatos por modo (etapa 7)
+
+- **Obrigatório:** Sim, com o leitor nativo (ML Kit) ligado.
+- **Preparação:** etiquetas de teste com barras **Code 128** e um **QR** de
+  controlo.
+- **Passos:**
+  1. No modo de barras, ler a etiqueta **Code 128** e confirmar que o valor
+     gravado é o conteúdo do código, sem zeros nem espaços a mais.
+  2. Mudar para o modo QR e ler o **QR** de controlo.
+  3. Ler o **QR** no modo de barras e o **Code 128** no modo QR.
+  4. Abrir o COPIAR DIAGNÓSTICO e ler a linha do leitor nativo. Se aparecer
+     `displayValue N`, anotar o N.
+- **Aceitação:**
+  - Cada modo lê o seu formato e ignora o outro.
+  - O valor gravado é o texto do código.
+  - `displayValue` aparece só quando o plugin não deu o valor cru; o número
+    anotado explica quantas leituras usaram o recurso.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (formato lido / displayValue N):**
+
+### SC-17 — Dois votos entregam a leitura (etapa 5)
+
+- **Obrigatório:** Sim, com o **APK da etapa 5** (votos a 2). Sem esse APK,
+  marcar N/A.
+- **Preparação:** dois APK no mesmo aparelho — o de hoje (limite 10) e o da
+  etapa 5. Passo a passo em
+  [ETAPA5_VOTOS_FORK_MLKIT.md](ETAPA5_VOTOS_FORK_MLKIT.md).
+- **Passos:**
+  1. Com o APK de hoje, fazer uma sessão de 20 leituras e anotar «Arranque até
+     à 1.ª leitura» e o P95.
+  2. Repetir a mesma sessão com o APK da etapa 5, no mesmo local e luz.
+  3. Contar as plaquetas **erradas** gravadas nas duas sessões.
+  4. Apontar a etiqueta **A** um instante, afastar, e voltar a apontar.
+- **Aceitação:**
+  - A primeira leitura chega mais cedo no APK da etapa 5 do que no de hoje.
+  - Zero plaquetas erradas em 60 leituras com o limite 2.
+  - A leitura repetida de **A** não grava duas vezes.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (ms arranque/P95 nos dois APK / erradas):**
 
 ---
 
@@ -670,6 +790,11 @@ no aparelho real e testado pelo utilizador.
 | SC-10 | | | |
 | SC-11 | | | |
 | SC-12 | | | |
+| SC-13 | | | |
+| SC-14 | | | |
+| SC-15 | | | |
+| SC-16 | | | |
+| SC-17 | | | |
 | SB-01 | FAIL | 18/12/2026: APK de #408 — mensagem local de `CICOPAL` com pino em Anápolis (`-16.333283, -48.952576`); causa em filial/GPS do ativo (ver 4.3). Re-teste com #409 pendente | — |
 | SB-02 | | | |
 | SB-03 | | | |
