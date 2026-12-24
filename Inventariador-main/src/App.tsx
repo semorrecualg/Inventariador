@@ -7103,12 +7103,11 @@ useEffect(() => {
         // regra que a conferência item a item já aplicava (InventoryCard).
         updates._is_synced = 0;
         
-        const hasChanges = alteredFields.size > 0;
         // O De/Para lê o ativo ANTES deste patch (`a`): depois de
         // `_localMaster = targetLoc` o endereço efetivo já é o do inventário
         // aberto e a conta dizia sempre «SEM ALTERAÇÃO» — a mudança de
         // endereço não ficava registada.
-        updates.DE_PARA = deParaDaConferencia(a, targetLoc, hasChanges);
+        updates.DE_PARA = deParaDaConferencia(a, targetLoc);
         
         updates.TAG_INVENTARIO = determineTag({ ...a, ...updates }, targetLoc);
         // A coluna de auditoria diz se o item foi conferido — não é o rótulo da

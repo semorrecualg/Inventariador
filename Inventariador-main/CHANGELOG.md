@@ -17,12 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mudança de endereço não ficava registada.
 - **Agora:** o aviso mostra «De / Para (Inventário)» com o local do aparelho e
   o local do inventário aberto, mais o rótulo da auditoria (`rotuloDePara`). O
-  local do registo usa `effectiveAssetAddress`, por isso nunca fica em branco.
+  local do registo usa `effectiveAssetAddress` e o rótulo partilhado
+  `SEM_LOCAL_LABEL`, por isso nunca fica em branco.
 - **A gravação passou a olhar para o ativo anterior ao patch**
   (`utils/assetAddress.deParaDaConferencia`): endereço diferente do conferido
-  grava «COM ALTERAÇÃO»; um `DE_PARA` já registado fica como está quando nada
-  mudou.
-- Testes: `src/__tests__/deParaDoConflito.test.ts`.
+  grava «COM ALTERAÇÃO»; um `DE_PARA` já registado fica como está quando o
+  endereço não mudou.
+- Testes: `src/__tests__/deParaDaConferencia.test.ts`.
 
 ### Alterado — o registo do descarte de pendentes lê pela janela do índice
 

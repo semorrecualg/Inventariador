@@ -18,7 +18,6 @@ import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiag
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import {
-  deParaDoConflito,
   effectiveAssetAddress,
   localDoLote,
   pickAssetAddress,
@@ -34,6 +33,7 @@ import { queueAssetBackupMirror } from '../services/persistenceService';
 import { sqliteService } from '../services/sqliteService';
 import { MemoryGuardService } from '../services/MemoryGuardService';
 import { normalizeKey } from '../utils/schema';
+import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import {
   ACAO_INVENTARIADO_EM_OUTRA_FILIAL,
@@ -2069,13 +2069,8 @@ const Inventory: React.FC<InventoryProps> = ({
                 <X size={20} />
               </button>
               {(() => {
-                // A comparação usa o MESMO local que o aviso mostra abaixo
-                // (`pickAssetAddress`), não uma cópia da regra feita à mão.
                 const isSameLocation = normalizeKey(pickAssetAddress(duplicateAsset)) === normalizeKey(selectedLocation || "");
                 const isAlreadyChecked = isConferido(duplicateAsset);
-                // «DE → PARA» do inventário aberto. Sem os dois locais o aviso não
-                // arrisca: mostra o rótulo partilhado no lugar do vazio.
-                const dePara = deParaDoConflito(duplicateAsset, selectedLocation);
                 return (
                   <React.Fragment>
                     <div className={`${isSameLocation ? 'bg-success' : 'bg-warning'} p-8 text-white text-center transition-colors`}>
@@ -2109,7 +2104,7 @@ const Inventory: React.FC<InventoryProps> = ({
                           <div className="mt-3 pt-3 border-t border-accent/10 flex flex-col gap-1.5">
                             <span className="text-[8px] font-black text-ink-muted uppercase tracking-widest">De / Para (Inventário)</span>
                             <span className="text-[9px] font-black uppercase">
-                              {dePara.de} → {dePara.para}
+                              {effectiveAssetAddress(duplicateAsset)} → {selectedLocation || SEM_LOCAL_LABEL}
                             </span>
                             <span className="text-[8px] font-bold uppercase text-ink-muted">
                               Rótulo: {rotuloDePara(duplicateAsset, isAlreadyChecked)}
