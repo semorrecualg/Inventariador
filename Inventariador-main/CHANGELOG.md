@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a fila de fotos e a fila de campanhas param sem sessão da nuvem
+
+- **A foto não se perde sem token.** `photoSyncManager.processPhotoSyncQueue`
+  passa a chamar `garantirSessaoNuvemParaEnvio()` depois de ler a fila e antes do
+  primeiro upload. Sem sessão o ciclo devolve `{ success: false }` e não toca
+  nos itens: `attempts` não sobe e nada é expurgado ao chegar a 3. Antes, três
+  ciclos sem token gastavam as tentativas e a foto era removida da fila sem
+  nunca ter sido enviada com sessão.
+- **A campanha não repete 42501.** `processCampaignSyncQueue` usa o mesmo portão
+  antes do primeiro DELETE/UPDATE. O item fica na fila à espera da entrada com
+  e-mail e senha; com sessão o envio volta a passar.
+- Testes: `filaSemSessao.test.ts` (foto com 2 tentativas não é tentada nem
+  expurgada; DELETE de campanha não sai sem sessão e sai com sessão).
+
 ### Adicionado — ativo já inventariado no mesmo endereço: perguntar antes de regravar
 
 - Ler (ou tocar) um ativo já conferido **no mesmo endereço do inventário** já

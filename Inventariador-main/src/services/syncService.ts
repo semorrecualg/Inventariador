@@ -598,6 +598,20 @@ export const processCampaignSyncQueue = async (): Promise<{ success: boolean; pr
     const items = await getPendingCampaignSyncItems();
     if (items.length === 0) return { success: true, processedCount: 0 };
 
+    // SESSÃO DA NUVEM — antes do primeiro pedido. Sem token o DELETE/UPDATE
+    // chega ao PostgREST como `anon` e é recusado (42501); o item ficava na
+    // fila a repetir o erro a cada ciclo. O item NÃO sai da fila: fica à
+    // espera da entrada com e-mail e senha.
+    try {
+      await garantirSessaoNuvemParaEnvio();
+    } catch (err) {
+      if (err instanceof SessaoNuvemAusenteError) {
+        logger.warn(`>>> [Sync Campaign] Envio suspenso: ${err.message}`);
+        return { success: false, processedCount: 0 };
+      }
+      throw err;
+    }
+
     logger.info(`>>> [Sync Campaign] Processando ${items.length} campanhas pendentes...`);
     let processedCount = 0;
 
@@ -691,7 +705,22 @@ export const photoSyncManager = {
     let failedCount = 0;
     try {
       const keys = await photoQueueStore.keys();
-      
+      if (keys.length === 0) return { success: true, uploadCount: 0, failedCount: 0 };
+
+      // SESSÃO DA NUVEM — antes do primeiro upload. Sem token o Storage recusa
+      // cada foto, `attempts` subia a cada ciclo e ao chegar a 3 o item era
+      // expurgado: a foto perdia-se sem nunca ter sido tentada com sessão.
+      // Aqui a fila para intacta (nem tentativas nem expurgação) e pede entrada.
+      try {
+        await garantirSessaoNuvemParaEnvio();
+      } catch (err) {
+        if (err instanceof SessaoNuvemAusenteError) {
+          logger.warn(`>>> [Sync Photo] Envio suspenso: ${err.message}`);
+          return { success: false, uploadCount: 0, failedCount: 0 };
+        }
+        throw err;
+      }
+
       for (const key of keys) {
         const item = await photoQueueStore.getItem<SyncQueueItem>(key);
         if (!item) continue;
