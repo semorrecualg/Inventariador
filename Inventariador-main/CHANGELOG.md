@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Adicionado — «DE → PARA» no aviso de conflito de localização
+
+- **O que era:** o aviso de duplicado mostrava o local cru
+  (`_localMaster || endereco`). Com os dois vazios ficava em branco, e o
+  operador não via de onde vinha o ativo nem para onde ia. Na conferência em
+  lote, o `DE_PARA` era calculado a partir do ativo **já** alterado: o endereço
+  efetivo já era o do inventário e a conta dizia sempre «SEM ALTERAÇÃO» — a
+  mudança de endereço não ficava registada.
+- **Agora:** o aviso mostra «De / Para (Inventário)» com o local do aparelho e
+  o local do inventário aberto, mais o rótulo da auditoria (`rotuloDePara`). O
+  local do registo usa `effectiveAssetAddress`, por isso nunca fica em branco.
+- **A gravação passou a olhar para o ativo anterior ao patch**
+  (`utils/assetAddress.deParaDaConferencia`): endereço diferente do conferido
+  grava «COM ALTERAÇÃO»; um `DE_PARA` já registado fica como está quando nada
+  mudou.
+- Testes: `src/__tests__/deParaDoConflito.test.ts`.
+
 ### Alterado — o registo do descarte de pendentes lê pela janela do índice
 
 - **O que era:** `auditDiscardedPending` (`syncService`) procurava o aviso

@@ -106,6 +106,45 @@ export const rotuloDePara = (a: AssetDeParaFields, conferido: boolean): string =
 };
 
 /**
+ * Valor de `DE_PARA` a gravar na conferência em lote.
+ *
+ * Lê o ativo **antes** do patch: depois de `_localMaster` passar a valer o
+ * local do inventário aberto, o endereço efetivo já é o de destino e a conta
+ * dizia sempre «SEM ALTERAÇÃO».
+ *
+ * Um `DE_PARA` já registado (a prova da conciliação) fica como está quando
+ * nenhum campo mudou. Quando algo mudou, a conferência de agora é a prova nova.
+ */
+export const deParaDaConferencia = (
+  a: AssetDeParaFields,
+  localConferido?: string | null,
+  camposAlterados = false
+): string => {
+  if (camposAlterados) return 'COM ALTERAÇÃO';
+  if (a.DE_PARA) return String(a.DE_PARA);
+  const mesmoLocal =
+    normalizeKey(pickAssetAddress(a)) === normalizeKey(String(localConferido ?? ''));
+  return mesmoLocal ? 'SEM ALTERAÇÃO' : 'COM ALTERAÇÃO';
+};
+
+/**
+ * As duas pontas do «DE → PARA» do aviso de conflito de localização.
+ *
+ * `de` é onde o ativo está hoje no aparelho (com «SEM LOCAL» quando não há
+ * nada a afirmar); `para` é o local do inventário aberto. Nenhum dos dois é
+ * inventado: o que falta fica com o rótulo partilhado.
+ */
+export type DeParaDoConflito = { de: string; para: string };
+
+export const deParaDoConflito = (
+  a: AssetAddressFields,
+  localConferido?: string | null
+): DeParaDoConflito => ({
+  de: effectiveAssetAddress(a),
+  para: String(localConferido ?? '').trim() || SEM_LOCAL_LABEL
+});
+
+/**
  * PONTE `_localMaster` ↔ `local_master` (a coluna da nuvem)
  * ============================================================================
  * O local onde o ativo foi encontrado é a única prova do «de → para»: sem ele

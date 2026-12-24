@@ -10,7 +10,7 @@ import { startSecurityMonitor, checkRuntimeIntegrity } from './services/security
 import { validateAndPushRoute, registerToastCallback } from './services/NavigationGuardService';
 import { AppModule, AppScreen, User, Asset, InventoryState, DatabaseStatus, TagInventario, ScannerMode, InventorySearchMode, ScanFeedbackMode, DatabaseMode, SearchFilters, UserRole, AuditLogEntry, TransactionOrigin, InventoryCampaign, UnitConfig, ModalConfig, NavigationParams } from './types';
 import { getAssetUnit, pertenceAUnidade, normalizeKey } from './utils/schema';
-import { effectiveAssetAddress, localDaConferencia, localDoLote, rotuloDePara } from './utils/assetAddress';
+import { deParaDaConferencia, effectiveAssetAddress, localDaConferencia, localDoLote, rotuloDePara } from './utils/assetAddress';
 import { unitContextKey, splitUnitContextKey, matchTenantUnit, UNIT_SEPARATOR } from './utils/unitContextUtils';
 import { collectGpsAnchorsFromStorage, isConfiguredAnchorRecord } from './utils/gpsAnchors';
 import { recordPerf, savePerfBaseline, scheduleIdle, startBootPerf } from './utils/perfMetrics';
@@ -7104,7 +7104,11 @@ useEffect(() => {
         updates._is_synced = 0;
         
         const hasChanges = alteredFields.size > 0;
-        updates.DE_PARA = hasChanges ? 'COM ALTERAÇÃO' : 'SEM ALTERAÇÃO';
+        // O De/Para lê o ativo ANTES deste patch (`a`): depois de
+        // `_localMaster = targetLoc` o endereço efetivo já é o do inventário
+        // aberto e a conta dizia sempre «SEM ALTERAÇÃO» — a mudança de
+        // endereço não ficava registada.
+        updates.DE_PARA = deParaDaConferencia(a, targetLoc, hasChanges);
         
         updates.TAG_INVENTARIO = determineTag({ ...a, ...updates }, targetLoc);
         // A coluna de auditoria diz se o item foi conferido — não é o rótulo da
