@@ -236,6 +236,27 @@ const ehJsonObjeto = (valor: string | null): boolean => {
  *   a ter o estado novo gravado, em vez de viver só no espelho legado;
  * - `_synced: 0` põe o evento na fila da nuvem, salvo indicação em contrário.
  */
+/**
+ * Data do evento em texto, ou a hora de agora quando o valor não é uma data.
+ *
+ * Um carimbo inválido (`"nao-e-data"`) entrava na fila como qualquer outro e só
+ * era recusado pela nuvem: `22007`, `invalid input syntax for type timestamp
+ * with time zone`. Gastava tentativa em cada ciclo e, ao fim de
+ * `MAXIMO_TENTATIVAS_AUDITORIA`, o evento ficava de lado sem nunca subir — a
+ * trilha perdia-o. A data é acertada quando o evento nasce; o evento fica.
+ */
+export const dataDoEvento = (valor?: string | null, agora: number = Date.now()): string => {
+  const texto = typeof valor === 'string' ? valor.trim() : '';
+  if (texto && Number.isFinite(Date.parse(texto))) return texto;
+  const agoraIso = new Date(agora).toISOString();
+  if (texto) {
+    logger.warn(
+      `>>> [Auditoria] data inválida no evento ("${texto}") — gravada com a hora local (${agoraIso}).`
+    );
+  }
+  return agoraIso;
+};
+
 export const construirAuditoria = (entrada: EntradaAuditoriaLocal): DexieAuditLog => {
   const delta = entrada.delta ?? null;
   const temEstadoProprio = entrada.new_data != null || entrada.old_data != null;
@@ -249,7 +270,7 @@ export const construirAuditoria = (entrada: EntradaAuditoriaLocal): DexieAuditLo
     delta,
     new_data: entrada.new_data ?? (temEstadoProprio || !ehJsonObjeto(delta) ? null : delta),
     old_data: entrada.old_data ?? null,
-    updated_at: entrada.updated_at || new Date().toISOString(),
+    updated_at: dataDoEvento(entrada.updated_at),
     tenantid: String(entrada.tenantid || getCurrentTenantid() || ''),
     _synced: entrada._synced ?? 0,
   };

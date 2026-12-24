@@ -17,7 +17,7 @@
 import { supabase, estadoDaSessaoNuvem } from './supabaseService';
 import { mensagemDeRecusa42501 } from '../utils/sessaoNuvem';
 import { canPushToCloud } from './pushGate';
-import { db, type DexieAuditLog } from './sqliteService';
+import { db, dataDoEvento, type DexieAuditLog } from './sqliteService';
 import { getCurrentTenantid } from '../utils/tenantAtual';
 import { descreverErroNuvem } from '../utils/erroNuvem';
 import { logger } from '../utils/logger';
@@ -280,7 +280,9 @@ export const mapearLogParaNuvem = (log: DexieAuditLog, tenantFallback: string | 
     origin: 'APP',
     tenantid: log.tenantid || tenantFallback,
     // A hora do evento, não a do envio: a trilha tem de dizer QUANDO aconteceu.
-    created_at: log.updated_at,
+    // A data é validada outra vez aqui: um evento gravado antes da validação
+    // na nascença pode trazer `"nao-e-data"` e a nuvem recusava o lote todo.
+    created_at: dataDoEvento(log.updated_at),
     ...(newData !== undefined ? { new_data: newData } : {}),
     ...(oldData !== undefined ? { old_data: oldData } : {}),
   };
