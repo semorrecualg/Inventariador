@@ -293,16 +293,31 @@ teste de campo SC-06 a SC-08, SC-11 e SC-14.
 
 **Ficheiros previstos:** `src/components/NativeScanner.tsx` (`lista[0]`, guarda de 2 s), `src/utils/mlkitScanner.ts` (`mlkitFormatsFor`), `docs/CHECKLIST_TESTE_CAMPO_SCANNER.md`, `docs/MEDICAO_LEITOR.md` (a criar).
 
-- [ ] Um só formato por modo. Não escolher o primeiro da lista sem verificar o texto.
-- [ ] `rawValue` quando existe; `displayValue` só como recurso, e registado no diagnóstico.
-- [ ] Deduplicação pela etiqueta normalizada, não pelo texto cru.
-- [ ] Aviso «Já conferido» distinto do «Lido!», sem som de sucesso.
+- [x] Um só formato por modo. Não escolher o primeiro da lista sem verificar o texto.
+- [x] `rawValue` quando existe; `displayValue` só como recurso, e registado no diagnóstico.
+- [x] Deduplicação pela etiqueta normalizada, não pelo texto cru.
+- [x] Aviso «Já conferido» distinto do «Lido!», sem som de sucesso.
 - [ ] Registar a medição final na folha da etapa 1 e comparar com a primeira.
-- [ ] Atualizar `docs/CHECKLIST_TESTE_CAMPO_SCANNER.md` com os itens novos e com os
+- [x] Atualizar `docs/CHECKLIST_TESTE_CAMPO_SCANNER.md` com os itens novos e com os
       contadores das etapas 1, 2, 4 e 5.
-- [ ] Correr `npm run check:docs`.
-- [ ] Decidir com números: o leitor nativo passa a ser o de omissão, ou fica como opção.
-- [ ] Portões e PR.
+- [x] Correr `npm run check:docs`.
+- [x] Decidir com números: o leitor nativo passa a ser o de omissão, ou fica como opção.
+- [x] Portões e PR.
+
+**Como ficou:** a deduplicação compara a etiqueta normalizada
+(`utils/scanLabel`: sem espaços nas pontas, um só espaço dentro, maiúsculas),
+nos dois leitores. O texto entregue ao inventário fica como veio — normalizar
+é só para comparar. Sem geometria, o leitor escolhe o primeiro código **com
+texto**, não o primeiro da lista. O `rawValue` continua a mandar; quando o
+texto vem de `displayValue`, o diagnóstico mostra `displayValue N` (só quando
+N > 0), no painel e no COPIAR DIAGNÓSTICO. O aviso «Já conferido» já estava
+separado do «Lido!» desde a fase de sinais: o inventário devolve `false` e o
+som é o médio, não o de sucesso. O leitor nativo já era o de omissão no Android
+(fase 8), com o leitor web como recuo. Formatos por modo já vinham de
+`mlkitFormatsFor` (barras: Code 128, EAN-13, EAN-8, Code 39, UPC-A, UPC-E; QR:
+QR Code). O checklist ganha **SC-15** (mesma etiqueta não conta duas vezes) e
+**SC-16** (texto do código e formatos por modo). Falta a medição final: exige
+3 sessões de campo com 20 leituras cada e não se faz sem aparelho.
 
 **Pronto quando:** a folha de medição mostra a comparação antes/depois, e o
 checklist de campo cobre os itens novos.

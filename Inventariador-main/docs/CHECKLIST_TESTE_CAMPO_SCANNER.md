@@ -433,7 +433,7 @@ copiado anexado ao registo.
   2. Provocar uma janela (por exemplo «Bem não localizado» com **X**, ou
      «Confirmar Inventário» com **A**) e **fechar** a janela.
   3. Voltar ao Gestor de Base → Diagnóstico de Leitura → **ATUALIZAR** e ler a
-     linha **«Câmara: N paragens (…) · M reaberturas depois de parar»**.
+     linha **«Câmara: N paragens (…) · M reaberturas»**.
   4. Repetir com o leitor em pausa e com a app em segundo plano, e ler a linha
      outra vez.
 - **Aceitação:**
@@ -445,6 +445,43 @@ copiado anexado ao registo.
   - O texto copiado no COPIAR DIAGNÓSTICO contém a mesma linha da câmara.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado (paragens / reaberturas / motivo):**
+
+### SC-15 — A mesma etiqueta não conta duas vezes (etapa 7)
+
+- **Obrigatório:** Sim, no leitor em uso (nativo ou web).
+- **Preparação:** Gestor de Base → Diagnóstico de Leitura → **LIMPAR**.
+- **Passos:**
+  1. Ler **A** duas vezes seguidas, com a etiqueta quase parada à frente da
+     câmara (dentro de 2 s).
+  2. Repetir com a etiqueta a mudar de posição, e uma vez com a câmara mais
+     perto e outra mais longe.
+  3. Ler **B** e, sem esperar, voltar a **A**.
+- **Aceitação:**
+  - As duas leituras de **A** dentro de 2 s dão **um** só aviso de gravação.
+  - **A** depois de **B** conta como leitura nova.
+  - O COPIAR DIAGNÓSTICO mostra `1` leitura gravada, não `2`.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (leituras em A / leituras em B):**
+
+### SC-16 — Texto do código e formatos por modo (etapa 7)
+
+- **Obrigatório:** Sim, com o leitor nativo (ML Kit) ligado.
+- **Preparação:** etiquetas de teste com barras **Code 128** e um **QR** de
+  controlo.
+- **Passos:**
+  1. No modo de barras, ler a etiqueta **Code 128** e confirmar que o valor
+     gravado é o conteúdo do código, sem zeros nem espaços a mais.
+  2. Mudar para o modo QR e ler o **QR** de controlo.
+  3. Ler o **QR** no modo de barras e o **Code 128** no modo QR.
+  4. Abrir o COPIAR DIAGNÓSTICO e ler a linha do leitor nativo. Se aparecer
+     `displayValue N`, anotar o N.
+- **Aceitação:**
+  - Cada modo lê o seu formato e ignora o outro.
+  - O valor gravado é o texto do código.
+  - `displayValue` aparece só quando o plugin não deu o valor cru; o número
+    anotado explica quantas leituras usaram o recurso.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (formato lido / displayValue N):**
 
 ---
 
@@ -735,6 +772,8 @@ no aparelho real e testado pelo utilizador.
 | SC-12 | | | |
 | SC-13 | | | |
 | SC-14 | | | |
+| SC-15 | | | |
+| SC-16 | | | |
 | SB-01 | FAIL | 18/12/2026: APK de #408 — mensagem local de `CICOPAL` com pino em Anápolis (`-16.333283, -48.952576`); causa em filial/GPS do ativo (ver 4.3). Re-teste com #409 pendente | — |
 | SB-02 | | | |
 | SB-03 | | | |
