@@ -43,6 +43,7 @@ import { preservarValorDeAquisicaoLocal, valorDeAquisicao } from './utils/valorA
 import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
 import { mesclarLinhaDoPull } from './utils/mergePullCompleto';
+import { estadoComPendenciaDoDisco, idsPendentesNoDisco } from './utils/pendenciaDoDisco';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
 import { ADMIN_SEED_VERIFIER, createPasswordVerifier, stripUserSecrets } from './utils/passwordHash';
 import { writeAppUsersCache } from './utils/appUsersCache';
@@ -3133,6 +3134,13 @@ useEffect(() => {
 
       logger.info(`>>> [Sync] Dados recebidos da nuvem: ${cloudData?.assets?.length || 0} ativos.`);
 
+      // A PENDÊNCIA VEM DO DISCO, NÃO DA CÓPIA EM MEMÓRIA. O envio marca
+      // `_is_synced = 1` no Dexie e só depois o estado acompanha; um pull que
+      // corresse nesse intervalo confiava na cópia antiga, repunha
+      // `_is_synced = 0` e a caixa amarela voltava com os ativos que a nuvem já
+      // aceitou. `null` (falha de leitura) mantém o comportamento antigo.
+      const chavesPendentesNoDisco = await sqliteService.lerChavesPendentes();
+
       if (cloudData) {
         // Auditoria única por sync — capturada dentro do updater (para casar com
         // o caminho incremental/full real) e gravada FORA dele, uma única vez.
@@ -3147,6 +3155,10 @@ useEffect(() => {
           // Sem isto, tudo o que é descarregado ficava "PENDENTE NUVEM" para
           // sempre — o upsert só envia colunas do schema remoto, nunca `_is_synced`.
           const cloudAssets: Asset[] = (cloudData.assets || []).map(a => ({ ...a, _is_synced: 1 }));
+          // Os merges abaixo decidem a pendência por esta cópia: linha que o
+          // disco já não tem por enviar entra como sincronizada e não é
+          // reescrita com `_is_synced = 0`.
+          const estadoParaMerge = estadoComPendenciaDoDisco(prev.assets, chavesPendentesNoDisco);
           
           // SEGURANÇA + ISOLAMENTO SRE: Se a nuvem retornou 0 ativos mas temos
           // dados locais, mantemos a base local SOMENTE se ela pertencer ao
@@ -3187,9 +3199,11 @@ useEffect(() => {
             // nuvem — as únicas que precisam de voltar ao disco, porque o
             // download já gravou o resto (`fetchFullInventory`).
             const { assets: mergedAssets, decisaoLocal } = mergeDeltaPull({
-              prevAssets: prev.assets,
+              prevAssets: estadoParaMerge,
               cloudAssets,
-              dirtyIds: Array.from(dirtyAssetsRef.current)
+              // Um toque desta sessão que o disco já marcou como sincronizado
+              // não volta a vencer a nuvem no merge (ver `utils/pendenciaDoDisco`).
+              dirtyIds: idsPendentesNoDisco(dirtyAssetsRef.current, chavesPendentesNoDisco)
             });
             const extractedCompanies = Array.from(new Set(mergedAssets.map(a => (a.filial || '').trim().toUpperCase()))).filter(Boolean);
             const finalCompanies = cloudCompanies.length > 0 ? cloudCompanies : extractedCompanies;
@@ -3224,7 +3238,7 @@ useEffect(() => {
           // Etiqueta honesta: o ativo desceu da nuvem, mas se existe localmente
           // com _is_synced = 0 há alteração deste aparelho que ainda não subiu —
           // nesse caso continua a valer "PENDENTE NUVEM".
-          const localById = new Map(prev.assets.map(a => [String(a.id), a]));
+          const localById = new Map(estadoParaMerge.map(a => [String(a.id), a]));
           // Linhas cuja decisão local (GPS mais recente, pendência, edição não
           // enviada) vencem a linha da nuvem: são as únicas que precisam de
           // voltar ao disco depois do merge. O resto já foi gravado pelo
@@ -3249,12 +3263,12 @@ useEffect(() => {
             if (precisaDeRegravar) decisaoLocal.push(merged);
             return merged;
           });
-          const dirtyIds = Array.from(dirtyAssetsRef.current);
+          const dirtyIds = idsPendentesNoDisco(dirtyAssetsRef.current, chavesPendentesNoDisco);
           
           if (dirtyIds.length > 0) {
             logger.info(`>>> [Sync] Mesclando ${dirtyIds.length} alterações locais pendentes no pull da nuvem.`);
             dirtyIds.forEach(id => {
-              const localDirty = prev.assets.find(a => String(a.id) === id);
+              const localDirty = estadoParaMerge.find(a => String(a.id) === id);
               if (localDirty) {
                 const index = mergedAssets.findIndex(a => String(a.id) === id);
                 if (index !== -1) {

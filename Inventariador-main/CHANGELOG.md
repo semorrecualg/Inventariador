@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o pull já não regrava a pendência que a nuvem aceitou
+
+- **A caixa amarela «N ativos para a Base Oficial» já não volta depois de
+  «BASE SINCRIZADA».** O envio marca `_is_synced = 1` no Dexie antes de o estado
+  acompanhar. Um pull que corresse nessa janela lia `prev.assets` com
+  `_is_synced = 0`, o merge defendia essa pendência e `persistAssetsBatch`
+  regravava `_is_synced = 0` por cima da linha aceite — o mesmo lote contava
+  outra vez, sem ninguém o tocar.
+- **A pendência que o pull confia passou a ser a do disco.** Antes dos merges,
+  o pull lê a fila real (`sqliteService.lerChavesPendentes`, `_is_synced = 0`,
+  ids e `primarykey`) e só defende as linhas que aí estão
+  (`utils/pendenciaDoDisco`). O pull completo e o delta usam a mesma cópia
+  (`estadoComPendenciaDoDisco`) e a mesma lista de toques (`idsPendentesNoDisco`).
+- **Leitura do disco falhada não apaga trabalho de campo.** Sem as chaves
+  (`null`), o merge mantém o comportamento antigo: defende a pendência do estado.
+- Testes: `pullPendenciaDoDisco.test.ts` — a linha aceite pelo push continua
+  `_is_synced = 1` depois de um pull que a viu a 0 em memória, e a fila do disco
+  fica só com os ativos ainda por enviar.
+
 ### Corrigido — a fila de fotos e a fila de campanhas param sem sessão da nuvem
 
 - **A foto não se perde sem token.** `photoSyncManager.processPhotoSyncQueue`
