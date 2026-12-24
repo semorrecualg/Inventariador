@@ -49,14 +49,19 @@ compilar.
 
 ## 3. Fixar a versão do plugin
 
-Hoje o `package.json` pede `"@capacitor-mlkit/barcode-scanning": "^6.2.0"`. O
-`^` deixa entrar 6.3.x ou 6.4.x, e um patch feito sobre 6.2.0 pode deixar de
-aplicar. Antes de mexer:
+**Já está feito.** O `package.json` e o `package-lock.json` pedem
+`"@capacitor-mlkit/barcode-scanning": "6.2.0"` exato. O `^` deixava entrar
+6.3.x ou 6.4.x, e o patch feito sobre 6.2.0 deixaria de aplicar.
 
-1. Trocar `^6.2.0` por `6.2.0` exato.
-2. `npm install` e `npm ci` para confirmar o `package-lock.json`.
-3. `npx cap sync android`.
-4. `./gradlew assembleDebug` em `android/`, sem alterações. O APK tem de sair
+O script `scripts/check-mlkit-votes.cjs` (comando `npm run check:mlkit-votos`)
+falha se alguém voltar a pôr um intervalo de versões. O comando também corre no
+`npm run portoes`.
+
+Antes de mexer, confirmar o ponto de partida:
+
+1. `npm ci --legacy-peer-deps` e `npm run check:mlkit-votos`.
+2. `npx cap sync android`.
+3. `./gradlew assembleDebug` em `android/`, sem alterações. O APK tem de sair
    assim. Este é o ponto de partida.
 
 ## 4. Passo a passo do fork
@@ -100,16 +105,32 @@ O fork é um monorepo, por isso `npm install <url-do-fork>` não funciona: o
 
 **Via B — patch sobre `node_modules` (mais rápida para experimentar).**
 
-1. `npm install --save-dev patch-package`.
-2. Editar o Java dentro de `node_modules/.../BarcodeScanner.java` (o mesmo
-   `10` → `2`).
-3. `npx patch-package @capacitor-mlkit/barcode-scanning`. Sai um ficheiro em
-   `patches/`.
-4. Juntar `"postinstall": "patch-package"` aos scripts do `package.json` e
-   commitar `patches/` com o `package-lock.json`.
-5. O Gradle compila o Java a partir de `node_modules` (ver
+O patch já está escrito e commitado:
+`patches/@capacitor-mlkit+barcode-scanning+6.2.0.patch`. Ele troca uma só linha,
+`if (votes >= 10)` por `if (votes >= 2)`, no `BarcodeScanner.java` do plugin
+6.2.0. Foi gerado a partir do `.tgz` publicado do 6.2.0, não do fork.
+
+O patch está **ativo**: o `patch-package` está nas `devDependencies` e o
+`postinstall` do `package.json` corre `node scripts/postinstall.cjs &&
+patch-package`. Cada `npm ci` ou `npm install` volta a aplicar o patch.
+
+Para confirmar numa instalação nova:
+
+1. `npm ci --legacy-peer-deps`.
+2. `npm run check:mlkit-votos`. A linha `estado:`
+   tem de dizer **«plugin instalado com o limite 2 (patch aplicado)»**. Se disser
+   «limite 10 (patch por aplicar)», o `patch-package` não correu.
+3. O Gradle compila o Java a partir de `node_modules` (ver
    `android/capacitor.settings.gradle`, linha 12), por isso o patch chega ao
    APK sem mais nada. O `npx cap sync android` não apaga o patch.
+
+O script não precisa de JDK nem de Android SDK. Ele falha se a versão do plugin
+sair de 6.2.0, se o patch ganhar outra alteração, se a linha dos votos mudar de
+10 → 2, ou se o Java instalado deixar de ter as linhas que o patch espera.
+
+O que o patch **não** faz: o mapa `barcodeRawValueVotes` continua a ser limpo só
+em `stopScan` (linha 143). Zerar os votos quando o texto muda e guardar o texto
+do primeiro voto continuam por decidir depois de medir.
 
 A via B não deixa o fork no histórico do Git e depende de o `node_modules` estar
 sempre instalado com o mesmo `package-lock.json`. A via A é a única que aguenta
