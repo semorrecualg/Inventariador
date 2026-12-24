@@ -164,6 +164,19 @@ jobs:
       - name: Docs (links e referências)
         run: npm run check:docs
 
+      # Etapa 5 do leitor: o APK só serve se compilar o Java com o limite de 2
+      # votos. O `npm install` acima corre o postinstall, que aplica o patch com
+      # o patch-package. Se o patch não aplicar, o script sai 0 com «limite 10
+      # (patch por aplicar)» — por isso o grep exige a linha «patch aplicado».
+      - name: Verificar patch dos votos (ML Kit a 2 votos)
+        run: |
+          set -euo pipefail
+          npm run check:mlkit-votos | tee /tmp/mlkit.txt
+          grep -q 'limite 2 (patch aplicado)' /tmp/mlkit.txt || {
+            echo "::error::O patch dos votos não foi aplicado em node_modules — o APK sairia com limite 10. Veja patches/ e o postinstall."
+            exit 1
+          }
+
       # Sem as duas credenciais o build continua "verde", mas o APK nasce em
       # modo INTERNAL (100% offline) — foi o sintoma do selo "MOBILE (LOCAL)".
       - name: Validar credenciais do Supabase
@@ -253,6 +266,12 @@ jobs:
                   android:theme="@style/AppTheme"
                   android:requestLegacyExternalStorage="true"
                   android:usesCleartextTraffic="true">
+                  <!-- Leitor nativo ML Kit (agenda, fase 6): o plugin
+                       @capacitor-mlkit/barcode-scanning pede o módulo de
+                       código de barras declarado no manifesto. -->
+                  <meta-data
+                      android:name="com.google.mlkit.vision.DEPENDENCIES"
+                      android:value="barcode_ui" />
                   <activity
                       android:name="com.gbr.kardek.MainActivity"
                       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
@@ -277,6 +296,7 @@ jobs:
               </application>
           </manifest>
           MANIFEST_EOF
+          grep -q 'com.google.mlkit.vision.DEPENDENCIES' android/app/src/main/AndroidManifest.xml || { echo "::error::Manifesto sem o metadado do ML Kit (leitor nativo)."; exit 1; }
 
           # 4. Injeta versão no build.gradle
           sed -i "s/versionCode 1/versionCode ${VERSION_CODE}/g" android/app/build.gradle
@@ -300,7 +320,7 @@ jobs:
       # caía sempre nos 35–42 °C simulados e a regra dos 48 °C nunca disparava.
       # A classe versionada em android-overlay/ substitui o MainActivity gerado
       # e regista a interface; sem este passo o APK sai a fingir que mede.
-      - name: Módulo térmico nativo (window.ThermalModule)
+      - name: Pontes nativas (window.ThermalModule e window.GpsSateliteModule)
         run: |
           set -euo pipefail
           MAIN="$(find android/app/src/main/java -name MainActivity.java | head -1)"
@@ -318,7 +338,9 @@ jobs:
           sed -i "s/^package .*;/package $PKG;/" "$MAIN"
           grep -q 'addJavascriptInterface' "$MAIN" || { echo "::error::A ponte não ficou no MainActivity (addJavascriptInterface ausente)."; exit 1; }
           grep -q '"ThermalModule"' "$MAIN" || { echo "::error::A ponte não ficou no MainActivity (ThermalModule ausente)."; exit 1; }
-          echo "window.ThermalModule instalado em $PKG.MainActivity"
+          grep -q '"GpsSateliteModule"' "$MAIN" || { echo "::error::A ponte de satélite não ficou no MainActivity."; exit 1; }
+          grep -q 'GPS_PROVIDER' "$MAIN" || { echo "::error::A ponte de satélite não escuta o GPS_PROVIDER."; exit 1; }
+          echo "window.ThermalModule e window.GpsSateliteModule instalados em $PKG.MainActivity"
 
       - name: Gradle Cache — Restore/Save com chave previsível
         uses: actions/cache@v4

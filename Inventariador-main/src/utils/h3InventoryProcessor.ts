@@ -24,6 +24,7 @@
  */
 import { cellArea, cellsToMultiPolygon, gridDisk, latLngToCell } from 'h3-js';
 import type { Feature, FeatureCollection, MultiPolygon } from 'geojson';
+import { pontoDentroDoContorno, type ContornoDoEndereco } from './contornoDoEndereco';
 
 /** Leitura de um ativo no campo — a matéria-prima da colcha. */
 export interface AssetScanPoint {
@@ -195,6 +196,33 @@ export const filtrarPontosDoInventario = (
     filtrados.validos.push(ponto);
   }
   return filtrados;
+};
+
+/**
+ * Pontos aceites com contorno marcado à mão: o desenho decide sozinho.
+ *
+ * Sem contorno, mantém-se o corte de precisão (`aceitosPorPrecisao`). Com
+ * contorno, o corte de 20 m deixa de valer: o ativo dentro do polígono entra
+ * mesmo com precisão acima de 20 m, e o ativo fora do polígono sai mesmo com
+ * precisão boa. A coordenada tem de continuar válida.
+ */
+export const aceitarPontosDoContorno = (
+  aceitosPorPrecisao: AssetScanPoint[],
+  todos: AssetScanPoint[],
+  contornosPorEndereco: ReadonlyMap<string, ContornoDoEndereco>
+): AssetScanPoint[] => {
+  const resultado = (Array.isArray(aceitosPorPrecisao) ? aceitosPorPrecisao : []).filter(
+    ponto => !contornosPorEndereco.has(ponto.enderecoId)
+  );
+  for (const ponto of Array.isArray(todos) ? todos : []) {
+    const contorno = contornosPorEndereco.get(ponto.enderecoId);
+    if (!contorno) continue;
+    if (!pontoUtilizavel(ponto)) continue;
+    if (pontoDentroDoContorno(contorno, { lat: ponto.lat, lng: ponto.lng })) {
+      resultado.push(ponto);
+    }
+  }
+  return resultado;
 };
 
 /**

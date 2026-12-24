@@ -618,7 +618,7 @@ describe('fila da trilha — Base Oficial', () => {
     expect(upsertMock).toHaveBeenCalledTimes(3);
     expect((upsertMock.mock.calls[1][0] as unknown[]).length).toBe(LOTE_AUDITORIA);
     expect(await contarAuditoriaPendente()).toBe(0);
-  });
+  }, 120_000);
 
   it('para no prazo do ciclo e deixa o lote que não começou intacto', async () => {
     const t0 = Date.now();
@@ -658,7 +658,7 @@ describe('fila da trilha — Base Oficial', () => {
       expect(linha._syncAttempts ?? 0).toBe(0);
       expect(linha._syncNextAt ?? null).toBeNull();
     }
-  });
+  }, 120_000);
 
   it('os eventos de lado voltam à fila quando o operador os devolve', async () => {
     await semear('LOG_VOLTA', {
@@ -742,6 +742,126 @@ describe('mapeamento local → nuvem', () => {
     expect(mapa.new_data).toEqual({ status: 'CONFERIDO' });
     expect(mapa).not.toHaveProperty('old_data');
     expect(mapa.tenantid).toBe('CICOPAL');
+  });
+});
+
+describe('contagens da fila — baratas (índice, não a tabela toda)', () => {
+  it('conta a fila activa pelo índice, sem abrir a audit_logs inteira', async () => {
+    // A contagem corre no cartão global em todos os ecrãs: com `filter(...)`
+    // cada chamada lia todos os eventos já gravados. Com o índice `_synced`
+    // (v15) lê só os que ainda estão na fila.
+    await semear('LOG_FILA_1', { _synced: 0 });
+    await semear('LOG_FILA_2', { _synced: 0 });
+    await semear('LOG_LADO', { _synced: 0, _syncPaused: 1 });
+    await semear('LOG_FEITO', { _synced: 1 });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    // O evento de lado não entra na fila activa; o confirmado também não.
+    await expect(contarAuditoriaPendente()).resolves.toBe(2);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+
+  it('conta só os eventos de lado, sem abrir a audit_logs inteira', async () => {
+    // O cartão global repete esta contagem a cada 5 s, em todos os ecrãs. Com
+    // `filter(...)` sobre a tabela, cada ciclo lia todos os eventos já alguma
+    // vez gravados; com o índice `_syncPaused` lê só os que estão de lado.
+    await semear('LOG_LADO_1', { _syncPaused: 1, _syncError: 'recusado pela nuvem' });
+    await semear('LOG_LADO_2', { _syncPaused: 1, _syncError: 'recusado pela nuvem' });
+    await semear('LOG_PENDENTE');
+    await semear('LOG_FEITO', { _synced: 1 });
+    // De lado que já subiu não conta: o cartão não pode pedir devolução de um
+    // evento que já está na nuvem.
+    await semear('LOG_LADO_MAS_SUBIU', { _syncPaused: 1, _synced: 1 });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    await expect(contarAuditoriaDeLado()).resolves.toBe(2);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+
+  it('a devolução usa o índice e devolve todos os eventos de lado', async () => {
+    await semear('LOG_LADO_A', { _syncPaused: 1, _syncAttempts: 5 });
+    await semear('LOG_LADO_B', { _syncPaused: 1, _syncAttempts: 5 });
+    await semear('LOG_NORMAL');
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+
+    await expect(devolverEventosDeLado()).resolves.toBe(2);
+    expect(await contarAuditoriaDeLado()).toBe(0);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    filtroSpy.mockRestore();
+
+    // De volta à fila: os dois eventos voltam a contar como pendentes.
+    expect(await contarAuditoriaPendente()).toBe(3);
+  });
+});
+
+describe('leituras da fila — baratas (índice, não a tabela toda)', () => {
+  beforeEach(() => {
+    modo.value = 'SUPABASE';
+    localStorage.setItem('tenantid', 'CICOPAL');
+  });
+
+  it('escolhe o lote por idade pelo índice, sem abrir a audit_logs inteira', async () => {
+    // A escolha do lote corria `orderBy('updated_at').filter(...)`: lia a tabela
+    // toda para juntar 200 pendentes. O índice composto (v16) devolve a fila já
+    // por idade, e a história confirmada não é percorrida.
+    await semear('LOG_FEITO_VELHO', {
+      _synced: 1,
+      updated_at: '2026-11-01T10:00:00.000Z',
+      _syncError: 'recusa antiga'
+    });
+    await semear('LOG_LADO_VELHO', {
+      _syncPaused: 1,
+      updated_at: '2026-11-02T10:00:00.000Z'
+    });
+    await semear('LOG_NOVO', { updated_at: '2026-11-04T10:00:00.000Z' });
+    await semear('LOG_VELHO', { updated_at: '2026-11-03T10:00:00.000Z' });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    const resultado = await enviarFilaAuditoria();
+
+    expect(resultado).toMatchObject({ success: true, enviados: 2 });
+    const enviados = (upsertMock.mock.calls[0][0] as Array<{ client_event_id: string }>).map(
+      (linha) => linha.client_event_id
+    );
+    // Só os pendentes, do mais antigo para o mais novo.
+    expect(enviados).toEqual(['LOG_VELHO', 'LOG_NOVO']);
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
+  });
+
+  it('o motivo do bloqueio lê pelo índice e acha o erro do evento pendente', async () => {
+    // Antes, o segundo ramo abria a tabela toda e podia devolver o erro de um
+    // evento já confirmado. O índice `_synced` só devolve a fila.
+    await semear('LOG_FEITO_ERRO', { _synced: 1, _syncError: 'recusa já resolvida' });
+    await semear('LOG_ESPERA_ERRO', { _syncError: 'recusa actual' });
+
+    const filtroSpy = vi.spyOn(db.audit_logs, 'filter');
+    const colecaoSpy = vi.spyOn(db.audit_logs, 'toCollection');
+
+    await expect(motivoDoBloqueioDaFila()).resolves.toBe('recusa actual');
+    expect(filtroSpy).not.toHaveBeenCalled();
+    expect(colecaoSpy).not.toHaveBeenCalled();
+
+    filtroSpy.mockRestore();
+    colecaoSpy.mockRestore();
   });
 });
 

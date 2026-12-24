@@ -18,11 +18,14 @@ import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
   recordCameraRescan,
+  recordCameraRestart,
+  recordCameraStop,
   recordConfirmationLatency,
   recordConfirmationPhase,
   recordNoRegionRearm,
   recordNoRegionRearmResolved,
   recordReadLatency,
+  recordSaveLatency,
   recordScanAttempt,
   resetScanDiagnostics
 } from '../utils/scanDiagnostics';
@@ -57,15 +60,21 @@ describe('formato do relatório exportável', () => {
     expect(text.split('\n')).toEqual([
       SCAN_EXPORT_TITLE,
       'Sem tentativas nesta sessão',
-      'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3',
+      'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3 s',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
+      'Câmara: 0 paragens · 0 reaberturas',
       'Mediana até ler: sem amostra',
+      'Arranque até à 1.ª leitura: sem amostra',
       'Confirmação após descodificar: sem amostra',
       'Confirmação — leitura: sem amostra',
       'Confirmação — gravação: sem amostra',
       'Confirmação — auditoria: sem amostra',
       'Confirmação — callback: sem amostra',
-      'Leitor até 48 °C: sem amostra'
+      'Leitor até 48 °C: sem amostra',
+      'Leituras gravadas: 0 · recusadas pela base: 0',
+      'Tempo de gravação: sem amostra · gravadas e recusadas (leituras sem gravação não contam)',
+      'Caixa azul: 0 aceites · 0 fora (ignoradas) · 0 sem geometria',
+      'Votos por leitura: não disponível — o ML Kit não expõe o número de votos'
     ]);
   });
 
@@ -94,8 +103,8 @@ describe('formato do relatório exportável', () => {
 
     const text = buildScanDiagnosticsExport();
 
-    expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3');
-    expect(text).toContain('Mediana até ler: 700 ms · n=3');
+    expect(text).toContain('Rearmes por falta de recorte: 3 (resolveram: 1) · limiar 3 s');
+    expect(text).toContain('Mediana até ler: 700 ms · P95 900 ms · n=3');
   });
 
   it('a linha do arranque concorda com o número, também no export', () => {
@@ -109,6 +118,19 @@ describe('formato do relatório exportável', () => {
 
     expect(buildScanDiagnosticsExport()).toContain(
       'Arranque da câmara: 2 retomadas automáticas (A9) · 0 «Tentar Novamente»'
+    );
+  });
+
+  it('leva o ciclo da câmara por motivo e as reaberturas (etapa 6)', () => {
+    recordCameraStop('janela');
+    recordCameraRestart();
+
+    expect(buildScanDiagnosticsExport()).toContain('Câmara: 1 paragem (janela 1) · 1 reabertura');
+
+    recordCameraStop('erro');
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Câmara: 2 paragens (janela 1 · erro 1) · 1 reabertura'
     );
   });
 
@@ -142,6 +164,29 @@ describe('formato do relatório exportável', () => {
     expect(text).toContain('Confirmação — gravação: 100 ms · n=2');
     expect(text).toContain('Confirmação — auditoria: 5 ms · n=2');
     expect(text).toContain('Confirmação — callback: 25 ms · n=2');
+  });
+
+  it('leva o tempo da chamada à base, gravadas e recusadas juntas (etapa 4)', () => {
+    recordSaveLatency(120);
+    recordSaveLatency(40);
+    recordSaveLatency(80);
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Tempo de gravação: 80 ms · n=3 · gravadas e recusadas (leituras sem gravação não contam)'
+    );
+  });
+
+  it('«Limpar» também esvazia o tempo de gravação (etapa 4)', () => {
+    recordSaveLatency(120);
+    resetScanDiagnostics();
+
+    expect(buildScanDiagnosticsExport()).toContain('Tempo de gravação: sem amostra');
+  });
+
+  it('a linha do tempo de gravação diz o que não conta (etapa 4)', () => {
+    expect(formatScanDiagnosticsExport(readScanDiagnosticsSnapshot())).toContain(
+      'leituras sem gravação não contam'
+    );
   });
 
   it('leva o tempo de leitor até aos 48 °C (captura 7a)', () => {

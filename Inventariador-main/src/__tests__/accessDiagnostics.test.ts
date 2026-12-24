@@ -83,29 +83,88 @@ describe('buildAccessDiagnostic — o texto que o dono copia', () => {
     expect(diag.texto).toContain('Nomes consultados: nunca nesta sessão');
   });
 
-  it('mostra as linhas a mais e separa mesma primarykey de primarykeys diferentes', () => {
+  it('mostra as linhas a mais e só chama «repetido» à mesma primarykey', () => {
     const diag = buildAccessDiagnostic({
       ...BASE,
       ativosLocais: 12636,
       linhasNoAparelho: 25272,
       ativosRepetidos: {
         grupos: 1,
-        mesmaChave: 0,
-        chavesDiferentes: 1,
-        exemplos: [
+        mesmaChave: 1,
+        chavesDiferentes: 0,
+        exemplosMesmaChave: [
           {
             identidade: '010101 CICOPAL GO · 005046',
             linhas: 2,
-            chaves: ['0000002345', '005046']
+            chaves: ['005046'],
+            mesmaChave: true
           }
-        ]
+        ],
+        exemplosChavesDiferentes: []
       }
     });
 
     expect(diag.texto).toContain('Ativos no aparelho: 12636');
     expect(diag.texto).toContain('Linhas lidas: 25272 (12636 a mais que os ativos)');
-    expect(diag.texto).toContain('Ativos repetidos: 1 grupo(s) · mesma primarykey: 0 · primarykeys diferentes: 1');
-    expect(diag.texto).toContain('Repetido · 010101 CICOPAL GO · 005046: 2 linha(s) · 0000002345, 005046');
+    expect(diag.texto).toContain('Ativos repetidos: 1 grupo(s) · mesma primarykey');
+    expect(diag.texto).toContain('Repetido · 010101 CICOPAL GO · 005046: 2 linha(s) · 005046');
+    expect(diag.texto).not.toContain('Etiquetas partilhadas por bens distintos');
+  });
+
+  it('mostra etiquetas partilhadas por bens distintos sem as chamar repetidas', () => {
+    const diag = buildAccessDiagnostic({
+      ...BASE,
+      ativosLocais: 12088,
+      ativosRepetidos: {
+        grupos: 1,
+        mesmaChave: 0,
+        chavesDiferentes: 1,
+        exemplosMesmaChave: [],
+        exemplosChavesDiferentes: [
+          {
+            identidade: '010101 CICOPAL GO · 009024',
+            linhas: 2,
+            chaves: ['010101OBRA10318D9024', '010101OBRA10318D9025'],
+            mesmaChave: false
+          }
+        ]
+      }
+    });
+
+    expect(diag.texto).toContain(
+      'Etiquetas partilhadas por bens distintos: 1 grupo(s) · primarykeys diferentes'
+    );
+    expect(diag.texto).toContain(
+      'Etiqueta partilhada · 010101 CICOPAL GO · 009024: 2 linha(s) · 010101OBRA10318D9024, 010101OBRA10318D9025'
+    );
+    expect(diag.texto).not.toContain('Ativos repetidos');
+  });
+
+  it('mostra as duas linhas quando há cópias e etiquetas partilhadas', () => {
+    const diag = buildAccessDiagnostic({
+      ...BASE,
+      ativosRepetidos: {
+        grupos: 2,
+        mesmaChave: 1,
+        chavesDiferentes: 1,
+        exemplosMesmaChave: [
+          { identidade: '010101 CICOPAL GO · 005046', linhas: 2, chaves: ['005046'], mesmaChave: true }
+        ],
+        exemplosChavesDiferentes: [
+          {
+            identidade: '010101 CICOPAL GO · 009024',
+            linhas: 2,
+            chaves: ['D9024', 'D9025'],
+            mesmaChave: false
+          }
+        ]
+      }
+    });
+
+    expect(diag.texto).toContain('Ativos repetidos: 1 grupo(s) · mesma primarykey');
+    expect(diag.texto).toContain(
+      'Etiquetas partilhadas por bens distintos: 1 grupo(s) · primarykeys diferentes'
+    );
   });
 
   it('mostra as chaves distintas e de onde vem o excedente sobre a nuvem', () => {

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { db, sqliteService } from '../services/sqliteService';
+import { listarSessoesDeSync } from '../services/syncSessionService';
+import type { DexieSessaoDeSync } from '../services/syncSessionSchema';
 import { relatorioValorZero, resumoDoRelatorio } from '../services/valorAquisicaoZeroRelatorio';
 import { baixarCsvValorZero } from '../utils/valorAquisicaoZero';
 import { showRecoveryToast as originalShowRecoveryToast } from '../services/NavigationGuardService';
@@ -156,6 +158,8 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     tenantid: null,
     total: null
   });
+  // F2: recibo da sincronização (última sessão e as anteriores dentro da retenção).
+  const [sessoesDeSync, setSessoesDeSync] = useState<DexieSessaoDeSync[]>([]);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const [isLogExpanded, setIsLogExpanded] = useState<boolean>(false);
   const [logCopied, setLogCopied] = useState<boolean>(false);
@@ -755,6 +759,7 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
       setPendingAuditCount(await contarAuditoriaPendente());
       setAuditPausedCount(await contarAuditoriaDeLado());
       setAuditQueueReason(await motivoDoBloqueioDaFila());
+      setSessoesDeSync(await listarSessoesDeSync());
       // Contador remoto por contrato: só leitura, e nunca em BASE LOCAL.
       const remoto = await contarAuditoriaNuvem(tid || activeTenantid || null);
       setCloudAudit(remoto);
@@ -1493,6 +1498,8 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
     }
   };
 
+  const ultimaSessao = sessoesDeSync[0] ?? null;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col p-6 font-sans">
       {/* 1. Header do Gestor */}
@@ -1697,6 +1704,76 @@ export const DatabaseManagerScreen: React.FC<DatabaseManagerScreenProps> = ({ on
             ? `Última: ${new Date(baseline.at).toLocaleString('pt-BR')} · ${baseline.trigger} · local_assets ${baseline.mirrors?.local_assets ?? '—'} · ativos ${baseline.mirrors?.ativos ?? '—'}`
             : 'Nenhuma linha de base registrada neste aparelho.'}
         </div>
+      </div>
+
+      {/* 3c. F2 — RECIBO DA SINCRONIZAÇÃO (enviados, aceitos, rejeitados, recebidos) */}
+      <div className="p-4 bg-slate-900/30 border border-slate-800/50 rounded-xl mb-6">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-300">Recibo da Sincronização (F2)</h3>
+            <p className="text-[8px] font-mono text-ink-muted uppercase tracking-wider mt-1">
+              enviados = aceitos + rejeitados · retenção de 90 dias
+            </p>
+          </div>
+          {ultimaSessao && (
+            <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded border ${
+              ultimaSessao.passo === 'FECHADA'
+                ? 'text-emerald-300 border-emerald-500/40'
+                : 'text-amber-300 border-amber-500/40'
+            }`}>
+              {ultimaSessao.passo}
+            </span>
+          )}
+        </div>
+        {ultimaSessao ? (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+              {([
+                ['Enviados', ultimaSessao.enviados],
+                ['Aceitos', ultimaSessao.aceitos],
+                ['Rejeitados', ultimaSessao.rejeitados],
+                ['Recebidos', ultimaSessao.recebidos],
+              ] as const).map(([rotulo, valor]) => (
+                <div key={rotulo} className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
+                  <div className="text-[8px] font-bold text-ink-muted uppercase tracking-wider">{rotulo}</div>
+                  <div className="text-[11px] font-mono font-black text-emerald-300 mt-0.5">{valor}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider break-words">
+              {new Date(ultimaSessao.abertaEm).toLocaleString('pt-BR')} · contrato {ultimaSessao.tenantid || '—'} · hash {ultimaSessao.hash || '—'}
+              {' · '}nuvem lida: {ultimaSessao.puxou ? `sim (${ultimaSessao.recebidos})` : 'não correu neste ciclo'}
+              {' · '}faltantes: {ultimaSessao.faltantes}
+            </div>
+            {ultimaSessao.erro && (
+              <div className="mt-1 text-[8px] font-mono text-rose-300 uppercase tracking-wider break-all">
+                motivo: {ultimaSessao.erro}
+              </div>
+            )}
+            {ultimaSessao.rejeicoes.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {ultimaSessao.rejeicoes.map((rejeicao, indice) => (
+                  <li key={`${rejeicao.chave}-${indice}`} className="text-[8px] font-mono text-rose-200 break-words">
+                    {rejeicao.chave}: {rejeicao.motivo}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {sessoesDeSync.length > 1 && (
+              <div className="mt-2 pt-2 border-t border-slate-800/60 space-y-0.5">
+                {sessoesDeSync.slice(1).map((sessao) => (
+                  <div key={sessao.id} className="text-[8px] font-mono text-ink-muted uppercase tracking-wider break-words">
+                    {new Date(sessao.abertaEm).toLocaleString('pt-BR')} · {sessao.passo} · enviados {sessao.enviados} · aceitos {sessao.aceitos} · rejeitados {sessao.rejeitados}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="mt-2 text-[8px] font-mono text-ink-muted uppercase tracking-wider">
+            Nenhuma sessão de sincronização registrada neste aparelho.
+          </div>
+        )}
       </div>
 
       {/* 4. Ações Principais */}

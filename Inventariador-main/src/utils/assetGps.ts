@@ -53,16 +53,70 @@ export const assetGpsPair = (asset: unknown): AssetGpsPair | null => {
 };
 
 /**
- * Colunas `gps_lat`/`gps_lng` para o upsert da nuvem.
+ * Colunas de GPS para o upsert da nuvem: o par e a qualidade do ponto.
  *
- * Sem leitura válida devolve `{}` — e não `{ gps_lat: null, gps_lng: null }`.
- * No `ON CONFLICT DO UPDATE` a coluna ausente do payload fica como está, por
- * isso um ativo conferido sem GPS (ou com a leitura descartada) não pode
- * apagar a coordenada que outro aparelho já gravou na nuvem.
+ * Leva `gps_lat`/`gps_lng` e, quando existem no registo, `gps_accuracy`,
+ * `gps_source` e `gps_at`. Sem leitura válida devolve `{}` — e não
+ * `{ gps_lat: null, gps_lng: null }`. No `ON CONFLICT DO UPDATE` a coluna
+ * ausente do payload fica como está, por isso um ativo conferido sem GPS (ou
+ * com a leitura descartada) não pode apagar a coordenada que outro aparelho
+ * já gravou na nuvem.
+ *
+ * Um ponto manual (`_gps_accuracy = null`) envia `gps_accuracy: null` para
+ * limpar a precisão de sensor que a nuvem tinha; `gps_source` diz `manual`.
  */
-export const assetGpsColumns = (asset: unknown): { gps_lat?: number; gps_lng?: number } => {
+export const assetGpsColumns = (asset: unknown): Record<string, unknown> => {
   const gps = assetGpsPair(asset);
-  return gps ? { gps_lat: gps.lat, gps_lng: gps.lng } : {};
+  if (!gps) return {};
+  const row = (asset && typeof asset === 'object' ? asset : {}) as Record<string, unknown>;
+  const colunas: Record<string, unknown> = { gps_lat: gps.lat, gps_lng: gps.lng };
+
+  if (row._gps_accuracy !== undefined) {
+    if (row._gps_accuracy === null || row._gps_accuracy === '') {
+      colunas.gps_accuracy = null;
+    } else {
+      const acc = Number(row._gps_accuracy);
+      if (Number.isFinite(acc)) colunas.gps_accuracy = acc;
+    }
+  }
+  const fonte = row._gps_source;
+  if (typeof fonte === 'string' && fonte.trim()) {
+    colunas.gps_source = fonte.trim().toLowerCase();
+  }
+  const quando = row._gps_at;
+  if (typeof quando === 'string' && quando.trim()) {
+    colunas.gps_at = quando.trim();
+  }
+  return colunas;
+};
+
+/**
+ * Colunas de qualidade da nuvem → trio do app (`_gps_accuracy`, `_gps_source`,
+ * `_gps_at`). Usada no pull (`mapCloudAssetRow`) e na adoção do ponto quando a
+ * nuvem vence o conflito de subida.
+ */
+export const camposGpsDaNuvem = (row: unknown): Record<string, unknown> => {
+  if (!row || typeof row !== 'object') return {};
+  const r = row as Record<string, unknown>;
+  const campos: Record<string, unknown> = {};
+
+  if ('gps_accuracy' in r) {
+    if (r.gps_accuracy === null || r.gps_accuracy === undefined || r.gps_accuracy === '') {
+      campos._gps_accuracy = null;
+    } else {
+      const acc = Number(r.gps_accuracy);
+      if (Number.isFinite(acc)) campos._gps_accuracy = acc;
+    }
+  }
+  if ('gps_source' in r) {
+    const fonte = typeof r.gps_source === 'string' ? r.gps_source.trim() : '';
+    campos._gps_source = fonte || null;
+  }
+  if ('gps_at' in r) {
+    const quando = typeof r.gps_at === 'string' ? r.gps_at.trim() : '';
+    campos._gps_at = quando || null;
+  }
+  return campos;
 };
 
 /**
@@ -158,7 +212,6 @@ export const reporPontoMaisRecente = (
     _gps_source: row._gps_source ?? null,
     _gps_at: row._gps_at ?? null,
     _altitude_metros: row._altitude_metros ?? null,
-    _id_andar: row._id_andar ?? null,
   };
 };
 
@@ -179,17 +232,25 @@ export const reporPontoMaisRecente = (
  * estar em `latitude`/`longitude` ou na grafia da nuvem (`gps_lat`/`gps_lng`);
  * ambos passam por `assetGpsPair`.
  *
+ * `limitarPrecisao: false` desliga só o corte dos 150 m. O endereço com
+ * contorno marcado usa-o: o polígono do auditor decide dentro/fora, e a
+ * precisão declarada da leitura não tira o ativo do endereço.
+ *
  * @see docs/GPS_ANCORA_E_MAPA_DE_CALOR.md §2 (item 8) e §3.3
  */
-export const mapPointOf = (asset: unknown): AssetGpsPair | null => {
+export const mapPointOf = (
+  asset: unknown,
+  opcoes: { limitarPrecisao?: boolean } = {}
+): AssetGpsPair | null => {
   const ponto = assetGpsPair(asset);
   if (!ponto) return null;
   const row = asset as Record<string, unknown>;
 
   if (String(row._gps_source ?? '').trim().toLowerCase() === 'synthetic') return null;
 
+  const limitarPrecisao = opcoes.limitarPrecisao !== false;
   const precisao = row._gps_accuracy;
-  if (precisao !== null && precisao !== undefined && precisao !== '') {
+  if (limitarPrecisao && precisao !== null && precisao !== undefined && precisao !== '') {
     const acc = Number(precisao);
     // Precisão declarada e utilizável: acima do limite é ruído de rede.
     if (Number.isFinite(acc) && acc > GPS_ACCURACY.DISCARD) return null;
@@ -200,3 +261,17 @@ export const mapPointOf = (asset: unknown): AssetGpsPair | null => {
 
 /** Atalho booleano para os filtros do mapa. */
 export const hasMapCoords = (asset: unknown): boolean => mapPointOf(asset) !== null;
+
+/**
+ * O PONTO FOI COLOCADO À MÃO NO MAPA DE SATÉLITE
+ * ============================================================================
+ * `_gps_source = 'manual'` é o pino que o auditor arrasta no mapa de satélite
+ * (ficha do ativo). Não tem precisão de sensor (`_gps_accuracy = null`) e
+ * entra no mapa de calor como qualquer ponto real — a origem `synthetic` é que
+ * continua barrada. Enquanto o ponto for manual, editar a ficha não volta a
+ * pedir GPS ao sensor: o ajuste feito à mão prevalece.
+ */
+export const temPontoManual = (asset: unknown): boolean => {
+  if (!asset || typeof asset !== 'object') return false;
+  return String((asset as Record<string, unknown>)._gps_source ?? '').trim().toLowerCase() === 'manual';
+};

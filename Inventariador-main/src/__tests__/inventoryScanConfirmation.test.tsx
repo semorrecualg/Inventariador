@@ -52,7 +52,10 @@ diag.discard = discardConfirmationMeasure;
 // outro desfecho → discard e retorno; exceção → discard e rethrow.
 let onScanCapturado: ((result: string) => Promise<boolean | void>) | null = null;
 vi.mock('../components/Scanner', () => ({
-  default: (props: { onScan: (r: string) => Promise<boolean | void> | boolean | void }) => {
+  default: (props: {
+    onScan: (r: string) => Promise<boolean | void> | boolean | void;
+    scanConfirmation?: { message: string; subText?: string } | null;
+  }) => {
     onScanCapturado = async (result: string) => {
       diag.begin!(Date.now());
       try {
@@ -72,7 +75,13 @@ vi.mock('../components/Scanner', () => ({
         throw err;
       }
     };
-    return <div data-testid="scanner-mock" />;
+    return (
+      <div data-testid="scanner-mock">
+        {props.scanConfirmation && (
+          <div data-testid="scanner-scan-confirmation">{props.scanConfirmation.message}</div>
+        )}
+      </div>
+    );
   }
 }));
 
@@ -93,7 +102,7 @@ vi.mock('../hooks/useDeviceMetrics', () => ({
 }));
 vi.mock('../services/telemetryService', () => ({ telemetryService: { logTelemetry: vi.fn() } }));
 vi.mock('../services/persistenceService', () => ({ queueAssetBackupMirror: vi.fn() }));
-vi.mock('../services/photoService', () => ({ getAllLocalPhotoIds: vi.fn(async () => new Set()) }));
+vi.mock('../services/photoService', () => ({ getAllLocalPhotoIds: vi.fn(async () => new Set()), saveLocalPhoto: vi.fn(async () => {}) }));
 vi.mock('../services/geocodingService', () => ({ reverseGeocode: vi.fn() }));
 vi.mock('../services/MemoryGuardService', () => ({
   MemoryGuardService: {
@@ -126,7 +135,6 @@ const renderInventory = (
     assets: [baseAsset],
     allAssets: [baseAsset],
     onUpdateAsset,
-    onBulkUpdateAssets: vi.fn(async () => {}),
     onSelectAsset: vi.fn(),
     selectedLocation: 'SALA 1',
     selectedUnit: 'F1',
@@ -152,7 +160,7 @@ const renderInventory = (
     qrCodeFields: [],
     ...overrides
   };
-  return { onUpdateAsset, ...render(<Inventory {...props} />) };
+  return { onUpdateAsset, onSelectAsset: props.onSelectAsset, ...render(<Inventory {...props} />) };
 };
 
 describe('Inventory — integração do caminho de gravação da confirmação', () => {
@@ -518,6 +526,265 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(irmao).not.toBeNull();
     expect(Number(irmao!._conferido)).toBe(0);
     expect(String(irmao!.status || '').toUpperCase()).toBe('EM USO');
+  });
+
+  it('lê duas etiquetas diferentes em seguida, sem esperar o cooldown de 500 ms', async () => {
+    const segundo = {
+      ...baseAsset,
+      id: 'AT-2',
+      primarykey: 'AT-2',
+      etiqueta: 'ETQ002',
+      descricaodoativo: 'MESA'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([segundo as never]);
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [baseAsset, segundo],
+      allAssets: [baseAsset, segundo]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let primeiro: unknown;
+    await act(async () => {
+      primeiro = await onScanCapturado!('ETQ001');
+    });
+    let segundoDesfecho: unknown;
+    await act(async () => {
+      segundoDesfecho = await onScanCapturado!('ETQ002');
+    });
+
+    expect(primeiro).toBe(true);
+    expect(segundoDesfecho).toBe(true);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(2);
+  });
+
+  it('a mesma etiqueta dentro de 2 s não grava de novo', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('ETQ001');
+    });
+    let repetida: unknown;
+    await act(async () => {
+      repetida = await onScanCapturado!('ETQ001');
+    });
+
+    expect(repetida).toBe(false);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+    const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'CONFERENCIA');
+    expect(logs).toHaveLength(1);
+  });
+
+  it('pergunta antes de regravar um ativo já inventariado no mesmo endereço', async () => {
+    const jaConferido = {
+      ...baseAsset,
+      id: 'AT-JA-CONF',
+      primarykey: 'AT-JA-CONF',
+      etiqueta: 'JACONF',
+      _conferido: 1,
+      status: 'CONFERIDO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([jaConferido as never]);
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [jaConferido],
+      allAssets: [jaConferido]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('JACONF');
+    });
+
+    // Sem toque, nada é gravado: a janela abre e pergunta.
+    expect(desfecho).toBe(false);
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+    expect(await screen.findByText('Item já Conferido')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Atualizar dados/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Ficha do ativo/i })).toBeTruthy();
+  });
+
+  it('ao confirmar, sobrescreve o ativo já inventariado no mesmo endereço', async () => {
+    const jaConferido = {
+      ...baseAsset,
+      id: 'AT-JA-CONF-2',
+      primarykey: 'AT-JA-CONF-2',
+      etiqueta: 'JACONF2',
+      _conferido: 1,
+      status: 'CONFERIDO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([jaConferido as never]);
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [jaConferido],
+      allAssets: [jaConferido]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!('JACONF2');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Atualizar dados/i }));
+
+    await waitFor(() => expect(onUpdateAsset).toHaveBeenCalledTimes(1));
+    expect(onUpdateAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'AT-JA-CONF-2', status: 'CONFERIDO', _localMaster: 'SALA 1' })
+    );
+
+    const noDexie = await localDb.assets.scanAsset('JACONF2', 'F1');
+    expect(noDexie?.status).toBe('CONFERIDO');
+    expect(noDexie?._localMaster).toBe('SALA 1');
+
+    // A regravação fica registada na auditoria com o motivo próprio.
+    const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'RECONFERENCIA');
+    expect(logs).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Atualizar dados/i })).toBeNull();
+  });
+
+  it('«Ficha do ativo» abre a ficha do item já inventariado', async () => {
+    const jaConferido = {
+      ...baseAsset,
+      id: 'AT-JA-CONF-3',
+      primarykey: 'AT-JA-CONF-3',
+      etiqueta: 'JACONF3',
+      _conferido: 1,
+      status: 'CONFERIDO'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([jaConferido as never]);
+    const { onSelectAsset } = renderInventory(undefined, {
+      assets: [jaConferido],
+      allAssets: [jaConferido]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!('JACONF3');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Ficha do ativo/i }));
+
+    expect(onSelectAsset).toHaveBeenCalledWith(expect.objectContaining({ id: 'AT-JA-CONF-3' }));
+  });
+
+  it('com a janela de resolução aberta, uma leitura nova não grava', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('NAO-EXISTE-AQUI');
+    });
+    expect(await screen.findByText(/Deseja consultar nas outras filiais\?/i)).toBeTruthy();
+
+    let duranteJanela: unknown;
+    await act(async () => {
+      duranteJanela = await onScanCapturado!('ETQ001');
+    });
+
+    expect(duranteJanela).toBe(false);
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+  });
+
+  it('a conferência em lote grava TAG, baixa e carimbo da área iguais aos de uma leitura de um item só', async () => {
+    // Mesmo ativo, duas situações: no lote (com um irmão da mesma plaqueta em
+    // outro endereço) e sozinho na base. A TAG, a baixa e o carimbo da área
+    // têm de sair idênticos — é o contrato da confirmação única.
+    const etiqueta = 'PARLOTE';
+    const naSala1 = {
+      ...baseAsset,
+      id: 'AT-PAR-1',
+      primarykey: 'AT-PAR-1',
+      etiqueta,
+      endereco: 'SALA 1'
+    } as unknown as Asset;
+    const naSala2 = {
+      ...baseAsset,
+      id: 'AT-PAR-2',
+      primarykey: 'AT-PAR-2',
+      etiqueta,
+      endereco: 'SALA 2'
+    } as unknown as Asset;
+
+    const camposGravados = (asset: Asset) => ({
+      TAG_INVENTARIO: asset.TAG_INVENTARIO,
+      status: asset.status,
+      databaixa: asset.databaixa,
+      _localMaster: asset._localMaster,
+      areaId: asset.areaId,
+      areaName: asset.areaName,
+      _conferido: asset._conferido
+    });
+
+    // --- LOTE: duas pendentes com a mesma plaqueta ---
+    await localDb.assets.bulkPut([naSala1 as never, naSala2 as never]);
+
+    const doLote = vi.fn(async () => {});
+    const montadoDoLote = renderInventory(doLote, {
+      assets: [naSala1, naSala2],
+      allAssets: [naSala1, naSala2]
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!(etiqueta);
+    });
+
+    // Dois pendentes da mesma plaqueta abrem o lote; o toque confere os dois.
+    fireEvent.click(await screen.findByRole('button', { name: /Conferir 2/i }));
+    await waitFor(() => expect(doLote).toHaveBeenCalledTimes(2));
+
+    const escritaDoLote = (doLote.mock.calls as unknown as [Asset][]).find(
+      ([ativo]) => String(ativo.id) === 'AT-PAR-1'
+    )?.[0] as Asset;
+    expect(escritaDoLote).toBeTruthy();
+    const linhaDoLote = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-PAR-1');
+    expect(linhaDoLote?.status).toBe('CONFERIDO');
+    montadoDoLote.unmount();
+
+    // --- LEITURA DE UM ITEM SÓ: o mesmo ativo, sozinho na base ---
+    await db.delete();
+    await db.open();
+    await sqliteService.init();
+    await localDb.assets.bulkPut([naSala1 as never]);
+
+    onScanCapturado = null;
+    const doUnico = vi.fn(async () => {});
+    renderInventory(doUnico, { assets: [naSala1], allAssets: [naSala1] });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+    await act(async () => {
+      await onScanCapturado!(etiqueta);
+    });
+    await waitFor(() => expect(doUnico).toHaveBeenCalledTimes(1));
+
+    const escritaDoUnico = (doUnico.mock.calls as unknown as [Asset][])[0][0] as Asset;
+    const linhaDoUnico = (await db.ativos.toArray()).find(a => String(a.id) === 'AT-PAR-1');
+    expect(linhaDoUnico?.status).toBe('CONFERIDO');
+
+    // O que chega ao estado global e o que fica na base são iguais nos dois caminhos.
+    expect(camposGravados(escritaDoLote)).toEqual(camposGravados(escritaDoUnico));
+    expect(camposGravados(linhaDoLote as unknown as Asset)).toEqual(
+      camposGravados(linhaDoUnico as unknown as Asset)
+    );
+
+    // E os valores são os da conferência no endereço aberto, com a área carimbada.
+    expect(escritaDoLote.status).toBe('CONFERIDO');
+    expect(escritaDoLote.databaixa).toBeUndefined();
+    expect(escritaDoLote._localMaster).toBe('SALA 1');
+    expect(escritaDoLote.areaId).toBe('SALA 1');
+    expect(escritaDoLote.areaName).toBe('SALA 1');
+    expect(escritaDoLote.TAG_INVENTARIO).toBe(escritaDoUnico.TAG_INVENTARIO);
   });
 
   it('etiqueta ausente na filial de trabalho pergunta se deve consultar as outras filiais', async () => {

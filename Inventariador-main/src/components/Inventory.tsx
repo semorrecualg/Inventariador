@@ -18,6 +18,7 @@ import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiag
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
 import { effectiveAssetAddress, localDoLote, pickAssetAddress } from '../utils/assetAddress';
+import { assetGpsPair } from '../utils/assetGps';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
 import { telemetryService } from '../services/telemetryService';
@@ -57,11 +58,11 @@ import {
 } from './InventoryAreaGuard';
 
 import { reverseGeocode } from '../services/geocodingService';
+import { getCurrentLocation } from '../utils/gpsUtils';
 import { 
   MapPin, 
   Check,
   CheckCircle2,
-  Zap, 
   ChevronRight,
   CheckSquare,
   Plus,
@@ -78,7 +79,8 @@ import {
   Settings2,
   ChevronDown,
   Thermometer,
-  BatteryFull
+  BatteryFull,
+  FileText
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -91,7 +93,10 @@ interface AssetCardProps {
   onMakeDecision: (id: string, decision: 'YES' | 'NO') => void;
   selectedUnit: string | null;
   hasLocalPhoto?: boolean;
-  onShowQr: (asset: Asset) => void;
+  onShowQr?: (asset: Asset) => void;
+  mostrarGps?: boolean;
+  onAddPhoto?: (asset: Asset) => void;
+  onEnviarAgora?: (asset: Asset) => Promise<{ sincronizado: boolean; mensagem: string }>;
 }
 
 const normalizeKeyFast = (s: string | null | undefined) => {
@@ -132,7 +137,7 @@ const belongsToUnit = (a: Asset, activeFilial: string): boolean => {
 };
 
 const AssetCard = React.memo(({ 
-  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr
+  asset, selectedLocation, onSelect, onMakeDecision, selectedUnit, hasLocalPhoto, onShowQr, mostrarGps, onAddPhoto, onEnviarAgora
 }: AssetCardProps) => {
   return (
     <AssetListItem 
@@ -143,20 +148,25 @@ const AssetCard = React.memo(({
       selectedUnit={selectedUnit}
       hasLocalPhoto={hasLocalPhoto}
       onShowQr={onShowQr}
+      mostrarGps={mostrarGps}
+      onAddPhoto={onAddPhoto}
+      onEnviarAgora={onEnviarAgora}
     />
   );
 });
 
 AssetCard.displayName = 'AssetCard';
 
-import { getAllLocalPhotoIds } from '../services/photoService';
+import { getAllLocalPhotoIds, saveLocalPhoto } from '../services/photoService';
+import { addToSyncQueue, enviarAtivoAgora } from '../services/syncService';
+import { compressImage } from '../utils/imageUtils';
+import { getDatabaseMode } from '../services/supabaseService';
 import { logger } from '../utils/logger';
 
 interface InventoryProps {
   assets: Asset[];
   allAssets: Asset[];
   onUpdateAsset: (asset: Asset) => void | Promise<void>;
-  onBulkUpdateAssets: (ids: string[], updates?: Partial<Asset>) => void | Promise<void>;
   onSelectAsset: (asset: Asset) => void;
   selectedLocation: string | null;
   selectedUnit: string | null;
@@ -177,6 +187,8 @@ interface InventoryProps {
   clearInventorySearchValue: () => void;
   batterySaver: boolean;
   onSyncFromCloud: () => Promise<void>;
+  /** Recarrega a lista depois de um ativo subir para a Base Oficial. */
+  onAssetSynced?: () => void;
   user: User | null;
   currentCampaignId?: string;
   /** Campos escolhidos em PAINEL DE CONTROLE → Configurar QR Code. */
@@ -187,7 +199,6 @@ const Inventory: React.FC<InventoryProps> = ({
   assets, 
   allAssets, 
   onUpdateAsset, 
-  onBulkUpdateAssets, 
   onSelectAsset, 
   selectedLocation, 
   selectedUnit, 
@@ -207,6 +218,7 @@ const Inventory: React.FC<InventoryProps> = ({
   inventorySearchValue, 
   clearInventorySearchValue, 
   batterySaver,
+  onAssetSynced,
   user,
   currentCampaignId,
   qrCodeFields = ['ETIQUETA']
@@ -453,33 +465,12 @@ const Inventory: React.FC<InventoryProps> = ({
   // alimenta o cabeçalho. Aqui só interessa a regra térmica.
   const deviceMetrics = useDeviceMetrics();
   const [torch, setTorch] = useState<'on' | 'off'>('off');
-  const [lastActivityTime, setLastActivityTime] = useState(Date.now());
-  const [isScannerPaused, setIsScannerPaused] = useState(false);
-  const [isCoolingDown, setIsCoolingDown] = useState(false);
   const [isPersistingScan, setIsPersistingScan] = useState(false);
 
   // Regra térmica e captura 7a vivem juntas no `useThermalBudget`
   // (abaixo, depois de `isScannerOpen`): bloqueio aos 48 °C, libertação aos
   // 45 °C e o relógio do orçamento térmico que vai decidir o degrau de fps
   // (7b). Separados, a regra que pára as leituras e a medição podiam divergir.
-
-  // Standby Automático (30s de inatividade)
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const inactiveTime = Date.now() - lastActivityTime;
-      if (inactiveTime > 30000 && !isScannerPaused) {
-        setIsScannerPaused(true);
-      }
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [lastActivityTime, isScannerPaused]);
-
-  // Reset de atividade
-  const resetActivity = useCallback(() => {
-    setLastActivityTime(Date.now());
-    if (isScannerPaused) setIsScannerPaused(false);
-  }, [isScannerPaused]);
 
   // Controle de Lanterna (Auto-off 15s)
   useEffect(() => {
@@ -502,6 +493,62 @@ const Inventory: React.FC<InventoryProps> = ({
     window.addEventListener('gbr_photo_synced', handlePhotoUpdate);
     return () => window.removeEventListener('gbr_photo_synced', handlePhotoUpdate);
   }, []);
+
+  // FOTO PELO CARTÃO (aba CONFERIDOS): o inventariador escolhe o item e a
+  // câmara abre já para esse ativo. O ficheiro segue o mesmo caminho da ficha:
+  // comprime, guarda no aparelho e entra na fila de envio para a nuvem.
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoTargetRef = useRef<Asset | null>(null);
+
+  const handleCardAddPhoto = useCallback((asset: Asset) => {
+    photoTargetRef.current = asset;
+    photoInputRef.current?.click();
+  }, []);
+
+  // ENVIAR ESTE ATIVO AGORA: o selo do cartão abre o motivo e este botão corre
+  // a fila normal para o registo escolhido. Quando sobe, a lista é recarregada
+  // para o cartão mostrar o estado novo.
+  const handleEnviarAgora = useCallback(async (asset: Asset) => {
+    const resultado = await enviarAtivoAgora(String(asset.primarykey || asset.id || ''));
+    if (resultado.sincronizado) onAssetSynced?.();
+    return resultado;
+  }, [onAssetSynced]);
+
+  const handleCardPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const asset = photoTargetRef.current;
+    photoTargetRef.current = null;
+    if (!file || !asset) return;
+
+    try {
+      const compressed = await compressImage(file);
+      await saveLocalPhoto(String(asset.id), compressed);
+      if (!String(getDatabaseMode()).startsWith('INTERNAL')) {
+        await addToSyncQueue(
+          String(asset.id),
+          compressed,
+          String(asset.tenantid || user?.tenantid || '')
+        );
+      }
+      setLocalPhotoIds((prev) => {
+        const next = new Set(prev);
+        next.add(String(asset.id));
+        return next;
+      });
+      setSreNotification({
+        type: 'success',
+        message: `Foto adicionada ao ativo ${formatEtiqueta(asset.etiqueta)}`,
+        subText: 'Guardada no aparelho. Sobe para a nuvem quando houver rede.'
+      });
+    } catch (err) {
+      logger.error('>>> [Inventory] Falha ao adicionar foto ao ativo:', err);
+      setSreNotification({
+        type: 'error',
+        message: 'Não foi possível adicionar a foto.'
+      });
+    }
+  };
   const [isManualEntryOpen, setIsManualEntryOpen] = useState(false);
   const [isSavingManualEntry, setIsSavingManualEntry] = useState(false);
   const [isListening, setIsListening] = useState<string | null>(null);
@@ -521,9 +568,13 @@ const Inventory: React.FC<InventoryProps> = ({
     tempC: deviceMetrics.temp,
     measured: deviceMetrics.source === 'device',
     scannerOpen: isScannerOpen,
-    paused: isScannerPaused
+    // Sem o standby automático de 30 s, o leitor só pára pelo bloqueio térmico;
+    // o hook já exclui esse tempo pelo sinal `blocked`.
+    paused: false
   });
   const [duplicateAsset, setDuplicateAsset] = useState<Asset | null>(null);
+  // Gravação de novo de um ativo já inventariado neste endereço (sobrescreve).
+  const [reconferindo, setReconferindo] = useState(false);
 
   // Conferência em lote disparada pelo clique no item (plaqueta repetida).
   const [batchGroup, setBatchGroup] = useState<Asset[]>([]);
@@ -576,6 +627,7 @@ const Inventory: React.FC<InventoryProps> = ({
   const scanFeedbackModeRef = useRef(scanFeedbackMode);
   const lastScanTime = useRef<number>(0);
   const lastScanResult = useRef<string>('');
+  const lastBusyNoticeAtRef = useRef(0);
   const isModalOpenRef = useRef(false);
 
   useEffect(() => { allAssetsRef.current = allAssets; }, [allAssets]);
@@ -585,9 +637,119 @@ const Inventory: React.FC<InventoryProps> = ({
   useEffect(() => { autoConfirmOnScanRef.current = autoConfirmOnScan; }, [autoConfirmOnScan]);
   useEffect(() => { scanFeedbackModeRef.current = scanFeedbackMode; }, [scanFeedbackMode]);
   
+  // PONTO ÚNICO DA CONFIRMAÇÃO DA LEITURA.
+  // A leitura normal e a regravação de um ativo já inventariado repetiam esta
+  // conta em separado e podiam divergir na TAG, na baixa e no carimbo da área.
+  // Aqui decide-se uma só vez. A TAG é calculada sobre o estado ANTERIOR (com o
+  // `_localMaster` antigo) para o RE-ADOTADO sair certo; BAIXA é permanente e o
+  // status não volta a CONFERIDO; a área do inventário entra carimbada.
+  const prepararConfirmacao = useCallback((
+    asset: Asset,
+    opcoes?: { adotarFilial?: boolean }
+  ) => {
+    const isBaixado = String(asset.status || '').toUpperCase().includes('BAIXA') || !!asset.databaixa;
+    const auditLocation = localDoLote(asset, selectedLocationRef.current || '');
+    const auditTag = resolvePersistedTag(
+      { ...asset, ...marcarConferido() },
+      auditLocation,
+      selectedUnit
+    );
+    const unidadeDoAtivo = normalizeKey(asset.filial || asset._unitid || '');
+    const unidadeAtual = normalizeKey(selectedUnit || '');
+    const adotaFilial = !!opcoes?.adotarFilial
+      && unidadeDoAtivo !== ''
+      && unidadeDoAtivo !== unidadeAtual;
+
+    // Campos que a confirmação escreve na linha local e no ativo.
+    const alteracoes: Partial<Asset> = {
+      ...marcarConferido(),
+      ...(isBaixado ? {} : { status: 'CONFERIDO' }),
+      TAG_INVENTARIO: auditTag,
+      _localMaster: auditLocation,
+      // INVENTÁRIO POR ÁREA: a linha local guarda a área logo na leitura.
+      ...carimboDaArea(),
+      ...marcarAlteracaoLocal()
+    };
+
+    const assetConfirmado = cleanAndCapitalizeAsset({
+      ...asset,
+      ...(adotaFilial ? { filial: selectedUnit || asset.filial } : {}),
+      ...alteracoes
+    });
+
+    return { alteracoes, assetConfirmado, isBaixado, auditLocation, auditTag };
+  }, [selectedUnit, carimboDaArea, cleanAndCapitalizeAsset]);
+
+  // A confirmação completa: linha local, log de auditoria e estado da app, na
+  // mesma ordem nos dois caminhos. `aoGravarFase` leva só a medida de tempo da
+  // captura 2c (gravação, auditoria e callback).
+  const confirmarLeitura = useCallback(async (
+    asset: Asset,
+    opcoes: {
+      acao: 'CONFERENCIA' | 'RECONFERENCIA';
+      detalhes: string;
+      adotarFilial?: boolean;
+      aoGravarFase?: (fase: 'write' | 'audit' | 'callback', duracaoMs: number) => void;
+    }
+  ) => {
+    const preparado = prepararConfirmacao(asset, opcoes);
+    const id = String(asset.id || asset.primarykey);
+
+    const inicioGravacao = Date.now();
+    await localDb.assets.update(id, preparado.alteracoes, user?.email || 'operador');
+    opcoes.aoGravarFase?.('write', Date.now() - inicioGravacao);
+
+    const inicioAuditoria = Date.now();
+    await localDb.auditLogs.add({
+      timestamp: new Date().toISOString(),
+      user: user?.email || 'operador',
+      action: opcoes.acao,
+      table_name: 'local_assets',
+      record_id: id,
+      details: opcoes.detalhes,
+      tenantid: user?.tenantid || ''
+    });
+    opcoes.aoGravarFase?.('audit', Date.now() - inicioAuditoria);
+
+    const inicioCallback = Date.now();
+    await handleUpdateAssetWithBackup(preparado.assetConfirmado);
+    opcoes.aoGravarFase?.('callback', Date.now() - inicioCallback);
+
+    return preparado;
+  }, [prepararConfirmacao, handleUpdateAssetWithBackup, user]);
+
+  // Lote: cada item passa pelo MESMO `confirmarLeitura`. Antes o lote tinha uma
+  // conta própria (TAG por `determineTag`, sem preservar a BAIXA nem carimbar a
+  // área) e podia divergir da conferência de um item só.
+  const confirmarLote = useCallback(async (
+    ativos: Asset[],
+    detalhesDe: (asset: Asset) => string
+  ) => {
+    for (const ativo of ativos) {
+      await confirmarLeitura(ativo, {
+        acao: 'CONFERENCIA',
+        detalhes: detalhesDe(ativo)
+      });
+    }
+  }, [confirmarLeitura]);
+
+  // Valor de render: além de travar a gravação, diz ao leitor nativo que há um
+  // modal por cima. Sem isso a ficha abria por baixo da câmara e o operador
+  // não a via (teste de campo de 21/12/2026).
+  const isModalAberto = !!(
+    scannedAsset ||
+    scannedResult ||
+    duplicateAsset ||
+    isManualEntryOpen ||
+    showGlobalSearchResolution ||
+    fichaPreview ||
+    batchGroup.length > 0 ||
+    isSettingsOpen
+  );
+
   useEffect(() => {
-    isModalOpenRef.current = !!(scannedAsset || scannedResult || duplicateAsset || isManualEntryOpen);
-  }, [scannedAsset, scannedResult, duplicateAsset, isManualEntryOpen]);
+    isModalOpenRef.current = isModalAberto;
+  }, [isModalAberto]);
 
   // Auto-close duplicate asset modal removed per user request to allow manual interaction
   useEffect(() => {
@@ -710,7 +872,23 @@ const Inventory: React.FC<InventoryProps> = ({
       return false;
     }
 
-    if (isCoolingDown || isThermalBlocked || isScannerPaused || isPersistingScan) return false;
+    if (isThermalBlocked) return false;
+
+    // Gravação em curso: a leitura anterior ainda não terminou. Avisa uma vez
+    // para o operador saber que o código foi recebido, sem repetir o aviso em
+    // cada tentativa.
+    if (isPersistingScan) {
+      const now = Date.now();
+      if (now - lastBusyNoticeAtRef.current >= 1000) {
+        lastBusyNoticeAtRef.current = now;
+        setSreNotification({
+          type: 'info',
+          message: 'Leitura recebida',
+          subText: 'Aguarde — a anterior ainda está a ser gravada.'
+        });
+      }
+      return false;
+    }
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
     if (isModalOpenRef.current) return false;
@@ -721,14 +899,9 @@ const Inventory: React.FC<InventoryProps> = ({
     
     lastScanTime.current = now;
     lastScanResult.current = result;
-    resetActivity();
 
     // Trava imediatamente contra cliques duplos e concorrência de hardware
     setIsPersistingScan(true);
-
-    // Resfriamento: Pausa de 500ms entre leituras
-    setIsCoolingDown(true);
-    setTimeout(() => setIsCoolingDown(false), 500);
 
     const extractedEtiqueta = extractEtiquetaFromQrData(result);
     const term = normalizeKey(extractedEtiqueta);
@@ -842,6 +1015,32 @@ const Inventory: React.FC<InventoryProps> = ({
           return false;
         }
 
+        // Já conferido: não grava de novo nem gera outro log de conferência.
+        // Devolve `false` para o leitor não dar «Lido!» sobre algo que não foi
+        // gravado agora; o aviso dentro do leitor explica o motivo.
+        if (isConferido(foundAsset)) {
+          setIsHierarchyLoading(false);
+          setCommittedSearch('');
+          setDisplayValue('');
+          // Já inventariado: no MESMO endereço a leitura abre a janela que
+          // pergunta se o operador quer gravar de novo (sobrescrever). Fora
+          // do endereço do inventário só se informa — ali não há o que
+          // atualizar sem mexer no relatório De/Para.
+          const localDoInventariado = normalizeKey(
+            foundAsset._localMaster || foundAsset.endereco || ''
+          );
+          if (localDoInventariado && localDoInventariado === normalizeKey(selectedLocationRef.current || '')) {
+            setDuplicateAsset(foundAsset);
+          } else {
+            setSreNotification({
+              type: 'info',
+              message: 'Já conferido',
+              subText: `Etiqueta ${extractedEtiqueta} já foi conferida.`
+            });
+          }
+          return false;
+        }
+
         // AUTO-CONFERÊNCIA DESLIGADA (Ajustes de Campo): a leitura abre a ficha
         // de confirmação e só grava depois do toque do auditor. A persistência
         // fica a cargo do modal, que reutiliza o mesmo fluxo de atualização.
@@ -855,72 +1054,26 @@ const Inventory: React.FC<InventoryProps> = ({
         }
 
         // 2. REGRAS DE VALIDAÇÃO E ATUALIZAÇÃO SRE & 3. ISOLAMENTO DE CONCORRÊNCIA (DEXIE)
-        // Ativo localizado: update atômico usando o serviço de banco local
-        const id = String(foundAsset.id || foundAsset.primarykey);
-
-        // REGRA DE OURO: BAIXADO é permanente e imutável — localizar o bem não
-        // apaga a baixa; apenas registra a conferência física.
-        const isBaixado = String(foundAsset.status || '').toUpperCase().includes('BAIXA') || !!foundAsset.databaixa;
-        const auditLocation = localDoLote(foundAsset, selectedLocationRef.current);
-        // TAG de auditoria calculada no ato e PERSISTIDA (coluna do arquivo de retorno).
-        // Avaliada sobre o estado ANTERIOR (com o `_localMaster` antigo) para detectar
-        // a movimentação em tempo real e marcar RE-ADOTADO corretamente.
-        const auditTag = resolvePersistedTag(
-          { ...foundAsset, ...marcarConferido() },
-          auditLocation,
-          currentUnit
-        );
-
+        // Ativo localizado: a confirmação inteira vem de `confirmarLeitura`
+        // (TAG, baixa permanente, área carimbada e registo pendente de envio).
         // Captura 2c — fases da confirmação, medidas no aparelho. Só este
         // caminho conta (a ficha à espera do toque e a divergência não gravam,
         // logo não têm confirmação — a mesma regra do total da 2b). A soma
         // pode ser menor que o total: há trabalho entre as fases.
         recordConfirmationPhase('lookup', lookupMs);
 
-        const writeStartedAt = Date.now();
-        await localDb.assets.update(id, {
-          ...marcarConferido(),
-          ...(isBaixado ? {} : { status: 'CONFERIDO' }),
-          TAG_INVENTARIO: auditTag,
-          _localMaster: auditLocation,
-          // INVENTÁRIO POR ÁREA: a linha local guarda a área logo na leitura.
-          ...carimboDaArea(),
-          ...marcarAlteracaoLocal()
-        }, user?.email || 'operador');
-        recordConfirmationPhase('write', Date.now() - writeStartedAt);
-
-        const auditStartedAt = Date.now();
-        // Adiciona um log de auditoria de conferência
-        await localDb.auditLogs.add({
-          timestamp: new Date().toISOString(),
-          user: user?.email || 'operador',
-          action: 'CONFERENCIA',
-          table_name: 'local_assets',
-          record_id: String(id),
-          details: `Ativo conferido via scanner: ${extractedEtiqueta}`,
-          tenantid: user?.tenantid || ''
+        const confirmado = await confirmarLeitura(foundAsset, {
+          acao: 'CONFERENCIA',
+          detalhes: `Ativo conferido via scanner: ${extractedEtiqueta}`,
+          aoGravarFase: recordConfirmationPhase
         });
-        recordConfirmationPhase('audit', Date.now() - auditStartedAt);
 
         setIsHierarchyLoading(false);
 
-        // Se tiver o callback onUpdateAsset da prop, notificamos o React para atualizar o state global do app
-        const cleanAsset = cleanAndCapitalizeAsset({
-          ...foundAsset,
-          ...marcarConferido(),
-          ...(isBaixado ? {} : { status: 'CONFERIDO' }),
-          TAG_INVENTARIO: auditTag,
-          ...marcarAlteracaoLocal(),
-          _localMaster: auditLocation
-        });
-        const callbackStartedAt = Date.now();
-        await onUpdateAssetRef.current(cleanAsset);
-        recordConfirmationPhase('callback', Date.now() - callbackStartedAt);
-
         setSreNotification({
-          type: isBaixado ? 'warning' : 'success',
-          message: isBaixado ? 'BAIXADO Registrado' : 'Ativo Conferido com Sucesso',
-          subText: `Etiqueta: ${extractedEtiqueta} | Status: ${isBaixado ? 'BAIXADO (permanente)' : auditTag}`
+          type: confirmado.isBaixado ? 'warning' : 'success',
+          message: confirmado.isBaixado ? 'BAIXADO Registrado' : 'Ativo Conferido com Sucesso',
+          subText: `Etiqueta: ${extractedEtiqueta} | Status: ${confirmado.isBaixado ? 'BAIXADO (permanente)' : confirmado.auditTag}`
         });
 
         // SEMPRE auto-confirma ativos conhecidos — sem modal, agilidade total
@@ -993,7 +1146,7 @@ const Inventory: React.FC<InventoryProps> = ({
     } finally {
       setIsPersistingScan(false);
     }
-  }, [isCoolingDown, isThermalBlocked, isScannerPaused, isPersistingScan, torch, user, currentCampaignId, cleanAndCapitalizeAsset, carimboDaArea, resetActivity]);
+  }, [isThermalBlocked, isPersistingScan, torch, user, currentCampaignId, confirmarLeitura]);
 
   const handlePerformGlobalSearch = async () => {
     if (!showGlobalSearchResolution) return;
@@ -1367,37 +1520,25 @@ const Inventory: React.FC<InventoryProps> = ({
   };
 
   const handleReverseGeocoding = async () => {
-    if (!navigator.geolocation) {
-      alert('Geolocalização não suportada.');
-      return;
-    }
-
     setIsGeocoding(true);
-    
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const { latitude, longitude } = position.coords;
-          const result = await reverseGeocode(latitude, longitude);
-          
-          setManualAsset(prev => ({
-            ...prev,
-            endereco: result.address
-          }));
-        } catch (err) {
-          logger.error('Erro ao obter endereço:', err);
-          alert('Erro ao obter endereço automático.');
-        } finally {
-          setIsGeocoding(false);
-        }
-      },
-      (err) => {
-        logger.error('Erro GPS:', err);
-        setIsGeocoding(false);
-        alert('Erro GPS: ' + err.message);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    try {
+      // Porta única do GPS: leitura fresca e validada de gpsUtils.
+      const pos = await getCurrentLocation(true);
+      if (!pos) {
+        alert('Sem sinal de GPS. Aproxime-se de uma janela ou tente ao ar livre.');
+        return;
+      }
+      const result = await reverseGeocode(pos.lat, pos.lng);
+      setManualAsset(prev => ({
+        ...prev,
+        endereco: result.address
+      }));
+    } catch (err) {
+      logger.error('Erro ao obter endereço:', err);
+      alert('Erro ao obter endereço automático.');
+    } finally {
+      setIsGeocoding(false);
+    }
   };
 
   // SOBERANIA DE FILIAL: filial recuperada da session/local ou do prop.
@@ -1504,6 +1645,22 @@ const Inventory: React.FC<InventoryProps> = ({
     return { total, checked };
   }, [addressAssets, activeFilialKey, selectedLocation]);
 
+  /**
+   * Conferidos deste endereço que ficaram SEM ponto no mapa.
+   *
+   * A captura de GPS pode não ter 3 leituras boas, e o registo é gravado na
+   * mesma. Sem um total à vista o auditor assume que a posição foi gravada. O
+   * número conta o endereço inteiro, não só a aba aberta: é o que ainda falta.
+   * Pino manual conta como ponto — o ativo tem posição, só não é do sensor.
+   */
+  const conferidosSemGps = useMemo(
+    () =>
+      addressAssets.filter(
+        (a) => belongsToUnit(a, activeFilialKey) && isConferido(a) && !assetGpsPair(a)
+      ).length,
+    [addressAssets, activeFilialKey]
+  );
+
   const locationProgress = locationStats.total > 0
     ? Math.round((locationStats.checked / locationStats.total) * 100)
     : 0;
@@ -1564,33 +1721,24 @@ const Inventory: React.FC<InventoryProps> = ({
       });
 
       if (related.length > 1) {
-        const ids = related.map(a => String(a.id));
-        // INVENTÁRIO POR ÁREA: o lote pela plaqueta leva a área escolhida.
-        await onBulkUpdateAssets(
-          ids,
-          carimboDaArea()
+        // Lote pela plaqueta: mesma conferência do item único, item a item.
+        await confirmarLote(
+          related,
+          (ativo) => `Conferência em lote pela plaqueta ${formatEtiqueta(ativo.etiqueta)}`
         );
         setDisplayValue('');
         return;
       }
     }
-    
-    // TAG de auditoria calculada e PERSISTIDA na conferência (Regras de Ouro).
-    const auditLocation = localDoLote(asset, selectedLocation);
-    const preservedTag = resolvePersistedTag(
-      { ...asset, ...marcarConferido() },
-      auditLocation,
-      selectedUnit
-    );
 
-    await handleUpdateAssetWithBackup({
-      ...asset,
-      ...marcarConferido(),
-      TAG_INVENTARIO: preservedTag,
-      _localMaster: auditLocation
+    // Ativo clicado: a conferência inteira vem de `confirmarLeitura` (TAG,
+    // baixa, área e log), a mesma da leitura.
+    await confirmarLeitura(asset, {
+      acao: 'CONFERENCIA',
+      detalhes: `Conferência do ativo confirmado na lista: ${formatEtiqueta(asset.etiqueta)}`
     });
     setDisplayValue('');
-  }, [allAssets, handleUpdateAssetWithBackup, onBulkUpdateAssets, selectedUnit, selectedLocation, carimboDaArea]);
+  }, [allAssets, selectedUnit, confirmarLeitura, confirmarLote]);
 
   const handleAssetClick = useCallback(async (asset: Asset) => {
     const currentCompKey = normalizeKey(selectedUnit || '');
@@ -1644,17 +1792,15 @@ const Inventory: React.FC<InventoryProps> = ({
       return;
     }
 
-    // O App (bulkUpdateAssets) grava a conferência no ENDEREÇO DO INVENTÁRIO
-    // (`_localMaster`) e resolve a TAG: mesmo endereço → CONFERIDO; endereço
-    // diferente → ADOTADO; outra unidade → ADOTADO EXTERNO. Aqui só se envia a
-    // lista — nada de mexer no endereço de origem (senão o ADOTADO se perde).
-    // A área escolhida vai como `manualUpdates`, que o App funde em cada ativo.
-    const ids = selecionados.map(a => String(a.id)).filter(Boolean);
+    // Cada item do lote passa por `confirmarLeitura`: grava no ENDEREÇO DO
+    // INVENTÁRIO (`_localMaster`) e resolve a TAG na mesma regra da leitura —
+    // mesmo endereço → CONFERIDO; endereço diferente → ADOTADO; outra unidade →
+    // ADOTADO EXTERNO — sem mexer no endereço de origem.
     setIsBatchGroupSaving(true);
     try {
-      await onBulkUpdateAssets(
-        ids,
-        carimboDaArea()
+      await confirmarLote(
+        selecionados,
+        (ativo) => `Conferência em lote da plaqueta ${formatEtiqueta(ativo.etiqueta)}`
       );
       setDisplayValue('');
       setCommittedSearch('');
@@ -1873,6 +2019,35 @@ const Inventory: React.FC<InventoryProps> = ({
     }
   }, [filteredAssets, committedSearch]);
 
+  // Ativo já inventariado NESTE endereço: o operador confirmou gravar de novo.
+  // Segue as regras da leitura: BAIXADO permanece, a TAG é recalculada e a
+  // área entra carimbada. Os dados do registro são sobrescritos por inteiro.
+  const handleReconfirmarConferido = useCallback(async (asset: Asset) => {
+    if (reconferindo) return;
+    setReconferindo(true);
+    try {
+      await confirmarLeitura(asset, {
+        acao: 'RECONFERENCIA',
+        detalhes: `Ativo já inventariado neste endereço gravado de novo: ${formatEtiqueta(asset.etiqueta)}`
+      });
+      setDuplicateAsset(null);
+      setSreNotification({
+        type: 'success',
+        message: 'Ativo Atualizado',
+        subText: `Etiqueta ${formatEtiqueta(asset.etiqueta)} sobrescrita neste endereço.`
+      });
+    } catch (err) {
+      logger.error('>>> [Inventory] Falha ao gravar de novo um ativo já conferido:', err);
+      setSreNotification({
+        type: 'error',
+        message: 'Falha ao atualizar',
+        subText: 'O registro anterior foi mantido.'
+      });
+    } finally {
+      setReconferindo(false);
+    }
+  }, [reconferindo, confirmarLeitura]);
+
   // Helper para renderizar os modais de confirmação/erro de leitura
   const renderConfirmationModals = () => {
     return (
@@ -1888,7 +2063,7 @@ const Inventory: React.FC<InventoryProps> = ({
                 <X size={20} />
               </button>
               {(() => {
-                const isSameLocation = normalizeKey(duplicateAsset._localMaster || "") === normalizeKey(selectedLocation || "");
+                const isSameLocation = normalizeKey(duplicateAsset._localMaster || duplicateAsset.endereco || "") === normalizeKey(selectedLocation || "");
                 const isAlreadyChecked = isConferido(duplicateAsset);
                 return (
                   <React.Fragment>
@@ -1926,16 +2101,37 @@ const Inventory: React.FC<InventoryProps> = ({
                           {!isAlreadyChecked
                             ? "Este item já existe na base com a mesma etiqueta e os mesmos dados. O primeiro registro foi mantido para não duplicar o cadastro."
                             : isSameLocation 
-                              ? "Este item já foi processado e conferido neste mesmo endereço. O registro está seguro e não precisa de nova ação."
+                              ? "Este item já foi inventariado neste endereço. Pode gravar de novo e sobrescrever a conferência, ou abrir a ficha para ver todos os dados."
                               : "Este item já foi registrado em OUTRO endereço durante este inventário. Para preservar a integridade do relatório De/Para, o primeiro registro foi mantido."
                           }
                         </p>
                       </div>
 
-                      <div className="pt-2">
+                      <div className="pt-2 space-y-2">
+                        {isAlreadyChecked && isSameLocation && (
+                          <button
+                            onClick={() => handleReconfirmarConferido(duplicateAsset)}
+                            disabled={reconferindo}
+                            className="w-full py-4 bg-success text-white rounded-xl font-black uppercase text-xs tracking-widest shadow-lg active:scale-95 transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+                          >
+                            {reconferindo ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                            {reconferindo ? 'A gravar…' : 'Atualizar dados'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            const alvo = duplicateAsset;
+                            setDuplicateAsset(null);
+                            onSelectAsset(alvo);
+                          }}
+                          className="w-full py-4 bg-accent-soft text-ink border border-border rounded-xl font-black uppercase text-xs tracking-widest active:scale-95 transition-all flex items-center justify-center gap-2"
+                        >
+                          <FileText size={16} />
+                          Ficha do ativo
+                        </button>
                         <button 
                           onClick={() => setDuplicateAsset(null)} 
-                          className={`w-full py-4 ${isSameLocation ? 'bg-success' : 'bg-accent'} text-white rounded-xl font-black uppercase text-xs tracking-widest shadow-lg active:scale-95 transition-all`}
+                          className="w-full py-3 text-ink-muted rounded-xl font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all"
                         >
                           Entendido
                         </button>
@@ -2137,35 +2333,12 @@ const Inventory: React.FC<InventoryProps> = ({
                       if (isPersistingScan) return;
                       setIsPersistingScan(true);
                       try {
-                        const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
-                        const currentCompKey = normalizeKey(selectedUnit || '');
-
-                        const auditLoc = localDoLote(scannedAsset, selectedLocation);
-                        const auditTag = resolvePersistedTag(
-                          { ...scannedAsset, ...marcarConferido() },
-                          auditLoc,
-                          selectedUnit
-                        );
-                        const updatedAsset: Asset = {
-                          ...scannedAsset,
-                          ...(assetCompKey !== "" && assetCompKey !== currentCompKey
-                            ? { filial: selectedUnit || scannedAsset.filial }
-                            : {}),
-                          ...marcarConferido(),
-                          ...(String(scannedAsset.status || '').toUpperCase().includes('BAIXA') || scannedAsset.databaixa
-                            ? {}
-                            : { status: 'CONFERIDO' }),
-                          TAG_INVENTARIO: auditTag,
-                          _localMaster: auditLoc,
-                          ...marcarAlteracaoLocal()
-                        };
-
-                        const cleanAsset = cleanAndCapitalizeAsset(updatedAsset);
-                        await handleUpdateAssetWithBackup(cleanAsset);
+                        const { assetConfirmado } = prepararConfirmacao(scannedAsset, { adotarFilial: true });
+                        await handleUpdateAssetWithBackup(assetConfirmado);
                         setScannedAsset(null);
                         setCommittedSearch('');
                         setDisplayValue('');
-                        onSelectAsset(cleanAsset); // Abre detalhes para foto
+                        onSelectAsset(assetConfirmado); // Abre detalhes para foto
                       } catch (err) {
                         logger.error('>>> Erro na persistência de ativo com foto:', err);
                         alert('Falha crítica na persistência: ' + (err instanceof Error ? err.message : String(err)));
@@ -2184,31 +2357,8 @@ const Inventory: React.FC<InventoryProps> = ({
                       if (isPersistingScan) return;
                       setIsPersistingScan(true);
                       try {
-                        const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
-                        const currentCompKey = normalizeKey(selectedUnit || '');
-
-                        const auditLoc = localDoLote(scannedAsset, selectedLocation);
-                        const auditTag = resolvePersistedTag(
-                          { ...scannedAsset, ...marcarConferido() },
-                          auditLoc,
-                          selectedUnit
-                        );
-                        const updatedAsset: Asset = {
-                          ...scannedAsset,
-                          ...(assetCompKey !== "" && assetCompKey !== currentCompKey
-                            ? { filial: selectedUnit || scannedAsset.filial }
-                            : {}),
-                          ...marcarConferido(),
-                          ...(String(scannedAsset.status || '').toUpperCase().includes('BAIXA') || scannedAsset.databaixa
-                            ? {}
-                            : { status: 'CONFERIDO' }),
-                          TAG_INVENTARIO: auditTag,
-                          _localMaster: auditLoc,
-                          ...marcarAlteracaoLocal()
-                        };
-                        
-                        const cleanAsset = cleanAndCapitalizeAsset(updatedAsset);
-                        await handleUpdateAssetWithBackup(cleanAsset);
+                        const { assetConfirmado } = prepararConfirmacao(scannedAsset, { adotarFilial: true });
+                        await handleUpdateAssetWithBackup(assetConfirmado);
                         setScannedAsset(null);
                         setCommittedSearch('');
                         setDisplayValue('');
@@ -2306,6 +2456,15 @@ const Inventory: React.FC<InventoryProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-bg-main animate-fadeIn overflow-hidden">
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="Escolher foto do ativo"
+        className="hidden"
+        onChange={handleCardPhotoUpload}
+      />
       {/* A confirmação vive DENTRO do leitor enquanto ele está aberto
           (`scanConfirmation`): aqui só aparece quando o scanner está fechado. */}
       {sreNotification && !isScannerOpen && (
@@ -2517,6 +2676,24 @@ const Inventory: React.FC<InventoryProps> = ({
         </div>
       </div>
 
+      {/* Aviso FIXO: fica fora da lista que rola, por isso o total acompanha o
+          auditor até ao fim do endereço. */}
+      {conferidosSemGps > 0 && (
+        <div
+          role="status"
+          data-testid="aviso-sem-gps"
+          className="mx-4 mt-2 shrink-0 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 flex items-center gap-2"
+        >
+          <AlertTriangle size={14} className="text-danger shrink-0" aria-hidden="true" />
+          <p className="text-[10px] font-black uppercase tracking-wide text-danger leading-tight">
+            {conferidosSemGps} conferido{conferidosSemGps === 1 ? '' : 's'} sem GPS neste endereço
+          </p>
+          <span className="ml-auto text-[9px] font-bold text-danger/80 uppercase tracking-tight shrink-0">
+            Sem posição
+          </span>
+        </div>
+      )}
+
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
         <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">
           <div className="space-y-3">
@@ -2569,7 +2746,10 @@ const Inventory: React.FC<InventoryProps> = ({
                     onMakeDecision={handleMakeDecision} 
                     selectedUnit={selectedUnit} 
                     hasLocalPhoto={localPhotoIds.has(String(asset.id))}
-                    onShowQr={(a) => setQrModalAsset(a)}
+                    onShowQr={activeFilter === 'checked' ? (a) => setQrModalAsset(a) : undefined}
+                    mostrarGps={activeFilter === 'checked'}
+                    onAddPhoto={activeFilter === 'checked' ? handleCardAddPhoto : undefined}
+                    onEnviarAgora={handleEnviarAgora}
                   />
                 </div>
               )}
@@ -2651,12 +2831,12 @@ const Inventory: React.FC<InventoryProps> = ({
           onClose={closeScannerForTyping}
           scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
           scanConfirmation={sreNotification}
-          // O cooldown de 500 ms NÃO entra aqui: pausar o scanner desligava a
-          // câmara a cada leitura e obrigava a um ciclo completo de
-          // stop/start (libertação + reabertura do sensor) por item — caro em
-          // bateria e em calor. A repetição do mesmo código já é travada pelo
-          // leitor (janela de guarda) e por `isPersistingScan` no `handleScan`.
-          isPaused={isScannerPaused || isThermalBlocked || !!(scannedAsset || scannedResult || duplicateAsset || showGlobalSearchResolution)}
+          // Só o bloqueio térmico pára a câmara. Janelas abertas bloqueiam a
+          // gravação pelo `isModalOpenRef` no `handleScan`, sem desligar e
+          // religar o sensor a cada modal — isso somava espera e podia deixar
+          // o ecrã preto na volta.
+          isPaused={isThermalBlocked}
+          isCoveredByModal={isModalAberto}
           scanFeedbackMode={scanFeedbackMode}
           batterySaver={batterySaver}
           torch={torch}
@@ -2673,37 +2853,12 @@ const Inventory: React.FC<InventoryProps> = ({
               </p>
             </div>
           )}
-          {isScannerPaused && !isThermalBlocked && (
-            // O contêiner de children do Scanner é pointer-events-none para não
-            // bloquear os controles da câmera; sem pointer-events-auto aqui o
-            // botão RETOMAR não recebia o clique e a tela ficava travada em
-            // standby (o scanner pausado nunca reseta sozinho).
-            <div
-              onClick={resetActivity}
-              className="pointer-events-auto bg-slate-900/90 backdrop-blur-xl p-8 rounded-[2.5rem] text-white text-center border border-white/10 shadow-2xl"
-            >
-              <div className="w-16 h-16 bg-amber-500/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-amber-500/30">
-                <Zap size={32} className="text-amber-500" />
-              </div>
-              <h3 className="text-lg font-black uppercase tracking-tighter">Standby Térmico</h3>
-              <p className="text-[9px] font-bold uppercase tracking-widest mt-2 text-slate-400">
-                Scanner pausado por inatividade.<br/>
-                Toque para retomar a auditoria.
-              </p>
-              <button 
-                onClick={resetActivity}
-                className="mt-6 px-8 py-3 bg-surface text-black rounded-xl font-black uppercase tracking-widest text-[10px] active:scale-95 transition-all"
-              >
-                Retomar
-              </button>
-            </div>
-          )}
           {/* Sem `backdrop-blur`: o desfoque sobre o vídeo em direto é recalculado
               a cada frame pelo GPU. O fundo já é 80% opaco, o efeito não se nota. */}
-          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isScannerPaused ? 'bg-amber-500/80' : 'bg-success/80'}`}>
+          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex items-center space-x-2 z-50">              <div className={`px-4 py-2 rounded-full flex items-center space-x-3 shadow-2xl border border-white/20 ${isThermalBlocked ? 'bg-amber-500/80' : 'bg-success/80'}`}>
                 <div className="w-2.5 h-2.5 bg-surface rounded-full animate-pulse"></div>
                 <span className="text-xs font-black text-white uppercase tracking-[0.2em]">
-                  {isScannerPaused ? 'Scanner Pausado' : 'Scanner Ativo'}
+                  {isThermalBlocked ? 'Scanner Pausado' : 'Scanner Ativo'}
                 </span>
               </div>
           </div>
@@ -2822,27 +2977,8 @@ const Inventory: React.FC<InventoryProps> = ({
                 </button>
                 <button 
                   onClick={() => {
-                    const assetCompKey = normalizeKey(scannedAsset.filial || scannedAsset._unitid || '');
-                    const currentCompKey = normalizeKey(selectedUnit || '');
-                    
-                    const auditLoc = localDoLote(scannedAsset, selectedLocation);
-                    const auditTag = resolvePersistedTag(
-                      { ...scannedAsset, ...marcarConferido() },
-                      auditLoc,
-                      selectedUnit
-                    );
-                    const updatedAsset: Asset = {
-                      ...scannedAsset,
-                      ...(assetCompKey !== "" && assetCompKey !== currentCompKey
-                        ? { filial: selectedUnit || scannedAsset.filial }
-                        : {}),
-                      ...marcarConferido(),
-                      TAG_INVENTARIO: auditTag,
-                      _localMaster: auditLoc
-                    };
-                    
-                    const cleanAsset = cleanAndCapitalizeAsset(updatedAsset);
-                    handleUpdateAssetWithBackup(cleanAsset);
+                    const { assetConfirmado } = prepararConfirmacao(scannedAsset, { adotarFilial: true });
+                    handleUpdateAssetWithBackup(assetConfirmado);
                     setScannedAsset(null);
                   }} 
                   className="flex-1 py-4 bg-accent text-white rounded-xl font-black uppercase text-xs tracking-widest shadow-lg shadow-accent/20 active:scale-95 transition-all"

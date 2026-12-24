@@ -229,7 +229,8 @@ describe('summarizeDuplicateAssetKeys — mesma primarykey ou chaves diferentes'
     expect(resumo.grupos).toBe(1);
     expect(resumo.mesmaChave).toBe(1);
     expect(resumo.chavesDiferentes).toBe(0);
-    expect(resumo.exemplos[0].chaves).toEqual(['A']);
+    expect(resumo.exemplosMesmaChave[0].chaves).toEqual(['A']);
+    expect(resumo.exemplosChavesDiferentes).toEqual([]);
   });
 
   it('conta como chaves diferentes e mostra as chaves do grupo', () => {
@@ -242,11 +243,31 @@ describe('summarizeDuplicateAssetKeys — mesma primarykey ou chaves diferentes'
     expect(resumo.grupos).toBe(1);
     expect(resumo.mesmaChave).toBe(0);
     expect(resumo.chavesDiferentes).toBe(1);
-    expect(resumo.exemplos[0]).toMatchObject({
+    expect(resumo.exemplosMesmaChave).toEqual([]);
+    expect(resumo.exemplosChavesDiferentes[0]).toMatchObject({
       identidade: '010101 CICOPAL GO · 005046',
       linhas: 2,
       chaves: ['0000002345', '005046']
     });
+  });
+
+  it('separa os exemplos de cópia (mesma chave) dos de etiqueta partilhada', () => {
+    const rows = [
+      row({ primarykey: 'A', etiqueta: '005046' }),
+      row({ primarykey: 'A', etiqueta: '005046' }),
+      row({ primarykey: 'D9024', etiqueta: '009024' }),
+      row({ primarykey: 'D9025', etiqueta: '009024' })
+    ];
+
+    const resumo = summarizeDuplicateAssetKeys(rows);
+    expect(resumo.mesmaChave).toBe(1);
+    expect(resumo.chavesDiferentes).toBe(1);
+    expect(resumo.exemplosMesmaChave.map((grupo) => grupo.identidade)).toEqual([
+      '010101 CICOPAL GO · 005046'
+    ]);
+    expect(resumo.exemplosChavesDiferentes.map((grupo) => grupo.identidade)).toEqual([
+      '010101 CICOPAL GO · 009024'
+    ]);
   });
 
   it('ignora etiquetas-placeholder (não são identidade de ativo)', () => {

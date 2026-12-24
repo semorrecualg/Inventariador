@@ -20,9 +20,9 @@ import {
   summarizeDuplicateAssetKeys,
   uniqueAssetsForDisplay
 } from './utils/dedupAssets';
-import { marcarAlteracaoLocal, preservarPendenciaLocal, mesclarComExclusao, devePreservarPendencia } from './utils/pendencia';
+import { marcarAlteracaoLocal, mesclarComExclusao } from './utils/pendencia';
 import { mesclarConflitoPorCampo } from './utils/mergePorCampo';
-import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
+import { ativoTemPendencia, avancarCheckpoint, idsComPendencia, indiceDoAtivoLocal, linhasQueMudaram, mesclarEventoDeAtivo } from './utils/realtimeAtivos';
 import { isSystemLocked } from './utils/systemLock';
 import { useBackgroundSyncTimer, EVENTO_CICLO_SEM_PENDENTES } from './hooks/useBackgroundSyncTimer';
 import { ehSessaoDeAparelho } from './utils/sessaoNuvem';
@@ -32,7 +32,6 @@ import { origemAoConferir } from './utils/origemConferencia';
 import { normalizarLeiturasDeConferencia } from './utils/normalizacaoLeitura';
 import { listasDoEstado } from './utils/estadoInventario';
 import { marcarSincronizadoLocal } from './utils/syncFalha';
-import { preservarGpsMaisRecente } from './utils/assetGps';
 import {
   AVISO_AREA_NAO_SUBIU,
   EVENTO_AREA_NAO_SINCRONIZOU,
@@ -40,14 +39,24 @@ import {
   limparAvisoAreaNaNuvem
 } from './utils/avisoAreaNaNuvem';
 import { comTecto, TempoEsgotadoError } from './utils/comTecto';
-import { valorDeAquisicao } from './utils/valorAquisicao';
+import { preservarValorDeAquisicaoLocal, valorDeAquisicao } from './utils/valorAquisicao';
 import { descreverErroNuvem, pareceFalhaDeCanal } from './utils/erroNuvem';
 import { mergeDeltaPull } from './utils/mergeDeltaPull';
+import { mesclarLinhaDoPull } from './utils/mergePullCompleto';
+import { estadoComPendenciaDoDisco, idsPendentesNoDisco } from './utils/pendenciaDoDisco';
 import { canAccessDatabaseManager, isAppManagedSession, isLocalSessionProfile, resolveProfileUnitId } from './utils/authUtils';
 import { ADMIN_SEED_VERIFIER, createPasswordVerifier, stripUserSecrets } from './utils/passwordHash';
 import { writeAppUsersCache } from './utils/appUsersCache';
 import { isUnitInScope } from './utils/unitScope';
 import { limparLocalStoragePreservandoSessaoNuvem, MENSAGEM_SESSAO_AUSENTE } from './utils/sessaoNuvem';
+
+/**
+ * SESSÃO DA NUVEM EXPIRADA NA DESCIDA — o que o operador lê e onde tem a ação.
+ * Um só texto para o aviso da barra e para o modal: o 42501 sem token não é
+ * falta de permissão na nuvem, é o aparelho sem sessão.
+ */
+const MENSAGEM_SESSAO_EXPIRADA_DESCIDA =
+  'Sessão da Nuvem expirada — entre com e-mail e senha para baixar a base.';
 import { useSyncStore } from './stores/syncStore';
 import { normalizeSearchFilters } from './utils/consultationFilters';
 import { isAdminUser, userHasPermission } from './services/rbacService';
@@ -90,7 +99,9 @@ import Labeling from './components/Labeling';
 import GPSComplianceGuard from './components/GPSComplianceGuard';
 import Signature from './components/Signature';
 import localforage from 'localforage';
-import { deveRastrearGpsContinuo, getCurrentLocation, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { capturarGpsDoAtivo, deveRastrearGpsContinuo, persistableAssetGps, shouldAttemptAssetGpsCapture, startAutonomousTracking, stopAutonomousTracking } from './utils/gpsUtils';
+import { lerCalibracao } from './utils/calibracaoGps';
+import { temPontoManual } from './utils/assetGps';
 import AddressSelector from './components/AddressSelector';
 const Dashboard = React.lazy(() => import('./components/Dashboard'));
 import UserManagement from './components/UserManagement';
@@ -150,6 +161,7 @@ import UnitConfigurator from './components/UnitConfigurator';
 import StressTestManager from './components/StressTestManager';
 
 import { sqliteService, db, DexieAsset } from './services/sqliteService';
+import { linhasDaUnidade, type TabelaPorUnidade } from './services/indiceDaUnidade';
 import { auditService } from './services/auditService';
 import { telemetryService } from './services/telemetryService';
 import { motion } from 'motion/react';
@@ -170,9 +182,10 @@ import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2';
 import * as XLSX from 'xlsx';
 import { saveInventory, loadInventory, clearInventory, clearMultipleInventories, backupInventory, restoreInventory, saveConfigOnly, checkInventoryIntegrity } from './services/persistenceService';
 import { Session, type AuthChangeEvent } from '@supabase/supabase-js';
-import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho } from './services/supabaseService';
+import { fetchUnitNamesFromCloud, getAssetByTag, fetchFullInventory, fetchAssetsChangedSince, mapCloudAssetRow, clearCloudInventory, subscribeToInventoryChanges, subscribeToAssetChanges, syncAssetsToCloud, syncAssetsToCloudAndMark, syncConfigToCloud, resetCloudPushBlockedNotice, syncUsersToCloud, fetchUsersFromCloud, supabase, ensureUserProfile, logAuditEvent, fetchUnitConfigs, flushAncorasPendentes, fetchCampaigns, isInternalMode, getInitialDatabaseMode, isOnlineDatabaseMode, estadoDaSessaoNuvem, isSessaoDeEnvioEmMassa, garantirSessaoDoAparelho, garantirSessaoNuvemParaEnvio, SessaoNuvemAusenteError } from './services/supabaseService';
 import { CloudPushPolicyError, nextCloudPushBlockedBackoff } from './utils/cloudPushGuard';
-import { getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
+import { chavesComFalhaDeEnvio, getPendingSyncItems, processDataSyncQueue, processSyncQueue } from './services/syncService';
+import { registarAceitesDoEnvio, zerarAceitesDoEnvio } from './services/aceitesDoEnvio';
 import { checkNativeBiometry, isBiometricSupported, hasBiometricRegistered, isNativeAppShell } from './services/biometricService';
 import {
   BIOMETRIC_FALLBACK_ACTION,
@@ -967,6 +980,8 @@ useEffect(() => {
   const [unitConfigs, setUnitConfigs] = useState<UnitConfig[]>([]);
   /** Formulário da nuvem aberto na troca para Base Oficial sem sessão. */
   const [entradaNaNuvemAberta, setEntradaNaNuvemAberta] = useState(false);
+  /** O formulário abriu porque a descida falhou com a sessão expirada (42501). */
+  const [entradaNaNuvemExpirada, setEntradaNaNuvemExpirada] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const isSyncingRef = useRef(false);
   // ETAPA VISÍVEL DA SINCRONIZAÇÃO: o ecrã de «SINCRONIZANDO BASE» dizia
@@ -976,6 +991,11 @@ useEffect(() => {
   const [syncEtapa, setSyncEtapa] = useState<string>('');
   const [syncIniciadoEm, setSyncIniciadoEm] = useState<number | null>(null);
   const [syncAtivosBaixados, setSyncAtivosBaixados] = useState<number>(0);
+  // PROVA DO ENVIO: chaves que a Nuvem aceitou no último envio. O cartão só
+  // mostra a caixa verde com este número acima de zero — a contagem local a
+  // zero não prova que alguma linha chegou ao Supabase. Lê-se da loja para o
+  // botão e o ciclo de fundo escreverem o mesmo número pelo mesmo caminho.
+  const aceitesNoUltimoEnvio = useSyncStore((estado) => estado.aceitesNoUltimoEnvio);
   const [syncDecorridoS, setSyncDecorridoS] = useState<number>(0);
   const [isCloudUpdatePending, setIsCloudUpdatePending] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
@@ -987,6 +1007,9 @@ useEffect(() => {
   const [avisoAreaNaNuvem, setAvisoAreaNaNuvem] = useState<boolean>(() => lerAvisoAreaNaNuvem());
   // Os cartões pendentes leem daqui se o aparelho está sem sessão da nuvem.
   const setSessaoNuvemAusente = useSyncStore((estado) => estado.setSessaoNuvemAusente);
+  // A fila da nuvem usa o mesmo sinal para saber quando retomar (ver
+  // `cloudSessionBlockedRef`): com sessão ausente ela para em vez de recuar.
+  const sessaoNuvemAusente = useSyncStore((estado) => estado.sessaoNuvemAusente);
   const [lastQueryLog, setLastQueryLog] = useState<string | null>(null);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [sqliteOperationalUnits, setSqliteOperationalUnits] = useState<Array<{ filial: string; displayName: string; total: number; checked: number; tenantid: string }>>([]);
@@ -1352,14 +1375,16 @@ useEffect(() => {
     }
   };
 
-  const showModal = (title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => {
+  // `useCallback` porque os handlers que abrem o modal entram em dependências
+  // de `useCallback` (ex.: `permanentDeleteAsset`).
+  const showModal = useCallback((title: string, message: string, type: 'success' | 'error' | 'info' | 'confirm' | 'warning') => {
     setModalConfig({
       isOpen: true,
       title,
       message,
       type,
     });
-  };
+  }, []);
 
   // Monitor de Sincronização Offline
   useEffect(() => {
@@ -1956,7 +1981,7 @@ useEffect(() => {
     return () => {
       window.removeEventListener('gbr_session_expired', handleSessionExpired);
     };
-  }, [setHistory]);
+  }, [setHistory, showModal]);
 
   // GUARDA DE ENVIO (utils/cloudPushGuard): a nuvem recusa um payload com
   // cópias locais. O aviso sobe para a barra de sincronização em vez de ficar
@@ -2225,34 +2250,21 @@ useEffect(() => {
         return;
       }
       try {
-        const normalizedUnit = selectedUnit.toUpperCase().trim();
-        const unitCode = normalizedUnit.match(/^\d+/)?.[0];
-
-        const allAtivos = await db.ativos.toArray();
-        let filtered = allAtivos.filter(a => !normalizeFlag(a._is_deleted));
-
-        filtered = filtered.filter(a => {
-          const filialUpper = String(a.filial || '').toUpperCase().trim();
-          const unitIdUpper = String(a._unitid || '').toUpperCase().trim();
-
-          const matchUnit = filialUpper === normalizedUnit || unitIdUpper === normalizedUnit;
-          if (matchUnit) return true;
-
-          if (unitCode) {
-            const matchCode = filialUpper === unitCode || unitIdUpper === unitCode;
-            if (matchCode) return true;
-
-            const numCode = parseInt(unitCode, 10);
-            if (!isNaN(numCode) && parseInt(filialUpper, 10) === numCode) {
-              return true;
-            }
-          }
-
-          if (normalizedUnit.includes(filialUpper) && filialUpper !== '') return true;
-          if (filialUpper.includes(normalizedUnit) && normalizedUnit !== '') return true;
-
-          return false;
+        // A unidade desce pelo índice canónico da v18 (`_pUnid` + `_pCod`):
+        // só as linhas da unidade, com a regra de `pertenceAUnidade` — filial
+        // exata ou código. Antes vinham as linhas do contrato (ou a tabela
+        // toda) e o `includes` decidia em memória.
+        const contractTenant = String(user?.tenantid || readSessionTenantId() || '').trim().toUpperCase();
+        const linhasDaUnidadeAtual = await linhasDaUnidade(
+          db.ativos as unknown as TabelaPorUnidade<DexieAsset>,
+          selectedUnit
+        );
+        let filtered = linhasDaUnidadeAtual.filter(a => {
+          const tenant = String(a.tenantid || '').trim().toUpperCase();
+          return !contractTenant || !tenant || tenant === contractTenant;
         });
+
+        filtered = filtered.filter(a => !normalizeFlag(a._is_deleted));
 
         if (inventory.currentCampaignId) {
           filtered = filtered.filter(a => a.currentCampaignId === inventory.currentCampaignId);
@@ -2302,27 +2314,25 @@ useEffect(() => {
       }
       try {
         logger.info(`>>> [KARDEK] Buscando ativos via SQLite indexado para filial: "${currentUnit}", Campanha: "${inventory.currentCampaignId || 'Nenhuma'}"`);
-        const normalizedUnit = currentUnit.toUpperCase().trim();
-        const unitCode = normalizedUnit.match(/^\d+/)?.[0];
-
-        const currentAddr = sessionStorage.getItem('current_selected_address') || selectedAddress;
-
-        const allAssets = await db.local_assets.toArray();
-        // CÓPIA POR CONTRATO: a mesma linha pode estar gravada com o contrato do
-        // perfil e com `tenantid` vazio (carga antiga); a chave local composta
-        // guarda as duas e a consulta mostrava o ativo duas vezes. Fica uma
-        // linha por `primarykey` (a do contrato ativo) e linhas de OUTRO
-        // contrato não aparecem. Nada é apagado da base.
         const contractTenant = String(user?.tenantid || readSessionTenantId() || '').trim().toUpperCase();
+        // A leitura desce pelo índice canónico da v18 (`_pUnid` + `_pCod`): só
+        // as linhas da unidade. Antes vinham as linhas do contrato (ou a tabela
+        // `local_assets` toda) e a unidade era decidida em memória.
+        const linhasDaUnidadeAtual = await linhasDaUnidade(
+          db.local_assets as unknown as TabelaPorUnidade<DexieAsset>,
+          currentUnit
+        );
         const contractAssets = contractTenant
           ? uniqueAssetsForDisplay(
-              allAssets.filter(item => {
+              linhasDaUnidadeAtual.filter(item => {
                 const itemTenant = String(item.tenantid || '').trim().toUpperCase();
                 return !itemTenant || itemTenant === contractTenant;
               }),
               contractTenant
             )
-          : allAssets;
+          : linhasDaUnidadeAtual;
+
+        const currentAddr = sessionStorage.getItem('current_selected_address') || selectedAddress;
 
         const results = contractAssets.filter(item => {
           if (normalizeFlag(item._is_deleted)) return false;
@@ -2350,29 +2360,7 @@ useEffect(() => {
             }
           }
           
-          const unitIdVal = String(item._unitid || '').trim().toUpperCase();
-          const filialVal = String(item.filial || '').trim().toUpperCase();
-          
-          let matchesUnit = false;
-          if (unitIdVal === normalizedUnit || filialVal === normalizedUnit) {
-            matchesUnit = true;
-          } else if (unitCode && (unitIdVal === unitCode || filialVal === unitCode)) {
-            matchesUnit = true;
-          } else if (filialVal !== '' && (normalizedUnit.includes(filialVal) || filialVal.includes(normalizedUnit))) {
-            matchesUnit = true;
-          }
-          
-          if (!matchesUnit && unitCode) {
-            const numCode = parseInt(unitCode, 10);
-            if (!isNaN(numCode)) {
-              const filialNum = parseInt(filialVal, 10);
-              if (!isNaN(filialNum) && filialNum === numCode) {
-                matchesUnit = true;
-              }
-            }
-          }
-          
-          return matchesUnit;
+          return true;
         });
         
         // Passa pelo ponto ÚNICO de leitura (`toReactAsset`): antes este ecrã
@@ -2838,23 +2826,29 @@ useEffect(() => {
     return inventory.unitConfigs.find(c => normalizeKey(c.unit_id || c.filial || '') === target) || null;
   }, [inventory.unitConfigs, selectedUnit]);
 
-  const pushLocalChanges = useCallback(async (skipLoadingState = false) => {
-    if (!skipLoadingState && isSyncing) return;
-    if (databaseMode === DatabaseMode.INTERNAL) return;
+  /**
+   * Envia as alterações locais e devolve QUANTAS chaves a Nuvem aceitou.
+   * O número é a prova que o cartão usa para a caixa verde: este caminho sobe
+   * linhas que a fila da nuvem não vê (edições desta sessão), por isso tem de
+   * entrar na conta do mesmo envio.
+   */
+  const pushLocalChanges = useCallback(async (skipLoadingState = false): Promise<number> => {
+    if (!skipLoadingState && isSyncing) return 0;
+    if (databaseMode === DatabaseMode.INTERNAL) return 0;
     
     // GUARD: Check if online
     if (!navigator.onLine) {
       logger.info('Push ignorado: Dispositivo offline.');
-      return;
+      return 0;
     }
     
     const hasSupabase = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
-    if (!hasSupabase) return;
+    if (!hasSupabase) return 0;
 
     const effectiveTenantid = user?.tenantid;
 
     const dirtyIds = Array.from(dirtyAssetsRef.current);
-    if (dirtyIds.length === 0) return;
+    if (dirtyIds.length === 0) return 0;
 
     const dirtyAssets = dirtyIds.map(id => inventoryRef.current.assets.find(a => String(a.id) === id)).filter(Boolean) as Asset[];
 
@@ -2890,6 +2884,7 @@ useEffect(() => {
             tenantid: user?.tenantid || readSessionTenantId() || ''
           });
         }
+        return syncedIds.length;
       } catch (err) {
         // Bloqueio por cópias é política, não falha: o operador tem de ver o
         // número e a instrução de DIAGNÓSTICO DE CÓPIAS, não um "erro" genérico.
@@ -2904,6 +2899,7 @@ useEffect(() => {
         if (!skipLoadingState) setIsSyncing(false);
       }
     }
+    return 0;
   }, [databaseMode, user?.tenantid, isSyncing, user?.email]);
 
   const toggleFieldMode = useCallback(() => {
@@ -3032,18 +3028,22 @@ useEffect(() => {
     setIsCloudUpdatePending(false); // Reset pending flag immediately
     setSyncIniciadoEm(Date.now());
     setSyncAtivosBaixados(0);
+    zerarAceitesDoEnvio();
     setSyncEtapa('A preparar a sincronização…');
     try {
       // 1. REGRA DE OURO: SINCRONISMO DE SAÍDA PRIMEIRO (AUDITOR -> SERVIDOR)
       // Tentamos enviar as alterações locais, mas não bloqueamos o pull se falhar
       // Isso resolve casos de RLS ou conflitos que impedem o push mas permitem o pull
+      let aceitesNoPush = 0;
       try {
         setSyncEtapa('A enviar as alterações deste aparelho…');
         // O envio e a fila de fotos falam com a nuvem e com o nativo: sem tecto,
         // um pedido pendurado prendia o ecrã «SINCRONIZANDO BASE» antes de o
         // pull sequer começar. Esgotado o tempo, o pull segue — é ele que
         // interessa ao operador.
-        await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
+        // As chaves aceites aqui entram na conta do envio: sem elas, um envio
+        // que só subiu por este caminho ficava sem prova nenhuma.
+        aceitesNoPush = await comTecto(pushLocalChanges(true), 60_000, 'envio das alterações locais');
         // FILA REAL (v3.1.1): o `pushLocalChanges` só envia os ativos editados
         // NESTA sessão (`dirtyAssetsRef`). Os pendentes que vieram da carga da
         // planilha, de outro arranque ou de uma conferência antiga ficavam fora
@@ -3062,6 +3062,10 @@ useEffect(() => {
         } else if (filaDeAtivos.processedCount > 0) {
           logger.info(`>>> [Sync] Fila de ativos pendentes: ${filaDeAtivos.processedCount} enviado(s) neste ciclo.`);
         }
+        // `processedCount` só conta as chaves que a Nuvem aceitou: a soma com
+        // as do push é a prova que o cartão usa para a caixa verde. A conta
+        // vive em `aceitesDoEnvio` para o ciclo de fundo usar a mesma estrada.
+        registarAceitesDoEnvio(aceitesNoPush, filaDeAtivos);
         await comTecto(processSyncQueue(), 60_000, 'fila de sincronização');
       } catch (pushErr) {
         logger.warn('[Sync] Falha ao enviar alterações locais antes do pull. Continuando pull para restaurar integridade...', pushErr);
@@ -3130,6 +3134,13 @@ useEffect(() => {
 
       logger.info(`>>> [Sync] Dados recebidos da nuvem: ${cloudData?.assets?.length || 0} ativos.`);
 
+      // A PENDÊNCIA VEM DO DISCO, NÃO DA CÓPIA EM MEMÓRIA. O envio marca
+      // `_is_synced = 1` no Dexie e só depois o estado acompanha; um pull que
+      // corresse nesse intervalo confiava na cópia antiga, repunha
+      // `_is_synced = 0` e a caixa amarela voltava com os ativos que a nuvem já
+      // aceitou. `null` (falha de leitura) mantém o comportamento antigo.
+      const chavesPendentesNoDisco = await sqliteService.lerChavesPendentes();
+
       if (cloudData) {
         // Auditoria única por sync — capturada dentro do updater (para casar com
         // o caminho incremental/full real) e gravada FORA dele, uma única vez.
@@ -3144,6 +3155,10 @@ useEffect(() => {
           // Sem isto, tudo o que é descarregado ficava "PENDENTE NUVEM" para
           // sempre — o upsert só envia colunas do schema remoto, nunca `_is_synced`.
           const cloudAssets: Asset[] = (cloudData.assets || []).map(a => ({ ...a, _is_synced: 1 }));
+          // Os merges abaixo decidem a pendência por esta cópia: linha que o
+          // disco já não tem por enviar entra como sincronizada e não é
+          // reescrita com `_is_synced = 0`.
+          const estadoParaMerge = estadoComPendenciaDoDisco(prev.assets, chavesPendentesNoDisco);
           
           // SEGURANÇA + ISOLAMENTO SRE: Se a nuvem retornou 0 ativos mas temos
           // dados locais, mantemos a base local SOMENTE se ela pertencer ao
@@ -3184,9 +3199,11 @@ useEffect(() => {
             // nuvem — as únicas que precisam de voltar ao disco, porque o
             // download já gravou o resto (`fetchFullInventory`).
             const { assets: mergedAssets, decisaoLocal } = mergeDeltaPull({
-              prevAssets: prev.assets,
+              prevAssets: estadoParaMerge,
               cloudAssets,
-              dirtyIds: Array.from(dirtyAssetsRef.current)
+              // Um toque desta sessão que o disco já marcou como sincronizado
+              // não volta a vencer a nuvem no merge (ver `utils/pendenciaDoDisco`).
+              dirtyIds: idsPendentesNoDisco(dirtyAssetsRef.current, chavesPendentesNoDisco)
             });
             const extractedCompanies = Array.from(new Set(mergedAssets.map(a => (a.filial || '').trim().toUpperCase()))).filter(Boolean);
             const finalCompanies = cloudCompanies.length > 0 ? cloudCompanies : extractedCompanies;
@@ -3221,7 +3238,7 @@ useEffect(() => {
           // Etiqueta honesta: o ativo desceu da nuvem, mas se existe localmente
           // com _is_synced = 0 há alteração deste aparelho que ainda não subiu —
           // nesse caso continua a valer "PENDENTE NUVEM".
-          const localById = new Map(prev.assets.map(a => [String(a.id), a]));
+          const localById = new Map(estadoParaMerge.map(a => [String(a.id), a]));
           // Linhas cuja decisão local (GPS mais recente, pendência, edição não
           // enviada) vencem a linha da nuvem: são as únicas que precisam de
           // voltar ao disco depois do merge. O resto já foi gravado pelo
@@ -3242,20 +3259,16 @@ useEffect(() => {
             // GPS: a linha da nuvem pode trazer um ponto mais antigo do que a
             // leitura de campo deste aparelho (envio anterior, outro aparelho).
             // O ponto local mais recente repõe-se por cima, nas duas grafias.
-            const gpsDaqui = preservarGpsMaisRecente(local, cloudAsset) as Record<string, unknown>;
-            const base = { ...cloudAsset, ...gpsDaqui };
-            const merged = devePreservarPendencia(cloudAsset, local)
-              ? { ...base, ...preservarPendenciaLocal(local, cloudAsset) }
-              : base;
-            if (Object.keys(gpsDaqui).length > 0 || merged !== base) decisaoLocal.push(merged as Asset);
+            const { registo: merged, decisaoLocal: precisaDeRegravar } = mesclarLinhaDoPull(cloudAsset, local);
+            if (precisaDeRegravar) decisaoLocal.push(merged);
             return merged;
           });
-          const dirtyIds = Array.from(dirtyAssetsRef.current);
+          const dirtyIds = idsPendentesNoDisco(dirtyAssetsRef.current, chavesPendentesNoDisco);
           
           if (dirtyIds.length > 0) {
             logger.info(`>>> [Sync] Mesclando ${dirtyIds.length} alterações locais pendentes no pull da nuvem.`);
             dirtyIds.forEach(id => {
-              const localDirty = prev.assets.find(a => String(a.id) === id);
+              const localDirty = estadoParaMerge.find(a => String(a.id) === id);
               if (localDirty) {
                 const index = mergedAssets.findIndex(a => String(a.id) === id);
                 if (index !== -1) {
@@ -3389,6 +3402,18 @@ useEffect(() => {
         }
       }
     } catch (error) {
+      // SESSÃO EXPIRADA: a descida pára aqui, o ecrã de sincronização fecha no
+      // `finally` e abre-se o formulário de e-mail e senha. Nada da base do
+      // aparelho é apagado. Antes, este 42501 caía no ramo genérico: ficava o
+      // ecrã «SINCRONIZANDO BASE» e «permission denied» sem saída à vista.
+      if (error instanceof SessaoNuvemAusenteError) {
+        logger.warn(`>>> [Sync] ${error.message}`);
+        setSyncError(MENSAGEM_SESSAO_EXPIRADA_DESCIDA);
+        setSessaoNuvemAusente(true);
+        setEntradaNaNuvemExpirada(true);
+        setEntradaNaNuvemAberta(true);
+        return;
+      }
       // TECTO ESGOTADO: a nuvem não respondeu no tempo previsto. Não é uma
       // falha de dados e NÃO se troca de modo por isto: a base que está no
       // aparelho mantém-se intacta e o operador pode tentar de novo.
@@ -3444,7 +3469,7 @@ useEffect(() => {
       setSyncIniciadoEm(null);
       setSyncEtapa('');
     }
-  }, [databaseMode, screen, isSyncing, pushLocalChanges, user]);
+  }, [databaseMode, screen, isSyncing, pushLocalChanges, user, setSessaoNuvemAusente]);
 
   // VIGIA DO ECRÃ DE SINCRONIZAÇÃO — a última linha de defesa.
   // Os passos que falam com a nuvem têm tecto de tempo (`comTecto`), mas o
@@ -3667,37 +3692,35 @@ useEffect(() => {
         let updatedAssets = [...prev.assets];
         let hasChanges = false;
         
-        if (eventType === 'INSERT') {
-          if (!updatedAssets.find(a => String(a.id) === String(nuvem.id))) {
-            updatedAssets.push(nuvem);
-            hasChanges = true;
+        if (eventType === 'INSERT' || eventType === 'UPDATE') {
+          // O mesmo caminho para INSERT e UPDATE, com o ativo conhecido ou não:
+          // o id da nuvem pode não ser o id local, por isso o registo procura-se
+          // pelo id e depois pelo par contrato + primarykey. O valor de
+          // aquisição e a prova da planilha que só este aparelho tem não se
+          // perdem no evento (regra única `mesclarEventoDeAtivo`).
+          const index = indiceDoAtivoLocal(updatedAssets, nuvem);
+          const local = index !== -1 ? updatedAssets[index] : undefined;
+          const decisao = mesclarEventoDeAtivo(
+            local,
+            nuvem,
+            local
+              ? ativoTemPendencia(
+                  local as unknown as Record<string, unknown>,
+                  dirtyAssetsRef.current.has(String(local.id))
+                )
+              : false
+          );
+          if (decisao.conflitos.length > 0) {
+            logger.warn(`>>> [Sync] Conflito por campo em tempo real no ativo ${nuvem.etiqueta || nuvem.id}: ${decisao.conflitos.join(', ')}.`);
           }
-        } else if (eventType === 'UPDATE') {
-          const index = updatedAssets.findIndex(a => String(a.id) === String(nuvem.id));
           if (index !== -1) {
-            // CONFLITO POR CAMPO NO PRÓPRIO EVENTO (H1 · Fase 4): antes um ativo
-            // pendente neste aparelho era descartado por inteiro («o pull
-            // seguinte resolve»). Agora a conferência e o ponto de GPS decidem-se
-            // por tempo e o resto do registo continua a ser deste aparelho — os
-            // eventos que chegam com a pendência são os que mais interessam.
-            const decisao = mesclarEventoDeAtivo(
-              updatedAssets[index],
-              nuvem,
-              ativoTemPendencia(
-                updatedAssets[index] as unknown as Record<string, unknown>,
-                dirtyAssetsRef.current.has(String(nuvem.id))
-              )
-            );
-            if (decisao.conflitos.length > 0) {
-              logger.warn(`>>> [Sync] Conflito por campo em tempo real no ativo ${nuvem.etiqueta || nuvem.id}: ${decisao.conflitos.join(', ')}.`);
-            }
             if (decisao.alterou) {
               updatedAssets[index] = decisao.registo;
               hasChanges = true;
             }
           } else {
-            // Se o item não existe localmente mas foi atualizado na nuvem, adicionamos
-            updatedAssets.push(nuvem);
+            // Se o item não existe localmente mas chegou da nuvem, adicionamos
+            updatedAssets.push(decisao.registo);
             hasChanges = true;
           }
         } else if (eventType === 'DELETE') {
@@ -6063,8 +6086,13 @@ useEffect(() => {
   // Guarda de cópias (utils/cloudPushGuard): enquanto a base local tiver cópias
   // a fila fica retida e o recuo cresce — 1,2 s só repetia o mesmo aviso.
   const cloudBlockedBackoffRef = useRef<number>(0);
+  // Sem sessão da nuvem não há envio possível. A fila pára e espera o login:
+  // sem esta marca o ciclo repetia o lote a cada 5 s, cada repetição disparava
+  // o aviso «sem sessão» de novo e o operador via uma fila que nunca sossega.
+  const cloudSessionBlockedRef = useRef<boolean>(false);
 
   const scheduleCloudFlush = useCallback((delayMs: number = CLOUD_FLUSH_DELAY_MS) => {
+    if (cloudSessionBlockedRef.current) return;
     if (cloudQueueTimerRef.current) return;
     cloudQueueTimerRef.current = setTimeout(() => {
       cloudQueueTimerRef.current = null;
@@ -6120,6 +6148,15 @@ useEffect(() => {
         if (navigator.onLine) scheduleCloudFlush(delay);
         return;
       }
+      if (err instanceof SessaoNuvemAusenteError) {
+        // SESSÃO AUSENTE: não é falha de rede. O lote já foi devolvido à fila e
+        // aqui ele espera — sem recuo, sem nova tentativa, sem martelar a nuvem.
+        // O aviso «sem sessão · entrar» sobe pelo portão do envio; quando o
+        // operador entrar, `sessaoNuvemAusente` volta a falso e a fila retoma.
+        cloudSessionBlockedRef.current = true;
+        logger.warn('>>> [Sync Queue] Sem sessão da nuvem: envio parado e pendentes guardados até nova entrada.');
+        return;
+      }
       logger.warn('>>> [Sync Queue] Lote não enviado; mantido em fila para nova tentativa:', err);
       // Recuo: 5 s para não martelar a nuvem em erro persistente.
       if (navigator.onLine) scheduleCloudFlush(5000);
@@ -6129,6 +6166,15 @@ useEffect(() => {
   useEffect(() => {
     flushCloudQueueRef.current = flushCloudQueue;
   }, [flushCloudQueue]);
+
+  // Entrada nova na nuvem destranca a fila que parou por falta de sessão.
+  useEffect(() => {
+    if (sessaoNuvemAusente) return;
+    if (!cloudSessionBlockedRef.current) return;
+    cloudSessionBlockedRef.current = false;
+    logger.info('>>> [Sync Queue] Sessão da nuvem presente: fila retomada.');
+    if (cloudQueueRef.current.size > 0 && navigator.onLine) scheduleCloudFlush();
+  }, [sessaoNuvemAusente, scheduleCloudFlush]);
 
   const queueCloudSync = useCallback((assets: Asset[]) => {
     if (!databaseMode.startsWith('SUPABASE') || assets.length === 0) return;
@@ -6191,7 +6237,19 @@ useEffect(() => {
           ? inventoryLocation.toUpperCase().trim() 
           : (updatedAsset.endereco || "").toString().toUpperCase().trim());
     
+    const index = inventory.assets.findIndex(a => String(a.id) === String(updatedAsset.id));
+    const existingAsset = index !== -1 ? inventory.assets[index] : null;
     const updates = { ...updatedAsset } as Asset;
+    // A EDIÇÃO LOCAL NÃO ZERA O VALOR DE AQUISIÇÃO: quando o registo editado
+    // chega sem valor, fica o que o aparelho já tem (regra única do pull, do
+    // tempo real e da carga).
+    Object.assign(
+      updates,
+      preservarValorDeAquisicaoLocal(
+        updatedAsset as unknown as Record<string, unknown>,
+        existingAsset as unknown as Record<string, unknown> | undefined
+      )
+    );
     // Se vier com _conferido explicitamente definido, respeitamos (para permitir desmarcar no bumerangue)
     if (updates._conferido === undefined) {
       Object.assign(updates, marcarConferido(updates._dataLeitura));
@@ -6224,7 +6282,6 @@ useEffect(() => {
     }
     
     // Log de Auditoria
-    const index = inventory.assets.findIndex(a => String(a.id) === String(updatedAsset.id));
     const historyEntry: AuditLogEntry = {
       timestamp: new Date().toISOString(),
       user: user?.name || user?.username || user?.email || 'SISTEMA',
@@ -6236,7 +6293,6 @@ useEffect(() => {
     updates._history = [...(updates._history || []), historyEntry];
     
     const alteredFields = new Set<string>(updates._camposAlterados || []);
-    const existingAsset = index !== -1 ? inventory.assets[index] : null;
     const originalValues = { ...(existingAsset?._valoresOriginais || {}) };
 
     // ORIGEM DO INVENTÁRIO: a tela que conferiu o item, carimbada só na
@@ -6417,7 +6473,7 @@ useEffect(() => {
       // qualquer operador; só o bypass explícito (`gbr_gps_bypass`) e a bateria
       // crítica dispensam a captura. E `persistableAssetGps` recusa qualquer
       // posição marcada como bypass (âncora), venha de onde vier.
-      let loc: import('./utils/gpsUtils').GpsLocation | null = null;
+      let loc: import('./utils/gpsUtils').GpsMediaLocation | null = null;
       if (shouldAttemptAssetGpsCapture({ bypassed: isGpsBypassed, battery: metrics.battery })) {
         // A captura corre DEPOIS do commit local, fora do caminho do toque: não
         // há razão para a cortar aos 3 s. `getCurrentLocation` já tem os seus
@@ -6427,7 +6483,9 @@ useEffect(() => {
         // `forceRefresh` = true: cada ativo conferido leva uma leitura nova do
         // sensor. Sem isto valia a memória de 30 s e vários ativos seguidos
         // ficavam com a coordenada do primeiro toque.
-        loc = await getCurrentLocation(true).catch(e => {
+        // O desvio fixo medido no endereço (toque no canto no ecrã do contorno)
+        // corrige o ponto: a média sozinha não tira um erro de sistema de 17 m.
+        loc = await capturarGpsDoAtivo(lerCalibracao(inventoryLocation || '')).catch(e => {
           logger.warn('>>> [GPS] Falha na captura; registro segue sem coordenada:', e);
           return null;
         });
@@ -6435,18 +6493,18 @@ useEffect(() => {
         logger.info('>>> [GPS] Captura dispensada (bypass explícito ou bateria crítica): registro segue sem coordenada.');
       }
 
-      const { convertAltitudeToFloor } = await import('./utils/gpsUtils');
       if (!loc || !persistableAssetGps(loc)) {
         queueCloudSync([baseAsset]);
         return;
       }
-      const andar = convertAltitudeToFloor(loc.altitude);
       const history: AuditLogEntry[] = entradasDoHistorico(baseAsset._history);
       const lastIndex = history.length - 1;
       if (lastIndex >= 0) {
         history[lastIndex] = {
           ...history[lastIndex],
-          details: `${history[lastIndex].details} [GPS: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}, Andar: ${andar}]`
+          details: `${history[lastIndex].details} [GPS: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${
+            loc.desvioM ? ` · desvio ${Math.round(loc.desvioM)} m corrigido` : ''
+          }]`
         };
       }
 
@@ -6465,8 +6523,9 @@ useEffect(() => {
         _gps_accuracy: loc.accuracy ?? null,
         _gps_source: 'sensor',
         _gps_at: new Date().toISOString(),
+        // A altitude fica como metadado bruto; o andar NÃO sai dela — vem do
+        // cadastro do ativo ou da escolha do auditor.
         _altitude_metros: loc.altitude || 0,
-        _id_andar: andar,
         _history: history
       };
 
@@ -6484,12 +6543,12 @@ useEffect(() => {
       setSqliteUnitAssets(prev => prev.map(a => (String(a.id) === String(baseAsset.id) ? { ...a, ...patch } as Asset : a)));
 
       queueCloudSync([patched]);
-      logger.info(`>>> [GPS] Registro ${baseAsset.id} completado em background: ${loc.lat}, ${loc.lng}, andar ${andar}.`);
+      logger.info(`>>> [GPS] Registro ${baseAsset.id} completado em background: ${loc.lat}, ${loc.lng}.`);
     } catch (e) {
       logger.warn('>>> [GPS] Captura em background falhou; envio do registro segue sem coordenadas:', e);
       queueCloudSync([baseAsset]);
     }
-  }, [queueCloudSync, user]);
+  }, [inventoryLocation, queueCloudSync, user]);
 
   const updateAsset = useCallback(async (updatedAsset: Asset) => {
     // ALERTA DE DUPLICIDADE DE ETIQUETA
@@ -6551,7 +6610,9 @@ useEffect(() => {
     const committed = await commitAssetUpdate(assetWithHistory, { deferCloud: isConferido(updatedAsset) });
     dirtyAssetsRef.current.add(String(assetWithHistory.id));
 
-    if (isConferido(updatedAsset)) {
+    // Ponto manual (pino no satélite) prevalece: editar a ficha não volta a
+    // pedir GPS ao sensor e não apaga o ajuste feito pelo auditor.
+    if (isConferido(updatedAsset) && !temPontoManual(updatedAsset)) {
       void enrichAssetWithGps(committed, Boolean(updatedAsset._is_synced));
     }
   }, [inventory.assets, commitAssetUpdate, user, enrichAssetWithGps, inventory.currentCampaignId]);
@@ -6702,7 +6763,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [user, databaseMode]);
+  }, [user, databaseMode, showModal]);
 
   const restoreAsset = useCallback(async (assetId: string) => {
     const assetToRestore = inventory.assets.find(a => String(a.id) === String(assetId));
@@ -6745,21 +6806,68 @@ useEffect(() => {
   const permanentDeleteAsset = useCallback(async (assetId: string) => {
     if (!window.confirm('Deseja realmente excluir permanentemente este ativo? Esta ação não pode ser desfeita.')) return;
 
-    setInventory(prev => ({
-      ...prev,
-      assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
-      lastUpdated: new Date().toISOString()
-    }));
+    // PORTÃO DE SESSÃO: excluir é um pedido destrutivo à Nuvem. Sem sessão o
+    // pedido chega como `anon`, o RLS recusa (ou apaga zero linhas) e o ativo
+    // voltava no pull seguinte — com o operador a achar que já o tinha apagado.
+    // A pergunta é feita antes de mexer no ecrã: nada desaparece sem a Nuvem
+    // aceitar.
+    if (databaseMode === DatabaseMode.SUPABASE) {
+      try {
+        await garantirSessaoNuvemParaEnvio();
+      } catch (error) {
+        if (error instanceof SessaoNuvemAusenteError) {
+          showModal(
+            'Sessão da Nuvem expirada',
+            'A exclusão precisa da Nuvem. Entre com e-mail e senha e tente outra vez. O ativo continua na base.',
+            'error'
+          );
+          return;
+        }
+        throw error;
+      }
+    }
 
+    // A exclusão e a saída da lista seguem a mesma ordem: primeiro a Nuvem
+    // aceita, só depois o ativo sai do ecrã. Se o pedido falhar, o ativo fica.
     if (databaseMode === DatabaseMode.SUPABASE && supabase) {
       const { error } = await supabase
         .from('assets')
         .delete()
         .eq('id', assetId);
-      
-      if (error) logger.error('Erro ao excluir permanentemente:', error);
+
+      if (error) {
+        logger.error('Erro ao excluir permanentemente:', error);
+        showModal('Erro de Exclusão', 'A Nuvem não aceitou a exclusão. O ativo continua na base do aparelho.', 'error');
+        return;
+      }
     }
-  }, [databaseMode]);
+
+    // O REGISTO LOCAL SAI TAMBÉM. Sem esta remoção, a linha ficava no disco e o
+    // ativo voltava ao reiniciar — e voltava marcado como pendente de subida,
+    // porque a cópia local ainda guardava `_is_synced = 0`.
+    const alvoLocal = inventory.assets.find(a => String(a.id) === String(assetId)) as unknown as
+      | Record<string, unknown>
+      | undefined;
+    const chaveLocal = String(alvoLocal?.primarykey ?? assetId).trim();
+    const contratoLocal = String(alvoLocal?.tenantid ?? user?.tenantid ?? '');
+    try {
+      await sqliteService.deleteLocalAssetByPrimaryKey(chaveLocal, contratoLocal);
+    } catch (error) {
+      logger.error('Erro ao apagar o registo local do ativo:', error);
+      showModal(
+        'Exclusão incompleta',
+        'A Nuvem aceitou a exclusão, mas o registo local não saiu. Reinicie a app e tente outra vez.',
+        'error'
+      );
+      return;
+    }
+
+    setInventory(prev => ({
+      ...prev,
+      assets: prev.assets.filter(a => String(a.id) !== String(assetId)),
+      lastUpdated: new Date().toISOString()
+    }));
+  }, [databaseMode, showModal, inventory.assets, user]);
 
   const deleteAsset = useCallback(async (assetId: string) => {
     const isAdmin = user?.role === UserRole.ADMIN || user?.role === UserRole.MASTER || user?.isAdmin || user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -6839,7 +6947,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inventory, user, databaseMode, history, popScreen]);
+  }, [inventory, user, databaseMode, history, popScreen, showModal]);
 
   const bulkUpdateAssets = useCallback(async (ids: string[], manualUpdates?: Partial<Asset>) => {
     const idSet = new Set(ids.map(id => String(id)));
@@ -6870,10 +6978,14 @@ useEffect(() => {
     // GPS do ativo. O merge abaixo só escreve latitude/longitude quando existe
     // fix — coordenada vazia continua vazia, e a que já existia não é apagada.
     let gpsCoords: { lat: number; lng: number } | null = null;
+    let gpsAccuracy: number | null = null;
     try {
       const metrics = await telemetryService.getDeviceMetrics();
       if (metrics.battery > 5) {
-        gpsCoords = persistableAssetGps(await getCurrentLocation());
+        const fix = await capturarGpsDoAtivo(lerCalibracao(inventoryLocation || ''));
+        gpsCoords = persistableAssetGps(fix);
+        const acc = Number(fix?.accuracy);
+        gpsAccuracy = Number.isFinite(acc) && acc > 0 ? acc : null;
       } else {
         logger.warn('>>> [GPS Lote] Bloqueio crítico de GPS por bateria de', metrics.battery, '% ou inferior!');
       }
@@ -6892,7 +7004,8 @@ useEffect(() => {
             ? {
                 latitude: gpsCoords.lat,
                 longitude: gpsCoords.lng,
-                // `persistableAssetGps` devolve só o par; a leitura é do sensor.
+                // O trio de qualidade viaja sempre junto do ponto (§4.3 do doc de GPS).
+                _gps_accuracy: gpsAccuracy,
                 _gps_source: 'sensor',
                 _gps_at: new Date().toISOString(),
               }
@@ -6901,6 +7014,15 @@ useEffect(() => {
           // ativo já tinha em vez de o apagar com `undefined`.
           _origemTransacao: origin ?? a._origemTransacao
         };
+        // Edição local em lote também não zera o valor de aquisição: quando o
+        // patch não traz valor, fica o que o aparelho já tem.
+        Object.assign(
+          updates,
+          preservarValorDeAquisicaoLocal(
+            updates as unknown as Record<string, unknown>,
+            a as unknown as Record<string, unknown>
+          )
+        );
         
         // Garantir que tenant e unit estão definidos de forma dinâmica
         if (!updates.tenantid) {
@@ -7047,7 +7169,7 @@ useEffect(() => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inventoryLocation, determineTag, user, databaseMode, history, inventory.assets, queueCloudSync]);
+  }, [inventoryLocation, determineTag, user, databaseMode, history, inventory.assets, queueCloudSync, showModal]);
 
   const handleUpdateScannerMode = useCallback((mode: ScannerMode) => {
     setInventory(prev => ({ ...prev, scannerMode: mode }));
@@ -8361,10 +8483,23 @@ useEffect(() => {
             hasSupabase={!!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)}
             isSyncing={isSyncing}
             syncError={syncError}
+            aceitesNoUltimoEnvio={aceitesNoUltimoEnvio}
             onSync={() => { void syncFromCloud(); }}
             onReautenticar={reautenticarNaNuvem}
             onAtivarBaseOficial={() => handleRequestDatabaseModeSwitch(DatabaseMode.SUPABASE)}
             onAbrirGestor={() => { void pushScreen(AppScreen.SYNC_MANAGER); }}
+            onRetryFailed={async () => {
+              // Pedido dirigido: só as chaves com carimbo de recusa, sem
+              // esperar o recuo da outbox. As aceites contam para a caixa.
+              const chaves = await chavesComFalhaDeEnvio();
+              if (chaves.length === 0) return;
+              const resultado = await comTecto(
+                processDataSyncQueue({ apenasChaves: chaves }),
+                120_000,
+                'reenvio dos ativos com falha'
+              );
+              registarAceitesDoEnvio(0, resultado);
+            }}
           />
         )}
         
@@ -8676,7 +8811,6 @@ useEffect(() => {
                   assets={filteredAssetsByUnit}
                   allAssets={inventory.assets}
                   onUpdateAsset={updateAsset}
-                  onBulkUpdateAssets={bulkUpdateAssets}
                   onSelectAsset={handleSelectAsset}
                   selectedLocation={inventoryLocation}
                   selectedUnit={selectedUnit}
@@ -8697,6 +8831,7 @@ useEffect(() => {
                   clearInventorySearchValue={() => setInventorySearchValue(null)}
                   batterySaver={inventory.batterySaver || false}
                   onSyncFromCloud={syncFromCloud}
+                  onAssetSynced={() => setRefreshVersion((v) => v + 1)}
                   user={user}
                   currentCampaignId={inventory.currentCampaignId}
                   qrCodeFields={inventory.qrCodeFields || ['ETIQUETA']}
@@ -9223,11 +9358,22 @@ useEffect(() => {
           emailInicial={user?.email || ''}
           onSucesso={() => {
             setEntradaNaNuvemAberta(false);
+            setEntradaNaNuvemExpirada(false);
             logger.info('>>> [ModeSwitch] Sessão da nuvem aberta na troca; a reiniciar a app.');
             reiniciarAposTroca();
           }}
           onCancelar={() => {
             setEntradaNaNuvemAberta(false);
+            if (entradaNaNuvemExpirada) {
+              setEntradaNaNuvemExpirada(false);
+              setModalConfig({
+                isOpen: true,
+                title: 'Sessão da Nuvem expirada',
+                message: 'A descida parou e a base que já está no aparelho mantém-se. Para baixar a base oficial, toque em SINCRONIZAR e entre com o e-mail e a senha da nuvem.',
+                type: 'warning'
+              });
+              return;
+            }
             setModalConfig({
               isOpen: true,
               title: 'Base Oficial sem sessão',

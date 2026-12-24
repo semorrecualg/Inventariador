@@ -259,7 +259,19 @@ export const processarAreaComContorno = (
   ativos: InventoriedAsset[],
   opcoes: { raioKm?: number } = {}
 ): AreaProcessada => {
-  const filtro = filtrarLeiturasDaArea(ativos);
+  // O contorno marcado à mão é a autoridade do endereço: quem chama já
+  // classificou os ativos contra o polígono. Aqui só se recusa coordenada
+  // impossível — a precisão acima de 20 m não tira um ativo do endereço nem
+  // da colcha quando o auditor desenhou as paredes.
+  const lista = Array.isArray(ativos) ? ativos : [];
+  const validos = lista.filter(pontoValido);
+  const filtro: LeiturasFiltradas = {
+    validos,
+    imprecisos: 0,
+    invalidos: lista.length - validos.length,
+    saltos: 0,
+    total: lista.length
+  };
   const colcha = colchaHexagonalDaArea(poligono, area, opcoes.raioKm);
 
   let areaM2 = 0;

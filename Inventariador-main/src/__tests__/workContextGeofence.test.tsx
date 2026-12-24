@@ -80,9 +80,13 @@ const posicionar = (coords: { lat: number; lng: number } | null) => {
   const geolocation = coords
     ? {
         getCurrentPosition: (ok: PositionCallback) =>
-          ok({ coords: { latitude: coords.lat, longitude: coords.lng } } as GeolocationPosition),
+          ok({
+            coords: { latitude: coords.lat, longitude: coords.lng, accuracy: 10 }
+          } as GeolocationPosition),
         watchPosition: (ok: PositionCallback) => {
-          ok({ coords: { latitude: coords.lat, longitude: coords.lng } } as GeolocationPosition);
+          ok({
+            coords: { latitude: coords.lat, longitude: coords.lng, accuracy: 10 }
+          } as GeolocationPosition);
           return 1;
         },
         clearWatch: () => undefined
@@ -122,6 +126,14 @@ describe('CONTRATO DE TRABALHO · geocerca lê as linhas cruas de unit_configs',
     await waitFor(() =>
       expect(geofence().textContent).toBe('FORA DO PERÍMETRO SRE (811.1km/max 500m)')
     );
+    expect(geofence().className).toContain('text-amber-600');
+  });
+
+  it('sem sinal de GPS não afirma que está dentro do perímetro', async () => {
+    posicionar(null);
+    renderSelector();
+
+    await waitFor(() => expect(geofence().textContent).toBe('SEM SINAL GPS'));
     expect(geofence().className).toContain('text-amber-600');
   });
 

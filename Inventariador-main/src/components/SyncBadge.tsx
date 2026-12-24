@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { db } from '../services/sqliteService';
-import { syncService, photoSyncManager } from '../services/syncService';
+import { contarAtivosPorSubir, syncService, photoSyncManager } from '../services/syncService';
+import { comReciboDeSync } from '../services/syncSessionService';
 import localforage from 'localforage';
 import { AlertTriangle, Cloud, CloudLightning, CloudOff, RefreshCw } from 'lucide-react';
 import { logger } from '../utils/logger';
@@ -21,15 +21,12 @@ export const SyncBadge: React.FC = () => {
 
   const checkCounters = async () => {
     try {
-      // 1. Contador de dados pendentes no Dexie — a MESMA tabela que a fila lê.
-      // Contar `ativos` subcontava: a confirmação pelo cartão grava `_is_synced`
-      // em `local_assets` e em `ativos` só mexe no `_conferido`, pelo que o botão
-      // ficava desactivado («Sincronizado») com trabalho por enviar na fila.
-      const pendentes = await db.local_assets.where('_is_synced').equals(0).filter(a => a._is_deleted !== 1).toArray();
-      const dataCount = pendentes.length;
-      // «Na fila» e «recusado pela nuvem» são estados diferentes: só o carimbo
-      // de falha (ver utils/syncFalha) pinta o botão de vermelho.
-      const falhas = pendentes.filter(a => !!a._syncFailAt).length;
+      // 1. O CONTADOR ÚNICO: `contarAtivosPorSubir` é o mesmo que o cartão e o
+      // Gestor leem, com o contrato e a filial da sessão. Antes o selo contava
+      // todas as unidades e todos os contratos do aparelho, e o cartão não: os
+      // dois números apareciam juntos no mesmo ecrã. «Na fila» e «recusado pela
+      // nuvem» são estados diferentes: só o carimbo de falha pinta de vermelho.
+      const { pendentes: dataCount, falhas } = await contarAtivosPorSubir();
       
       // 2. Contador de fotos pendentes no IndexedDB
       const photoKeys = await photoQueueStore.keys();
@@ -71,7 +68,7 @@ export const SyncBadge: React.FC = () => {
     setIsSyncing(true);
     try {
       // Dispara as duas filas sequencialmente em background
-      await syncService.processDataSyncQueue();
+      await comReciboDeSync(null, () => syncService.processDataSyncQueue());
       await photoSyncManager.processPhotoSyncQueue();
       await checkCounters();
     } catch (err) {

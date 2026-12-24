@@ -15,6 +15,7 @@ import { saveFileOnTrail } from './directoryTrailService';
 import { generateChecksum } from './utils';
 import { logger } from '../utils/logger';
 import { db } from './sqliteService';
+import { estadoSyncDoEvento } from './migrationTrilhaSync';
 
 export const SECURITY_EXPORT_FORMAT = 'GBR_KARDEK_SECURITY_EXPORT' as const;
 // 1.1 — pacote inteiro com hash próprio (`packageChecksum`), verificado antes
@@ -231,10 +232,19 @@ export async function restoreSecurityExport(
       continue;
     }
     const table = dbInstance.table(tableName);
+    // Um pacote feito antes da v15 pode trazer eventos da trilha sem `_synced`.
+    // Sem o carimbo a linha não entra no índice `_synced` e a contagem da fila
+    // perdia-a. Os outros campos do pacote ficam intactos.
+    const registos = tableName === 'audit_logs'
+      ? snapshot.records.map((registo) => {
+          const linha = registo as Record<string, unknown>;
+          return { ...linha, _synced: estadoSyncDoEvento(linha._synced) };
+        })
+      : snapshot.records;
     await dbInstance.transaction('rw', table, async () => {
       await table.clear();
-      if (snapshot.records.length > 0) {
-        await table.bulkAdd(snapshot.records as never[]);
+      if (registos.length > 0) {
+        await table.bulkAdd(registos as never[]);
       }
     });
     result.restored[tableName] = snapshot.records.length;

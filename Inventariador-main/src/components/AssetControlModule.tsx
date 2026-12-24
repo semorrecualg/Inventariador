@@ -39,7 +39,7 @@ import BaseModal from './BaseModal';
 import UnitConfigurator from './UnitConfigurator';
 import ImpairmentTestModal from './ImpairmentTestModal';
 import AssetUnitizeModal from './AssetUnitizeModal';
-import { getCurrentLocation } from '../utils/gpsUtils';
+import { getAveragedLocation } from '../utils/gpsUtils';
 import { isValidCoordinate } from '../utils/gpsCore';
 import { Layers, ShieldCheck } from 'lucide-react';
 import { logger } from '../utils/logger';
@@ -436,7 +436,7 @@ const AssetControlModule: React.FC<AssetControlModuleProps> = ({ onBack, usernam
       // Captura GPS no momento do salvamento para inventário
       let gpsData = {};
       try {
-        const loc = await getCurrentLocation(true);
+        const loc = await getAveragedLocation();
         // Sem leitura válida e precisa: não grava coordenada inventada.
         if (!loc || !isValidCoordinate(loc.lat, loc.lng)) {
           throw new Error('GPS sem leitura válida e precisa');

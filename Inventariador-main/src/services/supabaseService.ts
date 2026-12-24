@@ -17,8 +17,9 @@ import { hasRealAnchor } from '../utils/gpsAnchors';
 import { lerAncorasPendentes, registarAncoraPendente, removerAncoraPendente } from '../utils/ancoraPendente';
 import { isRevokedAnchor } from '../utils/revokedAnchors';
 import { isConferido } from '../utils/conferencia';
+import { valorDeAquisicao } from '../utils/valorAquisicao';
 import { comContaContabilNormalizada } from '../utils/contaContabil';
-import { assetGpsPair, assetGpsColumns } from '../utils/assetGps';
+import { assetGpsPair, assetGpsColumns, camposGpsDaNuvem } from '../utils/assetGps';
 import { areaDaNuvem, assetAreaColumns, assetLocalColumns, localMasterDaNuvem } from '../utils/assetAddress';
 import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
 import { resolveCanonicalUnitAnchor } from '../utils/unitAnchorPriority';
@@ -1637,7 +1638,7 @@ export const fetchCloudConflictRows = async (
   try {
     const { data, error } = await supabase
       .from('assets')
-      .select('tenantid, primarykey, conferido, auditor, data_leitura, status, gps_lat, gps_lng')
+      .select('tenantid, primarykey, conferido, auditor, data_leitura, status, gps_lat, gps_lng, gps_accuracy, gps_source, gps_at')
       .in('tenantid', tenants)
       .in('primarykey', keys);
     if (error || !Array.isArray(data)) return vazio;
@@ -1887,11 +1888,7 @@ export const syncAssetsToCloud = async (
         contacontabil: (cleanAsset.contacontabil || cleanAsset.conta_contabil || '').trim(),
         primarykey: assetPrimaryKey,
         centrodecusto: (cleanAsset.centrodecusto || '').trim(),
-        vlraquisic: (() => {
-          const rawVal = cleanAsset.vlraquisic !== undefined ? cleanAsset.vlraquisic : 0;
-          const parsed = Number(rawVal);
-          return isNaN(parsed) ? 0 : parsed;
-        })(),
+        vlraquisic: valorDeAquisicao(cleanAsset),
         sn1_recno: (() => {
           const val = cleanAsset.sn1_recno;
           if (val === undefined || val === null) return null;
@@ -2231,6 +2228,37 @@ export const countCloudAssets = async (tenantid?: string | null): Promise<number
 };
 
 /**
+ * RECIBO F2 — o que a nuvem tem para receber, em contagem.
+ *
+ * Leitura só (`head: true`, `count: exact`) das linhas do contrato com
+ * `updated_at > since` (o checkpoint do último pull). Sem `since`, conta o
+ * contrato inteiro. Devolve `null` quando não há cliente, contrato ou quando a
+ * leitura falha — o recibo marca «nuvem não lida» em vez de inventar zero.
+ */
+export const countCloudAssetsSince = async (
+  tenantid: string,
+  since?: string
+): Promise<number | null> => {
+  if (!supabase) return null;
+  const tenant = String(tenantid || '').trim().toUpperCase();
+  if (!tenant) return null;
+  try {
+    let query = supabase
+      .from('assets')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenantid', tenant);
+    const desde = String(since ?? '').trim();
+    if (desde) query = query.gt('updated_at', desde);
+    const { count, error } = await query;
+    if (error || typeof count !== 'number') return null;
+    return count;
+  } catch (err) {
+    logger.warn('>>> [Supabase] Contagem do recibo indisponível (nuvem não lida):', err);
+    return null;
+  }
+};
+
+/**
  * REGRA DE OURO (inventariador mobile): baixa a base do tenant da Nuvem para o
  * banco local do dispositivo — paginado (1000/lote), opcionalmente filtrado
  * pelas filiais/unidades operacionais atribuídas ao usuário.
@@ -2260,6 +2288,7 @@ export const downloadBaseToLocal = async (
     'serial', 'dataaqusic', 'cnpj', 'nomefornecedor', 'notafiscal', 'endereco',
     'registro', 'subreg', 'databaixa', 'contacontabil', 'primarykey',
     'centrodecusto', 'vlraquisic', 'sn1_recno', 'sn3_recno', 'gps_lat', 'gps_lng',
+    'gps_accuracy', 'gps_source', 'gps_at',
     'conferido', 'auditor', 'data_leitura', 'origem_conferencia', 'area_id'
   ];
 
@@ -3220,6 +3249,9 @@ export const mapCloudAssetRow = (row: Record<string, unknown>): Asset => {
     filial: uId,
     unitid: uId, // Legado
     ...(gps ? { latitude: gps.lat, longitude: gps.lng, gps_lat: gps.lat, gps_lng: gps.lng } : {}),
+    // QUALIDADE DO PONTO: `gps_accuracy`/`gps_source`/`gps_at` da nuvem →
+    // trio local. Sem esta ponte o ponto fraco de outro aparelho parecia bom.
+    ...camposGpsDaNuvem(row),
     ...camposDeConferencia(row),
     // LOCAL ONDE FOI ENCONTRADO: `local_master` da nuvem → `_localMaster`.
     // Sem esta ponte o pull/restauro descia o ativo sem o local auditado.
@@ -3373,6 +3405,21 @@ const fetchFullInventoryImpl = async (
       
       if (assetsError) {
         logger.error(`[Supabase] Erro em fetchFullInventory (Paginação ${from}): ${assetsError.code} - ${assetsError.message}`, assetsError);
+        // SESSÃO EXPIRADA NA DESCIDA: o 42501 pode ser o pedido a chegar como
+        // `anon` porque o token do Supabase expirou (ou nunca existiu). Isso não
+        // é falta de GRANT nem falha de canal: é reentrada. Sobe como
+        // `SessaoNuvemAusenteError` para o App parar a descida e abrir o
+        // formulário de e-mail e senha — antes, o operador ficava com o ecrã em
+        // «SINCRONIZANDO BASE» e um «permission denied» que não dizia o que
+        // fazer.
+        const recusaDePrivilegio =
+          assetsError.code === '42501' ||
+          /permission denied|row-level security/i.test(String(assetsError.message ?? ''));
+        if (recusaDePrivilegio && (await estadoDaSessaoNuvem()) === 'ausente') {
+          throw new SessaoNuvemAusenteError(
+            'Sessão da Nuvem expirada — o pedido chegou como anon. Entre com e-mail e senha para baixar a base.'
+          );
+        }
         // O erro do PostgREST NÃO é uma instância de `Error`: lançá-lo cru fazia
         // o chamador cair no ramo genérico («erro de tráfego»). Sobe já legível,
         // com código, detalhe e dica.
@@ -4920,6 +4967,11 @@ const buildUnitConfigDataPayload = (config: UnitConfig, tenantid: string, unitId
   // Proveniência da âncora (sensor | manual): viaja no JSONB `inventory_config.data`,
   // sem depender de coluna nova na tabela da nuvem.
   source: config.source,
+  // Precisão do sensor quando a âncora veio do aparelho (metros). Também só no
+  // JSONB: o aparelho que lê a âncora passa a ver a qualidade do fix.
+  ...(Number.isFinite(Number(config.accuracy)) && Number(config.accuracy) > 0
+    ? { accuracy: Number(config.accuracy) }
+    : {}),
   updated_by: String(config.updated_by || 'system'),
   updated_at: new Date().toISOString(),
   // Flags de política viajam no cache local (e no data do inventory_config):
@@ -5313,8 +5365,12 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
       logger.warn('>>> [Persistence] Falha ao ler ancoras gps_lat do sessionStorage:', err);
     }
 
-    // Se for modo interno, retornamos apenas o que está no local
-    if (isInternal) {
+    // Modo interno ou sem rede: devolve já as âncoras locais, sem esperar pela
+    // nuvem. Antes, offline, a tela ficava com a lista vazia enquanto o pedido
+    // à nuvem pendia e a busca não achava a âncora da unidade (ex.: pelo código
+    // da filial `010102`).
+    const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isInternal || semRede) {
       logger.info(`>>> [Local] fetchUnitConfigs retornando ${Object.values(configs).length} configs locais.`);
       return visibleConfigs();
     }

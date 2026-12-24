@@ -88,7 +88,8 @@ export interface Asset {
   // Proveniência do ponto do Mapa de Calor (docs/GPS_ANCORA_E_MAPA_DE_CALOR.md).
   // `synthetic` é coordenada de contingência (âncora/admin/sandbox) e NUNCA
   // entra no mapa; `_gps_accuracy` acima de `GPS_ACCURACY.DISCARD` (150 m) é
-  // ruído de rede e também não entra. Sem `_gps_source` (registo legado) o
+  // ruído de rede e também não entra. `manual` é o pino ajustado no mapa de
+  // satélite (`_gps_accuracy = null`). Sem `_gps_source` (registo legado) o
   // ponto pode entrar se for válido e sem precisão declarada.
   latitude?: number | null;
   longitude?: number | null;

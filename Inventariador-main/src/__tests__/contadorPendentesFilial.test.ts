@@ -9,7 +9,7 @@
 // aceitar os mesmos registos. O contador passa a usar a mesma regra do envio.
 // ============================================================================
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -48,6 +48,7 @@ describe('getUnsyncedAssetsCount — a filial da linha e a da sessão', () => {
   afterEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    vi.restoreAllMocks();
   });
 
   it('conta o pendente com a sessão escrita por extenso e a linha só pelo código', async () => {
@@ -80,6 +81,18 @@ describe('getUnsyncedAssetsCount — a filial da linha e a da sessão', () => {
 
     await expect(getUnsyncedAssetsCount()).resolves.toBe(1);
   });
+
+  it('conta sem trazer as linhas inteiras para a memória', async () => {
+    sessao('010101');
+    await db.local_assets.bulkPut([
+      linha() as never,
+      linha({ id: 'PK-2', primarykey: 'PK-2' }) as never,
+    ]);
+    const toArraySpy = vi.spyOn(db.local_assets, 'toArray');
+
+    await expect(getUnsyncedAssetsCount()).resolves.toBe(2);
+    expect(toArraySpy).not.toHaveBeenCalled();
+  });
 });
 
 describe('ligação real — o contador usa a mesma regra do envio', () => {
@@ -87,11 +100,11 @@ describe('ligação real — o contador usa a mesma regra do envio', () => {
   const semComentarios = (codigo: string): string =>
     codigo.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-  it('`getUnsyncedAssetsCount` compara a filial com `filialMatchesSession`', () => {
+  it('o contador único compara a filial com `filialMatchesSession`', () => {
     const codigo = semComentarios(
       readFileSync(join(srcRoot, 'services/syncService.ts'), 'utf8')
     );
-    const inicio = codigo.indexOf('export const getUnsyncedAssetsCount');
+    const inicio = codigo.indexOf('export const contarAtivosPorSubir');
     expect(inicio).toBeGreaterThan(-1);
     const fim = codigo.indexOf('const contarPendentesDoReenvio');
     expect(fim).toBeGreaterThan(inicio);

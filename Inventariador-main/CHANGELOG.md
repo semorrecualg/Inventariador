@@ -24,6 +24,615 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Testes: `auditoriaNuvem` (carimbo inválido nasce com hora local; carimbo
   válido fica como está; sem carimbo usa agora; evento já gravado com data
   inválida sobe e fica confirmado, sem gastar tentativa).
+### Corrigido — o pull já não regrava a pendência que a nuvem aceitou
+
+- **A caixa amarela «N ativos para a Base Oficial» já não volta depois de
+  «BASE SINCRIZADA».** O envio marca `_is_synced = 1` no Dexie antes de o estado
+  acompanhar. Um pull que corresse nessa janela lia `prev.assets` com
+  `_is_synced = 0`, o merge defendia essa pendência e `persistAssetsBatch`
+  regravava `_is_synced = 0` por cima da linha aceite — o mesmo lote contava
+  outra vez, sem ninguém o tocar.
+- **A pendência que o pull confia passou a ser a do disco.** Antes dos merges,
+  o pull lê a fila real (`sqliteService.lerChavesPendentes`, `_is_synced = 0`,
+  ids e `primarykey`) e só defende as linhas que aí estão
+  (`utils/pendenciaDoDisco`). O pull completo e o delta usam a mesma cópia
+  (`estadoComPendenciaDoDisco`) e a mesma lista de toques (`idsPendentesNoDisco`).
+- **Leitura do disco falhada não apaga trabalho de campo.** Sem as chaves
+  (`null`), o merge mantém o comportamento antigo: defende a pendência do estado.
+- Testes: `pullPendenciaDoDisco.test.ts` — a linha aceite pelo push continua
+  `_is_synced = 1` depois de um pull que a viu a 0 em memória, e a fila do disco
+  fica só com os ativos ainda por enviar.
+
+### Corrigido — a fila de fotos e a fila de campanhas param sem sessão da nuvem
+
+- **A foto não se perde sem token.** `photoSyncManager.processPhotoSyncQueue`
+  passa a chamar `garantirSessaoNuvemParaEnvio()` depois de ler a fila e antes do
+  primeiro upload. Sem sessão o ciclo devolve `{ success: false }` e não toca
+  nos itens: `attempts` não sobe e nada é expurgado ao chegar a 3. Antes, três
+  ciclos sem token gastavam as tentativas e a foto era removida da fila sem
+  nunca ter sido enviada com sessão.
+- **A campanha não repete 42501.** `processCampaignSyncQueue` usa o mesmo portão
+  antes do primeiro DELETE/UPDATE. O item fica na fila à espera da entrada com
+  e-mail e senha; com sessão o envio volta a passar.
+- Testes: `filaSemSessao.test.ts` (foto com 2 tentativas não é tentada nem
+  expurgada; DELETE de campanha não sai sem sessão e sai com sessão).
+
+### Adicionado — ativo já inventariado no mesmo endereço: perguntar antes de regravar
+
+- Ler (ou tocar) um ativo já conferido **no mesmo endereço do inventário** já
+  não mostra só «Já conferido». Abre a janela «Item já Conferido», que diz que
+  o item está inventariado naquele endereço e oferece:
+  - **Atualizar dados** — grava de novo e sobrescreve a conferência do
+    registro (mesmas regras da leitura: BAIXADO permanece, TAG recalculada,
+    área carimbada). Fica um log `RECONFERENCIA` na auditoria local.
+  - **Ficha do ativo** — abre o ativo completo, para consulta, sem gravar.
+  - **Entendido** — fecha sem mexer em nada.
+- **Leitura** (`Inventory.tsx`): o ramo de «já conferido» passa a abrir a
+  janela quando o endereço do registro é o endereço escolhido. Fora desse
+  endereço mantém-se o aviso, porque ali não há o que atualizar sem mexer no
+  relatório De/Para.
+- **Mesmo endereço sem `_localMaster`** (`Inventory.tsx`): a comparação passa a
+  usar também `endereco` quando o registro ainda não tem local auditado.
+- Testes: `inventoryScanConfirmation.test.tsx` (pergunta, sobrescreve, abre a
+  ficha).
+
+### Adicionado — contador de leituras na linha de diagnóstico do leitor nativo
+
+- Teste de campo precisa de separar «o leitor não leu» de «leu e a confirmação
+  não apareceu». A linha de diagnóstico do leitor nativo
+  (`#scanner-mlkit-diagnostic`) passa a mostrar o total de eventos
+  `barcodesScanned` recebidos e o início do último texto lido.
+- **Contador no estado do leitor** (`mlkitScanner.ts`, `NativeScanner.tsx`):
+  `MlKitDiagnostic` ganha `leituras` e `ultimoTexto`; a linha é guardada em
+  estado React para atualizar a cada evento, mesmo quando a leitura é recusada
+  e nada é gravado. O painel e o «Copiar diagnóstico» mostram os mesmos campos.
+
+### Corrigido — leitor nativo ML Kit não mostrava a confirmação da leitura
+
+- Teste de campo (21/12/2026): no leitor nativo a etiqueta era lida mas não
+  aparecia confirmação nenhuma — e, depois de «Digitar Código Manualmente», a
+  ficha do ativo aparecia sem nada ter sido digitado. A causa: a câmara nativa
+  fica por trás da WebView e a app está escondida; a ficha, o lote, o item
+  duplicado e a resolução global abriam **por baixo** da câmara. A partir daí
+  o guarda de modal descartava as leituras seguintes em silêncio.
+- **Leitor nativo pausa com um modal aberto** (`isCoveredByModal` em
+  `scannerTypes.ts`, `NativeScanner.tsx`, `Inventory.tsx`): a leitura para, a
+  classe `barcode-scanner-active` sai e o modal fica visível; quando o modal
+  fecha, a câmara abre outra vez. O leitor web não muda.
+
+### Alterado — leitor nativo ML Kit passa a ser o leitor por omissão no Android
+
+- **Fase 8 da agenda do leitor**: no Android, o leitor nativo ML Kit
+  (`NativeScanner.tsx`) abre por omissão. O leitor web (html5-qrcode + ZXing)
+  passa a ser o recuo: abre quando o leitor nativo falha (módulo ausente, sem
+  permissão ou erro de arranque) e volta a poder ser o leitor principal pelo
+  botão do Diagnóstico de Leitura.
+- **Marca local com nova regra** (`mlkitScanner.ts`): a marca
+  `gbr_scanner_nativo_mlkit` guarda só a recusa (`'0'`). Sem marca, o leitor
+  nativo está ligado. O botão «Leitor nativo (ML Kit): LIGADO/DESLIGADO» grava
+  a recusa e vale no próximo leitor que abrir. Nada disto toca na rede.
+- Na web e no iOS nada muda: continua só o leitor web. Testes:
+  `mlkitLeitorNativo.test.tsx`.
+
+### Adicionado — desvio fixo do GPS corrigido no ponto do ativo
+
+- Teste de campo (21/12/2026, modo avião, só satélite, área livre): a app
+  declarou ±7 m e o pino ficou 17 m fora. Média baixa o ruído, não um erro de
+  sistema. A mediana dos três toques do ecrã do contorno (ponto onde o operador
+  está de pé) passa a ser guardada por endereço em `gbr_calibracao_gps_v1`
+  (`calibracaoGps.ts`), com validade de duas horas e limite de 50 m.
+- **Ponto do ativo** (`gpsUtils.ts`, `App.tsx`): `capturarGpsDoAtivo` recebe a
+  calibração do endereço do inventário, soma o desvio ao ponto médio e devolve
+  `desvioM`; o histórico do ativo regista «desvio N m corrigido». Sem
+  calibração, o ponto continua a ser a leitura crua do sensor. «Sem correção»
+  no contorno apaga a calibração do endereço.
+
+### Adicionado — leitura do GPS de satélite puro no APK Android
+
+- Teste de campo (21/12/2026): em modo avião as quatro leituras fecharam a 1,1 m
+  de média num lado de 60 m medido à fita; com dados ligados o ponto piora. A
+  causa está no fornecedor: o plugin `@capacitor/geolocation` pede a posição ao
+  `FusedLocationProvider`, que mistura satélite, Wi-Fi e antena de telemóvel.
+- **Ponte nativa** (`android-overlay/MainActivity.java`, `window.GpsSateliteModule`):
+  escuta só o `LocationManager.GPS_PROVIDER`, informa precisão, altitude e
+  satélites a entrar no fix, e fecha a escuta 60 s depois do último pedido.
+- **Porta no JS** (`src/utils/gpsSatelite.ts`): `lerGpsSatelite` recusa leitura
+  anterior ao pedido, pede a permissão uma vez e devolve `null` quando não há
+  ponte, quando o GPS está desligado ou quando não fecha um ponto fresco.
+- **Captura** (`gpsUtils.ts`): `getCurrentLocation` lê o satélite puro primeiro
+  e só cai no plugin de sempre quando a ponte não dá ponto. Web, testes e APK
+  antigo ficam iguais — sem ponte, a via é a mesma de antes.
+- **Corrente do satélite** (`assinarGpsSatelite`): a ponte abre uma vez e é lida
+  a cada 500 ms; cada ponto novo chega a todos os assinantes. O **pino ao vivo**
+  do contorno e o **rastreio contínuo** do app passam a segui-la quando a ponte
+  existe, sem cair no `watchPosition` do plugin que mistura Wi-Fi. Sem ponte, os
+  dois ficam exatamente como estavam.
+- **Build** (`android-build.yml`): o passo que copia o casco passa a falhar se a
+  ponte de satélite ou o `GPS_PROVIDER` não ficarem no `MainActivity`.
+
+### Corrigido — canto do contorno medido com leituras novas e lados guardados
+
+- Teste de campo: a área continuou errada (lados 1,56 / 1,57 / 0,06 / 2,06 m,
+  área 1,26 m² numa sala de 160 m²). O erro estava no lugar dos cantos: o canto
+  usava o pino ao vivo, que é uma média em movimento e fica metros atrás de
+  quem anda até ao canto.
+- **Canto medido no sítio** (`cantoMediano`, `LEITURAS_POR_CANTO = 5`):
+  «Marcar canto N» recolhe cinco leituras novas com o operador parado no canto
+  e fica com a mediana de cada eixo. Uma leitura esquisita não move o canto e o
+  canto não herda o atraso da caminhada. O botão mostra «A medir canto N · x de
+  5». O canto posto no mapa com o dedo entra logo, sem medição.
+- **Poda só com o operador parado** (`operadorEmMovimento`): a leitura só é
+  recusada quando a janela mostra o operador parado (índice de reta abaixo de
+  0,5 e deslocamento abaixo de 3 m). A andar até ao canto a nuvem recomeça e a
+  leitura entra, em vez de ficar recusada e de congelar o pino.
+- **Lado abaixo de 1 m não grava** (`ladoCurtoDoContorno`,
+  `LADO_MINIMO_DO_CONTORNO_M = 1`): o ecrã mostra o lado curto em metros,
+  desativa «Gravar contorno» e pede para desfazer o canto repetido.
+- **Medida de cada lado no ecrã**: o rodapé do contorno mostra as paredes
+  (`1→2`, `2→3`, `3→4` e `4→1`) com os metros de cada uma (`ladosDoContornoM`,
+  `rotuloDoLado`). O lado abaixo de 1 m fica a vermelho, para o operador ver
+  logo qual parede repetir.
+- **Medição com limite de tempo** (`medirCantoComLimite`,
+  `TEMPO_MAXIMO_DA_MEDICAO_DO_CANTO_MS = 12000`): o canto junta no máximo 5
+  leituras em 12 s e usa as que tiver; três falhas seguidas do sensor também
+  terminam a medição. O botão «Cancelar medição» responde já e não grava
+  canto nenhum. Durante a medição o pino ao vivo não lê, para as duas leituras
+  não competirem pelo mesmo sinal, e cada leitura recebe o tempo que resta
+  como limite de espera. Testes: `contornoDoEndereco.test.ts`,
+  `contornoModalRoteiro.test.tsx`.
+- **Pino volta a ler logo**: ao terminar ou ao cancelar a medição o pino ao vivo
+  lê no momento (`acordar`), sem esperar o ciclo de 1,2 s. Se a leitura da
+  medição ainda estiver em curso, o pino espera que ela acabe: nunca há duas
+  leituras ao mesmo tempo.
+- **Desvio do GPS é o passo 1 do contorno**: com o terreno a errar 11–23 m,
+  nenhum canto caía na parede e o operador arrastava os quatro à mão. Um
+  contorno novo abre agora no passo 1: pede três toques no ponto onde o
+  operador está de pé, usa a mediana e aplica esse desvio aos quatro cantos
+  (`aplicarDesvio`, `cantoMediano`, `lerPinoDoSensor`). O botão do canto fica
+  bloqueado até o passo 1 fechar, «Saltar esta correção» segue só com o GPS e
+  «Recomeçar» volta ao passo 1 quando não há correção.
+
+### Corrigido — pino ao vivo do contorno: pulsação e desvio fixo do GPS
+
+- Teste de campo: com o operador parado, o pino pulsava a cada 1,2 s e ficou
+  entre 15 e 18 m da posição real, com a app a declarar ±7 m. Duas causas: a
+  janela da média misturava leituras de nuvens diferentes e a média prometia
+  precisão melhor do que o sensor declarou.
+- **Poda da janela**: `leituraDentroDaNuvem` recusa a leitura que fica a mais
+  de 10 m ou a mais de 2× o erro declarado do ponto médio. Três leituras
+  seguidas fora da nuvem trocam a nuvem, para um primeiro fix de rede/Wi-Fi
+  não prender o pino. O número mostrado tem como piso a melhor precisão
+  declarada na janela (`precisaoDaJanela`).
+- **Correção do desvio**: o botão «Corrigir desvio do GPS» pede um toque no
+  mapa no ponto onde o operador está de pé; `desvioAteReferencia` mede a
+  diferença, `aplicarDesvio` corrige as leituras do sensor e o canto é gravado
+  com `desvioM`. «Sem correção» volta à leitura crua. Em campo o desvio variou
+  9–39 m no mesmo ponto, por isso a correção pede 3 toques e usa a mediana
+  (`desvioMediano`), com aviso de desvio provisório a meio. Um toque de referência
+  com desvio acima de 50 m é recusado com aviso e pede outro toque
+  (`desvioDeReferenciaAceitavel`): é dedo a escorregar, não um ponto de pé.
+  Testes:
+  `gpsCore.test.ts`, `contornoDoEndereco.test.ts`,
+  `contornoModalRoteiro.test.tsx`.
+
+### Adicionado — rota de retorno pelos pontos fracos
+
+- A secção **Pontos fracos** do mapa de calor mostra agora a **rota de
+  retorno**: os pontos ficam agrupados por endereço e ordenados por
+  proximidade a partir do centro do mapa (endereço mais próximo primeiro e,
+  dentro de cada endereço, o ponto mais perto do anterior). Cada paragem leva
+  o número da ordem e a distância da paragem anterior.
+- Cada ponto tem o botão **Revisitar**: marca o ativo para nova leitura. A
+  marca fica guardada no aparelho (`gbr_revisitar_pontos_v1`) e sobrevive ao
+  fecho do mapa; quando o ativo recebe leitura boa sai da rota.
+- Cálculo puro e marcas em `utils/rotaDeRetorno.ts`
+  (`construirRotaDeRetorno`, `alternarMarcaDeRevisita`,
+  `lerMarcasDeRevisita`, `gravarMarcasDeRevisita`). Testes:
+  `rotaRetornoPontosFracos.test.tsx`.
+
+### Alterado — porta única do GPS e um só rastreio contínuo
+
+- `Inventory`, `AssetDetail`, `GPSComplianceGuard` e `WorkContextSelector` já não
+  chamam `navigator.geolocation` diretamente. O endereço automático usa
+  `getCurrentLocation(true)`; a guarda e o contrato assinam o rastreio por
+  `subscribeGpsLocation`.
+- O app passa a ter **um só `watchPosition`** em `utils/gpsUtils.ts`, partilhado
+  pelo rastreio do App (ecrãs de conferência) e pelos assinantes. A escuta para
+  quando não há pedido do App nem assinantes.
+- A geocerca do contrato pede leitura fresca sem memória; sem GPS mostra
+  «SEM SINAL GPS». Testes: `portaUnicaGps.test.ts`.
+
+### Adicionado — lista de «pontos fracos» no mapa de calor
+
+- O painel de informações do mapa de calor mostra uma secção **Pontos fracos**
+  com os ativos que precisam de nova medição: GPS com precisão acima de 25 m
+  (fraca ou pior) e pino manual. Usa a mesma população e os mesmos filtros do
+  mapa (origem e localidade); sintético e ruído acima de 150 m ficam de fora,
+  salvo endereço com contorno marcado à mão.
+- Cada item mostra etiqueta, endereço, descrição e motivo (`GPS ±N m` ou
+  `Pino manual`). O toque centra o mapa no ponto (zoom 18) e abre espaço para
+  o auditor voltar a medir. A lista mostra até 8 itens e conta os restantes.
+- Cálculo puro em `utils/pontosFracos.ts` (`motivoDoPontoFraco`,
+  `listarPontosFracos`). Testes: `pontosFracosMapa.test.tsx`.
+
+### Adicionado — contorno do endereço: botão «Marcar canto N» e aviso de precisão
+
+- O cartão do roteiro no ecrã de mapear contorno ganha um botão grande
+  **Marcar canto N**: fica no topo, aponta o próximo canto e usa a mesma
+  leitura de GPS (média de 3 leituras frescas, até 25 m).
+- O ecrã avisa quando a precisão de um canto lido com GPS passa de metade do
+  menor lado do contorno (ex.: canto com ±8 m num lado de 11 m). O aviso não
+  bloqueia a gravação: pede para repetir a leitura ou tocar no canto sobre o
+  satélite. Cálculo em `menorLadoDoContornoM` e
+  `cantosComPrecisaoAcimaDeMetadeDoMenorLado` (`utils/contornoDoEndereco.ts`).
+- Testes: `contornoDoEndereco.test.ts` e `contornoModalRoteiro.test.tsx`.
+
+### Alterado — andar sem altitude GPS e qualidade do ponto na nuvem
+
+- A captura de GPS do ativo deixa de derivar `_id_andar` da altitude
+  (`convertAltitudeToFloor` foi removida). O andar fica o do cadastro do ativo
+  ou a escolha do auditor, e o histórico/log do GPS já não escreve «Andar».
+- A nuvem `assets` recebe `gps_accuracy`, `gps_source` e `gps_at` (migração em
+  `scripts/assets-gps-qualidade.sql`). O envio leva o trio junto do ponto;
+  um ponto manual envia `gps_accuracy = null` e `gps_source = 'manual'`. O pull,
+  o tempo real e o conflito de subida traduzem o trio para
+  `_gps_accuracy`/`_gps_source`/`_gps_at`, para o ponto fraco de outro aparelho
+  não parecer ponto bom.
+- Testes: `gpsQualidadeNaNuvem.test.ts`.
+
+### Adicionado — pino manual do ativo no satélite e captura de GPS mais longa
+
+- A ficha do ativo ganha «Ajustar no mapa de satélite»: um mapa Esri com pino
+  arrastável (ou toque no lugar certo) para o auditor corrigir a posição física
+  do ativo dentro de galpões e salas cobertas. O ponto grava origem `manual`,
+  sem precisão de sensor, mantém o ponto anterior no histórico e entra no mapa
+  de calor; a lista mostra «Pino manual». Enquanto o ponto for manual, editar a
+  ficha não volta a pedir GPS ao sensor.
+- A captura de GPS do ativo pede 5 leituras frescas com 700 ms de pausa, exige
+  3 boas e recusa o conjunto com dispersão acima de 8 m; com sinal fraco cai
+  na contingência curta (3 leituras, mínimo 2). A precisão ganha classe
+  (`classificarQualidadeGps`): boa até 10 m, média até 25 m, fraca até 50 m.
+- Testes: `assetDetailPinoManual.test.tsx`, `gpsCapturaDoAtivo.test.ts`,
+  `gpsCore.test.ts` e `assetGps.test.ts`.
+
+### Corrigido — leitura contínua: menos pausas, sem cooldown silencioso e zoom 1.0x nas barras
+
+- O leitor deixou de pausar sozinho aos 30 s de inatividade; só o bloqueio
+  térmico (48 °C, liberta a 45 °C) pára a câmara. Janelas abertas bloqueiam a
+  gravação pelo `isModalOpenRef` (inclui resolução global, ficha de leitura,
+  lote e ajustes) sem desligar e religar o sensor a cada modal.
+- O cooldown de 500 ms entre leituras saiu. Se uma leitura chegar durante uma
+  gravação em curso, o operador vê «Leitura recebida — aguarde» e nada é
+  gravado em paralelo. A guarda de 2 s para a mesma etiqueta continua.
+- Um ativo já conferido mostra «Já conferido» e devolve `false`, sem gravar de
+  novo nem criar outro log de conferência.
+- O zoom digital do modo barras abre a 1.0x quando não há preferência guardada;
+  1.5x fica como escolha manual persistida.
+- O rearme A9b passa a esperar 3 s de câmara viva sem recorte (era 3 quadros),
+  para não reiniciar a câmara nos primeiros quadros do arranque. Painel e
+  export mostram «limiar 3 s».
+- Testes: `inventoryScanConfirmation.test.tsx`, `scannerZoomPersistente.test.tsx`,
+  `scannerRearmeSemRecorte.test.tsx`, `scannerFeedbackFalha.test.tsx`,
+  `scanDiagnosticsRearme.test.ts`, `scanDiagnosticsPainel.test.tsx`,
+  `scanDiagnosticsExport.test.ts`, `scanDiagnosticsPainelExport.test.tsx`,
+  `gestorPainelDiagnostico.test.ts` e `inventarioOrcamentoTermicoFonte.test.ts`.
+
+### Corrigido — testes lentos deixam de falhar por tempo em paralelo
+
+- Com muitos workers, o jsdom e o fake-indexeddb ficam lentos e três testes
+  estouravam o tempo limite mesmo a passar isolados.
+- O Vitest passa a usar 30 s por omissão (teste e hook). Os dois testes de
+  lotes de `auditoriaNuvem.test.ts` e os de `marcacaoEmLotes.test.ts` pedem
+  120 s; `bootLogin.test.tsx` pede 90 s no teste e 20 s em cada espera.
+- Nenhuma asserção mudou.
+
+### Corrigido — edições locais nascem pendentes de nuvem
+
+- O `localDbService.assets.update` passa a marcar a edição como pendente de
+  nuvem (`_is_synced: 0` com `_lastUpdated`), tal como o `put` do buffer já
+  fazia; mantém a data que o chamador trouxe em `_lastUpdated` e, sem data, usa
+  agora.
+- O `put` do buffer deixa de trocar uma data `_lastUpdated` dada pelo chamador:
+  quando ela existe, fica.
+- Testes: `localDbPendencia.test.ts` e `valorAquisicaoOutrasVias.test.ts`.
+
+### Corrigido — valor de aquisição preservado na importação, no tempo real e nas edições locais
+
+- A carga da planilha (`DatabaseLoaderService`, três vias) passa a gravar com
+  `preservarValorDeAquisicaoLocal` e a ler o valor pela regra única
+  (`parseValorAquisicao`), sem cópia local do parser: qualquer texto numérico
+  da planilha (`1.234,56`, `R$ 1.234,56`, `1.234`, `1,234.56`, `1 234,56` ou
+  número dentro de texto) vira o número. Uma linha com a coluna `vlraquisic`
+  vazia ou a zero não apaga o valor que o aparelho já tem no mesmo ativo; uma
+  coluna em texto numérico fica fechada como número.
+- O evento em tempo real passa pela mesma regra também no INSERT de um ativo
+  que o estado ainda não tem. O registo local é procurado pelo `id` e, quando
+  não bate, pelo par contrato + `primarykey`; o valor e a prova literal da
+  planilha ficam.
+- As edições locais (`App.tsx`, na edição e no lote, e o buffer de escrita do
+  `localDbService`) aplicam a mesma regra: editar um ativo sem valor não o põe
+  a zero. O `put` no buffer já marca a pendência de nuvem
+  (`marcarAlteracaoLocal`) antes do `flush`.
+- Testes: `valorAquisicaoOutrasVias.test.ts` e `valorAquisicao.test.ts`.
+
+### Corrigido — «Ver ativos que ficam de fora» abre numa área visível
+
+- O botão «Ver ativos que ficam de fora», no Gestor de Sincronização, abria o
+  painel numa zona cortada por `overflow-hidden`: o conteúdo já ocupava o ecrã
+  todo e a lista ficava abaixo do que se via.
+- As ações e a fila passam a rolar dentro da área principal; ao abrir, o painel
+  é levado à vista e o botão muda para «Ocultar ativos que ficam de fora».
+- Teste: `ativosForaDoReenvio.test.ts`.
+
+### Corrigido — o diagnóstico de acesso só chama «repetido» à mesma primarykey
+
+- O «Ativos repetidos» passa a contar apenas os grupos com a mesma `primarykey`
+  (cópia por contrato). Um grupo com a mesma etiqueta e `primarykey` diferente
+  são bens distintos: aparece na linha «Etiquetas partilhadas por bens
+  distintos», com os respetivos exemplos.
+- `summarizeDuplicateAssetKeys` separa os exemplos em `exemplosMesmaChave` e
+  `exemplosChavesDiferentes`; o diagnóstico usa cada lista na sua linha.
+- Testes: `accessDiagnostics.test.ts` e `dedupAssets.test.ts`.
+
+### Corrigido — o valor de aquisição não volta a zero no envio nem no pull
+
+- A fila de envio (`syncService`), o envio em massa (`supabaseService`) e a
+  reconciliação automática (`ativoJaNaNuvem`) leem o valor pela regra única
+  (`valorDeAquisicao`): quando a coluna numérica está a zero, sobe o texto
+  literal da planilha (`_sourceRow.vlraquisic`).
+- O pull deixa de apagar a prova literal da planilha e o valor que só o
+  aparelho tem: o merge (`mergeDeltaPull` e pull completo) e a gravação nos
+  espelhos (`sqliteService`) preservam `_sourceRow` e repõem `vlraquisic`,
+  mantendo o registo pendente para o valor subir.
+- O evento em tempo real (`mesclarEventoDeAtivo`) usa a mesma regra
+  (`preservarValorDeAquisicaoLocal`): a linha da nuvem a zero não apaga
+  `_sourceRow` nem o valor.
+- Testes: `valorAquisicaoNaNuvem.test.ts` e o caso do envio em
+  `syncPushQueue.test.ts`.
+
+### Alterado — recibo lê a nuvem e o motivo de rejeição por ativo (F2)
+
+- **O que era:** no ciclo automático o recibo marcava sempre «nuvem lida: não
+  correu neste ciclo», com zero recebidos, e a rejeição era uma mensagem única
+  do envio (um motivo por volta), não um motivo por ativo. A porta do contrato
+  (`PortaDeSync`) só existia nos testes.
+- **Agora:** `comReciboDeSync` usa a porta real do contrato
+  (`src/services/syncSessionPort.ts`). O envio existente continua igual: é
+  chamado uma vez e o resultado é o mesmo. A porta lê os carimbos que o próprio
+  envio deixou nos ativos (`_syncFailAt`/`_syncFailReason`) e monta uma
+  rejeição por ativo, com o motivo. Para os recebidos, lê da nuvem só por
+  contagem (`countCloudAssetsSince`, `head: true`): linhas do contrato com
+  `updated_at` posterior ao checkpoint do último pull, ou o total do contrato
+  quando não há checkpoint. Em BASE LOCAL, sem rede, sem sessão da nuvem ou com
+  blindagem não lê: mantém «nuvem lida: não correu neste ciclo» e zero
+  recebidos. O passo «aplicar» da porta não altera o estado local.
+- Testes: `src/__tests__/syncSessionPort.test.ts` e
+  `src/__tests__/reciboNuvemContagem.test.ts`.
+
+### Adicionado — recibo da sessão de sincronização (F2, schema v19)
+
+- **O que era:** a F2 estava descrita na visão (`docs/VISAO_MALHA_AUDITORIA_CAMPO.md`)
+  como «em implementação», mas `src/services/syncSessionService.ts` não existia.
+  O envio não deixava prova do que subiu: só o selo «N por enviar».
+- **Agora:** tabela `sync_sessions` no **schema v19**. O serviço cumpre o
+  contrato de seis passos — abrir → enviar → confirmar → puxar → aplicar →
+  recibo. O estado local dos ativos só muda no passo 5, depois da confirmação.
+  Cada lote leva uma chave estável e um lote já enviado não volta à nuvem. Se a
+  rede cair, a sessão fica aberta e a chamada seguinte retoma do lote que
+  faltou. O recibo fecha com `enviados = aceitos + rejeitados`, `faltantes = 0`
+  e um hash; cada rejeição leva motivo. Retenção de 90 dias
+  (`SYNC_SESSION_RETENTION_MS`).
+- **O envio não mudou:** `comReciboDeSync` chama `processDataSyncQueue` uma vez
+  e grava o recibo do que ela devolveu. O ciclo automático, o botão do Gestor
+  e o selo usam-no sem alterar o envio.
+- **Visível:** cartão «Recibo da Sincronização» no Gestor de Base, com as
+  contagens, o hash, as rejeições com motivo e as sessões anteriores.
+- **Limite:** no ciclo automático o motivo da rejeição é a mensagem do envio
+  (um por volta); a lista por ativo vem pelo port do contrato.
+- Testes: `src/__tests__/syncSessionService.test.ts` (seis passos, idempotência,
+  corte no lote 3 de 10, recibo, rejeição, retenção e migração v19).
+
+### Alterado — a lista da unidade lê um índice, com a regra canónica (schema v18)
+
+- **O que era:** o `App` lia as linhas do contrato (ou a tabela inteira) e
+  decidia a unidade em memória com `includes` nos dois sentidos e o `_unitid`.
+  Em 50 000 linhas, ler as linhas do contrato custava ~320 ms e o filtro vinha
+  depois; o ganho medido era 1,26x.
+- **Agora:** as duas tabelas de ativos guardam dois campos derivados — `_pUnid`
+  (a chave canónica da unidade, a mesma de `pertenceAUnidade`) e `_pCod` (os
+  dígitos iniciais dessa chave) — com um índice em cada. A leitura é UMA
+  consulta de igualdade pelo código (ou pela chave, quando não há código):
+  descem só as linhas da unidade. Fonte: `src/services/indiceDaUnidade.ts`.
+- **A regra é exata:** filial exata (maiúsculas, sem acentos, `_`/`-` como
+  espaço, espaços colapsados) ou o mesmo código de unidade. O `includes` e o
+  `_unitid` saem: não são a regra canónica e não cabem num índice.
+- **Medido no browser** (IndexedDB real, 50 000 linhas, mediana de 3):
+  `linhas da unidade 100000` 420,3 → 64,6 ms (**6,51x mais rápido**); segunda
+  execução 461,5 → 64,7 ms (7,14x). Os números das duas leituras foram iguais
+  nas seis linhas do benchmark.
+- **Sem perder linhas antigas:** a etapa de dados da v18 carimba as linhas que
+  já existiam nas duas tabelas, e os hooks `creating`/`updating` derivam os
+  campos em cada escrita (`add`, `put`, `bulkPut`, `update`, `modify`) —
+  inclusive num `put` que traga a linha SEM os derivados.
+- **O que NÃO mudou:** `getOperationalUnitsWithStats` e `getOperationalUnits`
+  ficam como estão. Perfilado no browser, a via por índice para as unidades
+  custa ~290–320 ms só para descobrir as chaves distintas, mais ~420 ms a
+  contar total/conferidos por unidade — mais do que os ~340–400 ms da leitura
+  atual. Não se envia uma regressão.
+- Testes: `indiceDaUnidade` (índice sem `toArray`, grafias canónicas, código,
+  hooks, migração idempotente) e a linha do benchmark com paridade de números.
+
+### Adicionado — benchmark de leitura no browser, com IndexedDB real
+
+- **O que era:** a medição das leituras baratas corria só em `fake-indexeddb`
+  dentro do Node. Faltava saber se o ganho vinha do motor falso.
+- **Agora:** `bench/leituraBarataComum.ts` guarda os dados, as leituras antigas e
+  a comparação; `bench/leituraBarata.bench.ts` (Node) e `bench/browser/`
+  (Chromium com IndexedDB real, aberto com `npm run dev`) correm o mesmo banco de
+  dados. Instruções e números em `docs/BENCH_LEITURA_BROWSER.md`.
+- **Medido no browser** (50 000 linhas, 30 000 eventos, mediana de 3):
+  `getOperationalStats()` 541,8 → 368,5 ms (**1,47x**);
+  `getOperationalStats('100000 CICOPAL GO')` 558,1 → 105,9 ms (**5,27x**).
+  Os números das duas leituras foram iguais nas seis linhas.
+
+### Alterado — a contagem do painel lê índices, não a tabela (schema v17)
+
+- **O que era:** `getOperationalStats` lia `db.ativos.toArray()` — a tabela
+  inteira, com todos os campos — e contava total, conferidos, pendentes e
+  divergentes em memória. Em 50 000 linhas: 523,9 ms.
+- **Agora:** a tabela `ativos` guarda quatro campos derivados (`_pVivo`,
+  `_pConf`, `_pDiv`, `_pFilial`) e dois índices compostos
+  (`[_pVivo+_pConf+_pDiv]` e `[_pFilial+_pVivo+_pConf+_pDiv]`). A contagem é
+  `count()` de intervalos de índice: nenhum registo é deserializado, por isso o
+  custo deixa de depender do tamanho da linha (foto, histórico, `_sourceRow`).
+  Fonte: `src/services/painelAtivosPorIndice.ts`.
+- **Medido** (`bench/leituraBarata.bench.ts`, 50 000 linhas, 30 000 eventos,
+  mediana de 3):
+  - `getOperationalStats()` 523,9 → 413,0 ms (**1,27x mais rápido**);
+  - `getOperationalStats('100000 CICOPAL GO')` 518,5 → 92,9 ms
+    (**5,58x mais rápido**).
+- **Sem perder linhas antigas:** uma linha fora do índice não é contada. A etapa
+  de dados da v17 carimba os derivados em todas as linhas antes da primeira
+  contagem, e os hooks `creating`/`updating` de `ativos` derivam em cada escrita
+  (`add`, `put`, `bulkPut`, `update`, `modify`) — inclusive num `put` que traga a
+  linha SEM os derivados. Os números são os de antes: `_is_deleted === 0`,
+  `isConferido`, `_is_divergent_baixa === 1` e a filial em UPPER, com as mesmas
+  grafias antigas (`1`, `true`, `'1'`, em falta, `AUDITOR_STATUS_CONFERENCIA`).
+- **A ordem dos 5 eventos não muda:** continuam a sair da trilha pelo índice
+  `id`, com o mesmo `localeCompare` descendente e `bulkGet` dos 5 ids.
+- Testes: `contagemPainelPorIndice` (17 linhas de todas as grafias, total e por
+  filial iguais ao laço anterior, migração idempotente, hooks em cada escrita) e
+  `leiturasPorUnidade` (a contagem deixa de chamar `toArray`).
+
+### Alterado — as pantalhas por unidade leem o contrato pelo índice
+
+- **O que era:** o `App` lia `db.ativos.toArray()` (contagem da unidade) e
+  `db.local_assets.toArray()` (lista da unidade) e filtrava o contrato em
+  memória; o painel master (`getMasterDashboardStats`) fazia o mesmo com
+  `db.ativos.toArray()`.
+- **Agora:** `linhasDoContrato` (`src/services/leituraDoContrato.ts`) desce pela
+  chave primária `[tenantid+primarykey]` em duas faixas — o contrato e as linhas
+  SEM contrato (`tenantid` vazio) — e devolve as linhas sem repetir a chave
+  `[tenantid+primarykey]`. Os predicados de unidade, campanha e endereço ficam
+  iguais.
+- **Corrigido antes do merge:** a primeira versão lia por `[tenantid+filial]` e
+  perdia a linha do contrato gravada **sem `filial`** — a Dexie não indexa uma
+  linha com a chave do índice incompleta, e o `toArray()` anterior mostrava-a.
+  A leitura passa a usar a chave primária, onde o contrato e a chave são os dois
+  lados da PK e nenhuma linha fica de fora. A faixa usa
+  `Dexie.minKey`/`Dexie.maxKey`, por isso a `primarykey` numérica também entra.
+  O custo é o mesmo: a faixa lê só as linhas do contrato.
+- **Sem perder linhas antigas:** a carga antiga gravada sem contrato continua a
+  entrar (`tenantid = ''`), tal como o filtro anterior a mostrava. O super admin
+  do painel continua a ler a tabela toda, porque a visão dele é de todos os
+  contratos. Nenhuma chave muda e nenhum dado é reescrito.
+- Testes: `leituraDoContrato` (contrato + carga antiga, outro contrato fora, sem
+  `toArray`, sem linhas repetidas) e `conferidoSitios` (o painel master mantém a
+  contagem).
+
+### Alterado — o contador de pendentes do envio também não traz as linhas
+
+- **O que era:** `getUnsyncedAssetsCount` lia
+  `db.local_assets.where('_is_synced').equals(0).toArray()` e filtrava em
+  memória. Corre a cada 15 s e no fim de cada ciclo de sincronização, e cada
+  leitura trazia os pendentes inteiros (com fotos).
+- **Agora:** percorre o índice `_is_synced` uma vez e só soma. A comparação de
+  contrato e filial é a mesma (`filialMatchesSession`), e sem sessão conta o
+  aparelho todo, como antes.
+- **Sem perder linhas antigas:** o índice é o mesmo de antes; nenhuma linha que
+  o contador já via deixa de ser contada. Nenhuma mudança de schema.
+- Testes: `contadorPendentesFilial` (a contagem não chama `toArray`; os casos de
+  grafia da filial continuam iguais).
+
+### Alterado — o selo de pendentes conta pelo índice, sem trazer as linhas
+
+- **O que era:** o `SyncBadge` lia `db.local_assets.where('_is_synced').equals(0)
+  .filter(...).toArray()` a cada 5 s, o que trazia os registos pendentes
+  inteiros (com fotos) para a memória.
+- **Agora:** `contarPendentesDoAparelho` (`sqliteService`) percorre o índice
+  `_is_synced` uma vez e só soma — pendentes vivos e pendentes com falha de
+  envio. Não guarda nenhuma linha.
+- **Sem perder linhas antigas:** o filtro é o mesmo de antes. `_is_deleted`
+  ausente conta como ativo vivo; só o valor `1` apaga. O índice `_is_synced` já
+  existia desde a v1 e é o mesmo que a fila usa.
+- Testes: `syncBadgeCounter` (a contagem não chama `toArray` e a linha sem
+  `_is_deleted` conta).
+
+### Alterado — a escolha do lote e o motivo da fila da trilha leem pelo índice
+
+- **O que era:** `enviarFilaAuditoria` escolhia o lote com
+  `orderBy('updated_at').filter(...)`, que lia a `audit_logs` inteira a cada
+  ciclo, e `motivoDoBloqueioDaFila` tinha um segundo `filter(...)` sobre a mesma
+  tabela.
+- **Agora:** o schema local passa a v16 com o índice composto
+  `[_synced+updated_at]` em `audit_logs`. A escolha do lote lê os pendentes já
+  por idade (os mais antigos primeiro, como antes) e o motivo só abre a fila
+  activa.
+- **Sem perder linhas antigas:** a v16 só acrescenta um índice. A etapa de dados
+  da v15 já carimbou `_synced = 0` nos eventos antigos sem o campo, por isso o
+  índice composto vê-os.
+- **Limite conhecido:** um evento sem `updated_at` (chave inválida) não entra no
+  índice composto e nunca entra no lote. Não é novo: o `orderBy('updated_at')`
+  anterior também o deixava de fora. Os escritores da trilha sempre gravam
+  `updated_at`.
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v16.
+- Testes: `auditoriaNuvem` (o lote sai por idade e não chama `filter` nem
+  `toCollection`; o motivo acha o erro do evento pendente, não o do confirmado)
+  e `migracaoTrilhaSync` (base v15 → v16, nenhuma linha perdida, fila por idade).
+
+### Alterado — a contagem da fila da trilha lê pelo índice, não pela tabela toda
+
+- **O que era:** `contarAuditoriaPendente` usava `filter(...)` e por isso abria a
+  `audit_logs` inteira em cada chamada. O cartão global de pendentes e o Gestor
+  de Base repetem essa contagem sobre uma tabela que cresce com cada ação de
+  campo.
+- **Agora:** o schema local passa a v15 com o índice `_synced` em `audit_logs`.
+  A contagem da fila activa lê só os eventos por subir; o evento de lado e o já
+  confirmado ficam fora, como antes.
+- **Sem subcontagem:** um evento antigo pode não ter `_synced`. A etapa de dados
+  da v15 carimba `_synced = 0` nessas linhas — é o estado que a fila já lhes dava
+  (`_synced !== 1`). O restauro de um pacote antigo faz o mesmo carimbo, para o
+  índice não perder o evento. Nenhuma chave muda e nenhum outro campo é
+  reescrito.
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v15.
+- Testes: `auditoriaNuvem` (a contagem não chama `filter` nem `toCollection`),
+  `migracaoTrilhaSync` (evento sem `_synced` entra na fila; migração idempotente)
+  e `restaurosVaziosPreservamBase` (pacote antigo restaurado com carimbo).
+
+### Alterado — a contagem dos eventos de lado lê pelo índice, não pela tabela toda
+
+- **O que era:** `contarAuditoriaDeLado` usava `filter(...)` e por isso abria a
+  `audit_logs` inteira a cada chamada. O cartão global de pendentes repete essa
+  contagem a cada 5 s, em todos os ecrãs, sobre uma tabela que cresce com cada
+  ação de campo.
+- **Agora:** o schema local passa a v14 com o índice `_syncPaused` em
+  `audit_logs`. A contagem, a devolução e a leitura do motivo leem só os eventos
+  postos de lado. Nenhuma chave muda e nenhum dado é reescrito (só um índice
+  novo, reconstruído pelo Dexie ao abrir).
+- `docs/SCHEMA_BASELINE.md` e `src/__tests__/schemaBaseline.test.ts`
+  atualizados para a v14.
+- Testes: `auditoriaNuvem` (a contagem não chama `filter` nem `toCollection` e
+  ignora o evento de lado que já subiu; a devolução também usa o índice).
+
+### Adicionado — eventos da trilha postos de lado à vista do operador, com devolução
+
+- **O que era:** um evento da trilha recusado 5 vezes (`_syncPaused = 1`) saía da
+  fila activa e só aparecia no Gestor de Base. No campo, o operador não sabia
+  que havia eventos de lado — e a devolução à fila era um botão que só existia
+  lá dentro.
+- **Agora:** o cartão global de pendentes (`NuvemPendentesCard`, presente em
+  todos os ecrãs depois do login) conta também os eventos de lado e mostra
+  «Devolver à fila», com o número à vista. Um evento só de lado faz o cartão
+  aparecer, com o motivo em texto curto.
+- A devolução é local: limpa o carimbo no aparelho, por isso funciona sem rede e
+  em Base Local. Com Base Oficial, sessão e rede, o envio arranca logo em vez de
+  esperar o ciclo de 60 s.
+- Nada é apagado: o evento continua no aparelho até a nuvem o aceitar.
+- Testes: `nuvemPendentesCard` (mostra e devolve; avisa junto aos pendentes
+  normais; devolve em Base Local sem chamar a nuvem; sem eventos de lado o bloco
+  não aparece).
 
 ### Corrigido — sem o índice único, o evento que já estava na nuvem ficava por confirmar
 
@@ -114,26 +723,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Testes: `auditoriaNuvem` (ordem por idade, espera a dobrar, tecto de
   tentativas, evento de lado que não bloqueia os seguintes, devolver à fila).
 
-### Corrigido — eventos da trilha de auditoria presos na fila e contagem em «tempo esgotado»
+### Alterado — as quatro leituras por unidade do `sqliteService` descem aos índices
 
-- **O que era:** a fila da trilha (`enviarFilaAuditoria`) fazia **uma** tentativa
-  por ciclo. Se o `audit_logs` da nuvem não tivesse uma coluna do payload
-  (`PGRST204`) ou o índice único de `client_event_id` (`42P10`), o mesmo erro
-  repetia-se a cada 60 s e os eventos nunca subiam — o cartão ficava em «N por
-  subir» para sempre. O envio dos ativos já se corrigia sozinho; a trilha não.
-- **Agora:** o lote adapta-se ao esquema real: a coluna em falta sai do lote e o
-  evento sobe com o resto; sem o índice único, o lote segue por `insert` (a
-  tabela é append-only). Outros erros (rede, `42501`) continuam carimbados.
-- **Tempo limite:** o envio da trilha passa de 8 s para 20 s, o mesmo porte do
-  envio dos ativos (`UPSERT_TIMEOUT_MS`, 15 s). A 8 s, num link de campo lento,
-  o lote era cortado a meio e dado como falhado.
-- **Contagem na nuvem:** o limite próprio passa a 20 s
-  (`TEMPO_LIMITE_CONTAGEM_MS`). Os 8 s do envio davam sempre «tempo esgotado ao
-  contar a trilha» e o cartão dizia «nuvem indisponível» sem haver erro.
-- **Motivo à vista:** o cartão «Registros de Auditoria (local)» mostra o motivo
-  carimbado na fila (`motivoDoBloqueioDaFila`), em vez de só o número por subir.
-- Testes: `auditoriaNuvem` (coluna em falta, índice único ausente, motivo
-  carimbado) — nada foi reaberto a `anon`.
+- **O que era:** `getOperationalUnits` lia `db.local_assets.toArray()`;
+  `getOperationalUnitsWithStats` lia a tabela `local_assets` inteira e filtrava
+  o contrato em memória; `getOperationalStats` lia `db.ativos.toArray()` e a
+  `audit_logs` inteira para ordenar e cortar os 5 eventos; e
+  `countAtivosByTenant` trazia os dois espelhos inteiros para contar por filtro.
+  São leituras de arranque, de troca de unidade e de roteamento pós-login.
+- **Agora:**
+  - `getOperationalUnits` lê só as chaves distintas do índice `filial`
+    (`uniqueKeys`) e confirma cada uma com uma leitura pequena pelo mesmo
+    índice.
+  - `getOperationalUnitsWithStats` usa o helper único `linhasDoContrato`
+    (`src/services/leituraDoContrato.ts`), que desce pela chave primária
+    `[tenantid+primarykey]` (contrato + carga antiga sem contrato) em vez da
+    tabela inteira. Não há cópia privada no `sqliteService`.
+  - `getOperationalStats` conta o espelho `ativos` com uma leitura em bloco
+    (`toArray`) e uma só passagem, e não com um cursor. A medição local
+    (`bench/leituraBarata.bench.ts`, 50 000 linhas) mostrou que o cursor
+    `filter(...).each(...)` paga uma chamada por registo e fica 5 a 6 vezes
+    mais lento do que a leitura em bloco. Os 5 eventos mantêm a ordem de antes (`localeCompare`
+    descendente no `id`): descem só as CHAVES pelo índice `id`
+    (`orderBy('id').primaryKeys()`), a ordenação faz-se nessas strings e só os 5
+    ids escolhidos são lidos (`bulkGet`). Uma leitura por
+    `orderBy('id').reverse().limit(5)` trocava a ordem do painel: o índice ordena
+    por code points e `localeCompare` não (por exemplo `LOG2` fica primeiro numa
+    e último na outra).
+  - `countAtivosByTenant` conta pela chave primária `[tenantid+primarykey]`.
+- **Sem perder linhas antigas:** a carga antiga sem contrato (`tenantid` vazio)
+  continua a entrar nas duas leituras por contrato. A linha com `tenantid` fora
+  do UPPER canónico continua a contar: enquanto o marcador da migração de casing
+  não existe, `countAtivosByTenant` percorre a tabela com um cursor e a mesma
+  comparação de antes; depois da migração, a faixa do índice vê todas as linhas.
+  Uma linha sem `filial` continua sem inventar unidade — nunca foi uma unidade
+  real e `getOperationalUnitsWithStats` já a excluía.
+- Nenhuma mudança de schema: só índices que já existiam. Testes:
+  `leiturasPorUnidade` (unidades vivas ordenadas, cópia sem contrato contada uma
+  vez, outro contrato fora, linha sem `filial` sem unidade inventada, números e
+  eventos iguais, contagem por contrato com e sem o marcador) e
+  `countAtivosByTenant` (sem alteração).
+
+### Corrigido — a contagem do painel deixa de pagar uma chamada por registo
+
+- **O que era:** a entrada anterior contava `getOperationalStats` com um cursor
+  (`filter(...).each(...)`) para não trazer o espelho `ativos` para a memória.
+  O benchmark local (50 000 linhas) mostrou o contrário do que se esperava:
+  o cursor paga uma chamada por registo e a leitura ficou **7,58x mais lenta**
+  do que o `toArray()` anterior (4 329 ms contra 571 ms).
+- **Agora:** a contagem volta ao `toArray()` do espelho e corre numa só passagem
+  (antes eram três `filter`, que criavam três arrays). A comparação de filial e
+  a regra de linha apagada são as de antes: mesmas linhas, mesmos números.
+  Os 5 eventos continuam a descer só como CHAVES pelo índice `id`
+  (`orderBy('id').primaryKeys()`) e só os 5 ids escolhidos são lidos: essa parte
+  não mudou e continua a poupar a trilha inteira.
+- Medição depois da troca (`bench/leituraBarata.bench.ts`):
+  `getOperationalStats()` fica igual ao `toArray()` de antes, dentro do ruído da
+  medição (as três variantes em bloco mediram 480–570 ms; o cursor 2 800–3 100
+  ms). Não há perda de linhas antigas nem mudança de ordem dos eventos.
+- Teste: `leiturasPorUnidade` confirma uma leitura em bloco por chamada, o
+  cursor com filtro fora da contagem, os mesmos números e a ordem dos eventos.
 
 ### Corrigido — «Reenviar Locais Encontrados» repetia os mesmos ativos
 

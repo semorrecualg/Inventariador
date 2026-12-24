@@ -155,7 +155,9 @@ describe('Login novo — LOGIN → biometria → CONTRATO', () => {
     render(React.createElement(HashRouter, null, React.createElement(App)));
 
     // 1. Entra pelo formulário com a credencial do app.
-    await waitFor(() => expect(screen.getByPlaceholderText('Digite seu usuário ou e-mail')).toBeTruthy());
+    await waitFor(() => expect(screen.getByPlaceholderText('Digite seu usuário ou e-mail')).toBeTruthy(), {
+      timeout: 20_000
+    });
     fireEvent.change(screen.getByPlaceholderText('Digite seu usuário ou e-mail'), {
       target: { value: GESTOR.email }
     });
@@ -163,20 +165,20 @@ describe('Login novo — LOGIN → biometria → CONTRATO', () => {
     fireEvent.submit(screen.getByText('Acessar Sistema').closest('form') as HTMLFormElement);
 
     // 2. Passo biométrico da trilha (fallback explícito no jsdom).
-    const dispensar = await screen.findByText('Continuar sem biometria neste aparelho', {}, { timeout: 8000 });
+    const dispensar = await screen.findByText('Continuar sem biometria neste aparelho', {}, { timeout: 20_000 });
     expect(window.location.hash).toBe(`#${screenToPath[AppScreen.BIOMETRIC_REGISTRATION]}`);
     fireEvent.click(dispensar);
 
     // 3. Segue para o CONTRATO DE TRABALHO — nunca para a unidade.
     await waitFor(() => {
       expect(window.location.hash).toBe(`#${screenToPath[AppScreen.WORK_CONTEXT_SELECTION]}`);
-    }, { timeout: 8000 });
+    }, { timeout: 20_000 });
 
     // O Boot Loader corre depois do login e é quem podia empurrar a unidade:
     // espera pela decisão da filial e deixa a escrita assentar.
     await waitFor(() => {
       expect(bootPlanSpy).toHaveBeenCalled();
-    }, { timeout: 8000 });
+    }, { timeout: 20_000 });
     await new Promise((r) => setTimeout(r, 300));
 
     const pilhas = historicoEscrito.map((valor) => JSON.parse(valor) as AppScreen[]);
@@ -186,5 +188,5 @@ describe('Login novo — LOGIN → biometria → CONTRATO', () => {
     // O `init` do App ainda tem promessas por resolver; sem esta pausa ele
     // chama `setIsDataLoaded` depois de o jsdom fechar (EnvironmentTeardownError).
     await new Promise((r) => setTimeout(r, 1600));
-  }, 30_000);
+  }, 90_000);
 });

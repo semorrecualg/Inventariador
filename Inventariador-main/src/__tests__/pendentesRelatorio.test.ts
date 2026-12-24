@@ -293,7 +293,9 @@ describe('contrato — relatório só lê e o botão Enviar drena a fila', () =>
 
   it('o syncFromCloud drena a fila real entre o push e as fotos', () => {
     const inicio = app.indexOf('const syncFromCloud = useCallback(');
-    const fim = app.indexOf('}, [databaseMode, screen, isSyncing, pushLocalChanges, user]);');
+    const fim = app.indexOf(
+      '}, [databaseMode, screen, isSyncing, pushLocalChanges, user, setSessaoNuvemAusente]);'
+    );
     expect(inicio).toBeGreaterThan(-1);
     expect(fim).toBeGreaterThan(inicio);
     const corpo = app.slice(inicio, fim);
@@ -304,6 +306,8 @@ describe('contrato — relatório só lê e o botão Enviar drena a fila', () =>
     expect(push).toBeGreaterThan(-1);
     expect(fila).toBeGreaterThan(push);
     expect(fotos).toBeGreaterThan(fila);
-    expect(app).toContain('import { getPendingSyncItems, processDataSyncQueue, processSyncQueue }');
+    expect(app).toContain(
+      'import { chavesComFalhaDeEnvio, getPendingSyncItems, processDataSyncQueue, processSyncQueue }'
+    );
   });
 });

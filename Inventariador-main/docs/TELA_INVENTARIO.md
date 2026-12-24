@@ -85,7 +85,7 @@ tela ficava vazia em todos os endereços).
 | Modal | Campos | Ações |
 |---|---|---|
 | Confirmar inventário | patrimônio, descrição, local de origem (filial/endereço) x novo local, aviso de baixa + `databaixa` | Cancelar · Confirmar · Confirmar + Foto |
-| Item já conferido / conflito de localização | patrimônio, descrição, "Local do Registro" | Entendido |
+| Item já conferido / conflito de localização | patrimônio, descrição, "Local do Registro" | Atualizar dados (só no mesmo endereço) · Ficha do ativo · Entendido |
 | Não localizado | código lido | Incluir Manual · Voltar |
 | Busca global (divergência) | etiqueta, resultados de todas as filiais | Vincular à unidade · Incluir manual |
 | Novo registro (inclusão manual) | etiqueta, descrição, nº de série, quantidade, unidade, local (GPS), status NOVO ITEM | Salvar e Conferir |
@@ -306,6 +306,18 @@ ecrã. Os tempos são os mesmos (`100`/`25`/`[40, 70, 40]`). O que só um aparel
 valida: o timbre e o padrão táctil distinguirem-se com o telemóvel na mão; no
 jsdom provam-se as chamadas, não o estímulo.
 
+**Um sinal por desfecho (etapa 4 da agenda do leitor).** `resolveFeedbackChannel`
+decide **um** canal: «Som» toca, «Vibrar» vibra, e «Som e vibração» fica com o
+som — dois estímulos ao mesmo tempo pareciam dois acontecimentos. Em economia
+de bateria «Som e vibração» passa a vibrar, que é o estímulo barato; quem
+pediu «Som» continua a ouvir. Os padrões distinguem-se: `read` é o gravado
+(880 Hz, 100 ms), `alreadyChecked` é o já conferido (1040 Hz, toque duplo) e
+`refused` é o não gravado (220 Hz, um toque seco) e `unsaved` é a leitura
+entregue sem gravação (660 Hz, neutro). O sinal só sai **depois** de
+a promessa da gravação fechar: no leitor nativo há o aviso «a gravar…» nesse
+intervalo, e uma recusa (a base devolve `false` ou rebenta) leva o sinal grave
+e o cartão «Código lido — NÃO gravado», nunca o «Lido!».
+
 **Orçamento térmico medido antes do degrau (captura 7a).** O bloqueio dos 48 °C
 (regra térmica) pára as leituras, e a captura 7 é baixar os fps antes de ele
 chegar; mas um degrau escolhido por intuição pode só tornar o leitor mais lento
@@ -381,8 +393,8 @@ prova o arranque por `deviceId` e que a câmara continua viva depois da lista.
 
 **Tempo até ler (captura 2).** Por leitura confirmada, o Scanner guarda quanto
 tempo passou desde o primeiro quadro com recorte válido que o ZXing não
-descodificou (`decodeFailed`). O painel mostra a mediana — «Mediana até ler:
-840 ms · n=5», ou «sem amostra» quando ainda não há. `regionTooSmall` e
+descodificou (`decodeFailed`). O painel mostra a mediana e o P95 — «Mediana
+até ler: 840 ms · P95 1150 ms · n=5», ou «sem amostra» quando ainda não há. `regionTooSmall` e
 `noRegion` **não** abrem o relógio (aí o problema é zoom/pipeline, e já tem
 contador próprio), e um rearme reinicia-o: o tempo de arranque não pode entrar
 na conta como se fosse o operador a demorar.
@@ -448,6 +460,88 @@ do modal.
 recorte, e aí o problema é do operador. Reiniciar a cada quadro não
 descodificado gastaria sensor e bateria sem ganho. As recuperações automáticas
 são, portanto, duas: a de **arranque** (A9) e a de `noRegion` (A9b).
+
+#### Leitor nativo ML Kit (agenda, fases 6 e 7)
+
+O leitor web (html5-qrcode + ZXing) continua a ser o leitor de omissão. No
+Android, o Gestor de Base → **Diagnóstico de Leitura** tem o botão «Leitor
+nativo (ML Kit): LIGADO/DESLIGADO». Com a marca ligada, o próximo leitor que
+abrir usa o plugin `@capacitor-mlkit/barcode-scanning` (`NativeScanner.tsx`);
+em qualquer outro caso, ou no botão «Usar leitor antigo», abre o leitor web.
+A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
+
+- **Camada transparente:** o plugin desenha a câmara por trás da WebView.
+  O body recebe `barcode-scanner-active` (esconde a app e fica transparente) e
+  a camada do leitor (`.native-scanner-layer`) fica visível por cima.
+- **Modal por cima do leitor:** a ficha de confirmação, o lote, o item
+  duplicado e a resolução global são modais do ecrã de origem. Como a app está
+  escondida, o leitor nativo recebe `isCoveredByModal`, para a câmara, tira a
+  classe do body e deixa o modal visível; ao fechar o modal a câmara abre
+  outra vez. Sem isto a ficha abria por baixo da câmara (teste de campo de
+  21/12/2026). O leitor web não muda: o modal já fica por cima do vídeo.
+- **Ciclo de vida:** a leitura pára e recomeça com pausa, segundo plano,
+  inatividade, troca de modo, reinício e saída do ecrã; ao fechar, o plugin
+  para (`stopScan`), os ouvintes saem e a classe do body é removida.
+- **Mesma regra de leitura:** a janela de repetição de 2 s, a gravação só
+  confirma com `onScan` diferente de `false`, o texto retido para «Repetir
+  gravação» e os avisos são os mesmos do leitor web.
+- **Foco, lanterna e zoom (fase 7):** o ML Kit faz foco automático contínuo;
+  a lanterna e o zoom usam `isTorchAvailable`/`enableTorch`/`disableTorch` e
+  `getMinZoomRatio`–`setZoomRatio`. O factor de zoom guardado é reposto em cada
+  arranque.
+- **Zoom de arranque por modo (etapa 3):** sem preferência guardada, as barras
+  abrem a 1,0x e o QR a 1,5x (`utils/scannerStartZoom`, constante
+  `SCANNER_START_ZOOM`). O valor nunca desce de 1,0x nem passa do máximo que o
+  aparelho reporta; o botão de reduzir também para em 1,0x. A preferência do
+  operador (`gbr_scanner_zoom`, relativa ao mínimo da câmara) ganha ao valor do
+  modo. O número no ecrã é o zoom do aparelho, com uma casa decimal (`1.0x`), e
+  o diagnóstico mostra o intervalo do aparelho e o valor de arranque
+  (`zoom 1.0x–4.0x · arranque 1.0x`).
+- **Diagnóstico de câmara (fase 7):** o painel e o «Copiar diagnóstico» mostram
+  a linha do leitor nativo: ativo, módulo ML Kit, permissão, lanterna, zoom e
+  último erro. Sem uso do leitor nativo, o export não muda.
+- **Sinal depois de gravar (etapa 4):** enquanto a chamada à base corre, o
+  leitor mostra «A gravar…» (`#scanner-saving`) e não dá som nem vibração. No
+  fim há **um** sinal: o do gravado, ou o da recusa quando a base devolve
+  `false`, lança, ou resolve sem dizer que gravou (`void`). Esse último caso é
+  «lido, não gravado»: nada de «Lido!», cartão com o motivo e texto retido. O
+  sinal dele é **neutro** (`unsaved`, 660 Hz) e **sem flash vermelho** — ali
+  nada falhou; o flash e o tom grave são só da recusa. Os três desfechos e o
+  que cada um pede vivem num só sítio: `utils/scanOutcome`
+  (`classifyReadingOutcome`, `feedbackForOutcome`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
+  motivo e o botão «Repetir gravação» (o texto retido já existia para a falha).
+  A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·
+  n=N», no painel e no COPIAR DIAGNÓSTICO. Entram só as leituras com desfecho
+  da base (gravadas e recusadas); uma leitura sem gravação (`void`) não conta,
+  porque nada foi gravado nem recusado. O leitor web partilha a regra do
+  sinal único, mas continua sem cartão na recusa por `false`, porque esse
+  caminho também cobre a ficha de confirmação à espera de toque.
+- **Contador de leituras:** a linha no fundo do leitor mostra o total de eventos
+  `barcodesScanned` recebidos (`leituras N`) e o início do último texto lido
+  (`último: …`). O contador sobe a cada evento, mesmo quando a app recusa a
+  leitura, e atualiza no ecrã de imediato. No teste de campo: `leituras 0` quer
+  dizer «o leitor não leu»; `leituras 1` com a ficha fechada quer dizer «leu e a
+  confirmação não apareceu».
+- **Só dentro da caixa azul (etapa 2):** o evento `barcodesScanned` traz as
+  pontas de cada código já em pixels do ecrã, com rotação e recorte do
+  `FILL_CENTER` incluídos (`BarcodeScannerHelper.normalizeCornerPoints`). A
+  caixa do ecrã é medida no momento da leitura e convertida para o mesmo
+  espaço por `devicePixelRatio` (`utils/scanBoxGeometry`). Entra só o código
+  cujo **centro** cai na caixa; entre os que entram ganha o que cobre mais área
+  **dentro** dela, e não o mais forte — era isso que gravava a plaqueta
+  vizinha. Sem nada dentro, a leitura não é entregue: aparece «Código fora da
+  caixa — aponte ao centro» e o contador sobe. Sem pontas devolvidas pelo ML
+  Kit, o primeiro código é aceite como antes e contado como «sem geometria».
+  A caixa do leitor nativo passa a ter o mesmo tamanho do `qrbox` do leitor
+  web: 280×95 para barras e 250×250 para QR.
+- **Contadores da caixa:** o painel e o «Copiar diagnóstico» mostram «Caixa
+  azul: N aceites · N fora (ignoradas) · N sem geometria» e a geometria da
+  última leitura julgada (tamanho e posição da caixa, centro do código). A
+  geometria fica lá para corrigir um ecrã invulgar sem adivinhar. O leitor web
+  filtra pelo recorte do `qrbox` e não alimenta estes contadores.
+- **Manifesto:** o workflow `android-build.yml` declara
+  `com.google.mlkit.vision.DEPENDENCIES = barcode_ui` no `AndroidManifest.xml`
+  e falha se a linha faltar.
 
 ### 3.3 Checks de integridade do ativo
 
