@@ -146,6 +146,18 @@ uma atualização do plugin sem se refazer.
    constrói o APK sob demanda. Nesse caso o fork ou o `patches/` tem de estar no
    ramo que o workflow usa.
 
+O workflow confirma o patch antes de compilar. O passo **«Verificar patch dos
+votos (ML Kit a 2 votos)»** corre `npm run check:mlkit-votos` e falha se a saída
+não tiver «limite 2 (patch aplicado)». Sem esse passo, um patch por aplicar
+produzia um APK com o limite 10 e o build ficava verde.
+
+**Já corrido no runner.** No run
+[51490936791](https://github.com/semorrecualg/Inventariador/actions/runs/51490936791),
+commit `8c7459d` em `main`, o passo passou com sucesso. O log mostra
+`@capacitor-mlkit/barcode-scanning@6.2.0 ✔` no `patch-package` e
+«estado: plugin instalado com o limite 2 (patch aplicado)». O build inteiro
+terminou com sucesso e publicou o APK.
+
 Erros comuns neste passo:
 
 | Erro | Causa provável |
