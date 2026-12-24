@@ -823,6 +823,49 @@ describe('descarte de pendentes — registro em audit_logs', () => {
     expect(await discardLogs()).toHaveLength(1);
   });
 
+  it('lê a trilha pela janela do índice, sem abrir a `audit_logs` inteira', async () => {
+    await db.local_assets.put(asset({ filial: '010105 CICOPAL PA' }) as never);
+
+    const filterSpy = vi.spyOn(db.audit_logs, 'filter');
+    const toArraySpy = vi.spyOn(db.audit_logs, 'toArray');
+
+    await processDataSyncQueue();
+
+    expect(filterSpy).not.toHaveBeenCalled();
+    expect(toArraySpy).not.toHaveBeenCalled();
+    filterSpy.mockRestore();
+    toArraySpy.mockRestore();
+
+    expect(await discardLogs()).toHaveLength(1);
+  });
+
+  it('não perde a linha antiga: fora da janela não trava, sem `updated_at` também não', async () => {
+    await db.local_assets.put(asset({ filial: '010105 CICOPAL PA' }) as never);
+
+    await processDataSyncQueue();
+    const [primeira] = await discardLogs();
+    expect(primeira).toBeTruthy();
+    // A mesma situação no ciclo seguinte: a linha dentro da janela trava.
+    await processDataSyncQueue();
+    expect(await discardLogs()).toHaveLength(1);
+
+    // 11 minutos depois a linha sai da janela: a leitura pelo índice não a vê
+    // e o descarte volta a ser registado, como o teste de 10 min já fazia.
+    await db.audit_logs.update(String(primeira.id), {
+      updated_at: new Date(Date.now() - 11 * 60 * 1000).toISOString()
+    });
+    await processDataSyncQueue();
+    const segunda = (await discardLogs()).find((log) => String(log.id) !== String(primeira.id));
+    expect(segunda).toBeTruthy();
+    expect(await discardLogs()).toHaveLength(2);
+
+    // Linha gravada sem `updated_at` (carga antiga): não entra no índice e já
+    // não contava como recente antes desta mudança — o descarte segue.
+    await db.audit_logs.update(String(segunda?.id), { updated_at: undefined });
+    await processDataSyncQueue();
+    expect(await discardLogs()).toHaveLength(3);
+  });
+
   it('não registra nada quando há pendentes que casam com a sessão', async () => {
     await db.local_assets.bulkPut([
       asset({ primarykey: 'PK-1', id: 'PK-1' }) as never,

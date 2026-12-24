@@ -168,8 +168,21 @@ const auditDiscardedPending = async (
     const registroId = `${target.tenantid}|${target.filial}`;
     const signature = `${pending.length}|${tenants.join(',')}|${filiais.join(',')}`;
 
+    // JANELA DO ÍNDICE `updated_at`: o descarte só conta se a linha for dos
+    // últimos `SYNC_DISCARD_WINDOW_MS`, por isso a leitura desce só por essa
+    // janela. O `filter` anterior abria a `audit_logs` inteira — a tabela que
+    // cresce com cada ação de campo — a cada ciclo de 60 s em que nada casa.
+    //
+    // SEM PERDER LINHAS ANTIGAS: uma linha fora da janela era descartada logo
+    // pelo teste de 10 min (o `return false` abaixo), por isso não bloqueia nem
+    // antes nem agora. Uma linha gravada SEM `updated_at` não entra no índice,
+    // mas o teste lia `new Date('0')` (ano 2000) e também a descartava. Só as
+    // linhas que já contavam como recentes continuam a ser lidas.
+    const janelaIso = new Date(Date.now() - SYNC_DISCARD_WINDOW_MS).toISOString();
     const recentes = await db.audit_logs
-      .filter((log) => log.acao === SYNC_DISCARD_AUDIT && log.registro_id === registroId)
+      .where('updated_at')
+      .aboveOrEqual(janelaIso)
+      .and((log) => log.acao === SYNC_DISCARD_AUDIT && log.registro_id === registroId)
       .toArray();
     const jaRegistado = recentes.some((log) => {
       if (Date.now() - new Date(String(log.updated_at || 0)).getTime() > SYNC_DISCARD_WINDOW_MS) return false;
