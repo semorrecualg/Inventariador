@@ -17,7 +17,12 @@ import Scanner from './Scanner';
 import { recordConfirmationPhase, resetScanDiagnostics } from '../utils/scanDiagnostics';
 import { useThermalBudget } from '../hooks/useThermalBudget';
 import { extractEtiquetaFromQrData, QR_FIELD_ORDER } from '../utils/qrUtils';
-import { effectiveAssetAddress, localDoLote, pickAssetAddress } from '../utils/assetAddress';
+import {
+  effectiveAssetAddress,
+  localDoLote,
+  pickAssetAddress,
+  rotuloDePara
+} from '../utils/assetAddress';
 import { assetGpsPair } from '../utils/assetGps';
 import { marcarAlteracaoLocal } from '../utils/pendencia';
 import { generateUUID } from '../services/supabaseService';
@@ -28,6 +33,7 @@ import { queueAssetBackupMirror } from '../services/persistenceService';
 import { sqliteService } from '../services/sqliteService';
 import { MemoryGuardService } from '../services/MemoryGuardService';
 import { normalizeKey } from '../utils/schema';
+import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import {
   ACAO_INVENTARIADO_EM_OUTRA_FILIAL,
@@ -2063,7 +2069,7 @@ const Inventory: React.FC<InventoryProps> = ({
                 <X size={20} />
               </button>
               {(() => {
-                const isSameLocation = normalizeKey(duplicateAsset._localMaster || duplicateAsset.endereco || "") === normalizeKey(selectedLocation || "");
+                const isSameLocation = normalizeKey(pickAssetAddress(duplicateAsset)) === normalizeKey(selectedLocation || "");
                 const isAlreadyChecked = isConferido(duplicateAsset);
                 return (
                   <React.Fragment>
@@ -2091,9 +2097,20 @@ const Inventory: React.FC<InventoryProps> = ({
                         <div className="mt-3 pt-3 border-t border-accent/10 flex items-center justify-between">
                           <span className="text-[8px] font-black text-ink-muted uppercase tracking-widest">Local do Registro:</span>
                           <span className={`text-[9px] font-black uppercase ${isSameLocation ? 'text-success' : 'text-warning'}`}>
-                            {duplicateAsset._localMaster || duplicateAsset.endereco}
+                            {effectiveAssetAddress(duplicateAsset)}
                           </span>
                         </div>
+                        {!isSameLocation && (
+                          <div className="mt-3 pt-3 border-t border-accent/10 flex flex-col gap-1.5">
+                            <span className="text-[8px] font-black text-ink-muted uppercase tracking-widest">De / Para (Inventário)</span>
+                            <span className="text-[9px] font-black uppercase">
+                              {effectiveAssetAddress(duplicateAsset)} → {selectedLocation || SEM_LOCAL_LABEL}
+                            </span>
+                            <span className="text-[8px] font-bold uppercase text-ink-muted">
+                              Rótulo: {rotuloDePara(duplicateAsset, isAlreadyChecked)}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className={`${isSameLocation ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} p-4 rounded-2xl border`}>

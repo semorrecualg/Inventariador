@@ -106,6 +106,26 @@ export const rotuloDePara = (a: AssetDeParaFields, conferido: boolean): string =
 };
 
 /**
+ * Valor de `DE_PARA` a gravar na conferência.
+ *
+ * Lê o ativo **antes** do patch: depois de `_localMaster` passar a valer o
+ * local do inventário aberto, o endereço efetivo já é o de destino e a conta
+ * dizia sempre «SEM ALTERAÇÃO».
+ *
+ * Um `DE_PARA` já registado (a prova da conciliação) fica como está quando o
+ * endereço não mudou. Se mudou, a conferência de agora é a prova nova.
+ */
+export const deParaDaConferencia = (
+  a: AssetDeParaFields,
+  localConferido?: string | null
+): string => {
+  const mesmoLocal =
+    normalizeKey(pickAssetAddress(a)) === normalizeKey(String(localConferido ?? ''));
+  if (!mesmoLocal) return 'COM ALTERAÇÃO';
+  return a.DE_PARA ? String(a.DE_PARA) : 'SEM ALTERAÇÃO';
+};
+
+/**
  * PONTE `_localMaster` ↔ `local_master` (a coluna da nuvem)
  * ============================================================================
  * O local onde o ativo foi encontrado é a única prova do «de → para»: sem ele
