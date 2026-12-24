@@ -483,6 +483,26 @@ copiado anexado ao registo.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado (formato lido / displayValue N):**
 
+### SC-17 — Dois votos entregam a leitura (etapa 5)
+
+- **Obrigatório:** Sim, com o **APK da etapa 5** (votos a 2). Sem esse APK,
+  marcar N/A.
+- **Preparação:** dois APK no mesmo aparelho — o de hoje (limite 10) e o da
+  etapa 5. Passo a passo em
+  [ETAPA5_VOTOS_FORK_MLKIT.md](ETAPA5_VOTOS_FORK_MLKIT.md).
+- **Passos:**
+  1. Com o APK de hoje, fazer uma sessão de 20 leituras e anotar «Arranque até
+     à 1.ª leitura» e o P95.
+  2. Repetir a mesma sessão com o APK da etapa 5, no mesmo local e luz.
+  3. Contar as plaquetas **erradas** gravadas nas duas sessões.
+  4. Apontar a etiqueta **A** um instante, afastar, e voltar a apontar.
+- **Aceitação:**
+  - A primeira leitura chega mais cedo no APK da etapa 5 do que no de hoje.
+  - Zero plaquetas erradas em 60 leituras com o limite 2.
+  - A leitura repetida de **A** não grava duas vezes.
+- **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
+- **Observado (ms arranque/P95 nos dois APK / erradas):**
+
 ---
 
 ## 3. Bloqueio térmico — 48 °C / 45 °C
@@ -774,6 +794,7 @@ no aparelho real e testado pelo utilizador.
 | SC-14 | | | |
 | SC-15 | | | |
 | SC-16 | | | |
+| SC-17 | | | |
 | SB-01 | FAIL | 18/12/2026: APK de #408 — mensagem local de `CICOPAL` com pino em Anápolis (`-16.333283, -48.952576`); causa em filial/GPS do ativo (ver 4.3). Re-teste com #409 pendente | — |
 | SB-02 | | | |
 | SB-03 | | | |

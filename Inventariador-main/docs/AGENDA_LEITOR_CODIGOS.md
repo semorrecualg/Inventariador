@@ -240,6 +240,10 @@ política própria no lado da app se o fork não for possível, testes.
 > não pode baixar o limite. Um fork exige compilar Java e Android, e aqui não
 > há JDK nem Android SDK. A etapa 6 foi feita primeiro, por decisão do
 > utilizador; esta fica à espera de uma máquina com o build Android.
+>
+> **Passo a passo pronto:** [ETAPA5_VOTOS_FORK_MLKIT.md](ETAPA5_VOTOS_FORK_MLKIT.md)
+> — onde baixar o limite, como instalar o fork, como compilar o APK e como
+> validar com números no aparelho (SC-17).
 
 - [x] Confirmar no plugin instalado onde o limite está (`BarcodeScanner.java`, `if (votes >= 10)`).
 - [ ] Decidir entre fork e política própria. Regra: fork só se o código estiver
