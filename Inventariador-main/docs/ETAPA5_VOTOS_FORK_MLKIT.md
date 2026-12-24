@@ -110,17 +110,17 @@ O patch já está escrito e commitado:
 `if (votes >= 10)` por `if (votes >= 2)`, no `BarcodeScanner.java` do plugin
 6.2.0. Foi gerado a partir do `.tgz` publicado do 6.2.0, não do fork.
 
-Para o ativar numa máquina com JDK e Android SDK:
+O patch está **ativo**: o `patch-package` está nas `devDependencies` e o
+`postinstall` do `package.json` corre `node scripts/postinstall.cjs &&
+patch-package`. Cada `npm ci` ou `npm install` volta a aplicar o patch.
 
-1. `npm install --save-dev patch-package`.
-2. Acrescentar `"postinstall": "patch-package"` aos scripts do `package.json`
-   (o `postinstall` de hoje corre `scripts/postinstall.cjs`; juntar os dois no
-   mesmo comando).
-3. `npm ci --legacy-peer-deps` e `npm run check:mlkit-votos`. A linha `estado:`
+Para confirmar numa instalação nova:
+
+1. `npm ci --legacy-peer-deps`.
+2. `npm run check:mlkit-votos`. A linha `estado:`
    tem de dizer **«plugin instalado com o limite 2 (patch aplicado)»**. Se disser
    «limite 10 (patch por aplicar)», o `patch-package` não correu.
-4. Commitar o `package.json`, o `package-lock.json` e `patches/` juntos.
-5. O Gradle compila o Java a partir de `node_modules` (ver
+3. O Gradle compila o Java a partir de `node_modules` (ver
    `android/capacitor.settings.gradle`, linha 12), por isso o patch chega ao
    APK sem mais nada. O `npx cap sync android` não apaga o patch.
 

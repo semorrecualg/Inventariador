@@ -247,9 +247,11 @@ política própria no lado da app se o fork não for possível, testes.
 >
 > **Preparado sem JDK (24/12/2026):** a versão do plugin está fixa em `6.2.0` e
 > o patch `patches/@capacitor-mlkit+barcode-scanning+6.2.0.patch` troca a linha
-> dos votos de 10 para 2. O comando `npm run check:mlkit-votos` falha se a
-> versão ou a linha dos votos mudarem. Falta ativar o patch numa instalação com
-> `patch-package` e compilar o APK.
+> dos votos de 10 para 2. O `postinstall` corre o `patch-package`, por isso
+> cada instalação aplica o patch. O comando `npm run check:mlkit-votos` falha se
+> a versão ou a linha dos votos mudarem, e diz «limite 2 (patch aplicado)»
+> quando o patch está no lugar. Falta compilar o APK numa máquina com JDK e
+> Android SDK.
 
 - [x] Confirmar no plugin instalado onde o limite está (`BarcodeScanner.java`, `if (votes >= 10)`).
 - [ ] Decidir entre fork e política própria. Regra: fork só se o código estiver
