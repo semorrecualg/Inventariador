@@ -14,7 +14,6 @@ import { percentileOf } from './median';
 import {
   CameraStopReason,
   CAMERA_STOP_REASONS,
-  CAMERA_STOP_REASON_LABEL,
   ScanAttempt,
   ScanOutcome,
   SCAN_OUTCOME_LABEL,
@@ -47,12 +46,11 @@ export const formatCameraCycleLine = (
 ): string => {
   const total = CAMERA_STOP_REASONS.reduce((soma, reason) => soma + stops[reason], 0);
   const motivos = CAMERA_STOP_REASONS.filter(reason => stops[reason] > 0).map(
-    reason => `${CAMERA_STOP_REASON_LABEL[reason]} ${stops[reason]}`
+    reason => `${reason} ${stops[reason]}`
   );
-  const fecho =
-    total === 1 ? '1 paragem' : `${total} paragens`;
-  const aberturas = restarts === 1 ? '1 reabertura' : `${restarts} reaberturas`;
-  return `Câmara: ${fecho}${motivos.length > 0 ? ` (${motivos.join(' · ')})` : ''} · ${aberturas} depois de parar`;
+  const paragens = `${total} ${total === 1 ? 'paragem' : 'paragens'}`;
+  const aberturas = `${restarts} ${restarts === 1 ? 'reabertura' : 'reaberturas'}`;
+  return `Câmara: ${paragens}${motivos.length > 0 ? ` (${motivos.join(' · ')})` : ''} · ${aberturas}`;
 };
 
 const OUTCOME_ORDER: readonly ScanOutcome[] = ['noRegion', 'regionTooSmall', 'decodeFailed', 'decoded'];

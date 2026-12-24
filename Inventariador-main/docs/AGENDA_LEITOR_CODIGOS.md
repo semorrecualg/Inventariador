@@ -269,16 +269,18 @@ recorte. Cada reinício custa segundos e pode perder a etiqueta.
 - [x] Portões e PR.
 
 **Como ficou:** no leitor nativo, `stopScanner` recebe o motivo da paragem
-(`modal`, `pausa`, `aba`, `inativo`, `erro`, `manual`, `fecho`) e não faz nada
-quando a câmara já está parada — era isso que dava a pausa dupla. O cleanup do
-efeito do ciclo de vida deixou de parar a câmara: o desmonte já pára no efeito
-de arranque. Um contador de arranque (`startTokenRef`) invalida o `startScan`
-que estava a meio quando a câmara foi parada, para não ficar câmara viva por
-trás da app. A permissão concedida fica em memória e não volta a ser pedida. O
-diagnóstico ganha «Câmara: N paragens (motivos) · M reaberturas depois de
-parar», no painel e no COPIAR DIAGNÓSTICO. O rearme por falta de recorte é do
-leitor web e ficou como estava (um por série, limiar de 3 s). Nada disto foi
-visto num telemóvel: fica para o teste de campo SC-06 a SC-08, SC-11 e SC-14.
+(`janela`, `pausa`, `erro`, `fecho`) e não faz nada quando a câmara já está
+parada — era isso que dava a pausa dupla. O cleanup do efeito do ciclo de vida
+deixou de parar a câmara: o desmonte já pára no efeito de arranque. Um
+`startScan` que acaba depois de uma paragem é travado por um número de
+arranque (`startTokenRef`), porque uma paragem pode correr antes de o arranque
+ter aberto a câmara — aí não há referência nenhuma para comparar. O teste
+«uma janela aberta a meio do arranque» falha sem essa guarda. A permissão
+concedida fica em memória e não volta a ser pedida. O diagnóstico
+ganha «Câmara: N paragens (motivos) · M reaberturas», no painel e no COPIAR
+DIAGNÓSTICO. O rearme por falta de recorte é do leitor web e ficou como estava
+(um por série, limiar de 3 s). Nada disto foi visto num telemóvel: fica para o
+teste de campo SC-06 a SC-08, SC-11 e SC-14.
 
 **Pronto quando:** o checklist de campo SC-06, SC-07, SC-08 e SC-11 passam no aparelho.
 **Risco:** o ciclo depender do aparelho. Se só um modelo falhar, registar o modelo.

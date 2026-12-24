@@ -407,42 +407,26 @@ export const saveLatencySamples = (): readonly number[] => [..._saveTimes];
 export const saveLatencyMedian = (): number | null => medianOf(_saveTimes);
 
 // Etapa 6 da agenda do leitor — o ciclo da câmara do leitor nativo. Uma paragem
-// por janela aberta, sem pausas duplas e sem reinícios às cegas: cada paragem
-// tem um motivo, e cada reabertura conta. Sem estes números, «a câmara
-// reinicia» continua a ser opinião.
-export type CameraStopReason = 'modal' | 'pausa' | 'aba' | 'inativo' | 'erro' | 'manual' | 'fecho';
+// por janela aberta, sem pausas duplas: cada paragem tem um motivo, e cada
+// reabertura conta. Sem estes números, «a câmara reinicia» continua a ser
+// opinião.
+//
+// Quatro motivos chegam: `janela` é a paragem esperada (modal por cima do
+// leitor), `pausa` é o ecrã fora do leitor, `erro` é o ML Kit a falhar e
+// `fecho` é o leitor a fechar, a mudar de modo ou a ser reiniciado à mão.
+export type CameraStopReason = 'janela' | 'pausa' | 'erro' | 'fecho';
 
 export const CAMERA_STOP_REASONS: readonly CameraStopReason[] = [
-  'modal',
+  'janela',
   'pausa',
-  'aba',
-  'inativo',
   'erro',
-  'manual',
   'fecho'
 ];
 
-export const CAMERA_STOP_REASON_LABEL: Record<CameraStopReason, string> = {
-  modal: 'janela',
-  pausa: 'pausa',
-  aba: 'aba',
-  inativo: 'inatividade',
-  erro: 'erro',
-  manual: 'reiniciar',
-  fecho: 'fecho'
-};
-
 type CameraStopCounts = Record<CameraStopReason, number>;
 
-const semParagens = (): CameraStopCounts => ({
-  modal: 0,
-  pausa: 0,
-  aba: 0,
-  inativo: 0,
-  erro: 0,
-  manual: 0,
-  fecho: 0
-});
+const semParagens = (): CameraStopCounts =>
+  Object.fromEntries(CAMERA_STOP_REASONS.map(reason => [reason, 0])) as CameraStopCounts;
 
 let _cameraStops: CameraStopCounts = semParagens();
 let _cameraRestarts = 0;

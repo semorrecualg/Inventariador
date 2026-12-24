@@ -106,11 +106,11 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const onScanFallbackRef = useRef(onFallback);
   // Etapa 6 — o ciclo da câmara. `permissaoConcedidaRef` evita pedir a
   // permissão outra vez depois de uma janela; `aberturasRef` separa a primeira
-  // abertura das reaberturas; `startTokenRef` invalida um arranque que estava a
-  // meio quando a câmara foi parada (senão a câmara voltava viva por trás da
-  // app, com o ecrã preto à frente).
+  // abertura das reaberturas.
   const permissaoConcedidaRef = useRef(false);
   const aberturasRef = useRef(0);
+  // Um `startScan` demora (import, permissão, módulo, câmara). Se a câmara for
+  // parada a meio, este número muda e o arranque sabe que já não manda nada.
   const startTokenRef = useRef(0);
 
   const [torchSupported, setTorchSupported] = useState<boolean | null>(null);
@@ -310,11 +310,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
    * sem câmara viva não faz nada e não conta.
    */
   const stopScanner = useCallback(async (motivo: CameraStopReason = 'fecho') => {
-    // Invalida qualquer arranque a meio: um `startScan` lento não pode
-    // ressuscitar a câmara depois de ela ter sido parada.
+    // Cancela qualquer arranque a meio, mesmo o que ainda não abriu câmara.
     startTokenRef.current += 1;
-    const tinhaCamara =
-      runningRef.current || pluginRef.current !== null || listenerRef.current !== null;
+    const tinhaCamara = runningRef.current || pluginRef.current !== null;
     runningRef.current = false;
     if (!isInline) document.body.classList.remove('barcode-scanner-active');
     const listener = listenerRef.current;
@@ -340,7 +338,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const startScanner = useCallback(async () => {
     if (isStartingRef.current) return;
     if (pluginRef.current && runningRef.current && currentModeRef.current === mode) return;
-    await stopScanner('manual');
+    await stopScanner('fecho');
 
     isStartingRef.current = true;
     const token = (startTokenRef.current += 1);
@@ -452,10 +450,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         lensFacing: 'BACK' as unknown as LensFacing
       };
       await plugin.startScan(opcoes);
+      // Etapa 6 — um arranque lento pode acabar depois de uma paragem, e nesse
+      // caso a câmara ficaria viva por trás da app. A paragem já contou; aqui
+      // desfaz-se o que este arranque abriu, sem contar outra.
       if (!isMounted.current || token !== startTokenRef.current) {
-        // Uma paragem correu enquanto o arranque ia a meio (janela aberta):
-        // a câmara não pode ficar viva por trás da app.
+        await listenerRef.current?.remove().catch(() => {});
+        listenerRef.current = null;
         await plugin.stopScan().catch(() => {});
+        if (pluginRef.current === plugin) pluginRef.current = null;
+        runningRef.current = false;
+        if (!isInline) document.body.classList.remove('barcode-scanner-active');
         return;
       }
 
@@ -548,9 +552,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     if (!isPaused && !isTabHidden && !isInactive && !isCoveredByModal) {
       void startScanner();
     } else {
-      void stopScanner(
-        isCoveredByModal ? 'modal' : isTabHidden ? 'aba' : isInactive ? 'inativo' : 'pausa'
-      );
+      void stopScanner(isCoveredByModal ? 'janela' : 'pausa');
     }
   }, [startScanner, stopScanner, isPaused, isTabHidden, isInactive, isCoveredByModal]);
 
@@ -836,7 +838,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
 
             <button
               onClick={() => {
-                void stopScanner('manual').then(() => startScannerRef.current());
+                void stopScanner('fecho').then(() => startScannerRef.current());
               }}
               className={`p-3 bg-white/10 backdrop-blur-md rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center ${isInline ? 'min-w-[48px]' : 'min-w-[64px]'} pointer-events-auto shadow-xl`}
               title="Reiniciar Câmera"

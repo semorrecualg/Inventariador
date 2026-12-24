@@ -90,7 +90,7 @@ describe('NativeScanner — etapa 6: ciclo da câmara', () => {
     await waitFor(() => expect(fake.plugin.stopScan).toHaveBeenCalledTimes(1));
     // Uma paragem, não duas: o cleanup do efeito já não pára por conta própria.
     expect(cameraStopTotal()).toBe(1);
-    expect(cameraStopCounts().modal).toBe(1);
+    expect(cameraStopCounts().janela).toBe(1);
     expect(document.body.classList.contains('barcode-scanner-active')).toBe(false);
 
     rerender(<NativeScanner {...baseProps} isCoveredByModal={false} />);
@@ -112,6 +112,30 @@ describe('NativeScanner — etapa 6: ciclo da câmara', () => {
     // A câmara já estava parada: o segundo pedido não conta nem chama o plugin.
     expect(cameraStopTotal()).toBe(1);
     expect(fake.plugin.stopScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('uma janela aberta a meio do arranque não deixa a câmara viva por trás', async () => {
+    let resolverModulo: (() => void) | null = null;
+    fake.plugin.isGoogleBarcodeScannerModuleAvailable.mockImplementationOnce(
+      () =>
+        new Promise<{ available: boolean }>(resolve => {
+          resolverModulo = () => resolve({ available: true });
+        })
+    );
+    const { rerender } = render(<NativeScanner {...baseProps} />);
+    await waitFor(() =>
+      expect(fake.plugin.isGoogleBarcodeScannerModuleAvailable).toHaveBeenCalled()
+    );
+
+    // A janela abre com o arranque ainda a meio (módulo, permissão).
+    rerender(<NativeScanner {...baseProps} isCoveredByModal />);
+    await act(async () => resolverModulo?.());
+    await act(async () => {});
+
+    // O arranque acaba depois da paragem: a câmara pára e a app fica visível.
+    expect(fake.plugin.stopScan).toHaveBeenCalled();
+    expect(document.body.classList.contains('barcode-scanner-active')).toBe(false);
+    expect(fake.listeners.barcodesScanned).toBeUndefined();
   });
 
   it('não pede a permissão outra vez depois de uma janela', async () => {
