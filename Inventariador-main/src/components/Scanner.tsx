@@ -39,6 +39,7 @@ import {
 import NativeScanner from './NativeScanner';
 import type { ScannerProps } from './scannerTypes';
 import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
+import { normalizeScanLabel } from '../utils/scanLabel';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -690,10 +691,12 @@ const WebScanner: React.FC<ScannerProps> = ({
         // janela de guarda não voltam a apitar nem a reabrir a consulta.
         if (isHandlingScanRef.current) return;
         const now = Date.now();
-        const isRepeat = decodedText === lastReadRef.current.text
+        // Etapa 7 — a comparação é pela etiqueta normalizada.
+        const etiqueta = normalizeScanLabel(decodedText);
+        const isRepeat = etiqueta === lastReadRef.current.text
           && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
         if (isRepeat) return;
-        lastReadRef.current = { text: decodedText, at: now };
+        lastReadRef.current = { text: etiqueta, at: now };
         // Captura 2b/2c — a medição abre na descodificação e só é fechada
         // quando o consumidor confirmar a gravação com `true`. As fases que o
         // `handleScan` marcar ficam em buffer até lá: total e fases têm o

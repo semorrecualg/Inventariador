@@ -82,6 +82,12 @@ export type MlKitDiagnostic = {
   leituras: number;
   /** Último texto devolvido pelo plugin (mesmo que a app o tenha recusado). */
   ultimoTexto: string | null;
+  /**
+   * Etapa 7 — leituras em que o plugin não deu `rawValue` e o texto veio de
+   * `displayValue`. Um número alto diz que se está a ler um valor formatado,
+   * não o conteúdo do código.
+   */
+  displayValue: number;
 };
 
 let diagnostico: MlKitDiagnostic | null = null;
@@ -98,6 +104,7 @@ export const recordMlKitDiagnostic = (patch: Partial<MlKitDiagnostic>): void => 
     ultimoErro: null,
     leituras: 0,
     ultimoTexto: null,
+    displayValue: 0,
     ...diagnostico,
     ...patch
   };
@@ -133,6 +140,8 @@ export const formatMlKitDiagnostic = (diag: MlKitDiagnostic | null = diagnostico
       ? []
       : [`arranque ${numberToText(diag.zoomArranque)}`]),
     `leituras ${diag.leituras ?? 0}`,
+    // Só aparece quando aconteceu: o texto veio de `displayValue`.
+    ...(diag.displayValue ? [`displayValue ${diag.displayValue}`] : []),
     `último: ${shortText(diag.ultimoTexto ?? null)}`
   ];
   if (diag.ultimoErro) partes.push(`erro: ${diag.ultimoErro}`);

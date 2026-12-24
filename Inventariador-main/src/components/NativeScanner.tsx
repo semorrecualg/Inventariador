@@ -18,6 +18,7 @@ import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import { normalizeScanLabel } from '../utils/scanLabel';
 import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
@@ -224,9 +225,11 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     if (!isMounted.current) return;
     if (isHandlingScanRef.current) return;
     const now = Date.now();
-    const isRepeat = decodedText === lastReadRef.current.text && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
+    // Etapa 7 — a comparação é pela etiqueta normalizada.
+    const etiqueta = normalizeScanLabel(decodedText);
+    const isRepeat = etiqueta === lastReadRef.current.text && now - lastReadRef.current.at < REPEAT_SCAN_GUARD_MS;
     if (isRepeat) return;
-    lastReadRef.current = { text: decodedText, at: now };
+    lastReadRef.current = { text: etiqueta, at: now };
     beginConfirmationMeasure(Date.now());
     isHandlingScanRef.current = true;
     resetInactivityTimeout();
@@ -390,11 +393,14 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         const caixaCss = boxRef.current?.getBoundingClientRect() ?? null;
         const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
         const caixa = caixaCss ? boxFromViewport(caixaCss, pixelRatio) : null;
+        // Etapa 7 — sem geometria, escolhe-se o primeiro código com texto, não
+        // o primeiro da lista: um código vazio não é leitura.
+        const comTexto = lista.findIndex(b => (b.rawValue || b.displayValue || '').trim().length > 0);
         const escolha = caixa
           ? selectBarcodeInBox(lista.map(b => b.cornerPoints), caixa)
           : {
-              chosenIndex: lista.length > 0 ? 0 : null,
-              reason: lista.length > 0 ? ('without-geometry' as const) : ('empty' as const),
+              chosenIndex: comTexto >= 0 ? comTexto : null,
+              reason: comTexto >= 0 ? ('without-geometry' as const) : ('empty' as const),
               insideCount: 0,
               outsideCount: 0,
               withoutGeometryCount: lista.length
@@ -404,10 +410,13 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           escolha.chosenIndex === null ? null : centerOfCorners(lista[escolha.chosenIndex]?.cornerPoints)
         );
         const escolhido = escolha.chosenIndex === null ? undefined : lista[escolha.chosenIndex];
+        // Etapa 7 — `rawValue` manda; `displayValue` é recurso e conta-se.
         const texto = escolhido?.rawValue || escolhido?.displayValue || '';
+        const veioDeDisplayValue = !escolhido?.rawValue && !!escolhido?.displayValue;
         const anterior = getMlKitDiagnostic();
         applyDiagnostic({
           leituras: (anterior?.leituras ?? 0) + 1,
+          displayValue: (anterior?.displayValue ?? 0) + (veioDeDisplayValue ? 1 : 0),
           ultimoTexto: texto || anterior?.ultimoTexto || null
         });
         if (escolha.chosenIndex === null) {
