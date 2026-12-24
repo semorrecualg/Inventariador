@@ -18,6 +18,8 @@ import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
   recordCameraRescan,
+  recordCameraRestart,
+  recordCameraStop,
   recordConfirmationLatency,
   recordConfirmationPhase,
   recordNoRegionRearm,
@@ -60,6 +62,7 @@ describe('formato do relatório exportável', () => {
       'Sem tentativas nesta sessão',
       'Rearmes por falta de recorte: 0 (resolveram: 0) · limiar 3 s',
       'Arranque da câmara: 0 retomadas automáticas (A9) · 0 «Tentar Novamente»',
+      'Câmara: 0 paragens · 0 reaberturas',
       'Mediana até ler: sem amostra',
       'Arranque até à 1.ª leitura: sem amostra',
       'Confirmação após descodificar: sem amostra',
@@ -115,6 +118,19 @@ describe('formato do relatório exportável', () => {
 
     expect(buildScanDiagnosticsExport()).toContain(
       'Arranque da câmara: 2 retomadas automáticas (A9) · 0 «Tentar Novamente»'
+    );
+  });
+
+  it('leva o ciclo da câmara por motivo e as reaberturas (etapa 6)', () => {
+    recordCameraStop('janela');
+    recordCameraRestart();
+
+    expect(buildScanDiagnosticsExport()).toContain('Câmara: 1 paragem (janela 1) · 1 reabertura');
+
+    recordCameraStop('erro');
+
+    expect(buildScanDiagnosticsExport()).toContain(
+      'Câmara: 2 paragens (janela 1 · erro 1) · 1 reabertura'
     );
   });
 

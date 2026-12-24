@@ -12,6 +12,8 @@
 // cada leitura.
 import { percentileOf } from './median';
 import {
+  CameraStopReason,
+  CAMERA_STOP_REASONS,
   ScanAttempt,
   ScanOutcome,
   SCAN_OUTCOME_LABEL,
@@ -32,6 +34,24 @@ export const SCAN_REPORT_EMPTY_HEADLINE = 'Sem tentativas nesta sessão';
  */
 export const formatCameraStartLine = (rescans: number, manualRetries: number): string =>
   `Arranque da câmara: ${rescans} ${rescans === 1 ? 'retomada automática' : 'retomadas automáticas'} (A9) · ${manualRetries} «Tentar Novamente»`;
+
+/**
+ * Etapa 6 da agenda do leitor — o ciclo da câmara do leitor nativo: paragens
+ * por motivo e reaberturas. «1 paragem (janela 1) · 1 reabertura» diz que a
+ * janela custou uma paragem; um número maior denuncia a pausa dupla.
+ */
+export const formatCameraCycleLine = (
+  stops: Record<CameraStopReason, number>,
+  restarts: number
+): string => {
+  const total = CAMERA_STOP_REASONS.reduce((soma, reason) => soma + stops[reason], 0);
+  const motivos = CAMERA_STOP_REASONS.filter(reason => stops[reason] > 0).map(
+    reason => `${reason} ${stops[reason]}`
+  );
+  const paragens = `${total} ${total === 1 ? 'paragem' : 'paragens'}`;
+  const aberturas = `${restarts} ${restarts === 1 ? 'reabertura' : 'reaberturas'}`;
+  return `Câmara: ${paragens}${motivos.length > 0 ? ` (${motivos.join(' · ')})` : ''} · ${aberturas}`;
+};
 
 const OUTCOME_ORDER: readonly ScanOutcome[] = ['noRegion', 'regionTooSmall', 'decodeFailed', 'decoded'];
 

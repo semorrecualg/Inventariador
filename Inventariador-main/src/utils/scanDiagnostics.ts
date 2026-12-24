@@ -406,6 +406,48 @@ export const saveLatencySamples = (): readonly number[] => [..._saveTimes];
 
 export const saveLatencyMedian = (): number | null => medianOf(_saveTimes);
 
+// Etapa 6 da agenda do leitor — o ciclo da câmara do leitor nativo. Uma paragem
+// por janela aberta, sem pausas duplas: cada paragem tem um motivo, e cada
+// reabertura conta. Sem estes números, «a câmara reinicia» continua a ser
+// opinião.
+//
+// Quatro motivos chegam: `janela` é a paragem esperada (modal por cima do
+// leitor), `pausa` é o ecrã fora do leitor, `erro` é o ML Kit a falhar e
+// `fecho` é o leitor a fechar, a mudar de modo ou a ser reiniciado à mão.
+export type CameraStopReason = 'janela' | 'pausa' | 'erro' | 'fecho';
+
+export const CAMERA_STOP_REASONS: readonly CameraStopReason[] = [
+  'janela',
+  'pausa',
+  'erro',
+  'fecho'
+];
+
+type CameraStopCounts = Record<CameraStopReason, number>;
+
+const semParagens = (): CameraStopCounts =>
+  Object.fromEntries(CAMERA_STOP_REASONS.map(reason => [reason, 0])) as CameraStopCounts;
+
+let _cameraStops: CameraStopCounts = semParagens();
+let _cameraRestarts = 0;
+
+/** Conta uma paragem real da câmara (uma paragem pedida sem câmara não conta). */
+export const recordCameraStop = (reason: CameraStopReason): void => {
+  _cameraStops = { ..._cameraStops, [reason]: _cameraStops[reason] + 1 };
+};
+
+export const cameraStopCounts = (): CameraStopCounts => ({ ..._cameraStops });
+
+export const cameraStopTotal = (): number =>
+  CAMERA_STOP_REASONS.reduce((total, reason) => total + _cameraStops[reason], 0);
+
+/** Uma reabertura da câmara depois de uma paragem: a primeira abertura não conta. */
+export const recordCameraRestart = (): void => {
+  _cameraRestarts += 1;
+};
+
+export const cameraRestartCount = (): number => _cameraRestarts;
+
 // Etapa 2 da agenda do leitor — leituras julgadas pela caixa azul. Três
 // desfechos, porque a caixa não julga tudo: `inside` (aceite), `outside`
 // (ignorada) e `unknown` (o ML Kit não devolveu pontas, aceite como antes).
@@ -445,6 +487,8 @@ export const resetScanDiagnostics = (): void => {
   _readingsSaved = 0;
   _readingsRefused = 0;
   _saveTimes = [];
+  _cameraStops = semParagens();
+  _cameraRestarts = 0;
   _boxReads = { inside: 0, outside: 0, unknown: 0 };
   _boxGeometry = null;
   // Captura 7a — o orçamento térmico também é da sessão: o arranque do
