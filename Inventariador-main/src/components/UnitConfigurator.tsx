@@ -870,10 +870,22 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
       return Number.isFinite(la) && Number.isFinite(ln) && la !== 0 && ln !== 0 &&
         Math.abs(la) <= 90 && Math.abs(ln) <= 180;
     };
+    // A unidade em uso é `selectedUnit` OU a herdada da tela anterior
+    // (`initialUnit`), como no SALVAR. `selectedUnit` só é definido quando a
+    // escolha da unidade termina (depende das configurações da nuvem); antes
+    // disto, uma busca que acabasse primeiro anunciava «CENTRALIZADO EM» e não
+    // guardava a coordenada — o formulário ficava «AGUARDANDO GPS» e o
+    // operador não tinha como fixar a âncora. O rascunho é gravado porque a
+    // escolha da unidade, se chegar depois, repõe a configuração a partir dele.
+    const aplicarCoordenada = (lat: number, lng: number) => {
+      const unidadeEmUso = selectedUnit || initialUnit || null;
+      if (!unidadeEmUso) return;
+      sessionStorage.setItem(`kardek_temp_gps_lat_${unidadeEmUso}`, String(lat));
+      sessionStorage.setItem(`kardek_temp_gps_lng_${unidadeEmUso}`, String(lng));
+      setCurrentConfig(prev => ({ ...prev, unit_id: prev.unit_id || unidadeEmUso, lat, lng }));
+    };
     const aplicarLocal = (lat: number, lng: number, texto: string) => {
-      if (selectedUnit) {
-        setCurrentConfig(prev => ({ ...prev, lat, lng }));
-      }
+      aplicarCoordenada(lat, lng);
       flyTo(lat, lng, UNIT_ZOOM);
       setMessage({ text: texto, type: 'success' });
     };
@@ -1029,9 +1041,7 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
           // Guarda Defensiva: resposta da nuvem pode vir sem campos ou com NaN
           const { lat: newLat, lng: newLng } = safeLatLngPair({ lat: parseFloat(String(lat)), lng: parseFloat(String(lon)) });
 
-          if (selectedUnit) {
-            setCurrentConfig(prev => ({ ...prev, lat: newLat, lng: newLng }));
-          }
+          aplicarCoordenada(newLat, newLng);
           flyTo(newLat, newLng, UNIT_ZOOM);
           setMessage({ text: `CENTRALIZADO EM: ${termo}`, type: 'success' });
         } else {

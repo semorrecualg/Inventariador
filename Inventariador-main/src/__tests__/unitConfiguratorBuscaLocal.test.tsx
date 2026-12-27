@@ -62,6 +62,10 @@ async function until<T>(probe: () => T | undefined, timeoutMs = 60000, stepMs = 
   return probe() as T;
 }
 
+/** Texto do ecrã quando uma espera esgota: sem isto a falha não diz o que a app mostrou. */
+const ecraNaFalha = (container: HTMLElement) =>
+  `ecrã no fim da espera: ${(container.textContent ?? '').slice(0, 400)}`;
+
 const puts = (rows: Array<Record<string, unknown>>) =>
   db.ativos.bulkPut(rows as unknown as Parameters<typeof db.ativos.bulkPut>[0]);
 const putLocal = (rows: Array<Record<string, unknown>>) =>
@@ -135,7 +139,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const ok = await until(() =>
         container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS') ? true : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('BUSCA INDISPONÍVEL');
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
@@ -179,7 +183,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
       root.unmount();
@@ -212,7 +216,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
       expect(chamouNominatim(fetchEspiao)).toBe(true);
     } finally {
       root.unmount();
@@ -252,7 +256,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('-17.800178');
       const url = urls[0] || '';
       expect(url).toContain('countrycodes=br');
@@ -320,7 +324,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       if (errado) expect(container.textContent).not.toContain(errado);
       const urlBusca = urls.find(u => u.includes('/search')) || '';
       expect(urlBusca).toContain('countrycodes=br');
@@ -357,7 +361,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
     } finally {
       root.unmount();
       container.remove();
@@ -402,7 +406,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('COORDENADAS LOCAIS ENCONTRADAS');
       expect(container.textContent).not.toContain('-16.333283');
       expect(chamouNominatim(fetchEspiao)).toBe(true);
@@ -453,7 +457,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const ok = await until(() =>
         container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS: 010101 CICOPAL GO') ? true : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('-1.450000');
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
@@ -500,7 +504,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
       Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
@@ -546,7 +550,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const aviso = await until(() =>
         container.textContent?.includes('NÃO ESTÁ NA BASE LOCAL') ? true : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
 
       // A coordenada anterior sai do formulário e do rascunho: SALVAR fica travado.
       const limpou = await until(() =>
