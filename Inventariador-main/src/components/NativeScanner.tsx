@@ -11,7 +11,7 @@
 // falhar, o botão «Usar leitor antigo» devolve o controlo ao leitor web.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
+import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
@@ -758,14 +758,15 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
 
       <div className={`absolute inset-0 pointer-events-none flex flex-col items-center justify-center transition-opacity duration-300 ${isPaused ? 'opacity-0' : 'opacity-100'}`}>
         {/* Etapa 2 — o tamanho da caixa é o do recorte do leitor web (`qrbox`:
-            280×95 para barras, 250×250 para QR). Os dois leitores marcam a mesma
-            zona, e o número do diagnóstico vale para os dois. */}
+            largura do viewfinder e 200 px de altura para barras, 250×250 para
+            QR). Os dois leitores marcam a mesma zona, e o número do diagnóstico
+            vale para os dois. */}
         <div
           ref={boxRef}
           id="scanner-scan-box"
           className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
             mode === ScannerMode.BARCODE
-              ? (isInline ? 'w-[240px] h-[80px]' : 'w-[280px] max-w-[86vw] h-[95px]')
+              ? 'w-full h-[200px]'
               : (isInline ? 'w-[200px] h-[200px]' : 'w-[250px] max-w-[86vw] h-[250px] max-h-[86vw]')
           }`}
         >
@@ -773,9 +774,9 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
             <div
               className="absolute left-0 right-0 top-0 h-0.5 bg-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.8)] animate-scanLine"
               style={{
-                '--scan-travel': isInline
-                  ? (mode === ScannerMode.BARCODE ? '78px' : '198px')
-                  : (mode === ScannerMode.BARCODE ? '93px' : '248px')
+                '--scan-travel': mode === ScannerMode.BARCODE
+                  ? '198px'
+                  : (isInline ? '198px' : '248px')
               } as React.CSSProperties}
             />
           )}
@@ -852,7 +853,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
               className={`p-3 bg-white/10 backdrop-blur-md rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center ${isInline ? 'min-w-[48px]' : 'min-w-[64px]'} pointer-events-auto shadow-xl`}
               title="Reiniciar Câmera"
             >
-              <Camera size={isInline ? 16 : 20} className={`mb-1 ${isLoading ? 'animate-spin' : ''}`} />
+              <RotateCcw size={isInline ? 16 : 20} className={`mb-1 ${isLoading ? 'animate-spin' : ''}`} />
               <span className={`font-black uppercase tracking-tighter ${isInline ? 'text-[6px]' : 'text-[8px]'}`}>
                 Reiniciar
               </span>

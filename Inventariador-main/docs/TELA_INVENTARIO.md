@@ -533,7 +533,7 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   caixa — aponte ao centro» e o contador sobe. Sem pontas devolvidas pelo ML
   Kit, o primeiro código é aceite como antes e contado como «sem geometria».
   A caixa do leitor nativo passa a ter o mesmo tamanho do `qrbox` do leitor
-  web: 280×95 para barras e 250×250 para QR.
+  web: largura do viewfinder e 200 px de altura para barras, e 250×250 para QR.
 - **Contadores da caixa:** o painel e o «Copiar diagnóstico» mostram «Caixa
   azul: N aceites · N fora (ignoradas) · N sem geometria» e a geometria da
   última leitura julgada (tamanho e posição da caixa, centro do código). A
