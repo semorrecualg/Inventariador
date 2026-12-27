@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { X, Maximize, Minimize, Camera, RefreshCw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
+import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, SwitchCamera, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
 import { playScanFeedback } from '../utils/scanFeedback';
@@ -70,6 +70,13 @@ const SCAN_PROFILES = {
   performance: { decodeFps: 10, captureFps: 15, width: 1280, height: 720 },
   saver: { decodeFps: 8, captureFps: 12, width: 1280, height: 720 }
 } as const;
+
+/**
+ * Altura da caixa de leitura dos barras. O `qrbox` é o canvas de
+ * descodificação: 200 px de altura dão folga vertical a um Code 128 (as barras
+ * ocupam ~30–60 px) sem chegar à altura do viewfinder num telemóvel.
+ */
+const BARCODE_BOX_HEIGHT = 200;
 
 /**
  * Um código parado no enquadramento é descodificado ~10x por segundo: sem esta
@@ -624,13 +631,22 @@ const WebScanner: React.FC<ScannerProps> = ({
       // segundo: um Code 128 pequeno só era lido com a mão parada. 10 leituras/s
       // é o que torna a leitura utilizável em movimento.
       fps: profile.decodeFps,
-      // Região fixa (350x150 para barras, 280x280 para QR). Uma função que
-      // calculasse a região a partir do viewfinder deixava o canvas dependente
-      // de uma medição que pode chegar a zero no arranque — e um canvas de 0 px
-      // nunca descodifica nada, sem erro visível. A caixa azul do ecrã continua
-      // a marcar a zona onde o código deve ficar.
+      // A área descodificada é o `qrbox`: o canvas nasce com
+      // `qrRegion.width × qrRegion.height`. Em 280×95 um Code 128 chegava ao
+      // ZXing com ~1–2 px por módulo e só era lido com a etiqueta
+      // perfeitamente emoldurada. Nos barras a caixa passa a usar a largura do
+      // viewfinder e 200 px de altura (~2,6× mais píxeis de canvas).
+      // É uma função, e não um objecto medido aqui: neste ponto o viewfinder
+      // ainda não tem layout (chegava a 0 e a caixa caía na largura da janela);
+      // a função é chamada quando o vídeo está pronto, com a largura real. A
+      // rede (mínimo 180 px) impede um canvas de 0 px, que não descodifica
+      // nada sem erro visível. A caixa azul do ecrã usa a mesma medida
+      // (`w-full h-[200px]`), para marcar a zona descodificada.
       qrbox: isBarcode
-        ? { width: 280, height: 95 }
+        ? (viewfinderWidth: number) => ({
+            width: Math.max(180, Math.round(viewfinderWidth || 0)),
+            height: BARCODE_BOX_HEIGHT
+          })
         : { width: 250, height: 250 },
       aspectRatio: window.innerHeight > window.innerWidth ? 0.5625 : 1.7777778,
       // Não gasta metade dos quadros a testar a imagem espelhada: a câmara é
@@ -1243,7 +1259,7 @@ const WebScanner: React.FC<ScannerProps> = ({
         {/* Bounding Box Simulation */}
         <div className={`border-2 border-blue-500/50 rounded-2xl relative overflow-hidden shadow-[0_0_0_1000px_rgba(0,0,0,0.7)] ${
           mode === ScannerMode.BARCODE
-            ? (isInline ? 'w-[240px] h-[85px]' : 'w-[76vw] max-w-[300px] h-[96px]')
+            ? 'w-full h-[200px]'
             : (isInline ? 'w-[200px] h-[200px]' : 'w-[68vw] max-w-[260px] h-[68vw] max-h-[260px]')
         }`}>
           {/* Scanner Line — a animação corre em `transform` (só composição);
@@ -1253,9 +1269,9 @@ const WebScanner: React.FC<ScannerProps> = ({
             <div
               className="absolute left-0 right-0 top-0 h-0.5 bg-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.8)] animate-scanLine"
               style={{
-                '--scan-travel': isInline
-                  ? (mode === ScannerMode.BARCODE ? '83px' : '198px')
-                  : (mode === ScannerMode.BARCODE ? '94px' : '278px')
+                '--scan-travel': mode === ScannerMode.BARCODE
+                  ? '198px'
+                  : (isInline ? '198px' : '278px')
               } as React.CSSProperties}
             />
           )}
@@ -1320,7 +1336,7 @@ const WebScanner: React.FC<ScannerProps> = ({
               className={`p-3 bg-white/10 backdrop-blur-md rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center ${isInline ? 'min-w-[48px]' : 'min-w-[64px]'} pointer-events-auto shadow-xl`}
               title="Reiniciar Câmera"
             >
-              <Camera size={isInline ? 16 : 20} className={`mb-1 ${isLoading ? 'animate-spin' : ''}`} />
+              <RotateCcw size={isInline ? 16 : 20} className={`mb-1 ${isLoading ? 'animate-spin' : ''}`} />
               <span className={`font-black uppercase tracking-tighter ${isInline ? 'text-[6px]' : 'text-[8px]'}`}>
                 Reiniciar
               </span>
@@ -1343,10 +1359,13 @@ const WebScanner: React.FC<ScannerProps> = ({
             {availableCameras.length > 1 && !isInline && (
               <button
                 onClick={switchCamera}
-                className="p-3 bg-slate-900/70 rounded-2xl text-white active:scale-90 transition-all border border-white/10 shadow-xl pointer-events-auto"
+                className="p-3 bg-slate-900/70 rounded-2xl text-white active:scale-90 transition-all border border-white/10 flex flex-col items-center justify-center min-w-[64px] shadow-xl pointer-events-auto"
                 title="Trocar Câmera"
               >
-                <Camera size={20} />
+                <SwitchCamera size={20} className="mb-1" />
+                <span className="font-black uppercase tracking-tighter text-[8px]">
+                  Trocar
+                </span>
               </button>
             )}
           </div>
