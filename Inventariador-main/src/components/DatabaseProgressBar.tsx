@@ -49,7 +49,7 @@ export const DatabaseProgressBar: React.FC<DatabaseProgressBarProps> = ({
             <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">
               Progresso do Disco
             </span>
-            <span className="text-sm font-black text-gray-800 tabular-nums">
+            <span className="text-sm font-black text-ink tabular-nums">
               {progressPercent}%
             </span>
           </div>

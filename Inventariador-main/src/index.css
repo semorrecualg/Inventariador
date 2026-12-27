@@ -164,61 +164,34 @@
   --color-tint-orange: #FDBA74;
   --color-tint-red: #FCA5A5;
 
-  /* Fundos suaves (50/100/200): tinta escura com matiz, nunca branco. */
+  /* Fundos suaves (50/100): só as famílias e os tons que os componentes usam.
+     Tinta escura com matiz, nunca branco. Um tom novo (ex.: 200) entra aqui
+     quando um ecrã o usar. */
   --color-emerald-50: #062A22;
   --color-emerald-100: #07352B;
-  --color-emerald-200: #0B4A3B;
   --color-green-50: #062A22;
-  --color-green-100: #07352B;
-  --color-green-200: #0B4A3B;
-  --color-teal-50: #052A29;
-  --color-teal-100: #063531;
-  --color-teal-200: #094A45;
-  --color-lime-50: #152708;
-  --color-lime-100: #1C320A;
-  --color-lime-200: #29470E;
 
   --color-blue-50: #0A1F36;
   --color-blue-100: #0D2946;
-  --color-blue-200: #113555;
   --color-sky-50: #082235;
-  --color-sky-100: #0A2C45;
-  --color-sky-200: #0E3A5A;
   --color-cyan-50: #052529;
-  --color-cyan-100: #073034;
-  --color-cyan-200: #0A4045;
 
   --color-indigo-50: #161433;
   --color-indigo-100: #1D1A3F;
-  --color-indigo-200: #292354;
   --color-violet-50: #1B1233;
-  --color-violet-100: #24163F;
-  --color-violet-200: #321D54;
   --color-purple-50: #1C1230;
   --color-purple-100: #25163D;
-  --color-purple-200: #331E52;
 
   --color-fuchsia-50: #28102A;
-  --color-fuchsia-100: #351338;
-  --color-fuchsia-200: #481A4B;
 
   --color-amber-50: #2A1D06;
   --color-amber-100: #342408;
-  --color-amber-200: #45300B;
-  --color-yellow-50: #2A2405;
-  --color-yellow-100: #342D06;
-  --color-yellow-200: #453B08;
-
   --color-orange-50: #2C1607;
-  --color-orange-100: #381C09;
-  --color-orange-200: #4A260C;
 
   --color-red-50: #2A0F13;
   --color-red-100: #361217;
-  --color-red-200: #481820;
   --color-rose-50: #2A0F17;
   --color-rose-100: #38131D;
-  --color-rose-200: #4A1A26;
 
   /* Tokens antigos (v3) mantidos para o CSS que ainda os lê directamente. */
   --accent: #4CC2FF;
@@ -393,48 +366,35 @@ body:has(.fixed.bottom-0) [data-gbr-mode-beacon] {
 
 /* ──────────────────────────────────────────────────────────────────────────
    TEMA ESCURO · TEXTO DA ESCALA SUAVE
-   Os componentes usam as famílias do Tailwind nos selos de estado
-   (`text-emerald-700`, `text-red-900`…). No escuro o fundo suave já vem dos
-   tokens 50/100/200 do `.theme-dark`; aqui o TEXTO sobe para o token da
-   família (`--color-tint-*`), sem hexes nesta lista. Os fundos sólidos
-   (`bg-*-600/700`) não são tocados. Regras fora de `@layer` ganham às
-   utilities do Tailwind, por isso valem em todo o app.
+   Só as classes que os componentes usam. O fundo suave vem dos tokens
+   50/100 do `.theme-dark`; aqui o texto sobe para o token da família
+   (`--color-tint-*`), sem hexes nesta lista. Os fundos sólidos
+   (`bg-*-500/600/700`) não são tocados. Regras fora de `@layer` ganham às
+   utilities do Tailwind.
    ────────────────────────────────────────────────────────────────────────── */
 .theme-dark :is(
-  .text-emerald-600, .text-emerald-600\/70, .text-emerald-600\/80,
-  .text-emerald-700, .text-emerald-700\/80, .text-emerald-800, .text-emerald-800\/80,
-  .text-emerald-900,
-  .text-green-600, .text-green-700, .text-green-800, .text-green-900,
-  .text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900,
-  .text-lime-600, .text-lime-700, .text-lime-800, .text-lime-900
+  .text-emerald-600, .text-emerald-600\/70, .text-emerald-700,
+  .text-emerald-800, .text-emerald-800\/80, .text-emerald-900,
+  .text-green-600, .text-green-700
 ) { color: var(--color-tint-emerald); }
 
 .theme-dark :is(
-  .text-blue-600, .text-blue-600\/70, .text-blue-700, .text-blue-700\/70, .text-blue-700\/80,
-  .text-blue-800, .text-blue-900,
-  .text-sky-600, .text-sky-700, .text-sky-700\/80, .text-sky-800, .text-sky-900,
-  .text-cyan-600, .text-cyan-700, .text-cyan-800, .text-cyan-900
+  .text-blue-600, .text-blue-700, .text-blue-700\/70, .text-blue-800, .text-blue-900,
+  .text-sky-600, .text-cyan-600, .text-cyan-700
 ) { color: var(--color-tint-blue); }
 
 .theme-dark :is(
   .text-indigo-600, .text-indigo-600\/70, .text-indigo-700, .text-indigo-800, .text-indigo-900,
-  .text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900,
-  .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900
+  .text-violet-700, .text-purple-600, .text-purple-700
 ) { color: var(--color-tint-violet); }
 
-.theme-dark :is(
-  .text-fuchsia-600, .text-fuchsia-700, .text-fuchsia-800, .text-fuchsia-900
-) { color: var(--color-tint-fuchsia); }
+.theme-dark .text-fuchsia-700 { color: var(--color-tint-fuchsia); }
 
 .theme-dark :is(
-  .text-amber-600, .text-amber-600\/80, .text-amber-700, .text-amber-700\/80,
-  .text-amber-800, .text-amber-800\/80, .text-amber-900,
-  .text-yellow-600, .text-yellow-700, .text-yellow-800, .text-yellow-900
+  .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-800\/80, .text-amber-900
 ) { color: var(--color-tint-amber); }
 
-.theme-dark :is(
-  .text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900
-) { color: var(--color-tint-orange); }
+.theme-dark .text-orange-700 { color: var(--color-tint-orange); }
 
 .theme-dark :is(
   .text-red-600, .text-red-700, .text-red-700\/80, .text-red-800, .text-red-900,

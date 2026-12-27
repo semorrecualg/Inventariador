@@ -14,9 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fundos `bg-*-50/100/200` ficavam brancos. A tinta sobre o accent era branca
   fixa, por isso o botão sólido perdia contraste.
 - **Agora:** o `.theme-dark` define superfícies com profundidade, tinta
-  `#F4F8FE` (≈14:1) e tinta secundária `#B6C4D8` (≈8:1). Os fundos suaves
-  são misturas (`color-mix`) do token `--color-tint-*` com a superfície, e o
-  texto dessas famílias sobe para o mesmo token. Nenhuma regra fixa um hex.
+  `#F4F8FE` (16:1) e tinta secundária `#B6C4D8` (9,7:1). Os fundos suaves
+  `bg-*-50/100` são tokens escuros com matiz, só para as famílias e os tons
+  que os componentes usam; o texto dessas famílias sobe para o token
+  `--color-tint-*`. Nenhuma regra de componente fixa um hex.
 - **Novo token `--color-accent-ink`:** a tinta sobre o accent deixa de ser
   branca fixa e passa a escura no tema escuro. Vale para `.btn-primary` e
   para todos os `bg-accent text-white`.
