@@ -2712,7 +2712,7 @@ const Inventory: React.FC<InventoryProps> = ({
       )}
 
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
-        <div className="bg-surface px-6 py-3 border-b border-slate-50 shrink-0">
+        <div className="bg-surface px-6 py-3 border-b border-border shrink-0">
           <div className="space-y-3">
             {/* Segmented Control */}
             <div className="flex bg-accent-soft/50 p-1 rounded-xl border border-border">
@@ -2821,7 +2821,7 @@ const Inventory: React.FC<InventoryProps> = ({
           <button
             type="button"
             onClick={onOpenSignature}
-            className="px-5 py-3 rounded-xl bg-slate-900 text-white font-black uppercase text-[10px] tracking-widest active:scale-[0.98] transition-all flex items-center gap-2"
+            className="px-5 py-3 rounded-xl bg-accent text-accent-ink font-black uppercase text-[10px] tracking-widest active:scale-[0.98] transition-all flex items-center gap-2"
           >
             <CheckCircle2 size={14} />
             Finalizar lote
@@ -2922,7 +2922,7 @@ const Inventory: React.FC<InventoryProps> = ({
             <div className="p-6 bg-surface">
                <button 
                  onClick={() => setQrModalAsset(null)}
-                 className="w-full py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-xs tracking-widest active:scale-95 transition-all shadow-lg"
+                 className="w-full py-4 bg-accent text-accent-ink rounded-2xl font-black uppercase text-xs tracking-widest active:scale-95 transition-all shadow-lg"
                >
                  Fechar
                </button>

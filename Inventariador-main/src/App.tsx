@@ -3824,6 +3824,14 @@ useEffect(() => {
         body.classList.add('theme-internal');
       }
     }
+
+    // Barra de estado do Android (PWA e casco Capacitor) e chrome do navegador
+    // seguem o token do tema ativo — sem isto a barra ficava clara sobre o ecrã
+    // escuro. O valor vem do CSS; aqui não se fixa nenhuma cor.
+    const corDoTema = getComputedStyle(body).getPropertyValue('--color-bg-main').trim();
+    document
+      .getElementById('gbr-theme-color')
+      ?.setAttribute('content', corDoTema || '#F8FAFC');
   }, [databaseMode, inventory.darkMode]);
 
   // Load inventory from IndexedDB on mount only after the user session is synchronously established

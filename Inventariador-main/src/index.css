@@ -17,11 +17,25 @@
   --color-ink: #1E293B;
   --color-ink-muted: #64748B;
   --color-accent: #2563EB;
+  /* Tinta sobre o accent (botões e chips sólidos). No tema escuro o accent é
+     claro, por isso a tinta passa a escura. */
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #F1F5F9;
   --color-border: #E2E8F0;
   --color-success: #10B981;
   --color-warning: #F59E0B;
   --color-danger: #EF4444;
+
+  /* Tinta de estado sobre fundo suave (`bg-*-50/100/200`). No tema claro é o
+     tom escuro da família; no escuro passa ao tom claro. As regras que pintam
+     o texto dos selos leem estes tokens, sem hexes. */
+  --color-tint-emerald: #047857;
+  --color-tint-blue: #0369A1;
+  --color-tint-violet: #6D28D9;
+  --color-tint-fuchsia: #A21CAF;
+  --color-tint-amber: #B45309;
+  --color-tint-orange: #C2410C;
+  --color-tint-red: #B91C1C;
 
   /* Palette for Phases and Modules */
   --color-phase-welcome: #2563EB;
@@ -56,6 +70,7 @@
 
 
 :root {
+  color-scheme: light;
   --accent: #2563EB;
   --accent-soft: #F1F5F9;
   --bg-main: #F8FAFC;
@@ -68,7 +83,8 @@
    `--color-*`. Só trocar `--accent`/`--bg-main`/`--ink` não muda nada no ecrã;
    cada tema tem de redefinir também os tokens `--color-*`. */
 .theme-supabase {
-  --color-accent: #10B981;
+  --color-accent: #047857;
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #ECFDF5;
   --color-bg-main: #F8FAFC;
   --color-ink: #1E293B;
@@ -85,7 +101,8 @@
 }
 
 .theme-protheus {
-  --color-accent: #6366F1;
+  --color-accent: #4F46E5;
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #EEF2FF;
   --color-bg-main: #F8FAFC;
   --color-ink: #1E293B;
@@ -102,6 +119,7 @@
 
 .theme-internal {
   --color-accent: #2563EB;
+  --color-accent-ink: #FFFFFF;
   --color-accent-soft: #F1F5F9;
   --color-bg-main: #F8FAFC;
   --color-ink: #1E293B;
@@ -118,23 +136,72 @@
   --border: #E2E8F0;
 }
 
+/* TEMA ESCURO — composição de campo.
+   Regras (WCAG 2.1 AA): tinta >= 12:1 e tinta secundária >= 7:1 sobre `surface`.
+   Só se redefinem tokens; nenhuma regra de componente fixa uma cor. */
 .theme-dark {
-  --color-bg-main: #000000;
-  --color-surface: #0F172A;
-  --color-ink: #F1F5F9;
-  --color-ink-muted: #94A3B8;
-  --color-accent: #38BDF8;
-  --color-accent-soft: #0F172A;
-  --color-border: #1E293B;
+  color-scheme: dark;
+
+  --color-bg-main: #070D18;
+  --color-surface: #111C2E;
+  --color-ink: #F4F8FE;
+  --color-ink-muted: #B6C4D8;
+  --color-accent: #4CC2FF;
+  --color-accent-ink: #05121F;
+  --color-accent-soft: #13293F;
+  --color-border: #2A3B55;
+
+  --color-success: #34D399;
+  --color-warning: #FBBF24;
+  --color-danger: #F87171;
+
+  /* Tinta de estado sobre fundo suave: os tons claros da família. */
+  --color-tint-emerald: #6EE7B7;
+  --color-tint-blue: #7DD3FC;
+  --color-tint-violet: #C4B5FD;
+  --color-tint-fuchsia: #F0ABFC;
+  --color-tint-amber: #FCD34D;
+  --color-tint-orange: #FDBA74;
+  --color-tint-red: #FCA5A5;
+
+  /* Fundos suaves (50/100): só as famílias e os tons que os componentes usam.
+     Tinta escura com matiz, nunca branco. Um tom novo (ex.: 200) entra aqui
+     quando um ecrã o usar. */
+  --color-emerald-50: #062A22;
+  --color-emerald-100: #07352B;
+  --color-green-50: #062A22;
+
+  --color-blue-50: #0A1F36;
+  --color-blue-100: #0D2946;
+  --color-sky-50: #082235;
+  --color-cyan-50: #052529;
+
+  --color-indigo-50: #161433;
+  --color-indigo-100: #1D1A3F;
+  --color-violet-50: #1B1233;
+  --color-purple-50: #1C1230;
+  --color-purple-100: #25163D;
+
+  --color-fuchsia-50: #28102A;
+
+  --color-amber-50: #2A1D06;
+  --color-amber-100: #342408;
+  --color-orange-50: #2C1607;
+
+  --color-red-50: #2A0F13;
+  --color-red-100: #361217;
+  --color-rose-50: #2A0F17;
+  --color-rose-100: #38131D;
 
   /* Tokens antigos (v3) mantidos para o CSS que ainda os lê directamente. */
-  --accent: #38BDF8;
-  --accent-soft: #0F172A;
-  --bg-main: #000000;
-  --ink: #F1F5F9;
-  --ink-muted: #94A3B8;
-  --surface: #0F172A;
-  --border: #1E293B;
+  --accent: #4CC2FF;
+  --accent-ink: #05121F;
+  --accent-soft: #13293F;
+  --bg-main: #070D18;
+  --ink: #F4F8FE;
+  --ink-muted: #B6C4D8;
+  --surface: #111C2E;
+  --border: #2A3B55;
 }
 
 @layer base {
@@ -161,6 +228,14 @@
     user-select: text !important;
     -webkit-user-select: text !important;
   }
+
+  /* Placeholder com a tinta secundária do tema: o cinza padrão do navegador
+     desaparecia sobre as superfícies escuras. */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-ink-muted);
+    opacity: 0.8;
+  }
 }
 
 @layer components {
@@ -180,7 +255,7 @@
   }
 
   .btn-primary {
-    @apply bg-accent text-white rounded-2xl font-bold transition-all active:scale-95 active:opacity-90;
+    @apply bg-accent text-accent-ink rounded-2xl font-bold transition-all active:scale-95 active:opacity-90;
   }
 
   .glass-effect {
@@ -287,4 +362,47 @@
 
 body:has(.fixed.bottom-0) [data-gbr-mode-beacon] {
   bottom: calc(var(--ion-safe-area-bottom, 0px) + 8.5rem);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   TEMA ESCURO · TEXTO DA ESCALA SUAVE
+   Só as classes que os componentes usam. O fundo suave vem dos tokens
+   50/100 do `.theme-dark`; aqui o texto sobe para o token da família
+   (`--color-tint-*`), sem hexes nesta lista. Os fundos sólidos
+   (`bg-*-500/600/700`) não são tocados. Regras fora de `@layer` ganham às
+   utilities do Tailwind.
+   ────────────────────────────────────────────────────────────────────────── */
+.theme-dark :is(
+  .text-emerald-600, .text-emerald-600\/70, .text-emerald-700,
+  .text-emerald-800, .text-emerald-800\/80, .text-emerald-900,
+  .text-green-600, .text-green-700
+) { color: var(--color-tint-emerald); }
+
+.theme-dark :is(
+  .text-blue-600, .text-blue-700, .text-blue-700\/70, .text-blue-800, .text-blue-900,
+  .text-sky-600, .text-cyan-600, .text-cyan-700
+) { color: var(--color-tint-blue); }
+
+.theme-dark :is(
+  .text-indigo-600, .text-indigo-600\/70, .text-indigo-700, .text-indigo-800, .text-indigo-900,
+  .text-violet-700, .text-purple-600, .text-purple-700
+) { color: var(--color-tint-violet); }
+
+.theme-dark .text-fuchsia-700 { color: var(--color-tint-fuchsia); }
+
+.theme-dark :is(
+  .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-800\/80, .text-amber-900
+) { color: var(--color-tint-amber); }
+
+.theme-dark .text-orange-700 { color: var(--color-tint-orange); }
+
+.theme-dark :is(
+  .text-red-600, .text-red-700, .text-red-700\/80, .text-red-800, .text-red-900,
+  .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900
+) { color: var(--color-tint-red); }
+
+/* Accent claro no escuro: quem escreve `bg-accent text-white` continua
+   legível — a tinta passa ao token `accent-ink`, sem tocar nos componentes. */
+.theme-dark .bg-accent.text-white {
+  color: var(--color-accent-ink);
 }
