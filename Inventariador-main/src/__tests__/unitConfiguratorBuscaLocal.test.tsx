@@ -32,12 +32,22 @@ vi.mock('maplibre-gl', () => {
   return { default: { Map: MapaFalso, Marker: class {} } };
 });
 
+// Porta da leitura das âncoras da nuvem. Aberta por omissão; um teste fecha-a
+// para forçar a busca a terminar ANTES de a unidade carregar.
+const nuvem = vi.hoisted(() => ({
+  porta: Promise.resolve() as Promise<void>
+}));
+
 vi.mock('../services/supabaseService', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/supabaseService')>();
   return {
     ...actual,
     saveUnitConfig: vi.fn(async () => true),
-    saveUnitConfigFlags: vi.fn(async () => true)
+    saveUnitConfigFlags: vi.fn(async () => true),
+    fetchUnitConfigs: vi.fn(async (tenantid: string) => {
+      await nuvem.porta;
+      return actual.fetchUnitConfigs(tenantid);
+    })
   };
 });
 
@@ -508,6 +518,57 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
       Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('busca terminada antes de a unidade carregar deixa a latitude e o botão de fixar ativo', async () => {
+    // O erro de campo: a busca só gravava a coordenada quando `selectedUnit`
+    // existia. Aqui a leitura das âncoras da nuvem fica retida, a busca corre e
+    // o operador vê o lugar — o formulário tem de ficar com a coordenada.
+    let abrirNuvem: () => void = () => {};
+    nuvem.porta = new Promise<void>((resolve) => {
+      abrirNuvem = () => resolve();
+    });
+    const fetchMorrinhos = vi.fn(() =>
+      Promise.resolve({ ok: true, json: async () => nominatimMorrinhos } as unknown as Response)
+    );
+    vi.stubGlobal('fetch', fetchMorrinhos);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'Morrinhos, Goiás');
+
+      const botaoFixar = () => Array.from(container.querySelectorAll('button')).find(b =>
+        b.textContent?.includes('FIXAR ÂNCORA GPS')
+      ) as HTMLButtonElement | undefined;
+      const aplicou = await until(() =>
+        container.textContent?.includes('-17.733369') && botaoFixar()?.disabled === false
+          ? true
+          : undefined
+      );
+      expect(aplicou, ecraNaFalha(container)).toBe(true);
+
+      // A unidade carrega depois da busca: a coordenada encontrada tem de ficar.
+      abrirNuvem();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(container.textContent, ecraNaFalha(container)).toContain('-17.733369');
+      expect(botaoFixar()?.disabled).toBe(false);
+    } finally {
+      nuvem.porta = Promise.resolve();
       root.unmount();
       container.remove();
     }
