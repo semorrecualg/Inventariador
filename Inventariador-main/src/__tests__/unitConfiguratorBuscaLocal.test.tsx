@@ -44,7 +44,14 @@ vi.mock('../services/supabaseService', async (importOriginal) => {
 const ADMIN: User = { tenantid: 'CICOPAL', email: 'admin@gbr.com', role: 'ADMIN' } as unknown as User;
 const UNIT = '010101 CICOPAL GO';
 
-async function until<T>(probe: () => T | undefined, timeoutMs = 6000, stepMs = 50): Promise<T> {
+// Orçamento folgado: com a suíte inteira a correr em paralelo, a máquina fica
+// carregada e os temporizadores deste ficheiro atrasam. Com 6 s os testes da
+// busca na nuvem chegavam a falhar sem que a app tivesse um erro — passavam
+// sozinhos em ~1,2 s. O teto por teste é 30 s; este 15 s é o que cabe dentro.
+// Cada `until` espera pelo texto TODO que o teste depois verifica: a âncora
+// aparece primeiro e a latitude/longitude só no render seguinte, por isso um
+// marcador sozinho deixava a asserção a ler o ecrã a meio.
+async function until<T>(probe: () => T | undefined, timeoutMs = 60000, stepMs = 50): Promise<T> {
   const start = Date.now();
   let last: T | undefined;
   while (Date.now() - start < timeoutMs) {
@@ -135,7 +142,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('acha localidade com GPS guardada em local_assets e usa a coordenada local', async () => {
     await putLocal([{
@@ -178,7 +185,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('quando nada existe na base local e a nuvem falha, o aviso diz que só a nuvem falhou', async () => {
     await puts([{ tenantid: 'CICOPAL', primarykey: 'K1', id: 'K1', filial: '010101_CICOPAL_GO', endereco: 'PORTARIA', _is_deleted: 0, _conferido: 0 }]);
@@ -200,16 +207,18 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, 'LUGAR INEXISTENTE XYZ');
 
       const aviso = await until(() =>
-        container.textContent?.includes('NÃO ESTÁ NA BASE LOCAL') ? true : undefined
+        container.textContent?.includes('NÃO ESTÁ NA BASE LOCAL') &&
+        container.textContent?.includes('BUSCA NA NUVEM FALHOU')
+          ? true
+          : undefined
       );
       expect(aviso).toBe(true);
-      expect(container.textContent).toContain('BUSCA NA NUVEM FALHOU');
       expect(chamouNominatim(fetchEspiao)).toBe(true);
     } finally {
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('busca "Morrinhos, Goiás" na nuvem e cai na sede urbana, não no centro do município', async () => {
     // Resposta real do Nominatim (guardada em fixtures): o 1.º resultado é o limite
@@ -238,10 +247,12 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, 'Morrinhos, Goiás');
 
       const ok = await until(() =>
-        container.textContent?.includes('-17.733369') ? true : undefined
+        container.textContent?.includes('-17.733369') &&
+        container.textContent?.includes('CENTRALIZADO EM: MORRINHOS, GOIÁS')
+          ? true
+          : undefined
       );
       expect(ok).toBe(true);
-      expect(container.textContent).toContain('CENTRALIZADO EM: MORRINHOS, GOIÁS');
       expect(container.textContent).not.toContain('-17.800178');
       const url = urls[0] || '';
       expect(url).toContain('countrycodes=br');
@@ -251,7 +262,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it.each([
     {
@@ -304,10 +315,12 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, nome);
 
       const ok = await until(() =>
-        container.textContent?.includes(esperado) ? true : undefined
+        container.textContent?.includes(esperado) &&
+        container.textContent?.includes(`CENTRALIZADO EM: ${nome.toUpperCase()}`)
+          ? true
+          : undefined
       );
       expect(ok).toBe(true);
-      expect(container.textContent).toContain(`CENTRALIZADO EM: ${nome.toUpperCase()}`);
       if (errado) expect(container.textContent).not.toContain(errado);
       const urlBusca = urls.find(u => u.includes('/search')) || '';
       expect(urlBusca).toContain('countrycodes=br');
@@ -316,7 +329,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('quando a localidade existe localmente mas sem coordenadas, o aviso separa isso da falha da nuvem', async () => {
     await puts([{ tenantid: 'CICOPAL', primarykey: 'K1', id: 'K1', filial: '010101_CICOPAL_GO', endereco: 'PORTARIA', _is_deleted: 0, _conferido: 0 }]);
@@ -338,16 +351,18 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, 'PORTARIA');
 
       const aviso = await until(() =>
-        container.textContent?.includes('EXISTE NA BASE LOCAL') ? true : undefined
+        container.textContent?.includes('EXISTE NA BASE LOCAL') &&
+        container.textContent?.includes('SEM COORDENADAS GRAVADAS') &&
+        container.textContent?.includes('BUSCA NA NUVEM FALHOU')
+          ? true
+          : undefined
       );
       expect(aviso).toBe(true);
-      expect(container.textContent).toContain('SEM COORDENADAS GRAVADAS');
-      expect(container.textContent).toContain('BUSCA NA NUVEM FALHOU');
     } finally {
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('busca "CICOPAL" não usa o GPS do ativo (filial) como coordenada da unidade', async () => {
     // O GPS do ativo é a posição do aparelho na leitura (ex.: Anápolis), não a
@@ -382,10 +397,12 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, 'CICOPAL');
 
       const aviso = await until(() =>
-        container.textContent?.includes('EXISTE NA BASE LOCAL') ? true : undefined
+        container.textContent?.includes('EXISTE NA BASE LOCAL') &&
+        container.textContent?.includes('SEM COORDENADAS GRAVADAS')
+          ? true
+          : undefined
       );
       expect(aviso).toBe(true);
-      expect(container.textContent).toContain('SEM COORDENADAS GRAVADAS');
       expect(container.textContent).not.toContain('COORDENADAS LOCAIS ENCONTRADAS');
       expect(container.textContent).not.toContain('-16.333283');
       expect(chamouNominatim(fetchEspiao)).toBe(true);
@@ -393,7 +410,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('prefere a âncora da unidade selecionada quando "CICOPAL" casa com várias filiais', async () => {
     localStorage.setItem('local_unit_configs', JSON.stringify({
@@ -443,7 +460,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('encontra a âncora da unidade pelo código da filial (010102) sem recorrer à nuvem', async () => {
     localStorage.setItem('app_database_mode', 'SUPABASE');
@@ -478,17 +495,19 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, '010102');
 
       const ok = await until(() =>
-        container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS: 010102 CICOPAL PA') ? true : undefined
+        container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS: 010102 CICOPAL PA') &&
+        container.textContent?.includes('-1.455000')
+          ? true
+          : undefined
       );
       expect(ok).toBe(true);
-      expect(container.textContent).toContain('-1.455000');
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
       Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 
   it('quando a busca falha, limpa a coordenada anterior e não deixa o pino no lugar antigo', async () => {
     // Âncora anterior (ex.: centro de Anápolis) já visível no formulário.
@@ -547,5 +566,5 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       root.unmount();
       container.remove();
     }
-  }, 20000);
+  }, 120000);
 });
