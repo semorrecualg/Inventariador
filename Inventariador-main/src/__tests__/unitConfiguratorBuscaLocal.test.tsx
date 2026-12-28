@@ -32,12 +32,22 @@ vi.mock('maplibre-gl', () => {
   return { default: { Map: MapaFalso, Marker: class {} } };
 });
 
+// Porta da leitura das âncoras da nuvem. Aberta por omissão; um teste fecha-a
+// para forçar a busca a terminar ANTES de a unidade carregar.
+const nuvem = vi.hoisted(() => ({
+  porta: Promise.resolve() as Promise<void>
+}));
+
 vi.mock('../services/supabaseService', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/supabaseService')>();
   return {
     ...actual,
     saveUnitConfig: vi.fn(async () => true),
-    saveUnitConfigFlags: vi.fn(async () => true)
+    saveUnitConfigFlags: vi.fn(async () => true),
+    fetchUnitConfigs: vi.fn(async (tenantid: string) => {
+      await nuvem.porta;
+      return actual.fetchUnitConfigs(tenantid);
+    })
   };
 });
 
@@ -61,6 +71,10 @@ async function until<T>(probe: () => T | undefined, timeoutMs = 60000, stepMs = 
   }
   return probe() as T;
 }
+
+/** Texto do ecrã quando uma espera esgota: sem isto a falha não diz o que a app mostrou. */
+const ecraNaFalha = (container: HTMLElement) =>
+  `ecrã no fim da espera: ${(container.textContent ?? '').slice(0, 400)}`;
 
 const puts = (rows: Array<Record<string, unknown>>) =>
   db.ativos.bulkPut(rows as unknown as Parameters<typeof db.ativos.bulkPut>[0]);
@@ -135,7 +149,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const ok = await until(() =>
         container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS') ? true : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('BUSCA INDISPONÍVEL');
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
@@ -179,7 +193,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
       root.unmount();
@@ -212,7 +226,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
       expect(chamouNominatim(fetchEspiao)).toBe(true);
     } finally {
       root.unmount();
@@ -252,7 +266,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('-17.800178');
       const url = urls[0] || '';
       expect(url).toContain('countrycodes=br');
@@ -320,7 +334,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       if (errado) expect(container.textContent).not.toContain(errado);
       const urlBusca = urls.find(u => u.includes('/search')) || '';
       expect(urlBusca).toContain('countrycodes=br');
@@ -357,7 +371,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
     } finally {
       root.unmount();
       container.remove();
@@ -402,7 +416,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('COORDENADAS LOCAIS ENCONTRADAS');
       expect(container.textContent).not.toContain('-16.333283');
       expect(chamouNominatim(fetchEspiao)).toBe(true);
@@ -453,7 +467,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const ok = await until(() =>
         container.textContent?.includes('COORDENADAS LOCAIS ENCONTRADAS: 010101 CICOPAL GO') ? true : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('-1.450000');
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
@@ -500,10 +514,61 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           ? true
           : undefined
       );
-      expect(ok).toBe(true);
+      expect(ok, ecraNaFalha(container)).toBe(true);
       expect(chamouNominatim(fetchEspiao)).toBe(false);
     } finally {
       Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('busca terminada antes de a unidade carregar deixa a latitude e o botão de fixar ativo', async () => {
+    // O erro de campo: a busca só gravava a coordenada quando `selectedUnit`
+    // existia. Aqui a leitura das âncoras da nuvem fica retida, a busca corre e
+    // o operador vê o lugar — o formulário tem de ficar com a coordenada.
+    let abrirNuvem: () => void = () => {};
+    nuvem.porta = new Promise<void>((resolve) => {
+      abrirNuvem = () => resolve();
+    });
+    const fetchMorrinhos = vi.fn(() =>
+      Promise.resolve({ ok: true, json: async () => nominatimMorrinhos } as unknown as Response)
+    );
+    vi.stubGlobal('fetch', fetchMorrinhos);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'Morrinhos, Goiás');
+
+      const botaoFixar = () => Array.from(container.querySelectorAll('button')).find(b =>
+        b.textContent?.includes('FIXAR ÂNCORA GPS')
+      ) as HTMLButtonElement | undefined;
+      const aplicou = await until(() =>
+        container.textContent?.includes('-17.733369') && botaoFixar()?.disabled === false
+          ? true
+          : undefined
+      );
+      expect(aplicou, ecraNaFalha(container)).toBe(true);
+
+      // A unidade carrega depois da busca: a coordenada encontrada tem de ficar.
+      abrirNuvem();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(container.textContent, ecraNaFalha(container)).toContain('-17.733369');
+      expect(botaoFixar()?.disabled).toBe(false);
+    } finally {
+      nuvem.porta = Promise.resolve();
       root.unmount();
       container.remove();
     }
@@ -546,7 +611,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const aviso = await until(() =>
         container.textContent?.includes('NÃO ESTÁ NA BASE LOCAL') ? true : undefined
       );
-      expect(aviso).toBe(true);
+      expect(aviso, ecraNaFalha(container)).toBe(true);
 
       // A coordenada anterior sai do formulário e do rascunho: SALVAR fica travado.
       const limpou = await until(() =>
