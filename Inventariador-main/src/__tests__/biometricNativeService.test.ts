@@ -21,7 +21,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => mocks.isNative },
+  Capacitor: {
+    isNativePlatform: () => mocks.isNative,
+    // O tipo de biometria chega ao ecrã com o sistema do aparelho: os passos
+    // de inscrição do rosto dependem dele.
+    getPlatform: () => 'android',
+  },
 }));
 
 vi.mock('@aparajita/capacitor-biometric-auth', () => ({
@@ -78,6 +83,7 @@ describe('biometria nativa no casco Capacitor (Fase 2b)', () => {
     await expect(checkNativeBiometry()).resolves.toEqual({
       status: 'available',
       biometryType: 'fingerprintAuthentication',
+      platform: 'android',
     });
   });
 
@@ -93,6 +99,7 @@ describe('biometria nativa no casco Capacitor (Fase 2b)', () => {
       status: 'unavailable',
       biometryType: 'none',
       detail: 'Nenhuma biometria registada',
+      platform: 'android',
     });
   });
 
@@ -102,6 +109,7 @@ describe('biometria nativa no casco Capacitor (Fase 2b)', () => {
     await expect(checkNativeBiometry()).resolves.toEqual({
       status: 'unknown',
       detail: 'plugin indisponível',
+      platform: 'android',
     });
   });
 

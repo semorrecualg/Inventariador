@@ -89,6 +89,37 @@ describe('BiometricUnlock — primeira etapa no mobile', () => {
     expect(authenticate).toHaveBeenCalledTimes(1);
   });
 
+  it('mostra o rosto e pede o olhar quando o aparelho usa o rosto', async () => {
+    // Prompt ainda aberto: é durante o pedido que o gesto é mostrado.
+    await renderUnlock({
+      biometryType: 'faceId',
+      authenticate: vi.fn(() => new Promise<boolean>(() => {}))
+    });
+
+    expect(screen.getByTestId('biometric-unlock-type').textContent).toMatch(/Rosto/);
+    expect(screen.getByTestId('biometric-unlock-type').textContent).toMatch(
+      /Reconhecimento facial/
+    );
+    expect(screen.getByText(/Olhe para o ecrã/i)).toBeTruthy();
+  });
+
+  it('mostra a digital e pede o toque quando o aparelho usa a digital', async () => {
+    await renderUnlock({
+      biometryType: 'fingerprintAuthentication',
+      authenticate: vi.fn(() => new Promise<boolean>(() => {}))
+    });
+
+    expect(screen.getByTestId('biometric-unlock-type').textContent).toMatch(/Digital/);
+    expect(screen.getByText(/Toque no sensor/i)).toBeTruthy();
+  });
+
+  it('sem tipo conhecido usa o texto genérico', async () => {
+    await renderUnlock({ authenticate: vi.fn(() => new Promise<boolean>(() => {})) });
+
+    expect(screen.getByTestId('biometric-unlock-type').textContent).toMatch(/Biometria/);
+    expect(screen.getByText(/Confirme no aparelho/i)).toBeTruthy();
+  });
+
   it('falha do plugin cai na recusa em vez de rebentar a tela', async () => {
     const authenticate = vi.fn().mockRejectedValue(new Error('plugin indisponível'));
     const { onUnlocked } = await renderUnlock({ authenticate });

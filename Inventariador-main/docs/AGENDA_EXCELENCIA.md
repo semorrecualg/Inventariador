@@ -17,7 +17,7 @@
 |---|---|
 | Itens do plano | 24 |
 | Feitos | 0 |
-| Em curso | 0 |
+| Em curso | 1 (item 17 — biometria) |
 | Bloqueados | 1 (item 3 — precisa de aparelho) |
 | Em espera | 0 |
 | Última atualização | 2026-12-28 |
@@ -56,7 +56,7 @@ e o commit. Correr `npm run check:docs` antes do PR.
 - [ ] **9. Identidade do aparelho sem senha**
 - [ ] **10. Ensaio de restauro com base corrompida e base vazia**
 - [ ] **11. Dossiê de Campo assinado**
-- [ ] **17. Biometria facial: mostrar, inscrever e usar** — hoje o rosto nunca é nomeado nem preparado
+- [~] **17. Biometria facial: mostrar, inscrever e usar** — tipo e passos no código, falta ensaio
 
 ### Onda 3 — Excelência visível (90 a 180 dias)
 
@@ -238,15 +238,27 @@ guarda o tipo detetado, mas nada o lê.
 pede o rosto e entra. Num aparelho sem rosto, diz o motivo e mantém a senha.
 
 - [ ] Ler o estado real do plugin num telemóvel com rosto e noutro sem.
-- [ ] Mostrar o tipo detetado no cadastro e no desbloqueio: rosto, digital ou íris.
-- [ ] Criar o botão «Inscrever rosto nas definições» e abrir o ecrã do sistema.
-- [ ] Voltar do sistema e verificar de novo, sem reiniciar o app.
-- [ ] Trocar o ícone e o texto conforme o tipo, sem prometer o que o aparelho não tem.
-- [ ] Explicar a recusa: rosto fraco em Android, rosto não inscrito, sensor ocupado.
+- [x] Mostrar o tipo detetado no cadastro e no desbloqueio: rosto, digital ou íris.
+- [~] Criar o botão «Inscrever rosto nas definições» e abrir o ecrã do sistema.
+- [x] Voltar do sistema e verificar de novo, sem reiniciar o app.
+- [x] Trocar o ícone e o texto conforme o tipo, sem prometer o que o aparelho não tem.
+- [~] Explicar a recusa: rosto fraco em Android, rosto não inscrito, sensor ocupado.
 - [ ] Apagar a marca local quando a biometria do sistema desaparece ou muda.
 - [ ] Testar: rosto só, digital só, os dois, óculos, máscara e luz fraca.
-- [ ] Manter a senha como plano B em todos os casos.
-- [ ] Escrever o fluxo em documento próprio e registar o que se viu.
+- [x] Manter a senha como plano B em todos os casos.
+- [~] Escrever o fluxo em documento próprio e registar o que se viu.
+
+**Estado em 2026-12-28:**
+
+- Feito no código: o tipo detetado aparece no cadastro e no desbloqueio, com
+  ícone e gesto próprios (rosto, digital, íris). A tela do cadastro ensina os
+  passos para inscrever o rosto no sistema e verifica de novo quando o
+  utilizador volta ao app.
+- Por fazer: o plugin de biometria não tem função para abrir o ecrã de
+  inscrição do sistema. O botão abre os passos escritos; abrir o ecrã exige
+  código nativo novo. A recusa ainda mostra o motivo genérico.
+- Por provar: nada disto foi visto num telemóvel. Falta o ensaio de campo.
+  Ver `docs/BIOMETRIA_TIPO.md`.
 
 **Risco:** o rosto é cómodo com luvas, mas mais fácil de enganar com uma foto
 em aparelhos fracos. Só entra o que o sistema classifica como seguro.
@@ -409,3 +421,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | — | — | — | Agenda criada. Nenhum item fechado. |
 | 2026-12-28 | 17 | — | — | Item da biometria facial acrescentado. Falta operar. |
 | 2026-12-28 | 18 a 24 | — | — | Sete lacunas já escritas nos documentos entraram na agenda. |
+| 2026-12-28 | 17 | `feat/biometria-tipo-e-inscricao` | ver PR | Tipo de biometria e passos de inscrição do rosto no código, com testes. Falta ensaio em aparelho. |
