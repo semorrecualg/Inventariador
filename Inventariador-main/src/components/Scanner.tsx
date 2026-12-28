@@ -1081,8 +1081,13 @@ const WebScanner: React.FC<ScannerProps> = ({
         setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
         return;
       }
-      recordReadingSaved();
-      recordStartToFirstRead();
+      // O mesmo que na leitura directa: só `true` conta como gravação. A
+      // leitura que só preenche um campo da consulta ou da rotulagem dá o
+      // sinal de leitura, mas não entra no contador de gravadas.
+      if (desfecho === true) {
+        recordReadingSaved();
+        recordStartToFirstRead();
+      }
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);

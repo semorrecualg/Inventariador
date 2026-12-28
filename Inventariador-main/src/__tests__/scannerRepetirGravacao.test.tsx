@@ -23,6 +23,9 @@ import { render, act, screen, fireEvent } from '@testing-library/react';
 import Scanner from '../components/Scanner';
 import { ScannerMode } from '../types';
 import { playScanFeedback } from '../utils/scanFeedback';
+import { LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
+import type { ScanResult } from '../components/scannerTypes';
+import { readingSaveCounts, resetScanDiagnostics } from '../utils/scanDiagnostics';
 
 const fake = vi.hoisted(() => ({
   callbacks: [] as ((text: string) => Promise<void> | void)[]
@@ -85,6 +88,7 @@ const repetir = async () => {
 beforeEach(() => {
   fake.callbacks.length = 0;
   vi.clearAllMocks();
+  resetScanDiagnostics();
   vi.useFakeTimers();
   Object.defineProperty(navigator, 'mediaDevices', {
     value: { getUserMedia: vi.fn() },
@@ -128,6 +132,33 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
     expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
     expect(screen.getByText('Lido!')).toBeTruthy();
     expect(screen.queryByTitle('Repetir gravação')).toBeNull();
+  });
+
+  it('não conta como gravada a repetição que só preenche um campo', async () => {
+    // A consulta e a rotulagem devolvem `campo`: a leitura preencheu o filtro
+    // e fechou o leitor. O leitor nativo dá o sinal de leitura e fica fora do
+    // contador; o leitor web dizia o mesmo «Lido!», mas somava uma gravação
+    // que nunca aconteceu.
+    const onScan = vi
+      .fn<(result: string) => Promise<ScanResult>>()
+      .mockRejectedValueOnce(new Error('base ocupada'))
+      .mockResolvedValueOnce(LEITURA_PREENCHEU_CAMPO);
+
+    render(
+      <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
+    );
+    await flush();
+
+    await scan(CODIGO);
+    await repetir();
+
+    expect(onScan).toHaveBeenCalledTimes(2);
+    // A leitura fez o que tinha de fazer: sinal de leitura, sem cartão âmbar.
+    expect(screen.getByText('Lido!')).toBeTruthy();
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
+    // Mas nada foi gravado, logo nada entra no contador das gravadas
+    // (a recusa da primeira leitura continua a contar como recusa).
+    expect(readingSaveCounts()).toEqual({ saved: 0, refused: 1 });
   });
 
   it('perde o texto retido quando o leitor fecha', async () => {
