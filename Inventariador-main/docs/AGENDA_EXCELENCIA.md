@@ -161,6 +161,7 @@ a aceitar leituras 8 s depois de uma gravação que não responde.
 - [x] Dar prazo à gravação (`comPrazo`) com teste próprio.
 - [x] Avisar o operador quando a gravação passa do prazo.
 - [x] Mostrar um sinal quando uma leitura chega com o leitor ocupado.
+- [x] A caixa azul deixou de ser portão: um código um pouco fora do centro é lido na mesma.
 - [ ] Ensaio em aparelho, com a rede a falhar a meio de uma leitura.
 - [ ] Confirmar no painel que as gravadas e as recusadas continuam certas.
 
