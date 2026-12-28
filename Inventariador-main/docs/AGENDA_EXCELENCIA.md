@@ -15,7 +15,7 @@
 
 | Medida | Valor |
 |---|---|
-| Itens do plano | 16 |
+| Itens do plano | 24 |
 | Feitos | 0 |
 | Em curso | 0 |
 | Bloqueados | 1 (item 3 — precisa de aparelho) |
@@ -56,6 +56,7 @@ e o commit. Correr `npm run check:docs` antes do PR.
 - [ ] **9. Identidade do aparelho sem senha**
 - [ ] **10. Ensaio de restauro com base corrompida e base vazia**
 - [ ] **11. Dossiê de Campo assinado**
+- [ ] **17. Biometria facial: mostrar, inscrever e usar** — hoje o rosto nunca é nomeado nem preparado
 
 ### Onda 3 — Excelência visível (90 a 180 dias)
 
@@ -64,6 +65,18 @@ e o commit. Correr `npm run check:docs` antes do PR.
 - [ ] **14. Painel de saúde do sistema**
 - [ ] **15. Documentação viva com data e versão geradas**
 - [ ] **16. Modo formação com base de demonstração**
+
+### Onda 4 — Lacunas já escritas nos documentos
+
+Estes pontos já estão escritos nos documentos do projeto. Nenhum foi construído.
+
+- [ ] **18. Validar as regras da unidade** — sete regras existem no banco e nenhum ecrã as aplica
+- [ ] **19. Filtros da lista** — por conta, centro de custo, faixa de valor e divergência
+- [ ] **20. Campos contábeis na linha do inventário**
+- [ ] **21. Foto obrigatória no momento da confirmação**
+- [ ] **22. Troca de plaqueta com registo da etiqueta antiga e da nova**
+- [ ] **23. Camada de repositórios** — fase 1 do roteiro, planeada e parada
+- [ ] **24. SQLite nativo no Android** — fase 3 do roteiro, planeada e parada
 
 ---
 
@@ -208,6 +221,36 @@ corrompidos.
 - [ ] Testar com uma campanha de exemplo.
 - [ ] Confirmar que o ficheiro abre em telemóvel e em computador.
 
+### 17. Biometria facial: mostrar, inscrever e usar
+
+**Razão:** a biometria já funciona, mas o app só fala de «digital». O ícone é
+de impressão digital e o texto nunca nomeia o rosto. O sistema até pode usar o
+rosto, mas o utilizador não sabe, não é ajudado a inscrevê-lo, e não vê o
+motivo quando o aparelho o recusa. Um recurso recomendado nunca foi operado.
+
+**O que já existe:** o plugin nativo `@aparajita/capacitor-biometric-auth`
+presenta o pedido do sistema. O sistema escolhe digital ou rosto. A marca local
+guarda o tipo detetado, mas nada o lê.
+
+**O que falta:** nomear o rosto, ajudar a inscrevê-lo e tratar a recusa.
+
+**Medida de sucesso:** num aparelho com rosto inscrito, o ecrã mostra «rosto»,
+pede o rosto e entra. Num aparelho sem rosto, diz o motivo e mantém a senha.
+
+- [ ] Ler o estado real do plugin num telemóvel com rosto e noutro sem.
+- [ ] Mostrar o tipo detetado no cadastro e no desbloqueio: rosto, digital ou íris.
+- [ ] Criar o botão «Inscrever rosto nas definições» e abrir o ecrã do sistema.
+- [ ] Voltar do sistema e verificar de novo, sem reiniciar o app.
+- [ ] Trocar o ícone e o texto conforme o tipo, sem prometer o que o aparelho não tem.
+- [ ] Explicar a recusa: rosto fraco em Android, rosto não inscrito, sensor ocupado.
+- [ ] Apagar a marca local quando a biometria do sistema desaparece ou muda.
+- [ ] Testar: rosto só, digital só, os dois, óculos, máscara e luz fraca.
+- [ ] Manter a senha como plano B em todos os casos.
+- [ ] Escrever o fluxo em documento próprio e registar o que se viu.
+
+**Risco:** o rosto é cómodo com luvas, mas mais fácil de enganar com uma foto
+em aparelhos fracos. Só entra o que o sistema classifica como seguro.
+
 ---
 
 ## Onda 3 — Excelência visível
@@ -268,6 +311,81 @@ corrompidos.
 
 ---
 
+## Onda 4 — Lacunas já escritas nos documentos
+
+### 18. Validar as regras da unidade
+
+**Razão:** as regras `requireNf`, `requireSeriado`, `requirePlaqueta`,
+`allowNewAssets`, `allowWriteOffs` e `hasGps` existem na tabela local, mas não
+no tipo que a UI lê. Nenhum ecrã as aplica. A unidade pode proibir baixa e o app
+aceita baixa.
+
+- [ ] Levar as regras para o tipo que a UI lê.
+- [ ] Aplicar cada regra no ponto de gravação.
+- [ ] Mostrar na ficha o motivo da recusa.
+- [ ] Testar cada regra: ligada e desligada.
+- [ ] Confirmar que nenhuma base antiga quebra.
+
+### 19. Filtros da lista
+
+**Razão:** a lista só separa ativos e conferidos. O gestor não consegue ver só
+uma conta, um centro de custo, uma faixa de valor ou só as divergências.
+
+- [ ] Desenhar a barra de filtros, com contagem por filtro.
+- [ ] Filtrar por conta contábil.
+- [ ] Filtrar por centro de custo.
+- [ ] Filtrar por faixa de valor.
+- [ ] Filtrar só as divergências.
+- [ ] Guardar o filtro escolhido durante a sessão.
+
+### 20. Campos contábeis na linha do inventário
+
+**Razão:** conta, centro de custo, valor, fornecedor e nota fiscal só aparecem na
+ficha. O conferente precisa deles na lista.
+
+- [ ] Escolher as três colunas de maior uso.
+- [ ] Mostrar as colunas na linha, com opção de esconder.
+- [ ] Garantir leitura em ecrã pequeno.
+
+### 21. Foto obrigatória na confirmação
+
+**Razão:** a regra existe na ficha e não no momento em que o ativo é confirmado.
+O operador confirma e a falta só aparece depois.
+
+- [ ] Verificar a regra antes de fechar a confirmação.
+- [ ] Mostrar a pendência e o atalho para a foto.
+- [ ] Testar com a regra ligada e desligada.
+
+### 22. Troca de plaqueta
+
+**Razão:** a divergência de plaqueta só aparece no ecrã de etiquetagem. Não há
+fluxo de troca, nem registo da etiqueta antiga e da nova.
+
+- [ ] Criar o fluxo de troca, com leitura da etiqueta antiga.
+- [ ] Gravar as duas etiquetas na trilha.
+- [ ] Mostrar a troca na ficha do ativo.
+
+### 23. Camada de repositórios
+
+**Razão:** é a fase 1 do roteiro aprovado. Sem ela, cada ecrã fala com o banco
+por conta própria.
+
+- [ ] Escolher um domínio pequeno para começar.
+- [ ] Criar o repositório desse domínio.
+- [ ] Trocar um ecrã e comparar com o comportamento atual.
+
+### 24. SQLite nativo no Android
+
+**Razão:** é a fase 3 do roteiro. Hoje o app nativo usa a base do navegador.
+É o maior trabalho da lista e o de maior risco.
+
+- [ ] Medir a base atual: tamanho, tabelas e tempo de abertura.
+- [ ] Escrever o migrador com ensaio a seco.
+- [ ] Escrever com as duas bases ao mesmo tempo.
+- [ ] Trocar só depois de um ensaio de restauro.
+
+---
+
 ## Fora do plano (em espera)
 
 Itens conhecidos que ficam à espera. Entram no plano quando houver capacidade.
@@ -289,3 +407,5 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | Data | Item | Ramo | Commit | O que se viu |
 |---|---|---|---|---|
 | 2026-12-28 | — | — | — | Agenda criada. Nenhum item fechado. |
+| 2026-12-28 | 17 | — | — | Item da biometria facial acrescentado. Falta operar. |
+| 2026-12-28 | 18 a 24 | — | — | Sete lacunas já escritas nos documentos entraram na agenda. |
