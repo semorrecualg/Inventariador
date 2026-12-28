@@ -36,13 +36,12 @@ import { normalizeKey } from '../utils/schema';
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
-import type { ScanOptions } from './scannerTypes';
+import type { ScanOptions, ScanResult } from './scannerTypes';
 import {
-  MOTIVO_GRAVACAO_EM_CURSO,
+  MOTIVO_FICHA_ABERTA,
   MOTIVO_LEITURA_REPETIDA,
   MOTIVO_LEITOR_PARADO,
   MOTIVO_PAINEL_ABERTO,
-  MOTIVO_SEM_AREA,
   registarMotivoDaLeitura
 } from '../utils/motivoDaLeitura';
 import {
@@ -872,7 +871,7 @@ const Inventory: React.FC<InventoryProps> = ({
   const handleScan = useCallback(async (
     result: string,
     opcoes?: ScanOptions
-  ): Promise<boolean | void | typeof LEITURA_ABRIU_PAINEL> => {
+  ): Promise<ScanResult> => {
     // `false` (captura 3) = não houve gravação. O leitor só confirma «Lido!»
     // quando a gravação acontece mesmo; uma promessa resolvida não é uma
     // gravação. Silenciosos são os descartes abaixo e também as duas saídas
@@ -883,7 +882,6 @@ const Inventory: React.FC<InventoryProps> = ({
     // TRAVA DE ÁREA: uma leitura que chegue sem área escolhida não grava nada.
     // O leitor trata `false` como «não houve gravação».
     if (semAreaEscolhida(areaEfetivaRef.current)) {
-      registarMotivoDaLeitura(MOTIVO_SEM_AREA);
       setSreNotification({
         type: 'warning',
         message: 'Área Obrigatória',
@@ -903,7 +901,6 @@ const Inventory: React.FC<InventoryProps> = ({
     // para o operador saber que o código foi recebido, sem repetir o aviso em
     // cada tentativa.
     if (isPersistingScan) {
-      registarMotivoDaLeitura(MOTIVO_GRAVACAO_EM_CURSO);
       const now = Date.now();
       if (now - lastBusyNoticeAtRef.current >= 1000) {
         lastBusyNoticeAtRef.current = now;
@@ -1047,9 +1044,6 @@ const Inventory: React.FC<InventoryProps> = ({
             message: 'Ativo de Outra Campanha',
             subText: `Etiqueta ${extractedEtiqueta} consta na base, mas não nesta campanha.`
           });
-          registarMotivoDaLeitura(
-            `A etiqueta ${extractedEtiqueta} pertence a outra campanha. Nada foi gravado agora.`
-          );
           return LEITURA_ABRIU_PAINEL;
         }
 
@@ -1076,12 +1070,8 @@ const Inventory: React.FC<InventoryProps> = ({
               subText: `Etiqueta ${extractedEtiqueta} já foi conferida.`
             });
           }
-          // O painel «ITEM JÁ CONFERIDO» diz que o item está registado. O
-          // cartão âmbar «CÓDIGO LIDO — NÃO GRAVADO» dizia o contrário, sobre a
-          // mesma leitura. A leitura devolve `panel` e o cartão não aparece.
-          registarMotivoDaLeitura(
-            `A etiqueta ${extractedEtiqueta} já foi conferida. Nada foi gravado agora.`
-          );
+          // O painel «ITEM JÁ CONFERIDO» diz que o item está registado: o
+          // cartão «não gravado» diria o contrário sobre a mesma leitura.
           return LEITURA_ABRIU_PAINEL;
         }
 
@@ -1094,7 +1084,7 @@ const Inventory: React.FC<InventoryProps> = ({
           // A gravação fica para o toque em «Confirmar» da ficha: até lá o item
           // continua por conferir e o leitor não pode dizer «Lido!». A ficha
           // pausa o leitor, por isso o desfecho é tão mudo como um descarte.
-          registarMotivoDaLeitura('A ficha de confirmação está aberta. Confirme nela.');
+          registarMotivoDaLeitura(MOTIVO_FICHA_ABERTA);
           return false;
         }
 
@@ -1155,9 +1145,6 @@ const Inventory: React.FC<InventoryProps> = ({
       // Só o log de divergência foi gravado: nenhum ativo foi conferido, logo
       // não há gravação a confirmar no leitor (que a resolução pausa). O pedido
       // do bem não localizado é a superfície que diz o que falta.
-      registarMotivoDaLeitura(
-        `A etiqueta ${extractedEtiqueta} não foi localizada nesta unidade.`
-      );
       return LEITURA_ABRIU_PAINEL;
 
     } catch (err) {

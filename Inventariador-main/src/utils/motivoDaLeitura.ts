@@ -1,14 +1,9 @@
 // src/utils/motivoDaLeitura.ts
 // Porque é que a última leitura não entrou na base, em palavras simples.
 //
-// O leitor recebia um `false` sem motivo e o botão «Repetir gravação» dizia
-// sempre «A gravação não chegou a ser tentada». O operador tocava e não sabia
-// se o painel estava aberto, se a etiqueta tinha sido lida agora mesmo ou se a
-// leitura anterior ainda estava a gravar.
-//
-// Quem recusa (o inventário) escreve aqui o motivo. Quem mostra o cartão (o
-// leitor) lê o último motivo. É um só sítio, para os dois leitores — o web e o
-// nativo — dizerem o mesmo.
+// Só os descartes que mostram o cartão âmbar (`false`) precisam de motivo.
+// Quem recusa (o inventário) escreve-o; quem mostra o cartão (os dois
+// leitores) lê-o. Um só sítio, para os dois leitores dizerem o mesmo.
 
 /** Um painel do inventário está aberto por cima do leitor. */
 export const MOTIVO_PAINEL_ABERTO =
@@ -18,13 +13,9 @@ export const MOTIVO_PAINEL_ABERTO =
 export const MOTIVO_LEITURA_REPETIDA =
   'A mesma etiqueta foi lida há instantes. Aguarde dois segundos e repita.';
 
-/** A gravação da leitura anterior ainda não terminou. */
-export const MOTIVO_GRAVACAO_EM_CURSO =
-  'A leitura anterior ainda está a ser gravada. Aguarde e repita.';
-
-/** Sem área escolhida, o inventário não grava. */
-export const MOTIVO_SEM_AREA =
-  'Escolha a área do inventário. Sem área, nada é gravado.';
+/** A ficha de confirmação abriu e espera o toque do operador. */
+export const MOTIVO_FICHA_ABERTA =
+  'A ficha de confirmação está aberta. Confirme nela.';
 
 /** O leitor está parado (ex.: câmara parada por temperatura alta). */
 export const MOTIVO_LEITOR_PARADO = 'O leitor está parado. Abra a câmara e repita.';

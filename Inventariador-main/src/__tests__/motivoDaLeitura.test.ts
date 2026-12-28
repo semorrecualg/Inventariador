@@ -5,7 +5,8 @@
 // e o leitor mostra-o.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  MOTIVO_GRAVACAO_EM_CURSO,
+  MOTIVO_FICHA_ABERTA,
+  MOTIVO_LEITOR_PARADO,
   MOTIVO_LEITURA_REPETIDA,
   MOTIVO_PAINEL_ABERTO,
   MOTIVO_TEXTO_FIXO,
@@ -35,7 +36,12 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
   });
 
   it('cada motivo diz o que fazer, e o texto fixo não promete o que não se sabe', () => {
-    for (const motivo of [MOTIVO_PAINEL_ABERTO, MOTIVO_LEITURA_REPETIDA, MOTIVO_GRAVACAO_EM_CURSO]) {
+    for (const motivo of [
+      MOTIVO_PAINEL_ABERTO,
+      MOTIVO_LEITURA_REPETIDA,
+      MOTIVO_FICHA_ABERTA,
+      MOTIVO_LEITOR_PARADO
+    ]) {
       expect(motivo.length).toBeGreaterThan(0);
     }
     expect(MOTIVO_TEXTO_FIXO).not.toContain('instante');

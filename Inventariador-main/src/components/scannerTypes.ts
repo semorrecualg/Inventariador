@@ -4,6 +4,10 @@
 // ecrãs que abrem o leitor não mudam quando o leitor por baixo muda.
 import type React from 'react';
 import type { ScannerMode, ScanFeedbackMode } from '../types';
+import type { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
+
+/** O que o consumidor devolve a uma leitura: gravou, não gravou, ou abriu painel. */
+export type ScanResult = void | boolean | typeof LEITURA_ABRIU_PAINEL;
 
 /**
  * Opções de uma leitura. O botão «Repetir gravação» repete a etiqueta retida e
@@ -27,16 +31,11 @@ export interface ScannerProps {
    * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
    * «gravado» mantém o feedback dele, mas não entra nessas amostras.
    * **`'painel'`** (ver `LEITURA_ABRIU_PAINEL`) = a leitura abriu uma
-   * superfície que se explica por si (ficha do item já conferido, lote da mesma
-   * plaqueta, pedido do bem não localizado, aviso de área obrigatória, aviso de
-   * leitura recebida, aviso de ativo de outra campanha). Nada foi gravado, mas
-   * o leitor não mostra o cartão de «não gravado»: a superfície é que diz o que
-   * aconteceu.
+   * superfície que se explica por si (item já conferido, lote, bem não
+   * localizado, área obrigatória, leitura recebida, ativo de outra campanha).
+   * Nada foi gravado, mas o leitor não mostra o cartão de «não gravado».
    */
-  onScan: (
-    result: string,
-    opcoes?: ScanOptions
-  ) => void | boolean | 'painel' | Promise<void | boolean | 'painel'>;
+  onScan: (result: string, opcoes?: ScanOptions) => ScanResult | Promise<ScanResult>;
   onClose: () => void;
   onModeChange?: (mode: ScannerMode) => void;
   onManualInput?: () => void;
