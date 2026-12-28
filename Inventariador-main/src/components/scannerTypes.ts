@@ -17,8 +17,14 @@ export interface ScannerProps {
    * amostras do tempo total e das fases (capturas 2b/2c), para as duas
    * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
    * «gravado» mantém o feedback dele, mas não entra nessas amostras.
+   * **`'painel'`** (ver `LEITURA_ABRIU_PAINEL`) = a leitura abriu uma
+   * superfície que se explica por si (ficha do item já conferido, lote da mesma
+   * plaqueta, pedido do bem não localizado). Nada foi gravado, mas o leitor não
+   * mostra o cartão de «não gravado»: a superfície é que diz o que aconteceu.
    */
-  onScan: (result: string) => void | boolean | Promise<void | boolean>;
+  onScan: (
+    result: string
+  ) => void | boolean | 'painel' | Promise<void | boolean | 'painel'>;
   onClose: () => void;
   onModeChange?: (mode: ScannerMode) => void;
   onManualInput?: () => void;

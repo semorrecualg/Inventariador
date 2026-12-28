@@ -15,9 +15,9 @@
 
 | Medida | Valor |
 |---|---|
-| Itens do plano | 25 |
+| Itens do plano | 26 |
 | Feitos | 0 |
-| Em curso | 1 (item 17 — biometria) |
+| Em curso | 3 (itens 17, 25 e 26) |
 | Bloqueados | 1 (item 3 — precisa de aparelho) |
 | Em espera | 0 |
 | Última atualização | 2026-12-28 |
@@ -48,6 +48,7 @@ e o commit. Correr `npm run check:docs` antes do PR.
 - [ ] **4. Segredos do Supabase nas Actions e um login real**
 - [ ] **5. Selo de Confiança da Base (só de leitura)**
 - [~] **25. O leitor não fica preso a gravar** — prazo de 8 s e aviso no código, falta ensaio em aparelho
+- [~] **26. O leitor diz o motivo real quando não grava** — painel não é recusa, falta ensaio em aparelho
 
 ### Onda 2 — Cortar peso e risco (30 a 90 dias)
 
@@ -164,6 +165,23 @@ a aceitar leituras 8 s depois de uma gravação que não responde.
 - [x] A caixa azul deixou de ser portão: um código um pouco fora do centro é lido na mesma.
 - [ ] Ensaio em aparelho, com a rede a falhar a meio de uma leitura.
 - [ ] Confirmar no painel que as gravadas e as recusadas continuam certas.
+
+### 26. O leitor diz o motivo real quando não grava
+
+**Razão:** no vídeo de campo de 28/12/2026 o operador leu etiquetas já
+conferidas (005946, 005937, 005593). O painel «ITEM JÁ CONFERIDO» abriu, e por
+cima dele o leitor mostrou o cartão âmbar «CÓDIGO LIDO — NÃO GRAVADO». Duas
+respostas opostas para a mesma leitura. Ao tocar em «Repetir gravação» a
+mensagem era sempre «A gravação não chegou a ser tentada», sem dizer que o
+painel aberto impedia a gravação.
+**Medida de sucesso:** uma leitura que abre um painel não mostra o cartão de
+«não gravado», e a repetição diz o motivo real da recusa.
+
+- [x] Um quarto desfecho, `painel`, separado da recusa (`LEITURA_ABRIU_PAINEL`), com teste.
+- [x] A ficha do item já conferido, o lote da mesma plaqueta e o pedido do bem não localizado devolvem `painel`.
+- [x] O leitor nativo e o leitor web ficam calados quando a leitura abre um painel.
+- [x] «Repetir gravação» mostra o motivo escrito por quem recusou, com teste próprio.
+- [ ] Ensaio em aparelho: ler uma etiqueta já conferida e tocar em «Repetir gravação».
 
 ---
 
@@ -439,4 +457,5 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 17 | — | — | Item da biometria facial acrescentado. Falta operar. |
 | 2026-12-28 | 18 a 24 | — | — | Sete lacunas já escritas nos documentos entraram na agenda. |
 | 2026-12-28 | 17 | `feat/biometria-tipo-e-inscricao` | ver PR | Tipo de biometria e passos de inscrição do rosto no código, com testes. Falta ensaio em aparelho. |
+| 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A leitura que abre o painel «ITEM JÁ CONFERIDO» deixou de mostrar o cartão «não gravado», e a repetição diz o motivo real. Testes e portões verdes. Falta ensaio em aparelho. |
 | 2026-12-28 | 25 | `fix/leitor-nao-prende-a-gravar` | ver PR | O bloqueio «A GRAVAR…» ganhou prazo de 8 s, aviso próprio e sinal de leitura ocupada, com teste. Falta ensaio em aparelho. |

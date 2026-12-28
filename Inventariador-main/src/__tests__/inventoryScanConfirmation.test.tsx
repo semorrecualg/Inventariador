@@ -23,6 +23,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { sqliteService, db } from '../services/sqliteService';
+import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
 import { localDb } from '../services/localDbService';
 import {
   beginConfirmationMeasure,
@@ -283,8 +284,10 @@ describe('Inventory — integração do caminho de gravação da confirmação',
 
     // Com auto-confirmação desligada, o scanner abre a ficha de confirmação
     // apenas para activos desta campanha. Um activo de outra campanha não é
-    // confirmado, não atualiza o estado e não abre a ficha para ele.
-    expect(desfecho).toBe(false);
+    // confirmado, não atualiza o estado e não abre a ficha para ele. Nesta
+    // montagem o Dexie não achou o registo na filial de trabalho, por isso a
+    // leitura abre o pedido de busca nas outras filiais: `painel`, não recusa.
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
     expect(onUpdateAsset).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Confirmar/i })).toBeNull();
 
@@ -602,8 +605,9 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       desfecho = await onScanCapturado!('JACONF');
     });
 
-    // Sem toque, nada é gravado: a janela abre e pergunta.
-    expect(desfecho).toBe(false);
+    // Sem toque, nada é gravado: a janela abre e pergunta. O leitor recebe
+    // `painel`, não uma recusa, e por isso não mostra o cartão «não gravado».
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
     expect(onUpdateAsset).not.toHaveBeenCalled();
     expect(await screen.findByText('Item já Conferido')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Atualizar dados/i })).toBeTruthy();
@@ -690,6 +694,8 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       duranteJanela = await onScanCapturado!('ETQ001');
     });
 
+    // A segunda leitura chega com o pedido aberto: o leitor recebe `false`
+    // (leitura descartada com painel aberto) e o motivo fica registado.
     expect(duranteJanela).toBe(false);
     expect(onUpdateAsset).not.toHaveBeenCalled();
   });
@@ -798,7 +804,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       desfecho = await onScanCapturado!('NAO-EXISTE-AQUI');
     });
 
-    expect(desfecho).toBe(false);
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
     expect(await screen.findByText(/Deseja consultar nas outras filiais\?/i)).toBeTruthy();
     expect(screen.getByText(/Sim · consultar nas outras filiais/i)).toBeTruthy();
     expect(screen.getByText(/Não · incluir item novo/i)).toBeTruthy();

@@ -9,7 +9,11 @@
 // padrão próprio — grave e curto.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { playScanFeedback, resolveFeedbackChannel } from '../utils/scanFeedback';
-import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import {
+  classifyReadingOutcome,
+  feedbackForOutcome,
+  LEITURA_ABRIU_PAINEL
+} from '../utils/scanOutcome';
 import { ScanFeedbackMode } from '../types';
 
 const vibrate = vi.fn();
@@ -55,6 +59,12 @@ describe('scanOutcome — a resposta da base em três casos (etapa 4)', () => {
     expect(classifyReadingOutcome(false)).toBe('refused');
     expect(classifyReadingOutcome(undefined)).toBe('unsaved');
     expect(classifyReadingOutcome()).toBe('unsaved');
+  });
+
+  it('a leitura que abre um painel não é uma recusa', () => {
+    expect(classifyReadingOutcome(LEITURA_ABRIU_PAINEL)).toBe('panel');
+    // O cartão âmbar é o da recusa: um painel não o mostra. O sinal é neutro.
+    expect(feedbackForOutcome('panel')).toBe('unsaved');
   });
 
   it('só a gravação leva sinal de sucesso, e a leitura sem gravação é neutra', () => {

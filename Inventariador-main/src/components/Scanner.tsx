@@ -40,6 +40,8 @@ import NativeScanner from './NativeScanner';
 import type { ScannerProps } from './scannerTypes';
 import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
 import { normalizeScanLabel } from '../utils/scanLabel';
+import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
+import { MOTIVO_TEXTO_FIXO, motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -742,6 +744,14 @@ const WebScanner: React.FC<ScannerProps> = ({
         setIsFailureFlashing(false);
         try {
           const desfecho = await onScanRef.current(decodedText);
+          if (desfecho === LEITURA_ABRIU_PAINEL) {
+            // A leitura abriu o painel que explica o que aconteceu (item já
+            // conferido, lote, bem não localizado). Nada foi gravado e o cartão
+            // âmbar diria o contrário do painel: fica calado.
+            discardConfirmationMeasure();
+            lastReadRef.current = { text: '', at: 0 };
+            return;
+          }
           if (desfecho === false) {
             // Etapa 1 — a base recusou: conta-se à parte das gravadas.
             recordReadingRefused();
@@ -1058,12 +1068,17 @@ const WebScanner: React.FC<ScannerProps> = ({
     setScanFailure(null);
     try {
       const desfecho = await onScanRef.current(retained.text);
+      if (desfecho === LEITURA_ABRIU_PAINEL) {
+        // A repetição voltou a abrir o painel: ele explica-se sozinho.
+        lastReadRef.current = { text: '', at: 0 };
+        return;
+      }
       if (desfecho === false) {
         // O consumidor devolveu cedo (janela de guarda, cooldown, modal
         // aberto): nada foi gravado, logo nada a confirmar. O texto continua
-        // retido e o aviso diz porque não houve confirmação.
+        // retido e o aviso diz o motivo real, escrito por quem recusou.
         recordReadingRefused();
-        setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
+        setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
         return;
       }
       recordReadingSaved();

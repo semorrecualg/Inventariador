@@ -18,6 +18,7 @@ import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import { MOTIVO_TEXTO_FIXO, motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
 import { normalizeScanLabel } from '../utils/scanLabel';
 import { comPrazo, GRAVACAO_MAX_MS, TEXTO_GRAVACAO_LENTA } from '../utils/gravacaoComPrazo';
 import {
@@ -293,6 +294,15 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       }
       const desfecho = execucao.valor;
       const resultado = classifyReadingOutcome(desfecho);
+      if (resultado === 'panel') {
+        // A leitura abriu o painel que explica o que aconteceu (item já
+        // conferido, lote, bem não localizado). Nada foi gravado, mas o cartão
+        // âmbar diria o contrário do painel: não aparece. A etiqueta pode ser
+        // lida outra vez logo que o painel feche.
+        discardConfirmationMeasure();
+        lastReadRef.current = { text: '', at: 0 };
+        return;
+      }
       // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
       // recusou. Uma leitura sem gravação (`void`) não entra na amostra.
       if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
@@ -663,14 +673,18 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     try {
       const desfecho = await onScanRef.current(retained.text);
       const resultado = classifyReadingOutcome(desfecho);
+      if (resultado === 'panel') {
+        // A repetição voltou a abrir o painel: ele explica-se sozinho.
+        lastReadRef.current = { text: '', at: 0 };
+        return;
+      }
       if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
       if (resultado !== 'saved') {
         if (resultado === 'refused') recordReadingRefused();
-        // A recusa da repetição também tem sinal próprio: sem ele o operador
-        // não sabia se o toque tinha feito alguma coisa. Um `void` aqui é a
-        // mesma coisa que no leitor: nada foi gravado.
+        // A recusa da repetição tem o motivo real da leitura (painel aberto,
+        // etiqueta repetida, gravação em curso), escrito por quem recusou.
         playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
-        setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
+        setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
         return;
       }
       recordReadingSaved();

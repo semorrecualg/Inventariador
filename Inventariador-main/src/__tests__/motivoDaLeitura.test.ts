@@ -1,0 +1,43 @@
+// src/__tests__/motivoDaLeitura.test.ts
+// O botão «Repetir gravação» dizia sempre «A gravação não chegou a ser
+// tentada». Com o painel «ITEM JÁ CONFERIDO» aberto, o toque não podia
+// funcionar e o operador não sabia porquê. Agora quem recusa escreve o motivo
+// e o leitor mostra-o.
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  MOTIVO_GRAVACAO_EM_CURSO,
+  MOTIVO_LEITURA_REPETIDA,
+  MOTIVO_PAINEL_ABERTO,
+  MOTIVO_TEXTO_FIXO,
+  limparMotivoDaLeitura,
+  motivoDaUltimaLeitura,
+  registarMotivoDaLeitura
+} from '../utils/motivoDaLeitura';
+
+beforeEach(() => {
+  limparMotivoDaLeitura();
+});
+
+describe('motivoDaLeitura — o motivo real da recusa', () => {
+  it('sem recusa não há motivo', () => {
+    expect(motivoDaUltimaLeitura()).toBeNull();
+  });
+
+  it('guarda o motivo que o inventário escreveu', () => {
+    registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
+    expect(motivoDaUltimaLeitura()).toBe(MOTIVO_PAINEL_ABERTO);
+  });
+
+  it('a recusa mais recente substitui a anterior', () => {
+    registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
+    registarMotivoDaLeitura(MOTIVO_LEITURA_REPETIDA);
+    expect(motivoDaUltimaLeitura()).toBe(MOTIVO_LEITURA_REPETIDA);
+  });
+
+  it('cada motivo diz o que fazer, e o texto fixo não promete o que não se sabe', () => {
+    for (const motivo of [MOTIVO_PAINEL_ABERTO, MOTIVO_LEITURA_REPETIDA, MOTIVO_GRAVACAO_EM_CURSO]) {
+      expect(motivo.length).toBeGreaterThan(0);
+    }
+    expect(MOTIVO_TEXTO_FIXO).not.toContain('instante');
+  });
+});

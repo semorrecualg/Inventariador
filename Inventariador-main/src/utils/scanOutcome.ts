@@ -16,11 +16,28 @@ import type { ScanFeedbackKind } from './scanFeedback';
  *
  * A regra vive aqui, e não no componente, para o leitor nativo e o leitor web
  * (etapa 7) dizerem o mesmo e para os três casos serem testáveis sem câmara.
+ *
+ * Há um quarto caso, e não é uma recusa: `panel`. A leitura não gravou porque
+ * abriu uma superfície que explica o que aconteceu — a ficha do item já
+ * conferido, o lote da mesma plaqueta, o pedido do bem não localizado. O
+ * cartão âmbar «não gravado» diria o contrário do que essa superfície diz, por
+ * isso não aparece. Quem devolve `panel` é o inventário; ver `LEITURA_ABRIU_PAINEL`.
  */
-export type ReadingOutcome = 'saved' | 'refused' | 'unsaved';
+export type ReadingOutcome = 'saved' | 'refused' | 'unsaved' | 'panel';
 
-export const classifyReadingOutcome = (desfecho: boolean | void): ReadingOutcome =>
-  desfecho === true ? 'saved' : desfecho === false ? 'refused' : 'unsaved';
+/** O que o inventário devolve quando a leitura abre um painel que se explica. */
+export const LEITURA_ABRIU_PAINEL = 'painel' as const;
+
+export const classifyReadingOutcome = (
+  desfecho: boolean | void | typeof LEITURA_ABRIU_PAINEL
+): ReadingOutcome =>
+  desfecho === true
+    ? 'saved'
+    : desfecho === LEITURA_ABRIU_PAINEL
+      ? 'panel'
+      : desfecho === false
+        ? 'refused'
+        : 'unsaved';
 
 /**
  * Sinal de cada desfecho. Só a gravação tem sinal de sucesso; a recusa tem o
@@ -28,4 +45,8 @@ export const classifyReadingOutcome = (desfecho: boolean | void): ReadingOutcome
  * falhou, a base só não gravou.
  */
 export const feedbackForOutcome = (outcome: ReadingOutcome): ScanFeedbackKind =>
-  outcome === 'saved' ? 'read' : outcome === 'refused' ? 'refused' : 'unsaved';
+  outcome === 'saved'
+    ? 'read'
+    : outcome === 'refused'
+      ? 'refused'
+      : 'unsaved';
