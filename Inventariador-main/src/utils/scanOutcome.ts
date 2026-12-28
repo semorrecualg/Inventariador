@@ -15,7 +15,7 @@ import type { ScanFeedbackKind } from './scanFeedback';
  *   `outcome !== 'unsaved'`.
  * - `panel`: a leitura não gravou porque abriu uma superfície que explica o
  *   que aconteceu — a ficha do item já conferido, o lote da mesma plaqueta, o
- *   pedido do bem não localizado. O cartão âmbar «não gravado» diria o
+ *   pedido do bem não localizado, a etiqueta repetida dentro de 2 s. O cartão âmbar «não gravado» diria o
  *   contrário do que essa superfície diz, por isso não aparece. Quem devolve
  *   `panel` é o inventário; ver `LEITURA_ABRIU_PAINEL`.
  * - `field`: a leitura só preencheu um campo do ecrã e fechou o leitor — o

@@ -596,7 +596,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(onUpdateAsset).toHaveBeenCalledTimes(2);
   });
 
-  it('a mesma etiqueta dentro de 2 s não grava de novo', async () => {
+  it('a mesma etiqueta dentro de 2 s não grava de novo e tem um aviso só', async () => {
     const { onUpdateAsset } = renderInventory();
 
     fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
@@ -610,7 +610,11 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       repetida = await onScanCapturado!('ETQ001');
     });
 
-    expect(repetida).toBe(false);
+    // A leitura repetida tem o seu próprio aviso: o leitor não lhe junta o
+    // cartão âmbar «não gravado», que diria o mesmo de outra maneira.
+    expect(repetida).toBe(LEITURA_ABRIU_PAINEL);
+    expect(await screen.findByText('Leitura repetida')).toBeTruthy();
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
     expect(onUpdateAsset).toHaveBeenCalledTimes(1);
     const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'CONFERENCIA');
     expect(logs).toHaveLength(1);
@@ -627,12 +631,13 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     });
     expect(onUpdateAsset).toHaveBeenCalledTimes(1);
 
-    // Segunda leitura da câmara, dentro dos 2 s: a trava barra.
+    // Segunda leitura da câmara, dentro dos 2 s: a trava barra, com um aviso
+    // só e sem cartão âmbar.
     let daCamara: unknown;
     await act(async () => {
       daCamara = await onScanCapturado!('ETQ001');
     });
-    expect(daCamara).toBe(false);
+    expect(daCamara).toBe(LEITURA_ABRIU_PAINEL);
     expect(onUpdateAsset).toHaveBeenCalledTimes(1);
 
     // O toque do operador traz `repeticao` e não é barrado: a leitura segue e

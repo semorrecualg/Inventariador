@@ -927,7 +927,15 @@ const Inventory: React.FC<InventoryProps> = ({
     const now = Date.now();
     if (!opcoes?.repeticao && result === lastScanResult.current && now - lastScanTime.current < 2000) {
       registarMotivoDaLeitura(MOTIVO_LEITURA_REPETIDA);
-      return false;
+      // A leitura já foi tratada há instantes: o aviso diz o motivo real e o
+      // cartão âmbar «não gravado» seria uma segunda resposta para a mesma
+      // leitura. `LEITURA_ABRIU_PAINEL` deixa o leitor calado por baixo dele.
+      setSreNotification({
+        type: 'info',
+        message: 'Leitura repetida',
+        subText: MOTIVO_LEITURA_REPETIDA
+      });
+      return LEITURA_ABRIU_PAINEL;
     }
     
     lastScanTime.current = now;

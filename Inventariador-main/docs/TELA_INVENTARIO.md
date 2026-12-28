@@ -430,6 +430,11 @@ menor que o total porque há trabalho entre elas. É este desdobramento que
 decide a próxima optimização: sem números de aparelho, qualquer escolha é uma
 inferência.
 
+**Etiqueta repetida.** A mesma etiqueta lida outra vez dentro de 2 s não grava:
+o `handleScan` devolve `painel` e o aviso «Leitura repetida» diz o motivo real,
+com o leitor calado por baixo. O cartão âmbar «não gravado» seria uma segunda
+resposta para a mesma leitura.
+
 **Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
 já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código
 lido — NÃO gravado» oferece «Repetir gravação»: a repetição segue o mesmo caminho
@@ -441,8 +446,8 @@ e local), porque repetir noutro sítio gravaria o item no inventário errado; es
 validação tem uma regra só, no leitor.
 
 «Aceitar» é literal: **resolver a promessa não é gravar**. O `handleScan`
-devolve `false` quando descarta a leitura sem gravar — janela de guarda de 2 s,
-cooldown de 500 ms, standby térmico ou modal aberto —, e nesse caso não há som
+devolve `false` quando descarta a leitura sem gravar — cooldown de 500 ms,
+standby térmico ou modal aberto —, e nesse caso não há som
 nem «Lido!», na leitura directa como em «Repetir gravação» (na repetição o
 texto fica retido e o aviso diz que não chegou a ser tentada). Rejeitar continua
 a significar lido-mas-recusado, que é o cartão de aviso.

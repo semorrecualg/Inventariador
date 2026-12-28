@@ -29,8 +29,8 @@ export interface ScannerProps {
   mode: ScannerMode;
   /**
    * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
-   * mostra o cartão de aviso). **`false`** = não houve gravação: janela de
-   * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
+   * mostra o cartão de aviso). **`false`** = não houve gravação: cooldown,
+   * leitor parado, modal aberto, ficha de confirmação à espera do toque ou
    * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
    * que falta é a superfície que o consumidor abre por cima do leitor.
    * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
@@ -39,8 +39,9 @@ export interface ScannerProps {
    * «gravado» mantém o feedback dele, mas não entra nessas amostras.
    * **`'painel'`** (ver `LEITURA_ABRIU_PAINEL`) = a leitura abriu uma
    * superfície que se explica por si (item já conferido, lote, bem não
-   * localizado, área obrigatória, leitura recebida, ativo de outra campanha).
-   * Nada foi gravado, mas o leitor não mostra o cartão de «não gravado».
+   * localizado, área obrigatória, leitura recebida, etiqueta repetida dentro
+   * de 2 s, ativo de outra campanha). Nada foi gravado, mas o leitor não
+   * mostra o cartão de «não gravado».
    * **`'campo'`** (ver `LEITURA_PREENCHEU_CAMPO`) = a leitura só preencheu um
    * campo do ecrã e fechou o leitor (filtro da consulta, descrição do
    * rótulo). Sem cartão de «não gravado» e com o sinal da leitura: não houve
