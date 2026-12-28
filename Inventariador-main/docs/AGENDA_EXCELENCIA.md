@@ -1,0 +1,291 @@
+# Agenda de excelência — checklist vivo do Inventariador
+
+> **Para que serve:** uma só página mostra o que falta, o que está em curso e o
+> que já está feito. O estado vive aqui. Não vive na memória de ninguém.
+>
+> Criada em 2026-12-28, a partir da avaliação de qualidade (nota global 6,6).
+> Meta: 8,5 em doze meses. Base: plano das três ondas.
+>
+> **Regra de ouro:** cada item fechado muda o estado nesta página. Um item sem
+> marca não conta como feito.
+
+---
+
+## Estado atual
+
+| Medida | Valor |
+|---|---|
+| Itens do plano | 16 |
+| Feitos | 0 |
+| Em curso | 0 |
+| Bloqueados | 1 (item 3 — precisa de aparelho) |
+| Em espera | 0 |
+| Última atualização | 2026-12-28 |
+| Versão do app | 3.1.2 |
+
+**Como ler uma marca:**
+
+| Marca | Significado |
+|---|---|
+| `- [ ]` | Por fazer |
+| `- [~]` | Em curso, com ramo aberto |
+| `- [x]` | Feito e verificado |
+| `- [!]` | Bloqueado, com motivo escrito |
+
+**Como fechar um item:** marcar as sub-tarefas, marcar o item na visão geral,
+somar 1 em «Feitos», escrever a linha no Registo de progresso com a data, o ramo
+e o commit. Correr `npm run check:docs` antes do PR.
+
+---
+
+## Visão geral
+
+### Onda 1 — Fechar os buracos (0 a 30 dias)
+
+- [ ] **1. Diário de Bordo local** — registo de erros e falhas exportável
+- [ ] **2. Oito testes E2E nos caminhos de ouro**
+- [!] **3. Confirmar a âncora GPS no aparelho e num segundo aparelho**
+- [ ] **4. Segredos do Supabase nas Actions e um login real**
+- [ ] **5. Selo de Confiança da Base (só de leitura)**
+
+### Onda 2 — Cortar peso e risco (30 a 90 dias)
+
+- [ ] **6. Carregar mapa, gráficos, PDF e folha de cálculo só quando usados**
+- [ ] **7. Orçamento de peso no portão de qualidade**
+- [ ] **8. Partir o App.tsx em módulos por domínio**
+- [ ] **9. Identidade do aparelho sem senha**
+- [ ] **10. Ensaio de restauro com base corrompida e base vazia**
+- [ ] **11. Dossiê de Campo assinado**
+
+### Onda 3 — Excelência visível (90 a 180 dias)
+
+- [ ] **12. Mesa de Qualidade completa**
+- [ ] **13. Acessibilidade AA em todos os ecrãs**
+- [ ] **14. Painel de saúde do sistema**
+- [ ] **15. Documentação viva com data e versão geradas**
+- [ ] **16. Modo formação com base de demonstração**
+
+---
+
+## Onda 1 — Fechar os buracos
+
+### 1. Diário de Bordo local
+
+**Razão:** hoje uma falha no campo morre no registo da consola. Não há prova.
+**Medida de sucesso:** qualquer falha gera um ficheiro legível, num toque.
+
+- [ ] Definir os campos do registo: hora, ação, ativo, mensagem, versão do app.
+- [ ] Escrever o registo numa tabela local própria, com tecto de linhas.
+- [ ] Acrescentar o botão de exportar no painel de diagnóstico.
+- [ ] Ligar as falhas de envio e as falhas de leitura ao registo.
+- [ ] Escrever o teste do tecto e do ficheiro exportado.
+- [ ] Correr os portões e abrir o PR.
+
+### 2. Oito testes E2E nos caminhos de ouro
+
+**Razão:** a pasta de testes de ponta a ponta está vazia. O comando promete o que
+não existe.
+**Medida de sucesso:** oito testes correm com um comando, sem rede.
+
+- [ ] Escolher os oito caminhos: entrada, digitalizar, gravar, conferir,
+      sincronizar, exportar, restaurar, sair.
+- [ ] Criar a base semeada de teste, sem dados reais.
+- [ ] Escrever os oito testes.
+- [ ] Fixar o limite de tempo de cada teste.
+- [ ] Acrescentar o comando à lista de portões do PR de código.
+- [ ] Correr uma vez e registar o resultado real.
+
+### 3. Âncora GPS no aparelho
+
+**Razão:** o documento da âncora diz que o sensor real e o segundo aparelho nunca
+foram testados.
+**Medida de sucesso:** lista assinada com o que se viu, nos dois aparelhos.
+**Estado:** bloqueado. Não há aparelho nem ecrã neste ambiente.
+
+- [!] Pedir um APK pelo fluxo sob demanda.
+- [ ] Instalar num telemóvel com GPS real.
+- [ ] Confirmar latitude ao pesquisar o endereço.
+- [ ] Confirmar que o botão só ativa com coordenada.
+- [ ] Confirmar a gravação na Base Oficial.
+- [ ] Repetir num segundo telemóvel.
+- [ ] Escrever a lista preenchida em documento próprio.
+
+### 4. Segredos do Supabase e login real
+
+**Razão:** um build sem credenciais fica offline sem avisar. Nunca vimos um
+login de ponta a ponta.
+**Medida de sucesso:** um login real registado, e segredos presentes nas Actions.
+
+- [ ] Cadastrar as duas variáveis do Supabase nos Secrets do GitHub.
+- [ ] Correr a verificação de governança sem falhas.
+- [ ] Criar uma conta de teste no projeto.
+- [ ] Entrar no app com essa conta e confirmar a sessão.
+- [ ] Confirmar a presença de dados na tabela de ativos.
+- [ ] Registar data, commit e resultado.
+
+### 5. Selo de Confiança da Base
+
+**Razão:** o app conta ativos. Precisa de provar a qualidade deles.
+**Medida de sucesso:** uma nota de 0 a 100 visível, com motivos e lista de correções.
+
+- [ ] Definir as regras da nota e o peso de cada uma.
+- [ ] Escrever o cálculo como função pura, com testes.
+- [ ] Criar o cartão do selo no painel, só de leitura.
+- [ ] Mostrar os cinco motivos principais da nota.
+- [ ] Ligar cada motivo à lista filtrada de ativos.
+- [ ] Correr os portões e abrir o PR.
+
+---
+
+## Onda 2 — Cortar peso e risco
+
+### 6. Carregar o pesado só quando usado
+
+**Razão:** o ficheiro principal do build tem 4,29 MB. O telemóvel de campo paga
+esse peso em cada arranque.
+**Medida de sucesso:** arranque inicial abaixo de 2 MB.
+
+- [ ] Medir o peso atual e guardar o número no PR.
+- [ ] Carregar o mapa, os gráficos, o leitor de PDF e a folha de cálculo sob pedido.
+- [ ] Confirmar que o ecrã de arranque não puxa nenhum deles.
+- [ ] Medir de novo e comparar.
+- [ ] Escrever o número antes e depois no documento de desempenho.
+
+### 7. Orçamento de peso no portão
+
+**Razão:** sem limite, o peso volta a crescer sem ninguém notar.
+**Medida de sucesso:** o build falha acima do limite acordado.
+
+- [ ] Escrever o limite por ficheiro e por total.
+- [ ] Criar o script de verificação do peso.
+- [ ] Ligar o script à lista de portões.
+- [ ] Confirmar que uma violação faz falhar o portão.
+- [ ] Registar o limite no documento de governança.
+
+### 8. Partir o App.tsx em módulos
+
+**Razão:** 9584 linhas num ficheiro travam qualquer mudança e escondem erros.
+**Medida de sucesso:** nenhum ficheiro acima de 800 linhas.
+
+- [ ] Mapear os blocos do ficheiro e as suas dependências.
+- [ ] Extrair primeiro as rotas, sem mudar comportamento.
+- [ ] Extrair depois o estado partilhado.
+- [ ] Correr os testes após cada extração.
+- [ ] Confirmar que nenhuma extração muda ecrãs.
+
+### 9. Identidade do aparelho sem senha
+
+**Razão:** o envio contínuo não pode depender da senha do operador. A decisão já
+está escrita, falta construir.
+**Medida de sucesso:** envio automático sem login do operador.
+
+- [ ] Ativar as sessões anónimas no projeto.
+- [ ] Criar a inscrição do aparelho por código de uso único.
+- [ ] Alargar a regra de visibilidade ao aparelho inscrito.
+- [ ] Revogar um aparelho e confirmar o corte.
+- [ ] Testar com o aparelho sem rede e ao voltar a rede.
+
+### 10. Ensaio de restauro
+
+**Razão:** já há testes de restauro. Falta o ensaio com ficheiros reais e
+corrompidos.
+**Medida de sucesso:** dois ensaios verdes por release.
+
+- [ ] Criar um pacote de restauro válido de exemplo.
+- [ ] Criar um pacote corrompido de exemplo.
+- [ ] Confirmar que o pacote vazio não apaga a base.
+- [ ] Confirmar que o pacote corrompido não apaga a base.
+- [ ] Escrever o resultado no documento de recuo.
+
+### 11. Dossiê de Campo assinado
+
+**Razão:** a auditoria externa pede um documento com prova, não uma lista no ecrã.
+**Medida de sucesso:** um PDF por campanha, com impressão digital do conteúdo.
+
+- [ ] Definir o conteúdo: selo, resumo, autor, hora, hash.
+- [ ] Gerar o PDF a partir dos dados da campanha.
+- [ ] Calcular e imprimir a impressão digital.
+- [ ] Testar com uma campanha de exemplo.
+- [ ] Confirmar que o ficheiro abre em telemóvel e em computador.
+
+---
+
+## Onda 3 — Excelência visível
+
+### 12. Mesa de Qualidade completa
+
+**Razão:** a nota isolada não chega. O gestor precisa de tendência e comparação.
+**Medida de sucesso:** nota por base e por mês, com histórico.
+
+- [ ] Guardar a nota de cada base ao longo do tempo.
+- [ ] Mostrar a tendência dos últimos seis meses.
+- [ ] Comparar filiais do mesmo contrato.
+- [ ] Listar as cinco correções de maior impacto.
+- [ ] Escrever o guia de leitura para o gestor.
+
+### 13. Acessibilidade AA
+
+**Razão:** o tema escuro já tem contraste. O resto do app não foi revisto.
+**Medida de sucesso:** zero falhas num leitor de ecrã.
+
+- [ ] Verificar os contrastes de todos os ecrãs principais.
+- [ ] Dar nome a todos os botões com ícone.
+- [ ] Confirmar a ordem de foco em cada formulário.
+- [ ] Confirmar o tamanho mínimo de toque.
+- [ ] Corrigir as falhas encontradas.
+
+### 14. Painel de saúde do sistema
+
+**Razão:** o suporte adivinha. Quatro respostas resolvem a maior parte dos casos.
+**Medida de sucesso:** um ecrã com versão, fila, último envio e último restauro.
+
+- [ ] Reunir as quatro informações num só sítio.
+- [ ] Mostrar a fila pendente com contagem e idade.
+- [ ] Mostrar a hora do último envio aceite.
+- [ ] Mostrar a hora do último restauro.
+- [ ] Permitir copiar o resumo num toque.
+
+### 15. Documentação viva
+
+**Razão:** o documento de governança está parado na versão 2.6.0.
+**Medida de sucesso:** o portão falha se a data ou a versão ficarem velhas.
+
+- [ ] Gerar a data e a versão a partir do próprio repositório.
+- [ ] Comparar com a versão do pacote e falhar se forem diferentes.
+- [ ] Atualizar o cabeçalho do documento de governança.
+- [ ] Ligar a verificação aos portões.
+
+### 16. Modo formação
+
+**Razão:** um operador novo aprende a mexer sem tocar na base real.
+**Medida de sucesso:** uma sessão guiada de 20 minutos, com base de demonstração.
+
+- [ ] Criar a base de demonstração com dados fictícios.
+- [ ] Escrever os dez passos guiados.
+- [ ] Bloquear a saída para a base real durante a formação.
+- [ ] Medir o tempo da sessão com uma pessoa nova.
+- [ ] Escrever o guia de formação.
+
+---
+
+## Fora do plano (em espera)
+
+Itens conhecidos que ficam à espera. Entram no plano quando houver capacidade.
+
+- [ ] Regra única de «mais recente vence» para a âncora.
+- [ ] Histórico da âncora, com autor e hora.
+- [ ] Fila da âncora com contagem de tentativas e recuo.
+- [ ] Guardar coordenada sem unidade escolhida.
+- [ ] Mostrar o estado da nuvem e o que falta subir.
+- [ ] Revogar o acesso do perfil anónimo à função de nomes de unidade.
+- [ ] Revisar as vistas sem regra de segurança própria.
+
+---
+
+## Registo de progresso
+
+Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
+
+| Data | Item | Ramo | Commit | O que se viu |
+|---|---|---|---|---|
+| 2026-12-28 | — | — | — | Agenda criada. Nenhum item fechado. |
