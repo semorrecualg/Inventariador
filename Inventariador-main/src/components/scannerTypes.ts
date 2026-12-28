@@ -4,10 +4,17 @@
 // ecrãs que abrem o leitor não mudam quando o leitor por baixo muda.
 import type React from 'react';
 import type { ScannerMode, ScanFeedbackMode } from '../types';
-import type { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
+import type { LEITURA_ABRIU_PAINEL, LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
 
-/** O que o consumidor devolve a uma leitura: gravou, não gravou, ou abriu painel. */
-export type ScanResult = void | boolean | typeof LEITURA_ABRIU_PAINEL;
+/**
+ * O que o consumidor devolve a uma leitura: gravou, não gravou, abriu painel ou
+ * só preencheu um campo do ecrã.
+ */
+export type ScanResult =
+  | void
+  | boolean
+  | typeof LEITURA_ABRIU_PAINEL
+  | typeof LEITURA_PREENCHEU_CAMPO;
 
 /**
  * Opções de uma leitura. O botão «Repetir gravação» repete a etiqueta retida e
@@ -34,6 +41,10 @@ export interface ScannerProps {
    * superfície que se explica por si (item já conferido, lote, bem não
    * localizado, área obrigatória, leitura recebida, ativo de outra campanha).
    * Nada foi gravado, mas o leitor não mostra o cartão de «não gravado».
+   * **`'campo'`** (ver `LEITURA_PREENCHEU_CAMPO`) = a leitura só preencheu um
+   * campo do ecrã e fechou o leitor (filtro da consulta, descrição do
+   * rótulo). Sem cartão de «não gravado» e com o sinal da leitura: não houve
+   * gravação para confirmar nem falha a anunciar.
    */
   onScan: (result: string, opcoes?: ScanOptions) => ScanResult | Promise<ScanResult>;
   onClose: () => void;

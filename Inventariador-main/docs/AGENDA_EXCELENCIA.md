@@ -464,3 +464,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão aberto com o motivo. Testes e portões verdes. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | Área obrigatória, leitura recebida e ativo de outra campanha deixaram de juntar o cartão «não gravado»; o cartão de recusa mostra o motivo real. Testes e portões verdes. |
 | 2026-12-28 | 25 | `fix/leitor-nao-prende-a-gravar` | ver PR | O bloqueio «A GRAVAR…» ganhou prazo de 8 s, aviso próprio e sinal de leitura ocupada, com teste. Falta ensaio em aparelho. |
+| 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A consulta e a rotulagem devolvem `campo`: o leitor nativo deixa de mostrar o cartão «não gravado» na leitura que só preenche um campo. Testes e portões verdes. Falta ensaio em aparelho. |

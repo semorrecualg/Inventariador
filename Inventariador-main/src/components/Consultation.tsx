@@ -22,6 +22,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { carregarAtivosDaBaseLocal } from '../services/consultationLocalSource';
+import { LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
 
 interface ConsultationProps {
   assets: Asset[];
@@ -560,6 +561,8 @@ const Consultation: React.FC<ConsultationProps> = ({
             const extracted = extractEtiquetaFromQrData(result);
             onUpdateFilters({ ...filters, ETIQUETA: extracted });
             setIsScannerOpen(false);
+            // O leitor preencheu o filtro e fechou: nada havia para gravar.
+            return LEITURA_PREENCHEU_CAMPO;
           }}
           onClose={() => setIsScannerOpen(false)}
           scanFeedbackMode={scanFeedbackMode}

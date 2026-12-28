@@ -303,10 +303,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         lastReadRef.current = { text: '', at: 0 };
         return;
       }
+      // A leitura que só preenche um campo do ecrã (filtro da consulta,
+      // descrição do rótulo) fez o que tinha de fazer. O cartão âmbar diria
+      // «não gravado» de uma leitura que nunca ia gravar: fica calado.
+      const preencheuCampo = resultado === 'field';
       // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
-      // recusou. Uma leitura sem gravação (`void`) não entra na amostra.
-      if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
-      if (resultado !== 'saved') {
+      // recusou. Uma leitura sem gravação (`void`, `field`) não entra na amostra.
+      if (resultado !== 'unsaved' && !preencheuCampo) {
+        recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      }
+      if (resultado !== 'saved' && !preencheuCampo) {
         discardConfirmationMeasure();
         // Etapa 1 — a base recusou: conta-se à parte das gravadas.
         if (resultado === 'refused') recordReadingRefused();
@@ -323,9 +329,14 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         );
         return;
       }
-      recordReadingSaved();
-      recordStartToFirstRead();
-      commitConfirmationMeasure(Date.now());
+      if (resultado === 'saved') {
+        recordReadingSaved();
+        recordStartToFirstRead();
+        commitConfirmationMeasure(Date.now());
+      } else {
+        // Campo preenchido: não há gravação a fechar no tempo de confirmação.
+        discardConfirmationMeasure();
+      }
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -683,8 +694,11 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         lastReadRef.current = { text: '', at: 0 };
         return;
       }
-      if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
-      if (resultado !== 'saved') {
+      const preencheuCampo = resultado === 'field';
+      if (resultado !== 'unsaved' && !preencheuCampo) {
+        recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      }
+      if (resultado !== 'saved' && !preencheuCampo) {
         if (resultado === 'refused') recordReadingRefused();
         // A recusa da repetição tem o motivo real da leitura (painel aberto,
         // etiqueta repetida, gravação em curso), escrito por quem recusou.
@@ -692,8 +706,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
         return;
       }
-      recordReadingSaved();
-      recordStartToFirstRead();
+      if (resultado === 'saved') {
+        recordReadingSaved();
+        recordStartToFirstRead();
+      }
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);

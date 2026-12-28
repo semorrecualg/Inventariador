@@ -764,10 +764,10 @@ const WebScanner: React.FC<ScannerProps> = ({
             return;
           }
 
-          // Captura 2b/2c — só `true` é gravação confirmada. Um consumidor que
-          // resolva sem o dizer (leitura sem gravação, ex.: consulta ou
-          // rotulagem) mantém o feedback dele, mas não entra nas amostras: o
-          // total e as fases ficam com o mesmo n.
+          // Captura 2b/2c — só `true` é gravação confirmada. As leituras que
+          // não gravam (`void`, ou `campo` da consulta e da rotulagem)
+          // mantêm o sinal de leitura, mas não entram nas amostras: o total e
+          // as fases ficam com o mesmo n.
           if (desfecho === true) {
             recordReadingSaved();
             recordStartToFirstRead();
