@@ -19,6 +19,7 @@ import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZo
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
 import { normalizeScanLabel } from '../utils/scanLabel';
+import { comPrazo, GRAVACAO_MAX_MS, TEXTO_GRAVACAO_LENTA } from '../utils/gravacaoComPrazo';
 import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
@@ -138,6 +139,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [boxMiss, setBoxMiss] = useState(false);
   const boxMissTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Uma leitura que chega com o leitor ocupado não pode desaparecer em
+  // silêncio: este aviso curto diz que o código foi recebido e está à espera.
+  const [leituraOcupada, setLeituraOcupada] = useState(false);
+  const avisoOcupadoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retainedForContext = retainedRead && retainedRead.context === scanContext ? retainedRead : null;
 
   const [isTabHidden, setIsTabHidden] = useState(false);
@@ -201,6 +206,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       window.removeEventListener('focus', handleEvents);
       if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
       if (boxMissTimeoutRef.current) clearTimeout(boxMissTimeoutRef.current);
+      if (avisoOcupadoRef.current) clearTimeout(avisoOcupadoRef.current);
       void stopScannerRef.current();
     };
   }, []);
@@ -216,6 +222,15 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     };
   }, [resetInactivityTimeout]);
 
+  /** Mostra, por 1,5 s, que a leitura anterior ainda está a gravar. */
+  const mostrarLeituraOcupada = useCallback(() => {
+    setLeituraOcupada(true);
+    if (avisoOcupadoRef.current) clearTimeout(avisoOcupadoRef.current);
+    avisoOcupadoRef.current = setTimeout(() => {
+      if (isMounted.current) setLeituraOcupada(false);
+    }, 1500);
+  }, []);
+
   /**
    * Regra única da leitura: a mesma do leitor web (guarda de repetição,
    * janela de confirmação, som/flash só depois de `onScan` não devolver `false`
@@ -223,7 +238,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
    */
   const handleDecodedText = useCallback(async (decodedText: string) => {
     if (!isMounted.current) return;
-    if (isHandlingScanRef.current) return;
+    if (isHandlingScanRef.current) {
+      // O leitor está a gravar a leitura anterior: esta não entra, mas o
+      // operador não fica sem sinal nenhum.
+      mostrarLeituraOcupada();
+      return;
+    }
     const now = Date.now();
     // Etapa 7 — a comparação é pela etiqueta normalizada.
     const etiqueta = normalizeScanLabel(decodedText);
@@ -256,7 +276,22 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     const gravacaoIniciadaEm = Date.now();
     setIsSaving(true);
     try {
-      const desfecho = await onScanRef.current(decodedText);
+      // A gravação tem prazo: uma gravação que não responde não pode deixar o
+      // leitor fechado nem engolir as leituras seguintes em silêncio.
+      const execucao = await comPrazo(Promise.resolve(onScanRef.current(decodedText)), GRAVACAO_MAX_MS, tarde => {
+        if (!isMounted.current) return;
+        if (classifyReadingOutcome(tarde) === 'saved') recordReadingSaved();
+      });
+      if (execucao.estado === 'prazo') {
+        discardConfirmationMeasure();
+        recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+        // A mesma etiqueta volta a poder ser lida: não se sabe se gravou.
+        lastReadRef.current = { text: '', at: 0 };
+        marcarNaoGravado(TEXTO_GRAVACAO_LENTA, 'unsaved');
+        applyDiagnostic({ ultimoErro: 'gravação sem resposta' });
+        return;
+      }
+      const desfecho = execucao.valor;
       const resultado = classifyReadingOutcome(desfecho);
       // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
       // recusou. Uma leitura sem gravação (`void`) não entra na amostra.
@@ -304,7 +339,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       isHandlingScanRef.current = false;
       if (isMounted.current) setIsSaving(false);
     }
-  }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver]);
+  }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver, mostrarLeituraOcupada]);
 
   /**
    * Etapa 6 — uma só paragem por evento. O efeito do ciclo de vida corria o
@@ -793,6 +828,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
             className="mt-3 text-[10px] font-black uppercase tracking-widest text-blue-300 text-center px-6"
           >
             A gravar…
+          </p>
+        )}
+
+        {leituraOcupada && !isPaused && (
+          <p
+            id="scanner-busy-notice"
+            role="status"
+            className="mt-3 text-[10px] font-black uppercase tracking-widest text-blue-300 text-center px-6"
+          >
+            Leitura recebida — a anterior ainda está a gravar
           </p>
         )}
 

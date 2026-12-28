@@ -15,7 +15,7 @@
 
 | Medida | Valor |
 |---|---|
-| Itens do plano | 24 |
+| Itens do plano | 25 |
 | Feitos | 0 |
 | Em curso | 1 (item 17 — biometria) |
 | Bloqueados | 1 (item 3 — precisa de aparelho) |
@@ -47,6 +47,7 @@ e o commit. Correr `npm run check:docs` antes do PR.
 - [!] **3. Confirmar a âncora GPS no aparelho e num segundo aparelho**
 - [ ] **4. Segredos do Supabase nas Actions e um login real**
 - [ ] **5. Selo de Confiança da Base (só de leitura)**
+- [~] **25. O leitor não fica preso a gravar** — prazo de 8 s e aviso no código, falta ensaio em aparelho
 
 ### Onda 2 — Cortar peso e risco (30 a 90 dias)
 
@@ -147,6 +148,21 @@ login de ponta a ponta.
 - [ ] Mostrar os cinco motivos principais da nota.
 - [ ] Ligar cada motivo à lista filtrada de ativos.
 - [ ] Correr os portões e abrir o PR.
+
+### 25. O leitor não fica preso a gravar
+
+**Razão:** no vídeo de campo de 28/12/2026 a app ficou em «A GRAVAR…» mais de
+30 s. As leituras continuaram a chegar e foram deitadas fora sem aviso: o
+contador subiu de 4966 para 5065 e o último código ficou preso. O auditor
+continuou a apontar a etiqueta sem saber que nada entrava.
+**Medida de sucesso:** nenhuma leitura é descartada sem sinal, e o leitor volta
+a aceitar leituras 8 s depois de uma gravação que não responde.
+
+- [x] Dar prazo à gravação (`comPrazo`) com teste próprio.
+- [x] Avisar o operador quando a gravação passa do prazo.
+- [x] Mostrar um sinal quando uma leitura chega com o leitor ocupado.
+- [ ] Ensaio em aparelho, com a rede a falhar a meio de uma leitura.
+- [ ] Confirmar no painel que as gravadas e as recusadas continuam certas.
 
 ---
 
@@ -422,3 +438,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 17 | — | — | Item da biometria facial acrescentado. Falta operar. |
 | 2026-12-28 | 18 a 24 | — | — | Sete lacunas já escritas nos documentos entraram na agenda. |
 | 2026-12-28 | 17 | `feat/biometria-tipo-e-inscricao` | ver PR | Tipo de biometria e passos de inscrição do rosto no código, com testes. Falta ensaio em aparelho. |
+| 2026-12-28 | 25 | `fix/leitor-nao-prende-a-gravar` | ver PR | O bloqueio «A GRAVAR…» ganhou prazo de 8 s, aviso próprio e sinal de leitura ocupada, com teste. Falta ensaio em aparelho. |
