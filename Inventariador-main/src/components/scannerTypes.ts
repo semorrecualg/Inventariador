@@ -28,8 +28,10 @@ export interface ScannerProps {
    * «gravado» mantém o feedback dele, mas não entra nessas amostras.
    * **`'painel'`** (ver `LEITURA_ABRIU_PAINEL`) = a leitura abriu uma
    * superfície que se explica por si (ficha do item já conferido, lote da mesma
-   * plaqueta, pedido do bem não localizado). Nada foi gravado, mas o leitor não
-   * mostra o cartão de «não gravado»: a superfície é que diz o que aconteceu.
+   * plaqueta, pedido do bem não localizado, aviso de área obrigatória, aviso de
+   * leitura recebida, aviso de ativo de outra campanha). Nada foi gravado, mas
+   * o leitor não mostra o cartão de «não gravado»: a superfície é que diz o que
+   * aconteceu.
    */
   onScan: (
     result: string,

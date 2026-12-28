@@ -889,7 +889,9 @@ const Inventory: React.FC<InventoryProps> = ({
         message: 'Área Obrigatória',
         subText: INVENTARIO_AREAS_TRAVA
       });
-      return false;
+      // O aviso já diz o que falta: o cartão âmbar «não gravado» seria uma
+      // segunda resposta para a mesma leitura.
+      return LEITURA_ABRIU_PAINEL;
     }
 
     if (isThermalBlocked) {
@@ -911,7 +913,9 @@ const Inventory: React.FC<InventoryProps> = ({
           subText: 'Aguarde — a anterior ainda está a ser gravada.'
         });
       }
-      return false;
+      // «Leitura recebida — aguarde» é o aviso certo. O cartão «não gravado»
+      // dizia outra coisa sobre a mesma leitura.
+      return LEITURA_ABRIU_PAINEL;
     }
 
     // Se já houver algum modal aberto, ignora novas leituras para evitar sobreposição
@@ -1026,12 +1030,9 @@ const Inventory: React.FC<InventoryProps> = ({
           logger.info(
             `>>> [Inventory] Leitura não confirmada — activo ${String(foundAsset.id || foundAsset.primarykey)} é de outra campanha (${campanhaDoActivo}) que não a activa (${campanhaActiva}).`
           );
-          // Campanha diferente: o scanner não confirma nem atualiza. O terminal
-          // do scanner (`Scanner.tsx onScanSuccess`) trata `false` como «não houve
-          // gravação: janela de guarda, cooldown, modal aberto, ficha de confirmação
-          // à espera do toque ou ativo divergente». Por isso o scanner devolve o
-          // mesmo sinal de «não gravado» que já usa noutros descartes, e não um
-          // valor separado.
+          // Campanha diferente: o scanner não confirma nem atualiza. O aviso
+          // «Ativo de Outra Campanha» é a superfície que explica a leitura;
+          // `LEITURA_ABRIU_PAINEL` evita o cartão âmbar genérico por cima dele.
           await localDb.auditLogs.add({
             timestamp: new Date().toISOString(),
             user: user?.email || 'operador',
@@ -1046,7 +1047,10 @@ const Inventory: React.FC<InventoryProps> = ({
             message: 'Ativo de Outra Campanha',
             subText: `Etiqueta ${extractedEtiqueta} consta na base, mas não nesta campanha.`
           });
-          return false;
+          registarMotivoDaLeitura(
+            `A etiqueta ${extractedEtiqueta} pertence a outra campanha. Nada foi gravado agora.`
+          );
+          return LEITURA_ABRIU_PAINEL;
         }
 
         // Já conferido: não grava de novo nem gera outro log de conferência.

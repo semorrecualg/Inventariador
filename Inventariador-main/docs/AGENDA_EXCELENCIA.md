@@ -182,6 +182,8 @@ painel aberto impedia a gravação.
 - [x] O leitor nativo e o leitor web ficam calados quando a leitura abre um painel.
 - [x] «Repetir gravação» mostra o motivo escrito por quem recusou, com teste próprio.
 - [x] O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão com o motivo.
+- [x] Todos os descartes com aviso próprio (área obrigatória, leitura recebida, ativo de outra campanha) deixaram de juntar o cartão «não gravado».
+- [x] Quando há cartão de recusa, ele mostra o motivo real em vez do texto genérico da base.
 - [ ] Ensaio em aparelho: ler uma etiqueta já conferida e tocar em «Repetir gravação».
 
 ---
@@ -460,4 +462,5 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 17 | `feat/biometria-tipo-e-inscricao` | ver PR | Tipo de biometria e passos de inscrição do rosto no código, com testes. Falta ensaio em aparelho. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A leitura que abre o painel «ITEM JÁ CONFERIDO» deixou de mostrar o cartão «não gravado», e a repetição diz o motivo real. Testes e portões verdes. Falta ensaio em aparelho. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão aberto com o motivo. Testes e portões verdes. |
+| 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | Área obrigatória, leitura recebida e ativo de outra campanha deixaram de juntar o cartão «não gravado»; o cartão de recusa mostra o motivo real. Testes e portões verdes. |
 | 2026-12-28 | 25 | `fix/leitor-nao-prende-a-gravar` | ver PR | O bloqueio «A GRAVAR…» ganhou prazo de 8 s, aviso próprio e sinal de leitura ocupada, com teste. Falta ensaio em aparelho. |

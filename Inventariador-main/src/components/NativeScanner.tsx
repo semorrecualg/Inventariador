@@ -312,8 +312,13 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         if (resultado === 'refused') recordReadingRefused();
         // Etapa 4 — nada de «Lido!»: sinal grave, cartão com o motivo e o
         // texto retido para «Repetir gravação».
+        // A recusa traz o motivo escrito por quem recusou (painel aberto,
+        // etiqueta repetida, leitor parado). Só sem motivo se usa o texto
+        // genérico da base.
         marcarNaoGravado(
-          resultado === 'refused' ? MOTIVO_RECUSA : MOTIVO_SEM_GRAVACAO,
+          resultado === 'refused'
+            ? (motivoDaUltimaLeitura() ?? MOTIVO_RECUSA)
+            : MOTIVO_SEM_GRAVACAO,
           resultado
         );
         return;

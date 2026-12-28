@@ -263,6 +263,38 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(noDexieRaw!.status).toBe('EM USO');
   });
 
+  it('a leitura de outra campanha devolve «painel» e o aviso próprio, sem cartão genérico', async () => {
+    const outroCampanha = {
+      ...baseAsset,
+      id: 'AT-CAMP-X',
+      primarykey: 'AT-CAMP-X',
+      etiqueta: 'CAMPX',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outroCampanha as never]);
+
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [outroCampanha],
+      allAssets: [outroCampanha],
+      currentCampaignId: 'C1'
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('CAMPX');
+    });
+
+    // O aviso «Ativo de Outra Campanha» é a única resposta: o leitor não lhe
+    // junta o cartão âmbar «não gravado».
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
+    expect(await screen.findByText('Ativo de Outra Campanha')).toBeTruthy();
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+  });
+
   it('não abre ficha de confirmação por scanner para um activo de outra campanha com auto-confirmação desligada', async () => {
     const outroCampanha = {
       ...baseAsset,
