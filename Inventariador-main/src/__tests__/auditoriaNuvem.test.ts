@@ -606,7 +606,18 @@ describe('fila da trilha — Base Oficial', () => {
     }));
     await db.audit_logs.bulkPut(linhas);
 
-    const resultado = await enviarFilaAuditoria();
+    // Relógio parado: o ciclo tem 40 s de prazo e só começa um lote se ainda
+    // couber um envio de 20 s. Com o relógio real, uma máquina ocupada gastava
+    // mais de 20 s em dois lotes e o terceiro não começava — o teste falhava
+    // por carga (400 enviados, 2 lotes) e não por defeito. Com o tempo parado,
+    // o resultado não depende da velocidade da máquina.
+    const relogio = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 23, 8, 0, 0));
+    let resultado: Awaited<ReturnType<typeof enviarFilaAuditoria>>;
+    try {
+      resultado = await enviarFilaAuditoria();
+    } finally {
+      relogio.mockRestore();
+    }
 
     expect(resultado).toMatchObject({
       success: true,

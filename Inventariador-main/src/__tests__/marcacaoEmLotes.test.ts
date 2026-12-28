@@ -96,6 +96,12 @@ describe('marcarPendentesEmLotes — escreve em lotes, com progresso', () => {
     await db.local_assets.clear();
   }, 120_000);
 
+  // Medido nesta máquina: 18 s sozinho. O `fake-indexeddb` gasta ~25 ms por
+  // linha já existente a manter os índices do esquema (8 índices, 4 deles
+  // compostos); 601 linhas passam por essa escrita duas vezes. Numa corrida
+  // completa com 4 processos a ocupar os núcleos o mesmo trabalho passou de
+  // 120 s e o Vitest cortou o teste. O tecto de 300 s dá ~16x a medida, sem
+  // mexer nas asserções.
   it('as linhas vão em lotes de 500, cada lote avisa o progresso', async () => {
     // 601 chega para provar dois lotes; 12 mil tornariam o teste lento.
     await db.local_assets.bulkPut(
@@ -134,7 +140,7 @@ describe('marcarPendentesEmLotes — escreve em lotes, com progresso', () => {
     const pendentes = await db.local_assets.filter((l) => Number(l._is_synced) === 0).toArray();
     expect(pendentes).toHaveLength(601);
     expect(pendentes.every((l) => String(l.areaId) === 'SALA 1')).toBe(true);
-  }, 120_000);
+  }, 300_000);
 
   it('lista vazia não escreve nada nem avisa progresso', async () => {
     const progressos: ProgressoDaMarcacao[] = [];
