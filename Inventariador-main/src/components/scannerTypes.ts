@@ -5,6 +5,15 @@
 import type React from 'react';
 import type { ScannerMode, ScanFeedbackMode } from '../types';
 
+/**
+ * Opções de uma leitura. O botão «Repetir gravação» repete a etiqueta retida e
+ * marca `repeticao`: a trava de 2 s contra o mesmo código não se aplica ao
+ * toque do operador, senão o toque caía em silêncio na guarda.
+ */
+export interface ScanOptions {
+  repeticao?: boolean;
+}
+
 export interface ScannerProps {
   mode: ScannerMode;
   /**
@@ -23,7 +32,8 @@ export interface ScannerProps {
    * mostra o cartão de «não gravado»: a superfície é que diz o que aconteceu.
    */
   onScan: (
-    result: string
+    result: string,
+    opcoes?: ScanOptions
   ) => void | boolean | 'painel' | Promise<void | boolean | 'painel'>;
   onClose: () => void;
   onModeChange?: (mode: ScannerMode) => void;

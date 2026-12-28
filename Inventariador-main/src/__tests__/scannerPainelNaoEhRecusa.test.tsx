@@ -116,7 +116,10 @@ describe('Scanner — painel aberto não é leitura recusada', () => {
 
     await repetir();
 
+    // O toque do operador não é uma leitura repetida da câmara: vai marcado.
+    expect(onScan).toHaveBeenLastCalledWith('005946', { repeticao: true });
     expect(screen.getByText(MOTIVO_PAINEL_ABERTO)).toBeTruthy();
+    expect(document.getElementById('scanner-save-failure')).not.toBeNull();
     expect(screen.queryByText(/A gravação não chegou a ser tentada/)).toBeNull();
   });
 });

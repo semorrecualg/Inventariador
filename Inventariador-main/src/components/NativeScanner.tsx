@@ -671,7 +671,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     const gravacaoIniciadaEm = Date.now();
     setIsSaving(true);
     try {
-      const desfecho = await onScanRef.current(retained.text);
+      const desfecho = await onScanRef.current(retained.text, { repeticao: true });
       const resultado = classifyReadingOutcome(desfecho);
       if (resultado === 'panel') {
         // A repetição voltou a abrir o painel: ele explica-se sozinho.

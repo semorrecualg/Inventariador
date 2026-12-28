@@ -152,7 +152,8 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     await act(async () => resolve(true));
 
     expect(onScan).toHaveBeenCalledTimes(2);
-    expect(onScan).toHaveBeenLastCalledWith(CODIGO);
+    // O toque leva `repeticao`: a trava de 2 s da mesma etiqueta não o barra.
+    expect(onScan).toHaveBeenLastCalledWith(CODIGO, { repeticao: true });
     expect(screen.getByText('Lido!')).toBeTruthy();
     expect(readingSaveCounts()).toEqual({ saved: 1, refused: 1 });
   });

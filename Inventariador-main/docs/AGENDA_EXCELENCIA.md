@@ -181,6 +181,7 @@ painel aberto impedia a gravação.
 - [x] A ficha do item já conferido, o lote da mesma plaqueta e o pedido do bem não localizado devolvem `painel`.
 - [x] O leitor nativo e o leitor web ficam calados quando a leitura abre um painel.
 - [x] «Repetir gravação» mostra o motivo escrito por quem recusou, com teste próprio.
+- [x] O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão com o motivo.
 - [ ] Ensaio em aparelho: ler uma etiqueta já conferida e tocar em «Repetir gravação».
 
 ---
@@ -458,4 +459,5 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 18 a 24 | — | — | Sete lacunas já escritas nos documentos entraram na agenda. |
 | 2026-12-28 | 17 | `feat/biometria-tipo-e-inscricao` | ver PR | Tipo de biometria e passos de inscrição do rosto no código, com testes. Falta ensaio em aparelho. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A leitura que abre o painel «ITEM JÁ CONFERIDO» deixou de mostrar o cartão «não gravado», e a repetição diz o motivo real. Testes e portões verdes. Falta ensaio em aparelho. |
+| 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão aberto com o motivo. Testes e portões verdes. |
 | 2026-12-28 | 25 | `fix/leitor-nao-prende-a-gravar` | ver PR | O bloqueio «A GRAVAR…» ganhou prazo de 8 s, aviso próprio e sinal de leitura ocupada, com teste. Falta ensaio em aparelho. |

@@ -51,16 +51,18 @@ diag.discard = discardConfirmationMeasure;
 // Mock fiel ao protocolo de medição do Scanner real (Scanner.tsx onScanSuccess):
 // begin na descodificação; false → discard e retorno; true → commit e retorno;
 // outro desfecho → discard e retorno; exceção → discard e rethrow.
-let onScanCapturado: ((result: string) => Promise<boolean | void>) | null = null;
+let onScanCapturado:
+  | ((result: string, opcoes?: { repeticao?: boolean }) => Promise<boolean | void | 'painel'>)
+  | null = null;
 vi.mock('../components/Scanner', () => ({
   default: (props: {
-    onScan: (r: string) => Promise<boolean | void> | boolean | void;
+    onScan: (r: string, o?: { repeticao?: boolean }) => Promise<boolean | void> | boolean | void;
     scanConfirmation?: { message: string; subText?: string } | null;
   }) => {
-    onScanCapturado = async (result: string) => {
+    onScanCapturado = async (result: string, opcoes?: { repeticao?: boolean }) => {
       diag.begin!(Date.now());
       try {
-        const desfecho = await props.onScan(result);
+        const desfecho = await props.onScan(result, opcoes);
         if (desfecho === false) {
           diag.discard!();
           return desfecho;
@@ -580,6 +582,34 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(onUpdateAsset).toHaveBeenCalledTimes(1);
     const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'CONFERENCIA');
     expect(logs).toHaveLength(1);
+  });
+
+  it('o toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('ETQ001');
+    });
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+
+    // Segunda leitura da câmara, dentro dos 2 s: a trava barra.
+    let daCamara: unknown;
+    await act(async () => {
+      daCamara = await onScanCapturado!('ETQ001');
+    });
+    expect(daCamara).toBe(false);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+
+    // O toque do operador traz `repeticao` e não é barrado: a leitura segue e
+    // encontra a etiqueta já conferida, por isso abre o painel.
+    let doToque: unknown;
+    await act(async () => {
+      doToque = await onScanCapturado!('ETQ001', { repeticao: true });
+    });
+    expect(doToque).toBe(LEITURA_ABRIU_PAINEL);
   });
 
   it('pergunta antes de regravar um ativo já inventariado no mesmo endereço', async () => {

@@ -1067,7 +1067,7 @@ const WebScanner: React.FC<ScannerProps> = ({
 
     setScanFailure(null);
     try {
-      const desfecho = await onScanRef.current(retained.text);
+      const desfecho = await onScanRef.current(retained.text, { repeticao: true });
       if (desfecho === LEITURA_ABRIU_PAINEL) {
         // A repetição voltou a abrir o painel: ele explica-se sozinho.
         lastReadRef.current = { text: '', at: 0 };

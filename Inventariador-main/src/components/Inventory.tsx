@@ -36,6 +36,7 @@ import { normalizeKey } from '../utils/schema';
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
+import type { ScanOptions } from './scannerTypes';
 import {
   MOTIVO_GRAVACAO_EM_CURSO,
   MOTIVO_LEITURA_REPETIDA,
@@ -869,7 +870,8 @@ const Inventory: React.FC<InventoryProps> = ({
   }, [onUpdateSearchMode]);
 
   const handleScan = useCallback(async (
-    result: string
+    result: string,
+    opcoes?: ScanOptions
   ): Promise<boolean | void | typeof LEITURA_ABRIU_PAINEL> => {
     // `false` (captura 3) = não houve gravação. O leitor só confirma «Lido!»
     // quando a gravação acontece mesmo; uma promessa resolvida não é uma
@@ -919,8 +921,10 @@ const Inventory: React.FC<InventoryProps> = ({
     }
 
     // Debounce para evitar múltiplas leituras do mesmo código em sequência rápida (2 segundos)
+    // O toque em «Repetir gravação» traz `repeticao`: é uma ordem do operador
+    // para gravar a etiqueta retida, não uma leitura repetida da câmara.
     const now = Date.now();
-    if (result === lastScanResult.current && now - lastScanTime.current < 2000) {
+    if (!opcoes?.repeticao && result === lastScanResult.current && now - lastScanTime.current < 2000) {
       registarMotivoDaLeitura(MOTIVO_LEITURA_REPETIDA);
       return false;
     }

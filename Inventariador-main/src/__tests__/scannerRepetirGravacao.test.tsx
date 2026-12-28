@@ -119,9 +119,10 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
 
     await repetir();
 
-    // O mesmo texto, pelo mesmo caminho: a câmara não entra na repetição.
+    // O mesmo texto, pelo mesmo caminho: a câmara não entra na repetição. O
+    // toque vai marcado com `repeticao`, para a trava de 2 s não o barrar.
     expect(onScan).toHaveBeenCalledTimes(2);
-    expect(onScan).toHaveBeenLastCalledWith(CODIGO);
+    expect(onScan).toHaveBeenLastCalledWith(CODIGO, { repeticao: true });
 
     // A repetição que passa dá a mesma confirmação de uma leitura directa.
     expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
