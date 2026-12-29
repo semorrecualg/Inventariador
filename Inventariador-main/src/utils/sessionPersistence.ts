@@ -11,6 +11,7 @@
 // segredos, só evita que o utilizador tenha de repetir o login a cada sessão.
 // ============================================================================
 import { ADMIN_EMAIL, isAppManagedSession, isLocalSessionProfile } from './authUtils';
+import { falhaDeRede, sondarNuvem } from './redeNuvem';
 import { stripUserSecrets } from './passwordHash';
 import { AppScreen } from '../types';
 import type { User } from '../types';
@@ -64,6 +65,59 @@ export function resolveSessionAfterCloudCheck(
   return { manter: true, sessao };
 }
 
+/**
+ * A sessão do aparelho fica ou é purgada quando a nuvem não respondeu?
+ *
+ * É a decisão única dos três pontos que antes expulsavam o operador para o
+ * login: o arranque, a falha da verificação da nuvem e os eventos de
+ * autenticação. `navigator.onLine` sozinho não serve — Wi-Fi sem internet
+ * deixa-o a `true` e o pedido ao Supabase falha com `Failed to fetch`. Por
+ * isso, sem erro de canal, há uma sondagem curta à nuvem: só com resposta
+ * HTTP a sessão é purgada (token revogado a sério). Sem resposta, fica.
+ *
+ * Sondar tem alternativa injectável (`sondarNuvem`) para os testes não irem à
+ * rede.
+ */
+export async function manterSessaoDoAparelhoSemNuvem(
+  erro?: unknown,
+  opcoes: { adminEmail?: string; sondarNuvem?: () => Promise<boolean> } = {}
+): Promise<{ manter: boolean; sessao: string | null }> {
+  let sessao: string | null = null;
+  try {
+    sessao = sessionStorage.getItem(SESSION_CACHE_KEY);
+  } catch {
+    return { manter: false, sessao: null };
+  }
+  // Sem sessão guardada não há nada a proteger: o login resolve.
+  if (!sessao) return { manter: false, sessao: null };
+
+  // O erro de canal já prova a falha: sem ele, a sondagem decide. Só com
+  // resposta HTTP da nuvem é que a sessão pode ser purgada.
+  const sondar = opcoes.sondarNuvem ?? sondarNuvem;
+  const haNuvem = !falhaDeRede(erro) && (await sondar());
+  return resolveSessionAfterCloudCheck(sessao, {
+    adminEmail: opcoes.adminEmail,
+    falhaDeRede: !haNuvem
+  });
+}
+
+/**
+ * Evento de autenticação com a nuvem sem resposta: manter a sessão do aparelho?
+ *
+ * `SIGNED_OUT` explícito é uma saída pedida (botão «Sair») e nunca retém — num
+ * sítio sem cobertura o operador tem de conseguir sair. Sem sessão guardada
+ * não há o que reter nem que sondar.
+ */
+export async function reterSessaoNoEventoDeAuth(
+  evento: string | null | undefined,
+  opcoes: { temSessaoGuardada: boolean; sondarNuvem?: () => Promise<boolean> }
+): Promise<boolean> {
+  if (!opcoes.temSessaoGuardada || evento === 'SIGNED_OUT') return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const sondar = opcoes.sondarNuvem ?? sondarNuvem;
+  return !(await sondar());
+}
+
 export const PERSISTED_SESSION_KEY = 'gbr_persisted_session';
 
 /** Prazo da sessão guardada: 7 dias. Depois disto volta a pedir login. */
@@ -78,15 +132,17 @@ interface PersistedSession {
 }
 
 /**
- * Guarda o perfil para o próximo arranque. Só perfis de credencial local (e
- * nunca DEMO: «experimentar grátis» não reabre sozinho). A sessão da nuvem já
- * tem o token do Supabase a mantê-la — guardá-la aqui só criaria um perfil
- * velho marcado como local, que escaparia à revalidação.
+ * Guarda o perfil para o próximo arranque — o do MODO AVIÃO.
+ *
+ * Qualquer login concluído (credencial local ou nuvem) fica guardado: o
+ * operador tem de poder fechar e reabrir o app sem rede e continuar a
+ * trabalhar. O token do Supabase, quando existe, continua a ser a prova para
+ * o envio; sem ele a sessão serve a base local. DEMO nunca é guardado
+ * («experimentar grátis» não reabre sozinho).
  */
 export function writePersistedSession(user: User | null | undefined, now: number = Date.now()): void {
   if (!user || typeof user.email !== 'string' || !user.email.trim()) return;
   if (String(user.role || '').toUpperCase() === 'DEMO') return;
-  if (!isLocalSessionProfile(user)) return;
   try {
     // O perfil nunca leva senha: a cópia persistida é lida como credencial.
     localStorage.setItem(
@@ -145,8 +201,10 @@ export function restorePersistedSession(
   // antes de ser usada.
   sanitizePersistedSession();
   const user = readPersistedSession(now, ttl);
-  // Cópia de perfil da nuvem (versão anterior) não vale como sessão local.
-  if (!user || !isLocalSessionProfile(user)) return null;
+  // Qualquer perfil guardado veio de um login concluído: vale como sessão do
+  // aparelho. A marca APP abaixo é o que impede a checagem da nuvem de o
+  // tratar como fantasma enquanto não houver rede.
+  if (!user || !user.email) return null;
 
   try {
     sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(user));
@@ -170,7 +228,9 @@ export function restorePersistedSession(
 export function hasLocalSessionInCache(): boolean {
   try {
     const guardado = sessionStorage.getItem(SESSION_CACHE_KEY);
-    return !!guardado && guardado !== 'null' && isLocalSessionProfile(JSON.parse(guardado));
+    if (!guardado || guardado === 'null') return false;
+    const perfil = JSON.parse(guardado) as { email?: unknown };
+    return typeof perfil?.email === 'string' && !!perfil.email.trim();
   } catch {
     return false;
   }

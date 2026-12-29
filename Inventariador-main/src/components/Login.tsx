@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { UserCircle, AlertCircle, Loader2, Eye, EyeOff, ShieldCheck, Fingerprint, ShieldAlert, Sparkles } from 'lucide-react';
 import { isAdminEmail, markAppManagedSession, ADMIN_EMAIL } from '../utils/authUtils';
-import { stripUserSecrets, verifyUserPassword } from '../utils/passwordHash';
+import { stripUserSecrets, verifyUserPassword, withPasswordVerifier } from '../utils/passwordHash';
 import { useLocalAuth } from '../hooks/useLocalAuth';
 import { supabase, ensureUserProfile, logAuditEvent, getEmailByUsername, isInternalMode, resetPassword, estabelecerSessaoNuvem } from '../services/supabaseService';
 import { deveAbrirSessaoNuvemNoLogin } from '../utils/sessaoNuvem';
@@ -818,9 +818,14 @@ const Login: React.FC<LoginProps> = ({
             throw new Error("Erro de Configuração: Perfil de usuário sem vínculo de empresa ativo. Contate o administrador.");
           }
 
-          // Persistência local no SQLite para habilitar login offline subsequente (Soberania Nativa)
+          // Persistência local no SQLite para habilitar login offline subsequente (Soberania Nativa).
+          // A senha fica como verificador PBKDF2 (hash + sal): é o que permite
+          // a este utilizador da nuvem voltar a entrar em modo avião, sem
+          // rede, com a mesma senha.
           try {
+            const verifier = await withPasswordVerifier({ password });
             const userToPersist = {
+              ...verifier,
               id: loggedUser.id || loggedUser.email,
               username: loggedUser.username,
               name: loggedUser.name,

@@ -50,9 +50,10 @@ describe('writePersistedSession / readPersistedSession', () => {
     expect(localStorage.getItem(PERSISTED_SESSION_KEY)).toBeNull();
   });
 
-  it('não guarda perfil da nuvem (quem mantém a sessão é o token do Supabase)', () => {
+  it('guarda o perfil da nuvem para o modo avião', () => {
+    // Regra de ouro: quem entrou uma vez continua a poder usar o app sem rede.
     writePersistedSession({ ...USER, email: 'auditor@example.com', role: 'AUDITOR' as UserRole }, 1_000);
-    expect(localStorage.getItem(PERSISTED_SESSION_KEY)).toBeNull();
+    expect(readPersistedSession(2_000)?.email).toBe('auditor@example.com');
   });
 
   it('expira ao fim do prazo', () => {
@@ -80,14 +81,14 @@ describe('restorePersistedSession', () => {
     expect(sessionStorage.getItem('filial')).toBe('TODAS');
   });
 
-  it('ignora cópia de perfil da nuvem gravada por uma versão anterior', () => {
+  it('repõe a cópia de um perfil da nuvem marcado como sessão do app', () => {
     localStorage.setItem(
       PERSISTED_SESSION_KEY,
       JSON.stringify({ savedAt: 1_000, user: { email: 'auditor@example.com', role: 'AUDITOR' } })
     );
-    expect(restorePersistedSession(2_000)).toBeNull();
-    expect(sessionStorage.getItem('app_current_user')).toBeNull();
-    expect(sessionStorage.getItem('gbr_session_origin')).toBeNull();
+    expect(restorePersistedSession(2_000)?.email).toBe('auditor@example.com');
+    expect(sessionStorage.getItem('app_current_user')).not.toBeNull();
+    expect(sessionStorage.getItem('gbr_session_origin')).toBe('APP');
   });
 
   it('não repõe nada depois do prazo', () => {
@@ -123,12 +124,14 @@ describe('resolveInitialScreenHistory — regra de arranque', () => {
     expect(resolveInitialScreenHistory()).toEqual([AppScreen.LOGIN]);
   });
 
-  it('sessão da nuvem não é tratada como sessão local no arranque', () => {
+  it('perfil autenticado no cache abre no CONTRATO, mesmo vindo da nuvem', () => {
+    // MODO AVIÃO: um perfil no cache veio de um login concluído. Sem esta
+    // regra, reabrir o app sem rede devolvia o operador ao login.
     sessionStorage.setItem(
       'app_current_user',
       JSON.stringify({ email: 'auditor@example.com', role: 'AUDITOR' })
     );
-    expect(resolveInitialScreenHistory()).toEqual([AppScreen.LOGIN]);
+    expect(resolveInitialScreenHistory()).toEqual([AppScreen.WORK_CONTEXT_SELECTION]);
   });
 
   it('F5 numa tela profunda com sessão abre nessa tela, com o contrato por baixo', () => {
