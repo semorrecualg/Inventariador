@@ -45,6 +45,11 @@ export interface ScannerProps {
    */
   scanContext?: string;
   /**
+   * Unidade (filial) escolhida no inventário. Só serve para a entrada do Diário
+   * de Bordo dizer de onde veio a falha; não muda o que é gravado.
+   */
+  unit?: string;
+  /**
    * Confirmação da gravação (ativo conferido, baixado, divergente). Vive
    * DENTRO do leitor: a faixa da página ficava por baixo do portal de ecrã
    * cheio e o operador não a via enquanto a câmara estava aberta.

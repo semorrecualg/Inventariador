@@ -149,12 +149,13 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
     expect(entrada.filial).toBe('F1');
   });
 
-  it('a unidade sai do primeiro segmento do contexto do leitor', () => {
+  it('a unidade vem da prop do leitor, não do contexto', () => {
     sessionStorage.setItem('tenantid', 'CICOPAL');
-    expect(origemDaLeitura('F1|SALA 1')).toEqual({ tenantid: 'CICOPAL', filial: 'F1' });
-    // Sem contexto ou sem contrato, o campo fica vazio e a escrita grava `null`.
+    expect(origemDaLeitura('F1')).toEqual({ tenantid: 'CICOPAL', filial: 'F1' });
+    // Uma unidade que pareça um contexto não é partida: é copiada como está.
+    expect(origemDaLeitura('F1|SALA 1').filial).toBe('F1|SALA 1');
+    // Sem unidade, o campo fica vazio e a escrita grava `null`.
     expect(origemDaLeitura(undefined).filial).toBe('');
-    sessionStorage.clear();
   });
 
   it('a exportação lê o que está na tabela', async () => {

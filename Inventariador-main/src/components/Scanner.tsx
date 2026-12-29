@@ -121,6 +121,7 @@ const WebScanner: React.FC<ScannerProps> = ({
   torch = 'off',
   onTorchToggle,
   scanContext = '',
+  unit = '',
   scanConfirmation = null
 }) => {
   const isMounted = useRef(true);
@@ -139,6 +140,8 @@ const WebScanner: React.FC<ScannerProps> = ({
   // dependências de `startScanner`: mudar de unidade não pode reiniciar a
   // câmara (é a lição da captura 6b, outra vez).
   const scanContextRef = useRef(scanContext);
+  // A unidade escolhida no inventário, para a origem da falha no diário.
+  const unitRef = useRef(unit);
   const isStoppingRef = useRef(false);
   const isStartingRef = useRef(false);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -235,6 +238,7 @@ const WebScanner: React.FC<ScannerProps> = ({
     torchRef.current = torch;
     onScanRef.current = onScan;
     scanContextRef.current = scanContext;
+    unitRef.current = unit;
   });
 
   useEffect(() => {
@@ -801,7 +805,7 @@ const WebScanner: React.FC<ScannerProps> = ({
           registarFalhaDeLeitura(
             decodedText,
             reason || 'O registro não foi gravado na base local.',
-            origemDaLeitura(scanContextRef.current)
+            origemDaLeitura(unitRef.current)
           );
 
           recordAttempt(true);

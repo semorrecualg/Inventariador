@@ -91,6 +91,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   torch = 'off',
   onTorchToggle,
   scanContext = '',
+  unit = '',
   scanConfirmation = null,
   onFallback
 }) => {
@@ -101,6 +102,8 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const torchRef = useRef<'on' | 'off'>(torch);
   const onScanRef = useRef(onScan);
   const scanContextRef = useRef(scanContext);
+  // A unidade escolhida no inventário, para a origem da falha no diário.
+  const unitRef = useRef(unit);
   const runningRef = useRef(false);
   const isStartingRef = useRef(false);
   const lastReadRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
@@ -155,6 +158,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     torchRef.current = torch;
     onScanRef.current = onScan;
     scanContextRef.current = scanContext;
+    unitRef.current = unit;
     onScanFallbackRef.current = onFallback;
     isPausedRef.current = isPaused;
     isTabHiddenRef.current = isTabHidden;
@@ -305,7 +309,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       registarFalhaDeLeitura(
         decodedText,
         reason || 'O registro não foi gravado na base local.',
-        origemDaLeitura(scanContextRef.current)
+        origemDaLeitura(unitRef.current)
       );
     } finally {
       isHandlingScanRef.current = false;
@@ -668,7 +672,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       registarFalhaDeLeitura(
         retained.text,
         reason || 'O registro não foi gravado na base local.',
-        origemDaLeitura(scanContextRef.current)
+        origemDaLeitura(unitRef.current)
       );
     } finally {
       if (isMounted.current) setIsSaving(false);

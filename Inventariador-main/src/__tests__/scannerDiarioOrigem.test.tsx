@@ -2,8 +2,8 @@
 // src/__tests__/scannerDiarioOrigem.test.tsx
 //
 // A falha de leitura no Diário de Bordo diz de que contrato e de que unidade
-// veio. O inventário já sabe a unidade escolhida: ela viaja no `scanContext`
-// do leitor, e o contrato vem do util que o resto do app usa.
+// veio. O inventário passa a unidade escolhida numa prop própria do leitor, e o
+// contrato vem do util que o resto do app usa.
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -73,6 +73,7 @@ describe('Scanner — origem da falha no Diário de Bordo', () => {
         onScan={onScan}
         onClose={vi.fn()}
         scanContext="F1|SALA 1"
+        unit="F1"
       />
     );
 

@@ -82,13 +82,13 @@ export const registarFalhaDeLeitura = (
 };
 
 /**
- * A origem de uma leitura: o contrato efetivo e a unidade escolhida. O
- * `scanContext` do leitor já leva a unidade no primeiro segmento
- * (`unidade|local`), por isso não há um segundo caminho para a filial.
+ * A origem de uma leitura: o contrato efetivo e a unidade que o inventário
+ * escolheu. A unidade chega como prop própria do leitor, não é deduzida do
+ * `scanContext`.
  */
-export const origemDaLeitura = (scanContext: string | undefined): { tenantid: string; filial: string } => ({
+export const origemDaLeitura = (unit: string | undefined): { tenantid: string; filial: string } => ({
   tenantid: getCurrentTenantid(),
-  filial: String(scanContext ?? '').split('|')[0]?.trim() ?? ''
+  filial: String(unit ?? '').trim()
 });
 
 /** A rejeição ou o erro de um envio para a nuvem. */

@@ -2847,6 +2847,7 @@ const Inventory: React.FC<InventoryProps> = ({
           onScan={handleScan}
           onClose={closeScannerForTyping}
           scanContext={`${selectedUnit || ''}|${selectedLocation || ''}`}
+          unit={selectedUnit || ''}
           scanConfirmation={sreNotification}
           // Só o bloqueio térmico pára a câmara. Janelas abertas bloqueiam a
           // gravação pelo `isModalOpenRef` no `handleScan`, sem desligar e
