@@ -135,6 +135,9 @@ beforeEach(async () => {
     const mod = await import('../components/Login');
     LoginComponent = mod.default as unknown as React.ComponentType<LoginPropsShape>;
   }
+  // Credenciais locais de um teste não podem servir o seguinte.
+  const { localDb } = await import('../services/localDbService');
+  await localDb.users.clear();
 });
 
 afterEach(() => {
@@ -160,9 +163,42 @@ describe('Login — fluxo único (autentica e entra; filial é escolhida em /con
     expect(loggedUser.filial).toBe('FILIAL A');
     expect(loggedUser.units).toEqual(['FILIAL A']);
 
+    // A senha da nuvem fica no aparelho como verificador PBKDF2: é o que
+    // permite voltar a entrar em modo avião.
+    const { localDb } = await import('../services/localDbService');
+    const guardado = await localDb.users.get({ email: 'auditor@example.com' });
+    expect(guardado?.passwordHash).toBeTruthy();
+    expect(guardado?.passwordSalt).toBeTruthy();
+    expect(guardado).not.toHaveProperty('password');
+
     // A tela de login não exibe mais contrato/filial
     expect(screen.queryByText('Etapa 2 de 2')).toBeNull();
     expect(screen.queryByTestId('branch-list')).toBeNull();
+  });
+
+  it('depois de entrar na nuvem, o mesmo utilizador volta a entrar sem rede (modo avião)', async () => {
+    ensureUserProfileMock.mockResolvedValue(auditorProfile());
+    signInAs('auditor@example.com');
+
+    renderLogin();
+    await submitCredentials('auditor@example.com');
+    await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
+
+    // Mesma app, agora em modo avião: o Supabase falha e o login cai no
+    // verificador guardado no aparelho.
+    cleanup();
+    onLogin.mockClear();
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    supabaseMock.auth.signInWithPassword.mockRejectedValue(new Error('Failed to fetch'));
+
+    renderLogin();
+    await submitCredentials('auditor@example.com');
+
+    await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
+    expect(onLogin.mock.calls[0][0]).toMatchObject({
+      email: 'auditor@example.com',
+      tenantid: 'CICOPAL',
+    });
   });
 
   it('auditor liberado em várias filiais chega ao app com TODAS as unidades', async () => {

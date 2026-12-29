@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — modo avião: o app deixa de pedir login sem rede
+
+- **O que era:** ao arrancar sem rede, o app apagava a sessão do aparelho e
+  abria o login. O login tentava a nuvem, falhava e voltava ao formulário — o
+  ciclo que o vídeo mostra. Ao desligar os dados a meio do trabalho, a falha de
+  renovação do token do Supabase também expulsava o operador para o login, onde
+  não podia entrar. Um utilizador que entrou pela nuvem não conseguia voltar a
+  entrar no aparelho, porque a senha nunca ficava verificável localmente.
+- **Agora:** a sessão de qualquer login concluído (nuvem ou credencial local)
+  fica guardada no aparelho e sobrevive a fechar e reabrir o app. Sem rede, o
+  arranque e os eventos de autenticação mantêm essa sessão em vez de a
+  destruir. O login da nuvem grava a senha como verificador PBKDF2 (hash + sal,
+  nunca texto), por isso a mesma conta volta a entrar em modo avião.
+- **O que não mudou:** sem rede nada sobe para a nuvem; o envio continua à
+  espera de ligação. Sair da conta apaga a cópia guardada, como antes.
+
 ### Alterado — tema escuro por tokens, com contraste AA
 
 - **O que era:** o tema escuro reusava as cores fixas da paleta clara nas

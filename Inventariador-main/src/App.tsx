@@ -414,13 +414,10 @@ export function InitializeBootPipeline(): void {
     // `localStorage` repõe o perfil antes de qualquer decisão de arranque.
     restorePersistedSession();
 
-    let manterSessao = false;
-    try {
-      const guardado = sessionStorage.getItem('app_current_user');
-      manterSessao = !!guardado && isLocalSessionProfile(JSON.parse(guardado));
-    } catch {
-      manterSessao = false;
-    }
+    // Qualquer perfil no cache veio de um login concluído (local ou nuvem):
+    // fica, para o app poder abrir sem rede. A revalidação com a nuvem corre
+    // depois, e sem rede mantém a sessão do aparelho.
+    const manterSessao = hasLocalSessionInCache();
 
     if (!manterSessao) {
       sessionStorage.removeItem('app_current_user');
@@ -5294,18 +5291,21 @@ useEffect(() => {
     const currentUserStr = sessionStorage.getItem('app_current_user');
     const isNetworkOffline = !navigator.onLine;
 
-    // GBR KARDEK SRE: Ignora bypass de modo offline para forçar login unificado seguro no F5
+    // MODO AVIÃO (regra de ouro): sem rede, a sessão já autenticada no
+    // aparelho continua a valer. Antes este ramo apagava o cache e mandava o
+    // operador a um login que, sem rede, não podia concluir — o ciclo infinito
+    // do aviso «a autenticar». A nuvem só é consultada quando há rede.
     if (isNetworkOffline && currentUserStr) {
-      logger.warn(">>> [Boot SRE] Conexão indisponível (F5 Offline). Proteção ativada: destruindo cache local fantasma.");
-      setIsSessionValid(false);
-      setUser(null);
-      sessionStorage.removeItem('app_current_user');
-      sessionStorage.removeItem('filial');
-      sessionStorage.removeItem('tenantid');
-      setHistory([AppScreen.LOGIN]);
-      // A URL tem de acompanhar o LOGIN forçado: sem isto, um ecrã conduzido
-      // pelo estado (ex.: /contexto) ficava sem rota e a página em branco.
-      escreverHash('/login');
+      logger.info('>>> [Boot SRE] Sem rede: mantendo a sessão autenticada do aparelho (modo avião).');
+      setIsSessionValid(true);
+      removerLoaderEstatico();
+      setIsDataLoaded(true);
+      try {
+        const perfil = JSON.parse(currentUserStr);
+        if (perfil?.email) setUser(perfil);
+      } catch {
+        // Perfil ilegível: o arranque segue e o login resolve.
+      }
     } else {
       supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
         // A sessão anónima do aparelho não é um login de operador: sem e-mail,
@@ -5439,6 +5439,17 @@ useEffect(() => {
         if (isLocalUser) {
           logger.info('[Supabase Auth Listener] Sincronização offline/Soberania Nativa ativa. Ignorando evento auth da nuvem para o usuário local:', currentUserStr);
           setIsSessionValid(true); // Garante validação da sessão local
+          return;
+        }
+
+        // MODO AVIÃO: sem rede não há token novo para obter. O operador que
+        // perdeu a ligação no meio do trabalho fica na sessão do aparelho; o
+        // login só volta quando houver rede. Antes, a falha de refresh do
+        // Supabase expulsava-o para o login no exacto momento em que ficou
+        // sem rede — e ali não podia autenticar.
+        if (!navigator.onLine && currentUserStr) {
+          logger.info('[Supabase Auth Listener] Sem rede: mantendo a sessão autenticada do aparelho (modo avião).');
+          setIsSessionValid(true);
           return;
         }
 
