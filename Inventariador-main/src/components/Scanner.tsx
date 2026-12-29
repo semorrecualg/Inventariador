@@ -1309,7 +1309,7 @@ const WebScanner: React.FC<ScannerProps> = ({
               {mode === ScannerMode.BARCODE ? 'Modo Código de Barras' : 'Modo QR Code'}
             </p>
             <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest">
-              Posicione o código dentro do quadro azul
+              A caixa azul é só um guia
             </p>
           </div>
         )}

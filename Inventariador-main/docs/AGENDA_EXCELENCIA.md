@@ -163,6 +163,7 @@ a aceitar leituras 8 s depois de uma gravação que não responde.
 - [x] Avisar o operador quando a gravação passa do prazo.
 - [x] Mostrar um sinal quando uma leitura chega com o leitor ocupado.
 - [x] A caixa azul deixou de ser portão: um código um pouco fora do centro é lido na mesma.
+- [x] O texto fixo deixou de pedir para pôr o código dentro da caixa: diz que a caixa é só um guia, nos dois leitores.
 - [ ] Ensaio em aparelho, com a rede a falhar a meio de uma leitura.
 - [ ] Confirmar no painel que as gravadas e as recusadas continuam certas.
 
@@ -467,3 +468,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A consulta e a rotulagem devolvem `campo`: o leitor nativo deixa de mostrar o cartão «não gravado» na leitura que só preenche um campo. Testes e portões verdes. Falta ensaio em aparelho. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | No leitor web, «Repetir gravação» de uma leitura que só preenche um campo deixou de contar como gravada, como já acontecia no leitor nativo. Testes e portões verdes. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A etiqueta repetida dentro de 2 s passou a mostrar um aviso só, «Leitura repetida» com o motivo real, sem o cartão âmbar «não gravado». Testes e portões verdes. |
+| 2026-12-28 | 25 | `fix/leitor-painel-nao-e-recusa` | ver PR | O texto «Posicione o código dentro do quadro azul» deu lugar a «A caixa azul é só um guia», no leitor nativo e no web. Testes e portões verdes. |
