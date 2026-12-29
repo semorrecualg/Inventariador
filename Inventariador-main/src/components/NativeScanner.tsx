@@ -295,29 +295,20 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       const desfecho = execucao.valor;
       const resultado = classifyReadingOutcome(desfecho);
       if (resultado === 'panel') {
-        // A leitura abriu o painel que explica o que aconteceu (item já
-        // conferido, lote, bem não localizado). Nada foi gravado, mas o cartão
-        // âmbar diria o contrário do painel: não aparece. A etiqueta pode ser
-        // lida outra vez logo que o painel feche.
+        // O painel explica o que aconteceu: o cartão âmbar diria o contrário.
+        // A etiqueta pode ser lida outra vez logo que o painel feche.
         discardConfirmationMeasure();
         lastReadRef.current = { text: '', at: 0 };
         return;
       }
-      // A leitura que só preenche um campo do ecrã (filtro da consulta,
-      // descrição do rótulo) fez o que tinha de fazer. O cartão âmbar diria
-      // «não gravado» de uma leitura que nunca ia gravar: fica calado.
-      const preencheuCampo = resultado === 'field';
       // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
-      // recusou. Uma leitura sem gravação (`void`, `field`) não entra na amostra.
-      if (resultado !== 'unsaved' && !preencheuCampo) {
+      // recusou. Sem resposta (`unsaved`) e campo preenchido não entram.
+      if (resultado === 'saved' || resultado === 'refused') {
         recordSaveLatency(Date.now() - gravacaoIniciadaEm);
       }
-      if (resultado !== 'saved' && !preencheuCampo) {
+      if (resultado === 'refused' || resultado === 'unsaved') {
         discardConfirmationMeasure();
-        // Etapa 1 — a base recusou: conta-se à parte das gravadas.
         if (resultado === 'refused') recordReadingRefused();
-        // Etapa 4 — nada de «Lido!»: sinal grave, cartão com o motivo e o
-        // texto retido para «Repetir gravação».
         // A recusa traz o motivo escrito por quem recusou (painel aberto,
         // etiqueta repetida, leitor parado). Só sem motivo se usa o texto
         // genérico da base.
@@ -694,11 +685,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
         lastReadRef.current = { text: '', at: 0 };
         return;
       }
-      const preencheuCampo = resultado === 'field';
-      if (resultado !== 'unsaved' && !preencheuCampo) {
+      if (resultado === 'saved' || resultado === 'refused') {
         recordSaveLatency(Date.now() - gravacaoIniciadaEm);
       }
-      if (resultado !== 'saved' && !preencheuCampo) {
+      if (resultado === 'refused' || resultado === 'unsaved') {
         if (resultado === 'refused') recordReadingRefused();
         // A recusa da repetição tem o motivo real da leitura (painel aberto,
         // etiqueta repetida, gravação em curso), escrito por quem recusou.

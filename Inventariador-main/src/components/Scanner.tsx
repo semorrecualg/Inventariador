@@ -745,9 +745,8 @@ const WebScanner: React.FC<ScannerProps> = ({
         try {
           const desfecho = await onScanRef.current(decodedText);
           if (desfecho === LEITURA_ABRIU_PAINEL) {
-            // A leitura abriu o painel que explica o que aconteceu (item já
-            // conferido, lote, bem não localizado). Nada foi gravado e o cartão
-            // âmbar diria o contrário do painel: fica calado.
+            // O painel explica o que aconteceu: o cartão âmbar diria o
+            // contrário, por isso fica calado.
             discardConfirmationMeasure();
             lastReadRef.current = { text: '', at: 0 };
             return;

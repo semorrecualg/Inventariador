@@ -1,5 +1,5 @@
 // src/utils/scanOutcome.ts
-// O que a base respondeu a uma leitura, em quatro casos e num só sítio.
+// O que a base respondeu a uma leitura, em cinco casos e num só sítio.
 //
 // O leitor recebe da base um destes desfechos e cada um pede uma coisa
 // diferente:
@@ -48,18 +48,16 @@ export const classifyReadingOutcome = (
           ? 'refused'
           : 'unsaved';
 
-/**
- * Sinal de cada desfecho. Só a gravação tem sinal de sucesso; a recusa tem o
- * sinal grave; a leitura sem gravação tem um sinal **neutro** — ali nada
- * falhou, a base só não gravou. O campo preenchido é uma leitura normal: o
- * sinal é o de leitura. Nenhum sinal acompanha o painel: só há uma resposta,
- * a que o painel dá.
- */
+// Sinal de cada desfecho. O campo preenchido é uma leitura normal: o sinal é o
+// de leitura. Numa leitura sem gravação nada falhou: o sinal é neutro.
+const SINAL_POR_DESFECHO: Record<ReadingOutcome, ScanFeedbackKind> = {
+  saved: 'read',
+  refused: 'refused',
+  unsaved: 'unsaved',
+  field: 'read',
+  panel: 'unsaved'
+};
+
+/** Sinal de cada desfecho. O painel nem chega aqui: só ele responde. */
 export const feedbackForOutcome = (outcome: ReadingOutcome): ScanFeedbackKind =>
-  outcome === 'refused'
-    ? 'refused'
-    : outcome === 'unsaved'
-      ? 'unsaved'
-      : outcome === 'panel'
-        ? 'unsaved'
-        : 'read';
+  SINAL_POR_DESFECHO[outcome];
