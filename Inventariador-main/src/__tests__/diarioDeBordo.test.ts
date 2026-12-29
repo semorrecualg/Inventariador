@@ -75,6 +75,28 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
     expect(linhas[3]).toBe('2026-12-29T10:01:00.000Z · ENVIO · — · segunda');
   });
 
+  it('guarda o contrato e a filial quando quem escreve os conhece', async () => {
+    await registarNoDiario({
+      acao: ACAO_ENVIO,
+      ativo: 'PK-1',
+      mensagem: 'RLS negou o upsert',
+      tenantid: 'CICOPAL',
+      filial: '010101 CICOPAL GO'
+    });
+
+    const [entrada] = await lerDiario();
+    expect(entrada.tenantid).toBe('CICOPAL');
+    expect(entrada.filial).toBe('010101 CICOPAL GO');
+  });
+
+  it('sem contrato nem filial os campos ficam nulos', async () => {
+    await registarNoDiario({ acao: ACAO_LEITURA, ativo: 'ETQ001', mensagem: 'base ocupada', tenantid: '  ' });
+
+    const [entrada] = await lerDiario();
+    expect(entrada.tenantid).toBeNull();
+    expect(entrada.filial).toBeNull();
+  });
+
   it('a recusa de envio guarda a ação ENVIO, o ativo e o motivo', async () => {
     registarRecusaDeEnvio('RLS negou o upsert', 'PK-1');
     // A escrita é assíncrona e o chamador não espera por ela.
@@ -93,6 +115,24 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
     const [entrada] = await lerDiario();
     expect(entrada.acao).toBe(ACAO_ENVIO);
     expect(entrada.ativo).toBeNull();
+  });
+
+  it('o texto mostra o contrato e a filial quando existem', () => {
+    const texto = formatarDiario([
+      {
+        hora: '2026-12-29T10:00:00.000Z',
+        acao: ACAO_ENVIO,
+        ativo: 'PK-1',
+        mensagem: 'RLS negou o upsert',
+        tenantid: 'CICOPAL',
+        filial: '010101 CICOPAL GO',
+        versao: '1'
+      }
+    ]);
+
+    expect(texto.split('\n')[2]).toBe(
+      '2026-12-29T10:00:00.000Z · ENVIO · PK-1 · RLS negou o upsert · CICOPAL · 010101 CICOPAL GO'
+    );
   });
 
   it('a exportação lê o que está na tabela', async () => {

@@ -19,6 +19,9 @@ export interface EntradaDoDiario {
   acao: string;
   ativo: string | null;
   mensagem: string;
+  /** Contrato e filial, quando quem escreve os conhece. */
+  tenantid?: string | null;
+  filial?: string | null;
   /** Versão do app que escreveu a entrada (a mesma de `appVersion`). */
   versao: string;
 }

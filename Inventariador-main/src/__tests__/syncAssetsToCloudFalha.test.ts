@@ -120,6 +120,8 @@ describe('syncAssetsToCloud — carimbo da recusa no registo local', () => {
     expect(entrada?.acao).toBe('ENVIO');
     expect(entrada?.ativo).toBe('PK-1');
     expect(entrada?.mensagem).toContain('rls denied');
+    expect(entrada?.tenantid).toBe('CICOPAL');
+    expect(entrada?.filial).toBe('010101 CICOPAL GO');
   });
 
   it('a mesma recusa não repete a entrada no diário', async () => {

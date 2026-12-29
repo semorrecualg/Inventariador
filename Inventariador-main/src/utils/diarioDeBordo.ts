@@ -26,19 +26,33 @@ export type NovaEntrada = {
   acao: string;
   ativo?: string | null;
   mensagem: string;
+  tenantid?: string | null;
+  filial?: string | null;
 };
+
+/** Texto limpo ou `null`: um campo vazio não é um dado. */
+const textoOuNulo = (valor: string | null | undefined): string | null =>
+  String(valor ?? '').trim() || null;
 
 /**
  * Escreve uma entrada e corta a mais antiga se o diário passar do tecto.
  * Uma falha aqui é ignorada: o chamador não fica à espera.
  */
-export const registarNoDiario = async ({ acao, ativo = null, mensagem }: NovaEntrada): Promise<void> => {
+export const registarNoDiario = async ({
+  acao,
+  ativo = null,
+  mensagem,
+  tenantid,
+  filial
+}: NovaEntrada): Promise<void> => {
   try {
     await db.diario.add({
       hora: new Date().toISOString(),
       acao,
       ativo,
       mensagem: mensagem.slice(0, MENSAGEM_MAX),
+      tenantid: textoOuNulo(tenantid),
+      filial: textoOuNulo(filial),
       versao: APP_VERSION
     });
     const total = await db.diario.count();
@@ -57,8 +71,18 @@ export const registarFalhaDeLeitura = (ativo: string, mensagem: string): void =>
 };
 
 /** A rejeição ou o erro de um envio para a nuvem. */
-export const registarRecusaDeEnvio = (mensagem: string, ativo: string | null = null): void => {
-  void registarNoDiario({ acao: ACAO_ENVIO, ativo, mensagem });
+export const registarRecusaDeEnvio = (
+  mensagem: string,
+  ativo: string | null = null,
+  origem?: { tenantid?: string | null; filial?: string | null }
+): void => {
+  void registarNoDiario({
+    acao: ACAO_ENVIO,
+    ativo,
+    mensagem,
+    tenantid: origem?.tenantid,
+    filial: origem?.filial
+  });
 };
 
 /** As entradas mais recentes primeiro. */
@@ -75,7 +99,11 @@ export const formatarDiario = (entradas: readonly EntradaDoDiario[]): string => 
   `Versão: ${APP_VERSION} · ${entradas.length} entrada(s)`,
   ...[...entradas]
     .reverse()
-    .map(entrada => `${entrada.hora} · ${entrada.acao} · ${entrada.ativo ?? '—'} · ${entrada.mensagem}`)
+    .map(entrada => {
+      const linha = `${entrada.hora} · ${entrada.acao} · ${entrada.ativo ?? '—'} · ${entrada.mensagem}`;
+      const origem = [entrada.tenantid, entrada.filial].filter(Boolean).join(' · ');
+      return origem ? `${linha} · ${origem}` : linha;
+    })
 ].join('\n');
 
 export const exportarDiario = async (): Promise<string> => formatarDiario(await lerDiario());

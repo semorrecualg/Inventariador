@@ -2049,9 +2049,14 @@ export const syncAssetsToCloud = async (
       // O fallback só corre para um lote que falhou: 8 linhas em voo em vez de
       // 500 idas sequenciais (o caminho normal nunca paga este custo).
       const ROW_PARALLEL = 8;
-      // Recusas por linha deste lote: o carimbo é escrito uma vez no fim, para
-      // não abrir uma transacção Dexie por cada reenvio individual.
-      const falhasDesteLote: Array<{ primarykey: string; motivo: string }> = [];
+      // Recusas por linha deste lote. O contrato e a filial vão junto para o
+      // Diário de Bordo dizer de onde veio a recusa.
+      const falhasDesteLote: Array<{
+        primarykey: string;
+        motivo: string;
+        tenantid?: string;
+        filial?: string;
+      }> = [];
       for (let r = 0; r < rows.length; r += ROW_PARALLEL) {
         const rowSlice = rows.slice(r, r + ROW_PARALLEL);
         await Promise.all(rowSlice.map(async (row, i) => {
@@ -2074,14 +2079,24 @@ export const syncAssetsToCloud = async (
               } catch (retryErr: unknown) {
                 const motivo = `${describeSupabaseError(retryErr)} (a chave de origem já existe com outro id e a repetição por primarykey falhou)`;
                 failedRows.push(`${row.primarykey ?? localKey}: ${motivo}`);
-                falhasDesteLote.push({ primarykey: String(row.primarykey ?? localKey), motivo });
+                falhasDesteLote.push({
+                  primarykey: String(row.primarykey ?? localKey),
+                  motivo,
+                  tenantid: String(row.tenantid ?? ''),
+                  filial: String(row.filial ?? '')
+                });
               }
               return;
             }
             const motivo = describeSupabaseError(rowErr);
             failedRows.push(`${row.primarykey ?? localKey}: ${motivo}`);
             // A recusa fica no próprio ativo (selo vermelho do cartão).
-            falhasDesteLote.push({ primarykey: String(row.primarykey ?? localKey), motivo });
+            falhasDesteLote.push({
+              primarykey: String(row.primarykey ?? localKey),
+              motivo,
+              tenantid: String(row.tenantid ?? ''),
+              filial: String(row.filial ?? '')
+            });
           }
         }));
       }
@@ -2090,7 +2105,7 @@ export const syncAssetsToCloud = async (
       for (const falha of falhasDesteLote) {
         try {
           const carimbados = await sqliteService.markAssetsFailed([falha]);
-          if (carimbados > 0) registarRecusaDeEnvio(falha.motivo, falha.primarykey);
+          if (carimbados > 0) registarRecusaDeEnvio(falha.motivo, falha.primarykey, falha);
         } catch (stampErr) {
           logger.warn('>>> [Supabase] Falha ao carimbar as recusas no registo local:', stampErr);
         }
