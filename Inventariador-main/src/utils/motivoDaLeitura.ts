@@ -34,7 +34,11 @@ export const registarMotivoDaLeitura = (motivo: string) => {
 /** O leitor lê o motivo da última recusa, ou `null` se não houver nenhum. */
 export const motivoDaUltimaLeitura = () => ultimoMotivo;
 
-/** Um teste ou uma sessão nova não herdam o motivo da leitura anterior. */
+/**
+ * Um teste ou uma sessão nova não herdam o motivo da leitura anterior. O
+ * `handleScan` do inventário também a chama no princípio de cada leitura: o
+ * cartão nunca mostra a razão de uma leitura que já passou.
+ */
 export const limparMotivoDaLeitura = () => {
   ultimoMotivo = null;
 };

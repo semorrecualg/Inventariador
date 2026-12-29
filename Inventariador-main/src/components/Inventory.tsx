@@ -42,7 +42,8 @@ import {
   MOTIVO_LEITURA_REPETIDA,
   MOTIVO_LEITOR_PARADO,
   MOTIVO_PAINEL_ABERTO,
-  registarMotivoDaLeitura
+  registarMotivoDaLeitura,
+  limparMotivoDaLeitura
 } from '../utils/motivoDaLeitura';
 import {
   ACAO_INVENTARIADO_EM_OUTRA_FILIAL,
@@ -872,6 +873,10 @@ const Inventory: React.FC<InventoryProps> = ({
     result: string,
     opcoes?: ScanOptions
   ): Promise<ScanResult> => {
+    // Leitura nova, motivo novo: o motivo da leitura anterior morre aqui, para
+    // o cartão âmbar nunca mostrar a razão de uma leitura que já passou. Quem
+    // recusar esta leitura escreve o motivo dela a seguir.
+    limparMotivoDaLeitura();
     // `false` (captura 3) = não houve gravação. O leitor só confirma «Lido!»
     // quando a gravação acontece mesmo; uma promessa resolvida não é uma
     // gravação. Silenciosos são os descartes abaixo e também as duas saídas

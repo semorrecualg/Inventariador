@@ -185,6 +185,7 @@ painel aberto impedia a gravação.
 - [x] O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão com o motivo.
 - [x] Todos os descartes com aviso próprio (área obrigatória, leitura recebida, ativo de outra campanha) deixaram de juntar o cartão «não gravado».
 - [x] Quando há cartão de recusa, ele mostra o motivo real em vez do texto genérico da base.
+- [x] O motivo da leitura anterior é limpo no princípio de cada leitura, para o cartão nunca mostrar uma razão antiga.
 - [ ] Ensaio em aparelho: ler uma etiqueta já conferida e tocar em «Repetir gravação».
 
 ---
@@ -469,3 +470,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | No leitor web, «Repetir gravação» de uma leitura que só preenche um campo deixou de contar como gravada, como já acontecia no leitor nativo. Testes e portões verdes. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A etiqueta repetida dentro de 2 s passou a mostrar um aviso só, «Leitura repetida» com o motivo real, sem o cartão âmbar «não gravado». Testes e portões verdes. |
 | 2026-12-28 | 25 | `fix/leitor-painel-nao-e-recusa` | ver PR | O texto «Posicione o código dentro do quadro azul» deu lugar a «A caixa azul é só um guia», no leitor nativo e no web. Testes e portões verdes. |
+| 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O início de cada leitura limpa o motivo anterior: o cartão de recusa só mostra a razão da leitura que acabou de chegar. Testes e portões verdes. |
