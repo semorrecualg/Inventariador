@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Asset, ScannerMode, ScanFeedbackMode, SearchFilters } from '../types';
 import { matchesConsultationFilters } from '../utils/consultationFilters';
 import Scanner from './Scanner';
@@ -22,6 +22,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { carregarAtivosDaBaseLocal } from '../services/consultationLocalSource';
+import { useLeituraLocal } from '../hooks/useLeituraLocal';
 import { LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
 
 interface ConsultationProps {
@@ -123,26 +124,19 @@ const Consultation: React.FC<ConsultationProps> = ({
   onUpdateCommittedFilters,
   qrCodeFields
 }) => {
-  // Dexie fallback: consulta direta no IndexedDB quando o array da prop estiver vazio
-  const [dexieAssets, setDexieAssets] = useState<Asset[]>([]);
-  const [isDexieLoading, setIsDexieLoading] = useState(false);
-  
-  useEffect(() => {
-    if (assets.length === 0 && tenantid && filial) {
-      setIsDexieLoading(true);
-      // Ponto único de leitura da base local: sem ele a linha crua do Dexie
-      // chegava aqui sem o alias `conta_contabil` e a lista de contas a
-      // escolher no filtro ficava vazia com `contacontabil` preenchido.
-      carregarAtivosDaBaseLocal(tenantid, filial)
-        .then((result) => { setDexieAssets(result); })
-        .catch(() => { /* fallback silencioso */ })
-        .finally(() => setIsDexieLoading(false));
-    } else {
-      if (dexieAssets.length > 0) setDexieAssets([]);
-      setIsDexieLoading(false);
-    }
-  }, [assets, tenantid, filial, dexieAssets.length]);
-  
+  // Dexie fallback: consulta direta no IndexedDB quando o array da prop
+  // estiver vazio. Ponto único de leitura da base local: sem ele a linha crua
+  // do Dexie chegava aqui sem o alias `conta_contabil` e a lista de contas a
+  // escolher no filtro ficava vazia com `contacontabil` preenchido.
+  // O prazo e o aviso vivem em `useLeituraLocal`: a lista não fica presa.
+  const leituraDaBase = useLeituraLocal<Asset[]>(
+    assets.length === 0 && tenantid && filial ? `${tenantid}|${filial}` : '',
+    () => carregarAtivosDaBaseLocal(String(tenantid), String(filial)),
+    'a consulta de ativos na base local'
+  );
+  const dexieAssets = leituraDaBase.dados ?? [];
+  const isDexieLoading = leituraDaBase.isLoading;
+
   const sourceAssets = dexieAssets.length > 0 ? dexieAssets : assets;
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [selectedAssetForQr, setSelectedAssetForQr] = useState<Asset | null>(null);
@@ -399,6 +393,26 @@ const Consultation: React.FC<ConsultationProps> = ({
               </div>
             )} 
           />
+            ) : leituraDaBase.erro ? (
+              <div id="consultation-read-error" role="alert" className="flex flex-col items-center justify-center text-center py-16 px-6">
+                <div className="w-20 h-20 bg-amber-50 rounded-[2rem] flex items-center justify-center text-amber-500 mb-5 border border-amber-100">
+                  <AlertCircle size={40} />
+                </div>
+                <h3 className="text-sm font-black uppercase tracking-tight text-ink">Falha ao Ler a Base Local</h3>
+                <p className="text-[10px] font-bold text-ink-muted uppercase tracking-widest mt-2 max-w-[260px] leading-relaxed">
+                  A consulta não respondeu. A base pode ter os ativos — a leitura é que falhou.
+                </p>
+                <p className="text-[9px] font-mono font-bold text-amber-600 break-words mt-3 max-w-full">
+                  {leituraDaBase.erro}
+                </p>
+                <button
+                  id="consultation-read-retry"
+                  onClick={leituraDaBase.recarregar}
+                  className="mt-4 px-5 py-3 rounded-xl bg-slate-900 text-white font-black uppercase text-[9px] tracking-widest active:scale-95 transition-all"
+                >
+                  Tentar novamente
+                </button>
+              </div>
             ) : isDexieLoading ? (
               <div className="flex flex-col px-6 py-8 space-y-4 animate-pulse">
                 {[1,2,3,4,5].map((i) => (

@@ -23,6 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **O que não mudou:** nada disto toca a rede. Offline ou online, a lista vem
   do aparelho; o envio pendente continua na fila até haver ligação.
 
+### Alterado — Consulta, Etiquetas, Dashboard e Mapa usam o mesmo prazo de leitura
+
+- **O que era:** cada tela repetia a sua própria leitura da base local com
+  `then/catch/finally`. A Consulta e o Mapa mostravam «Carregando ativos…» até
+  a promessa responder; o Painel e as Etiquetas ficavam com uma lista vazia em
+  silêncio quando a leitura falhava. Sem resposta da base, o ecrã de Consulta
+  e o Mapa ficavam em carga para sempre.
+- **Agora:** `hooks/useLeituraLocal` é o ponto único: prazo de 20 s, erro
+  legível, botão «Tentar novamente» e a lista anterior não é apagada por uma
+  falha (só muda quando muda a filial). A Consulta e o Mapa mostram «Falha ao
+  Ler a Base Local»; as Etiquetas mostram o aviso acima da lista; o Painel
+  registra o motivo e fica com os ativos da memória.
+- **Importação em curso:** nenhuma destas quatro telas esconde a lista por
+  causa da flag de importação — leem a base local e continuam a mostrar o que
+  está gravado.
+- **Testes:** `useLeituraLocal.test.tsx` (4 casos) e
+  `mapaLeituraLocalComPrazo.test.tsx` (2 casos).
+
 ### Corrigido — modo avião: o app deixa de pedir login sem rede
 
 - **O que era:** ao arrancar sem rede, o app apagava a sessão do aparelho e

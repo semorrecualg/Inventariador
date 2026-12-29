@@ -6,6 +6,7 @@ import { Asset, TransactionOrigin, DatabaseMode, type MapHeatmapMode } from '../
 import { motion, AnimatePresence } from 'motion/react';
 import { Layers, Info, Download, X, Activity, Database, Map as MapIcon, Box, Cloud, ArrowLeft, Flame, ShieldCheck, SlidersHorizontal, ChevronDown, CheckCircle2, WifiOff, Loader2, Hexagon, Eye } from 'lucide-react';
 import { db } from '../services/sqliteService';
+import { useLeituraLocal } from '../hooks/useLeituraLocal';
 import { logger } from '../utils/logger';
 import { hasMapCoords, mapPointOf } from '../utils/assetGps';
 import { listarPontosFracos, type PontoFraco } from '../utils/pontosFracos';
@@ -294,23 +295,17 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
   const [areaEmFoco, setAreaEmFoco] = useState('');
   const [mapReady, setMapReady] = useState(false);
   
-  // Dexie fallback: carrega ativos do IndexedDB se a prop estiver vazia
-  const [dexieAssets, setDexieAssets] = useState<Asset[]>([]);
-  const [isDexieLoading, setIsDexieLoading] = useState(false);
-  
-  useEffect(() => {
-    if (assets.length === 0 && tenantid && filial) {
-      setIsDexieLoading(true);
-      db.ativos.where('[tenantid+filial]').equals([tenantid, filial]).toArray()
-        .then((result) => { setDexieAssets(result as unknown as Asset[]); })
-        .catch(() => { /* fallback silencioso */ })
-        .finally(() => setIsDexieLoading(false));
-    } else {
-      if (dexieAssets.length > 0) setDexieAssets([]);
-      setIsDexieLoading(false);
-    }
-  }, [assets, tenantid, filial, dexieAssets.length]);
-  
+  // Dexie fallback: carrega ativos do IndexedDB se a prop estiver vazia.
+  // A regra de ouro também vale no mapa: a leitura local tem prazo, o ativo
+  // em memória nunca é apagado por uma leitura má, e a falha é dita.
+  const leituraDaBase = useLeituraLocal<Asset[]>(
+    assets.length === 0 && tenantid && filial ? `${tenantid}|${filial}` : '',
+    () => db.ativos.where('[tenantid+filial]').equals([String(tenantid), String(filial)]).toArray() as unknown as Promise<Asset[]>,
+    'a leitura dos ativos do mapa'
+  );
+  const dexieAssets = leituraDaBase.dados ?? [];
+  const isDexieLoading = leituraDaBase.isLoading;
+
   const sourceAssets = dexieAssets.length > 0 ? dexieAssets : assets;
 
   /**
@@ -2030,6 +2025,23 @@ const AssetMap: React.FC<AssetMapProps> = ({ assets, onBack, databaseMode, tenan
             <p className="text-[10px] font-bold text-ink-muted uppercase tracking-tight leading-relaxed max-w-[240px]">
               Carregando Ambiente Cartográfico MapLibre GPU...
             </p>
+          </div>
+        ) : leituraDaBase.erro && sourceAssets.length === 0 ? (
+          <div id="mapa-read-error" role="alert" className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-sm p-10 text-center z-10">
+            <div className="w-16 h-16 bg-amber-500/10 rounded-2xl flex items-center justify-center border border-amber-500/30 mb-5">
+              <MapIcon size={26} className="text-amber-400" />
+            </div>
+            <p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Falha ao Ler a Base Local</p>
+            <p className="mt-2 text-[10px] font-bold text-white/60 leading-relaxed max-w-[260px]">
+              {leituraDaBase.erro}
+            </p>
+            <button
+              id="mapa-read-retry"
+              onClick={leituraDaBase.recarregar}
+              className="mt-5 px-5 py-3 rounded-xl bg-cyan-400 text-slate-950 text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all"
+            >
+              Tentar novamente
+            </button>
           </div>
         ) : isDexieLoading && sourceAssets.length === 0 ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-sm p-12 text-center z-10">

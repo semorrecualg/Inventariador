@@ -1,11 +1,12 @@
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Asset, TagInventario, ScannerMode, ScanFeedbackMode } from '../types';
 import Scanner from './Scanner';
 import { extractEtiquetaFromQrData } from '../utils/qrUtils';
 import { formatEtiqueta, formatMonthYearBR } from '../utils/formatUtils';
 import { Virtuoso } from 'react-virtuoso';
 import { localDb } from '../services/localDbService';
+import { useLeituraLocal } from '../hooks/useLeituraLocal';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
 
@@ -43,7 +44,12 @@ const normalizeText = (value: unknown): string =>
 const needsLabel = (asset: Asset): boolean => normalizeText(asset.etiqueta) === 'ETIQUETAR';
 
 const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit, onBack, onUpdateAsset, onSelectAsset, scannerMode, onUpdateScannerMode, scanFeedbackMode }) => {
-  const [dbAssets, setDbAssets] = useState<Asset[]>([]);
+  const leituraDaBase = useLeituraLocal<Asset[]>(
+    `${selectedUnit ?? ''}|${initialAssets.length}`,
+    () => localDb.assets.getLabelingAssets(selectedUnit),
+    'a leitura dos itens com etiqueta'
+  );
+  const dbAssets = useMemo(() => leituraDaBase.dados ?? [], [leituraDaBase.dados]);
   const [activeTab, setActiveTab] = useState<'pending' | 'checked'>('pending');
   const [isFilterOpen, setIsFilterOpen] = useState(true);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -56,27 +62,9 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
 
   const [advDesc, setAdvDesc] = useState('');
 
-  // GBR v25: Carregamento Direto via SQLite (Regra de Negócio Estrita)
-  useEffect(() => {
-    let active = true;
-    const fetchAssets = async () => {
-      try {
-        const results = await localDb.assets.getLabelingAssets(selectedUnit);
-        if (active) {
-          setDbAssets(results || []);
-        }
-      } catch (error) {
-        console.error("Erro ao carregar mapeamento de etiquetas:", error);
-        if (active) {
-          setDbAssets([]);
-        }
-      }
-    };
-    fetchAssets();
-    return () => {
-      active = false;
-    };
-  }, [selectedUnit, initialAssets]); // Recarregar se a base master mudar ou unidade mudar
+  // GBR v25: Carregamento Direto via SQLite (Regra de Negócio Estrita).
+  // O hook dá prazo à leitura e transforma uma base que não responde em aviso
+  // com «Tentar novamente» — nunca numa lista vazia em silêncio.
 
   const assetsToLabel = useMemo(() => {
     // A query lê o banco; o estado vivo da aplicação tem prioridade por id para
@@ -194,6 +182,21 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
                  </div>
                </div>
             </div>
+          </div>
+        )}
+
+        {leituraDaBase.erro && (
+          <div id="labeling-read-error" role="alert" className="mx-4 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start space-x-3">
+            <div className="flex-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-amber-700">Falha ao Ler a Base Local</p>
+              <p className="text-[9px] font-bold text-amber-600 uppercase leading-snug mt-1 break-words">{leituraDaBase.erro}</p>
+            </div>
+            <button
+              onClick={leituraDaBase.recarregar}
+              className="shrink-0 px-3 py-2 rounded-xl bg-slate-900 text-white text-[8px] font-black uppercase tracking-widest active:scale-95 transition-all"
+            >
+              Tentar novamente
+            </button>
           </div>
         )}
 
