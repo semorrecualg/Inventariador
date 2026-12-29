@@ -15,6 +15,11 @@ import NativeScanner from '../components/NativeScanner';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { playScanFeedback } from '../utils/scanFeedback';
 import {
+  MOTIVO_LEITOR_PARADO,
+  limparMotivoDaLeitura,
+  registarMotivoDaLeitura
+} from '../utils/motivoDaLeitura';
+import {
   readingSaveCounts,
   resetScanDiagnostics,
   saveLatencySamples
@@ -90,6 +95,7 @@ const ler = async (text: string = CODIGO) => {
 
 beforeEach(() => {
   localStorage.clear();
+  limparMotivoDaLeitura();
   resetScanDiagnostics();
   for (const key of Object.keys(fake.listeners)) delete fake.listeners[key];
   vi.clearAllMocks();
@@ -140,6 +146,20 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
   });
 
+  it('o cartão da recusa mostra o motivo escrito por quem recusou', async () => {
+    registarMotivoDaLeitura(MOTIVO_LEITOR_PARADO);
+    const { onScan, resolve } = deferredScan();
+    render(scanner(onScan));
+    await waitFor(() => expect(fake.plugin.startScan).toHaveBeenCalled());
+
+    await ler();
+    await act(async () => resolve(false));
+
+    expect(screen.getByText('Código lido — NÃO gravado')).toBeTruthy();
+    expect(screen.getByText(MOTIVO_LEITOR_PARADO)).toBeTruthy();
+    expect(screen.queryByText(/A base não gravou esta leitura/)).toBeNull();
+  });
+
   it('«Repetir gravação» volta a chamar a base e confirma quando ela grava', async () => {
     const { onScan, resolve } = deferredScan();
     render(scanner(onScan));
@@ -152,7 +172,8 @@ describe('NativeScanner — etapa 4: sinal só depois de gravar', () => {
     await act(async () => resolve(true));
 
     expect(onScan).toHaveBeenCalledTimes(2);
-    expect(onScan).toHaveBeenLastCalledWith(CODIGO);
+    // O toque leva `repeticao`: a trava de 2 s da mesma etiqueta não o barra.
+    expect(onScan).toHaveBeenLastCalledWith(CODIGO, { repeticao: true });
     expect(screen.getByText('Lido!')).toBeTruthy();
     expect(readingSaveCounts()).toEqual({ saved: 1, refused: 1 });
   });

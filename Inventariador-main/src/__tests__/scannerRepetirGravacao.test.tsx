@@ -21,8 +21,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, act, screen, fireEvent } from '@testing-library/react';
 import Scanner from '../components/Scanner';
-import { ScannerMode } from '../types';
+import { ScannerMode, ScanFeedbackMode } from '../types';
 import { playScanFeedback } from '../utils/scanFeedback';
+import { LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
+import type { ScanResult } from '../components/scannerTypes';
+import { readingSaveCounts, resetScanDiagnostics } from '../utils/scanDiagnostics';
 
 const fake = vi.hoisted(() => ({
   callbacks: [] as ((text: string) => Promise<void> | void)[]
@@ -85,6 +88,7 @@ const repetir = async () => {
 beforeEach(() => {
   fake.callbacks.length = 0;
   vi.clearAllMocks();
+  resetScanDiagnostics();
   vi.useFakeTimers();
   Object.defineProperty(navigator, 'mediaDevices', {
     value: { getUserMedia: vi.fn() },
@@ -99,9 +103,9 @@ afterEach(() => {
 describe('Scanner — repetir a gravação sem re-apontar', () => {
   it('repete a gravação do mesmo texto sem voltar a apontar', async () => {
     const onScan = vi
-      .fn<(result: string) => Promise<void>>()
+      .fn<(result: string) => Promise<ScanResult>>()
       .mockRejectedValueOnce(new Error('QuotaExceededError: a base local está cheia'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce(true);
 
     render(
       <Scanner
@@ -119,14 +123,42 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
 
     await repetir();
 
-    // O mesmo texto, pelo mesmo caminho: a câmara não entra na repetição.
+    // O mesmo texto, pelo mesmo caminho: a câmara não entra na repetição. O
+    // toque vai marcado com `repeticao`, para a trava de 2 s não o barrar.
     expect(onScan).toHaveBeenCalledTimes(2);
-    expect(onScan).toHaveBeenLastCalledWith(CODIGO);
+    expect(onScan).toHaveBeenLastCalledWith(CODIGO, { repeticao: true });
 
     // A repetição que passa dá a mesma confirmação de uma leitura directa.
     expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
     expect(screen.getByText('Lido!')).toBeTruthy();
     expect(screen.queryByTitle('Repetir gravação')).toBeNull();
+  });
+
+  it('não conta como gravada a repetição que só preenche um campo', async () => {
+    // A consulta e a rotulagem devolvem `campo`: a leitura preencheu o filtro
+    // e fechou o leitor. O leitor nativo dá o sinal de leitura e fica fora do
+    // contador; o leitor web dizia o mesmo «Lido!», mas somava uma gravação
+    // que nunca aconteceu.
+    const onScan = vi
+      .fn<(result: string) => Promise<ScanResult>>()
+      .mockRejectedValueOnce(new Error('base ocupada'))
+      .mockResolvedValueOnce(LEITURA_PREENCHEU_CAMPO);
+
+    render(
+      <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
+    );
+    await flush();
+
+    await scan(CODIGO);
+    await repetir();
+
+    expect(onScan).toHaveBeenCalledTimes(2);
+    // A leitura fez o que tinha de fazer: sinal de leitura, sem cartão âmbar.
+    expect(screen.getByText('Lido!')).toBeTruthy();
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
+    // Mas nada foi gravado, logo nada entra no contador das gravadas
+    // (a recusa da primeira leitura continua a contar como recusa).
+    expect(readingSaveCounts()).toEqual({ saved: 0, refused: 1 });
   });
 
   it('perde o texto retido quando o leitor fecha', async () => {
@@ -212,11 +244,12 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
 
   it('não confirma a repetição quando o inventário devolve cedo sem gravar', async () => {
     // A janela de guarda de 2 s, a gravação em curso e o «modal aberto» fazem
-    // o `handleScan` do Inventory devolver cedo: nada foi gravado. Resolver a
-    // promessa não é gravar, e confirmar aqui seria a mesma mentira do
-    // «Lido!» sobre um registo que não entrou na base.
+    // o `handleScan` do Inventory devolver `false`: nada foi gravado. Resolver
+    // a promessa não é gravar, e confirmar aqui seria a mesma mentira do
+    // «Lido!» sobre um registo que não entrou na base. O cartão diz o motivo,
+    // como no leitor nativo.
     const onScan = vi
-      .fn<(result: string) => Promise<boolean | void>>()
+      .fn<(result: string) => Promise<ScanResult>>()
       .mockRejectedValueOnce(new Error('base ocupada'))
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
@@ -231,23 +264,46 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
 
     expect(onScan).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('Lido!')).toBeNull();
-    expect(playScanFeedback).not.toHaveBeenCalled();
-    // O aviso diz o que se passou e o texto continua repetível.
-    expect(screen.getByText(/não chegou a ser tentada/)).toBeTruthy();
+    expect(playScanFeedback).toHaveBeenCalledWith(ScanFeedbackMode.BOTH, false, 'refused');
+    // O aviso diz o mesmo da leitura directa, e o texto continua repetível.
+    expect(screen.getByText(/A base não gravou esta leitura/)).toBeTruthy();
     expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
 
     // E quando a gravação acontece mesmo, a confirmação aparece.
     await repetir();
     expect(onScan).toHaveBeenCalledTimes(3);
     expect(screen.getByText('Lido!')).toBeTruthy();
-    expect(playScanFeedback).toHaveBeenCalledTimes(1);
+    expect(playScanFeedback).toHaveBeenCalledTimes(2);
   });
 
-  // Vale também para as saídas do `handleScan` que seguem o fluxo sem gravar
-  // — a ficha de confirmação (auto-confirmação desligada) e o ativo divergente
-  // devolvem `false` pelo mesmo motivo: nenhum ativo entrou na base.
-  it('não confirma uma leitura que o inventário descartou', async () => {
-    const onScan = vi.fn<(result: string) => Promise<boolean | void>>().mockResolvedValue(false);
+  it('a repetição sem gravação diz «lido, não gravado», como a leitura directa', async () => {
+    // O inventário devolve `void`: a base resolveu sem gravar. O texto da
+    // repetição é o mesmo da leitura directa, e não o da recusa.
+    const onScan = vi
+      .fn<(result: string) => Promise<ScanResult>>()
+      .mockRejectedValueOnce(new Error('base ocupada'))
+      .mockResolvedValueOnce(undefined);
+
+    render(
+      <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
+    );
+    await flush();
+
+    await scan(CODIGO);
+    await repetir();
+
+    expect(screen.queryByText('Lido!')).toBeNull();
+    expect(screen.getByText('Código lido — NÃO gravado')).toBeTruthy();
+    expect(screen.getByText(/Código lido sem gravação/)).toBeTruthy();
+    expect(playScanFeedback).toHaveBeenLastCalledWith(ScanFeedbackMode.BOTH, false, 'unsaved');
+    expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
+  });
+
+  it('mostra o cartão de recusa quando o inventário devolve `false`', async () => {
+    // `false` é a recusa: nada foi gravado. O leitor nativo mostra o cartão com
+    // o motivo; o leitor web ficava calado e o operador seguia com o item por
+    // gravar sem saber.
+    const onScan = vi.fn<(result: string) => Promise<ScanResult>>().mockResolvedValue(false);
 
     render(
       <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
@@ -258,6 +314,9 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
 
     expect(onScan).toHaveBeenCalledWith(CODIGO);
     expect(screen.queryByText('Lido!')).toBeNull();
-    expect(playScanFeedback).not.toHaveBeenCalled();
+    expect(screen.getByText('Código lido — NÃO gravado')).toBeTruthy();
+    expect(screen.getByText(/A base não gravou esta leitura/)).toBeTruthy();
+    expect(playScanFeedback).toHaveBeenCalledWith(ScanFeedbackMode.BOTH, false, 'refused');
+    expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
   });
 });

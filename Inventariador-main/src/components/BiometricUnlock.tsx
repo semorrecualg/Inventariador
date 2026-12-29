@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Fingerprint, Loader2, Lock, ShieldCheck, UserRound } from 'lucide-react';
+import { Loader2, Lock, ShieldCheck, UserRound } from 'lucide-react';
+import { BiometriaIcone } from './BiometriaIcone';
+import { describeBiometria } from '../utils/biometriaTipo';
 
 interface BiometricUnlockProps {
   /** Último utilizador autenticado neste aparelho (chave da credencial). */
   username: string;
+  /**
+   * Tipo de biometria que o aparelho verifica (`faceId`, `faceAuthentication`,
+   * `fingerprintAuthentication`, …). Sem tipo, a tela usa o texto genérico.
+   */
+  biometryType?: string;
   /** Verifica a biometria e devolve se o prompt foi confirmado. */
   authenticate: (username: string) => Promise<boolean>;
   /** Prompt confirmado: a sessão local é concluída pelo `Login`. */
@@ -29,11 +36,13 @@ interface BiometricUnlockProps {
  */
 export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
   username,
+  biometryType,
   authenticate,
   onUnlocked,
   onUsePassword,
   onUseAnotherAccount
 }) => {
+  const tipo = describeBiometria(biometryType);
   const [status, setStatus] = useState<'prompting' | 'failed' | 'unlocked'>('prompting');
   // O prompt é automático, mas só uma vez: rerenders e o botão de repetir não
   // devem disparar prompts em loop.
@@ -75,7 +84,8 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
         {unlocked ? (
           <ShieldCheck size={44} className="text-emerald-500" />
         ) : (
-          <Fingerprint
+          <BiometriaIcone
+            kind={tipo.kind}
             size={44}
             className={prompting ? 'text-accent animate-pulse' : 'text-slate-400'}
           />
@@ -84,6 +94,13 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
 
       <p className="text-[9px] font-black text-ink-muted uppercase tracking-[0.3em] mb-2">
         Desbloqueio biométrico
+      </p>
+      {/* O tipo que o aparelho vai pedir, antes de o pedir. */}
+      <p
+        data-testid="biometric-unlock-type"
+        className="text-[10px] font-bold text-ink-muted uppercase tracking-[0.2em] mb-2"
+      >
+        {tipo.label} · {tipo.detail}
       </p>
       <h1
         className="text-lg font-black text-ink uppercase tracking-[0.12em] text-center break-all mb-4"
@@ -96,7 +113,7 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
         {prompting && (
           <p className="text-[10px] font-bold text-ink-muted uppercase tracking-widest flex items-center gap-2">
             <Loader2 size={14} className="animate-spin text-accent" />
-            Confirme a sua biometria
+            {tipo.gesture}
           </p>
         )}
         {unlocked && (
@@ -122,7 +139,7 @@ export const BiometricUnlock: React.FC<BiometricUnlockProps> = ({
             data-testid="biometric-unlock-retry"
             className="w-full bg-accent text-white font-extrabold py-4 rounded-2xl shadow-md active:scale-[0.98] transition-all uppercase tracking-[0.15em] text-xs flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Fingerprint size={18} />
+            <BiometriaIcone kind={tipo.kind} size={18} />
             <span>Tentar novamente</span>
           </button>
         )}

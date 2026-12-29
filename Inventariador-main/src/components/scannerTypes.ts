@@ -4,21 +4,51 @@
 // ecrãs que abrem o leitor não mudam quando o leitor por baixo muda.
 import type React from 'react';
 import type { ScannerMode, ScanFeedbackMode } from '../types';
+import type { LEITURA_ABRIU_PAINEL, LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
+
+/**
+ * O que o consumidor devolve a uma leitura: gravou, não gravou, abriu painel ou
+ * só preencheu um campo do ecrã.
+ */
+export type ScanResult =
+  | void
+  | boolean
+  | typeof LEITURA_ABRIU_PAINEL
+  | typeof LEITURA_PREENCHEU_CAMPO;
+
+/**
+ * Opções de uma leitura. O botão «Repetir gravação» repete a etiqueta retida e
+ * marca `repeticao`: a trava de 2 s contra o mesmo código não se aplica ao
+ * toque do operador, senão o toque caía em silêncio na guarda.
+ */
+export interface ScanOptions {
+  repeticao?: boolean;
+}
 
 export interface ScannerProps {
   mode: ScannerMode;
   /**
    * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
-   * mostra o cartão de aviso). **`false`** = não houve gravação: janela de
-   * guarda, cooldown, modal aberto, ficha de confirmação à espera do toque ou
-   * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
-   * que falta é a superfície que o consumidor abre por cima do leitor.
+   * mostra o cartão de aviso). **`false`** = não houve gravação: cooldown,
+   * leitor parado, modal aberto ou ativo divergente. Os dois leitores mostram
+   * o cartão âmbar com o motivo escrito por quem recusou (ou o texto genérico
+   * da base), o sinal da recusa e o botão «Repetir gravação». Nunca há
+   * «Lido!».
    * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
    * amostras do tempo total e das fases (capturas 2b/2c), para as duas
    * populações terem o mesmo `n`. Um consumidor que resolva sem dizer
    * «gravado» mantém o feedback dele, mas não entra nessas amostras.
+   * **`'painel'`** (ver `LEITURA_ABRIU_PAINEL`) = a leitura abriu uma
+   * superfície que se explica por si (item já conferido, lote, bem não
+   * localizado, área obrigatória, leitura recebida, etiqueta repetida dentro
+   * de 2 s, ativo de outra campanha). Nada foi gravado, mas o leitor não
+   * mostra o cartão de «não gravado».
+   * **`'campo'`** (ver `LEITURA_PREENCHEU_CAMPO`) = a leitura só preencheu um
+   * campo do ecrã e fechou o leitor (filtro da consulta, descrição do
+   * rótulo). Sem cartão de «não gravado» e com o sinal da leitura: não houve
+   * gravação para confirmar nem falha a anunciar.
    */
-  onScan: (result: string) => void | boolean | Promise<void | boolean>;
+  onScan: (result: string, opcoes?: ScanOptions) => ScanResult | Promise<ScanResult>;
   onClose: () => void;
   onModeChange?: (mode: ScannerMode) => void;
   onManualInput?: () => void;

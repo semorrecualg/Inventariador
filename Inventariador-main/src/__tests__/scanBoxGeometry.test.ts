@@ -80,6 +80,25 @@ describe('etapa 2 — escolha do código', () => {
     expect(escolha).toMatchObject({ chosenIndex: 0, insideCount: 1, outsideCount: 0, reason: 'inside' });
   });
 
+  it('código um pouco fora do centro da caixa é lido na mesma', () => {
+    // A caixa vai de y=400 a y=495; a folga chega a y=542,5.
+    const escolha = selectBarcodeInBox([codigo(240, 530, 60, 30)], CAIXA);
+
+    expect(escolha.chosenIndex).toBe(0);
+    expect(escolha.reason).toBe('near');
+    expect(escolha.outsideCount).toBe(1);
+  });
+
+  it('com dois códigos na folga, ganha o mais próximo do centro', () => {
+    const escolha = selectBarcodeInBox(
+      [codigo(240, 540, 60, 30), codigo(240, 525, 60, 30)],
+      CAIXA
+    );
+
+    expect(escolha.reason).toBe('near');
+    expect(escolha.chosenIndex).toBe(1);
+  });
+
   it('código no canto, com o centro fora da caixa, é recusado', () => {
     const escolha = selectBarcodeInBox([codigo(480, 700, 60, 30)], CAIXA);
 

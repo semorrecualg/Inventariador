@@ -1,5 +1,12 @@
 // src/utils/scanBoxGeometry.ts
-// Etapa 2 da agenda do leitor — ler só dentro da caixa azul.
+// Etapa 2 da agenda do leitor — a caixa azul como guia, não como portão.
+//
+// 28/12/2026: a caixa exigia pontaria. No vídeo de campo o código estava à
+// vista, o ML Kit detetava-o e a leitura era deitada fora por o centro cair uns
+// pixels ao lado do rectângulo. A caixa passou a ter folga: um código um pouco
+// fora do centro é lido na mesma (`reason: 'near'`), e só um código longe dela
+// continua a ser recusado. Com dois códigos à vista, ganha o que está dentro da
+// caixa; se nenhum estiver, ganha o mais próximo do centro dela.
 //
 // Problema que resolve: o ML Kit escolhe o código mais forte da imagem. Com duas
 // plaquetas no ecrã, o operador aponta a de cima e o leitor grava a de baixo.
@@ -80,7 +87,29 @@ export const pointInBox = (box: BoxRect, point: BoxPoint): boolean =>
   point.y >= box.y &&
   point.y <= box.y + box.height;
 
-export type BoxSelectionReason = 'inside' | 'outside' | 'without-geometry' | 'empty';
+export type BoxSelectionReason =
+  | 'inside'
+  | 'near'
+  | 'outside'
+  | 'without-geometry'
+  | 'empty';
+
+/**
+ * Folga em volta da caixa, em fração da medida dela (`0,5` = metade da largura
+ * para cada lado). Um código cujo centro cai nesta folga é lido na mesma.
+ */
+export const FOLGA_DA_CAIXA = 0.5;
+
+/** A caixa com a folga em volta, onde um código ainda conta como «o que se aponta». */
+export const expandBox = (box: BoxRect, folga: number = FOLGA_DA_CAIXA): BoxRect => ({
+  x: box.x - box.width * folga,
+  y: box.y - box.height * folga,
+  width: box.width * (1 + 2 * folga),
+  height: box.height * (1 + 2 * folga)
+});
+
+const squareDistance = (a: BoxPoint, b: BoxPoint): number =>
+  (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
 export type BoxSelection = {
   /** Índice do código a entregar; `null` quando nenhum centro cai na caixa. */
@@ -97,15 +126,22 @@ export type BoxSelection = {
 /**
  * Escolhe o código a entregar entre os que o ML Kit devolveu neste quadro.
  *
- * Regra: só entra o código cujo centro cai na caixa. Entre os que entram, ganha
- * o que cobre mais área DENTRO da caixa — não o mais forte, que é o que escolhia
+ * Regra: entra o código cujo centro cai na caixa. Entre os que entram, ganha o
+ * que cobre mais área DENTRO da caixa — não o mais forte, que é o que escolhia
  * a plaqueta vizinha. Empate: maior etiqueta, depois a primeira devolvida.
+ *
+ * Sem nenhum centro dentro, entra o código mais próximo do centro da caixa, se
+ * o centro dele cair na folga (`FOLGA_DA_CAIXA`): a caixa é guia, não portão.
+ * Só o que está longe dela continua de fora.
  */
 export const selectBarcodeInBox = (
   cornersList: ReadonlyArray<CornerList | undefined | null>,
   box: BoxRect
 ): BoxSelection => {
   const candidates: { index: number; insideArea: number; ownArea: number }[] = [];
+  const proximos: { index: number; distancia: number }[] = [];
+  const centroCaixa: BoxPoint = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const caixaComFolga = expandBox(box);
   let outsideCount = 0;
   let withoutGeometryCount = 0;
 
@@ -118,6 +154,9 @@ export const selectBarcodeInBox = (
     }
     if (!pointInBox(box, center)) {
       outsideCount += 1;
+      if (pointInBox(caixaComFolga, center)) {
+        proximos.push({ index, distancia: squareDistance(center, centroCaixa) });
+      }
       return;
     }
     candidates.push({ index, insideArea: overlapArea(bounds, box), ownArea: areaOf(bounds) });
@@ -139,6 +178,19 @@ export const selectBarcodeInBox = (
       outsideCount,
       withoutGeometryCount,
       reason: 'inside'
+    };
+  }
+
+  if (proximos.length > 0) {
+    const maisProximo = proximos.reduce((vencedor, atual) =>
+      atual.distancia < vencedor.distancia ? atual : vencedor
+    );
+    return {
+      chosenIndex: maisProximo.index,
+      insideCount: 0,
+      outsideCount,
+      withoutGeometryCount,
+      reason: 'near'
     };
   }
 

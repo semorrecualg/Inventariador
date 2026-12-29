@@ -18,7 +18,9 @@ import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import { motivoDaNaoGravacao } from '../utils/motivoDaLeitura';
 import { normalizeScanLabel } from '../utils/scanLabel';
+import { comPrazo, GRAVACAO_MAX_MS, TEXTO_GRAVACAO_LENTA } from '../utils/gravacaoComPrazo';
 import {
   beginConfirmationMeasure,
   commitConfirmationMeasure,
@@ -64,11 +66,6 @@ import type {
 type MlKitPlugin = BarcodeScannerPlugin;
 
 const REPEAT_SCAN_GUARD_MS = 2000;
-
-// Etapa 4 — os dois motivos de «lido, não gravado». A base recusou, ou entregou
-// a leitura sem gravar. O cartão diz qual dos dois foi.
-const MOTIVO_RECUSA = 'A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».';
-const MOTIVO_SEM_GRAVACAO = 'Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.';
 
 interface NativeScannerProps extends ScannerProps {
   /** Devolve o controlo ao leitor web (html5-qrcode + ZXing). */
@@ -138,6 +135,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [boxMiss, setBoxMiss] = useState(false);
   const boxMissTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Uma leitura que chega com o leitor ocupado não pode desaparecer em
+  // silêncio: este aviso curto diz que o código foi recebido e está à espera.
+  const [leituraOcupada, setLeituraOcupada] = useState(false);
+  const avisoOcupadoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retainedForContext = retainedRead && retainedRead.context === scanContext ? retainedRead : null;
 
   const [isTabHidden, setIsTabHidden] = useState(false);
@@ -201,6 +202,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       window.removeEventListener('focus', handleEvents);
       if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
       if (boxMissTimeoutRef.current) clearTimeout(boxMissTimeoutRef.current);
+      if (avisoOcupadoRef.current) clearTimeout(avisoOcupadoRef.current);
       void stopScannerRef.current();
     };
   }, []);
@@ -216,6 +218,15 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     };
   }, [resetInactivityTimeout]);
 
+  /** Mostra, por 1,5 s, que a leitura anterior ainda está a gravar. */
+  const mostrarLeituraOcupada = useCallback(() => {
+    setLeituraOcupada(true);
+    if (avisoOcupadoRef.current) clearTimeout(avisoOcupadoRef.current);
+    avisoOcupadoRef.current = setTimeout(() => {
+      if (isMounted.current) setLeituraOcupada(false);
+    }, 1500);
+  }, []);
+
   /**
    * Regra única da leitura: a mesma do leitor web (guarda de repetição,
    * janela de confirmação, som/flash só depois de `onScan` não devolver `false`
@@ -223,7 +234,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
    */
   const handleDecodedText = useCallback(async (decodedText: string) => {
     if (!isMounted.current) return;
-    if (isHandlingScanRef.current) return;
+    if (isHandlingScanRef.current) {
+      // O leitor está a gravar a leitura anterior: esta não entra, mas o
+      // operador não fica sem sinal nenhum.
+      mostrarLeituraOcupada();
+      return;
+    }
     const now = Date.now();
     // Etapa 7 — a comparação é pela etiqueta normalizada.
     const etiqueta = normalizeScanLabel(decodedText);
@@ -256,26 +272,49 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     const gravacaoIniciadaEm = Date.now();
     setIsSaving(true);
     try {
-      const desfecho = await onScanRef.current(decodedText);
-      const resultado = classifyReadingOutcome(desfecho);
-      // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
-      // recusou. Uma leitura sem gravação (`void`) não entra na amostra.
-      if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
-      if (resultado !== 'saved') {
+      // A gravação tem prazo: uma gravação que não responde não pode deixar o
+      // leitor fechado nem engolir as leituras seguintes em silêncio.
+      const execucao = await comPrazo(Promise.resolve(onScanRef.current(decodedText)), GRAVACAO_MAX_MS, tarde => {
+        if (!isMounted.current) return;
+        if (classifyReadingOutcome(tarde) === 'saved') recordReadingSaved();
+      });
+      if (execucao.estado === 'prazo') {
         discardConfirmationMeasure();
-        // Etapa 1 — a base recusou: conta-se à parte das gravadas.
-        if (resultado === 'refused') recordReadingRefused();
-        // Etapa 4 — nada de «Lido!»: sinal grave, cartão com o motivo e o
-        // texto retido para «Repetir gravação».
-        marcarNaoGravado(
-          resultado === 'refused' ? MOTIVO_RECUSA : MOTIVO_SEM_GRAVACAO,
-          resultado
-        );
+        recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+        // A mesma etiqueta volta a poder ser lida: não se sabe se gravou.
+        lastReadRef.current = { text: '', at: 0 };
+        marcarNaoGravado(TEXTO_GRAVACAO_LENTA, 'unsaved');
+        applyDiagnostic({ ultimoErro: 'gravação sem resposta' });
         return;
       }
-      recordReadingSaved();
-      recordStartToFirstRead();
-      commitConfirmationMeasure(Date.now());
+      const desfecho = execucao.valor;
+      const resultado = classifyReadingOutcome(desfecho);
+      if (resultado === 'panel') {
+        // O painel explica o que aconteceu: o cartão âmbar diria o contrário.
+        // A etiqueta pode ser lida outra vez logo que o painel feche.
+        discardConfirmationMeasure();
+        lastReadRef.current = { text: '', at: 0 };
+        return;
+      }
+      // Etapa 4 — o tempo de gravação conta a resposta da base: gravou ou
+      // recusou. Sem resposta (`unsaved`) e campo preenchido não entram.
+      if (resultado === 'saved' || resultado === 'refused') {
+        recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      }
+      if (resultado === 'refused' || resultado === 'unsaved') {
+        discardConfirmationMeasure();
+        if (resultado === 'refused') recordReadingRefused();
+        marcarNaoGravado(motivoDaNaoGravacao(resultado), resultado);
+        return;
+      }
+      if (resultado === 'saved') {
+        recordReadingSaved();
+        recordStartToFirstRead();
+        commitConfirmationMeasure(Date.now());
+      } else {
+        // Campo preenchido: não há gravação a fechar no tempo de confirmação.
+        discardConfirmationMeasure();
+      }
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -304,7 +343,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       isHandlingScanRef.current = false;
       if (isMounted.current) setIsSaving(false);
     }
-  }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver]);
+  }, [playBeep, resetInactivityTimeout, applyDiagnostic, scanFeedbackMode, batterySaver, mostrarLeituraOcupada]);
 
   /**
    * Etapa 6 — uma só paragem por evento. O efeito do ciclo de vida corria o
@@ -626,20 +665,28 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
     const gravacaoIniciadaEm = Date.now();
     setIsSaving(true);
     try {
-      const desfecho = await onScanRef.current(retained.text);
+      const desfecho = await onScanRef.current(retained.text, { repeticao: true });
       const resultado = classifyReadingOutcome(desfecho);
-      if (resultado !== 'unsaved') recordSaveLatency(Date.now() - gravacaoIniciadaEm);
-      if (resultado !== 'saved') {
-        if (resultado === 'refused') recordReadingRefused();
-        // A recusa da repetição também tem sinal próprio: sem ele o operador
-        // não sabia se o toque tinha feito alguma coisa. Um `void` aqui é a
-        // mesma coisa que no leitor: nada foi gravado.
-        playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
-        setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
+      if (resultado === 'panel') {
+        // A repetição voltou a abrir o painel: ele explica-se sozinho.
+        lastReadRef.current = { text: '', at: 0 };
         return;
       }
-      recordReadingSaved();
-      recordStartToFirstRead();
+      if (resultado === 'saved' || resultado === 'refused') {
+        recordSaveLatency(Date.now() - gravacaoIniciadaEm);
+      }
+      if (resultado === 'refused' || resultado === 'unsaved') {
+        if (resultado === 'refused') recordReadingRefused();
+        // O mesmo texto da leitura directa: o motivo de quem recusou ou, sem
+        // ele, o texto da recusa; numa leitura sem gravação, «lido, não gravado».
+        playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
+        setScanFailure(motivoDaNaoGravacao(resultado));
+        return;
+      }
+      if (resultado === 'saved') {
+        recordReadingSaved();
+        recordStartToFirstRead();
+      }
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -796,6 +843,16 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
           </p>
         )}
 
+        {leituraOcupada && !isPaused && (
+          <p
+            id="scanner-busy-notice"
+            role="status"
+            className="mt-3 text-[10px] font-black uppercase tracking-widest text-blue-300 text-center px-6"
+          >
+            Leitura recebida — a anterior ainda está a gravar
+          </p>
+        )}
+
         {boxMiss && !isPaused && (
           <p
             id="scanner-box-miss"
@@ -812,7 +869,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
               {mode === ScannerMode.BARCODE ? 'Modo Código de Barras' : 'Modo QR Code'}
             </p>
             <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest">
-              Posicione o código dentro do quadro azul
+              A caixa azul é só um guia
             </p>
           </div>
         )}

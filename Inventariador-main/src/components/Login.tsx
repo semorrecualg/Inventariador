@@ -140,6 +140,9 @@ const Login: React.FC<LoginProps> = ({
   // senha fica como alternativa explícita («Usar senha»). Só no casco nativo —
   // no web sem autenticador o acesso continua a ser utilizador + senha.
   const [unlockUser, setUnlockUser] = useState<string | null>(null);
+  // Tipo de biometria que o aparelho verifica, lido antes de abrir o
+  // desbloqueio: a tela mostra o rosto ou a digital conforme o real.
+  const [unlockBiometryType, setUnlockBiometryType] = useState<string | undefined>(undefined);
   const [unlockChecking, setUnlockChecking] = useState<boolean>(
     () => isNativeAppShell() && !!readLastLoginUser()
   );
@@ -168,6 +171,7 @@ const Login: React.FC<LoginProps> = ({
           biometry: facts.status,
           registered
         })) {
+          setUnlockBiometryType(facts.biometryType);
           setUnlockUser(lastUser);
         }
       } catch (err) {
@@ -944,6 +948,7 @@ const Login: React.FC<LoginProps> = ({
     return (
       <BiometricUnlock
         username={unlockName}
+        biometryType={unlockBiometryType}
         authenticate={authenticateBiometric}
         onUnlocked={() => handleUnlockBiometric(unlockName)}
         onUsePassword={() => {

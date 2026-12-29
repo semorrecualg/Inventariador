@@ -430,6 +430,11 @@ menor que o total porque há trabalho entre elas. É este desdobramento que
 decide a próxima optimização: sem números de aparelho, qualquer escolha é uma
 inferência.
 
+**Etiqueta repetida.** A mesma etiqueta lida outra vez dentro de 2 s não grava:
+o `handleScan` devolve `painel` e o aviso «Leitura repetida» diz o motivo real,
+com o leitor calado por baixo. O cartão âmbar «não gravado» seria uma segunda
+resposta para a mesma leitura.
+
 **Repetir a gravação (captura 3).** Quando o banco recusa uma leitura, o texto
 já descodificado fica retido **em memória** (nunca em storage) e o cartão «Código
 lido — NÃO gravado» oferece «Repetir gravação»: a repetição segue o mesmo caminho
@@ -441,8 +446,8 @@ e local), porque repetir noutro sítio gravaria o item no inventário errado; es
 validação tem uma regra só, no leitor.
 
 «Aceitar» é literal: **resolver a promessa não é gravar**. O `handleScan`
-devolve `false` quando descarta a leitura sem gravar — janela de guarda de 2 s,
-cooldown de 500 ms, standby térmico ou modal aberto —, e nesse caso não há som
+devolve `false` quando descarta a leitura sem gravar — cooldown de 500 ms,
+standby térmico ou modal aberto —, e nesse caso não há som
 nem «Lido!», na leitura directa como em «Repetir gravação» (na repetição o
 texto fica retido e o aviso diz que não chegou a ser tentada). Rejeitar continua
 a significar lido-mas-recusado, que é o cartão de aviso.
@@ -510,12 +515,14 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   que cada um pede vivem num só sítio: `utils/scanOutcome`
   (`classifyReadingOutcome`, `feedbackForOutcome`). A recusa mostra o cartão «Código lido — NÃO gravado» com o
   motivo e o botão «Repetir gravação» (o texto retido já existia para a falha).
+  A repetição mostra o mesmo texto da leitura directa: sem motivo escrito, o
+  texto da recusa; numa leitura sem gravação, o texto de «lido, não gravado».
   A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·
   n=N», no painel e no COPIAR DIAGNÓSTICO. Entram só as leituras com desfecho
   da base (gravadas e recusadas); uma leitura sem gravação (`void`) não conta,
-  porque nada foi gravado nem recusado. O leitor web partilha a regra do
-  sinal único, mas continua sem cartão na recusa por `false`, porque esse
-  caminho também cobre a ficha de confirmação à espera de toque.
+  porque nada foi gravado nem recusado. Os dois leitores seguem a mesma
+  classificação: a recusa (`false`) mostra o cartão com o motivo, e a ficha de
+  confirmação à espera de toque devolve `painel` — a ficha é a única resposta.
 - **Contador de leituras:** a linha no fundo do leitor mostra o total de eventos
   `barcodesScanned` recebidos (`leituras N`) e o início do último texto lido
   (`último: …`). O contador sobe a cada evento, mesmo quando a app recusa a
