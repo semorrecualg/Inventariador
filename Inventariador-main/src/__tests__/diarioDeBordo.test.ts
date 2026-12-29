@@ -18,7 +18,8 @@ import {
   origemDaLeitura,
   registarNoDiario,
   registarRecusaDeEnvio,
-  TECTO_DO_DIARIO
+  TECTO_DO_DIARIO,
+  TEXTO_SEM_ENTRADAS
 } from '../utils/diarioDeBordo';
 import { APP_VERSION } from '../utils/appVersion';
 
@@ -156,6 +157,16 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
     expect(origemDaLeitura('F1|SALA 1').filial).toBe('F1|SALA 1');
     // Sem unidade, o campo fica vazio e a escrita grava `null`.
     expect(origemDaLeitura(undefined).filial).toBe('');
+  });
+
+  it('o diário vazio diz que não há entradas, em vez de só o cabeçalho', async () => {
+    const texto = await exportarDiario();
+
+    expect(texto.split('\n')).toEqual([
+      'Diário de Bordo — GBR KARDEK',
+      `Versão: ${APP_VERSION} · 0 entrada(s)`,
+      TEXTO_SEM_ENTRADAS
+    ]);
   });
 
   it('a exportação lê o que está na tabela', async () => {
