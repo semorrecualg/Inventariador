@@ -16,8 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agora:** uma guarda única em `processDataSyncQueue` (`syncService.ts`). Um
   ciclo completo novo sai sem enviar enquanto outro está em curso (o que está
   em curso leva os mesmos pendentes). Um pedido dirigido a um ativo espera que
-  o ciclo em curso acabe e só depois corre.
-- **Testes:** `filaUmCicloDeCadaVez.test.ts` (3 casos).
+  o ciclo em curso acabe e só depois corre. Se o operador toca em «Sincronizar
+  Agora» com um ciclo em curso, o app diz «Envio em curso: o envio já está a
+  decorrer neste aparelho», em vez de mostrar 0 enviados em silêncio.
+- **Testes:** `filaUmCicloDeCadaVez.test.ts` (3 casos) e
+  `resultadoEnvioManual.test.ts` (caso do ciclo em curso).
 
 ### Corrigido — o envio automático não abre janela de erro
 

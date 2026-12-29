@@ -118,7 +118,10 @@ describe('fila de dados — um ciclo de cada vez', () => {
     const resultadoPrimeiro = await primeiro;
 
     expect(resultadoSegundo.processedCount).toBe(0);
+    // O pedido a mais diz que o envio já está a decorrer: não sai em silêncio.
+    expect(resultadoSegundo.emCurso).toBe(true);
     expect(resultadoPrimeiro.processedCount).toBeGreaterThan(0);
+    expect(resultadoPrimeiro.emCurso).toBeUndefined();
 
     const enviados = upsert.mock.calls.map(
       (chamada) => (chamada[0] as { primarykey?: string }).primarykey

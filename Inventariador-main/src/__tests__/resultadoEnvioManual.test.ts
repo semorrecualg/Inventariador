@@ -40,6 +40,14 @@ describe('mensagem do envio manual', () => {
     expect(f.message).toContain('em recuo');
   });
 
+  it('com um ciclo em curso, diz que o envio já está a decorrer', () => {
+    const f = feedbackDoEnvioManual({ success: true, processedCount: 0, emCurso: true }, 3);
+    expect(f.type).toBe('warning');
+    expect(f.title).toBe('Envio em curso');
+    expect(f.message).toContain('já está a decorrer');
+    expect(f.message).toContain('3 ativo(s) pendentes sobem');
+  });
+
   it('nada pendente é sucesso, não falha', () => {
     const f = feedbackDoEnvioManual({ success: true, processedCount: 0 }, 0);
     expect(f.type).toBe('success');

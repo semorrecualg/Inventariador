@@ -117,6 +117,8 @@ export interface SyncResult {
   processedCount: number;
   failedCount?: number;
   error?: string;
+  /** Já havia um ciclo de envio em curso: este pedido não enviou nada. */
+  emCurso?: boolean;
 }
 
 /** Filtro opcional da fila de dados: sem lista, corre todos os pendentes da sessão. */
@@ -849,7 +851,7 @@ const _syncService = {
     while (cicloDeEnvioEmCurso) {
       if (!dirigido) {
         logger.info('>>> [Sync] Já existe um ciclo de envio em curso: este pedido sai sem enviar.');
-        return { success: true, processedCount: 0 };
+        return { success: true, processedCount: 0, emCurso: true };
       }
       try {
         await cicloDeEnvioEmCurso;
