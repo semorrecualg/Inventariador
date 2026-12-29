@@ -10,7 +10,6 @@ import {
   MOTIVO_PAINEL_ABERTO,
   MOTIVO_RECUSA,
   MOTIVO_SEM_GRAVACAO,
-  MOTIVO_TEXTO_FIXO,
   limparMotivoDaLeitura,
   motivoDaNaoGravacao,
   motivoDaUltimaLeitura,
@@ -37,7 +36,7 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
     expect(motivoDaUltimaLeitura()).toBe(MOTIVO_LEITURA_REPETIDA);
   });
 
-  it('cada motivo diz o que fazer, e o texto fixo não promete o que não se sabe', () => {
+  it('cada motivo diz o que fazer', () => {
     for (const motivo of [
       MOTIVO_PAINEL_ABERTO,
       MOTIVO_LEITURA_REPETIDA,
@@ -47,13 +46,13 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
     ]) {
       expect(motivo.length).toBeGreaterThan(0);
     }
-    expect(MOTIVO_TEXTO_FIXO).not.toContain('instante');
   });
 
   it('a leitura sem gravação mostra o motivo de quem recusou, ou o texto próprio', () => {
     expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_RECUSA);
     registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
     expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_PAINEL_ABERTO);
+    // Sem gravação, o motivo da última recusa não serve: nada foi recusado.
     expect(motivoDaNaoGravacao('unsaved')).toBe(MOTIVO_SEM_GRAVACAO);
   });
 

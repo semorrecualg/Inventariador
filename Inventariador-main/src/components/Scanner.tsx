@@ -41,11 +41,7 @@ import type { ScannerProps } from './scannerTypes';
 import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
 import { normalizeScanLabel } from '../utils/scanLabel';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
-import {
-  MOTIVO_TEXTO_FIXO,
-  motivoDaNaoGravacao,
-  motivoDaUltimaLeitura
-} from '../utils/motivoDaLeitura';
+import { motivoDaNaoGravacao } from '../utils/motivoDaLeitura';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -1096,7 +1092,9 @@ const WebScanner: React.FC<ScannerProps> = ({
         // aviso diz o motivo real, escrito por quem recusou.
         if (resultado === 'refused') recordReadingRefused();
         playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
-        setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
+        // O mesmo texto da leitura directa: o motivo de quem recusou ou, sem
+        // ele, o texto da recusa; numa leitura sem gravação, «lido, não gravado».
+        setScanFailure(motivoDaNaoGravacao(resultado));
         return;
       }
       // O mesmo que na leitura directa: só `saved` conta como gravação. A

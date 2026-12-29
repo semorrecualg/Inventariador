@@ -265,8 +265,8 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
     expect(onScan).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('Lido!')).toBeNull();
     expect(playScanFeedback).toHaveBeenCalledWith(ScanFeedbackMode.BOTH, false, 'refused');
-    // O aviso diz o que se passou e o texto continua repetível.
-    expect(screen.getByText(/não chegou a ser tentada/)).toBeTruthy();
+    // O aviso diz o mesmo da leitura directa, e o texto continua repetível.
+    expect(screen.getByText(/A base não gravou esta leitura/)).toBeTruthy();
     expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
 
     // E quando a gravação acontece mesmo, a confirmação aparece.
@@ -274,6 +274,29 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
     expect(onScan).toHaveBeenCalledTimes(3);
     expect(screen.getByText('Lido!')).toBeTruthy();
     expect(playScanFeedback).toHaveBeenCalledTimes(2);
+  });
+
+  it('a repetição sem gravação diz «lido, não gravado», como a leitura directa', async () => {
+    // O inventário devolve `void`: a base resolveu sem gravar. O texto da
+    // repetição é o mesmo da leitura directa, e não o da recusa.
+    const onScan = vi
+      .fn<(result: string) => Promise<ScanResult>>()
+      .mockRejectedValueOnce(new Error('base ocupada'))
+      .mockResolvedValueOnce(undefined);
+
+    render(
+      <Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} scanContext="unidade-A" />
+    );
+    await flush();
+
+    await scan(CODIGO);
+    await repetir();
+
+    expect(screen.queryByText('Lido!')).toBeNull();
+    expect(screen.getByText('Código lido — NÃO gravado')).toBeTruthy();
+    expect(screen.getByText(/Código lido sem gravação/)).toBeTruthy();
+    expect(playScanFeedback).toHaveBeenLastCalledWith(ScanFeedbackMode.BOTH, false, 'unsaved');
+    expect(screen.getByTitle('Repetir gravação')).toBeTruthy();
   });
 
   it('mostra o cartão de recusa quando o inventário devolve `false`', async () => {

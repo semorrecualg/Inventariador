@@ -29,10 +29,6 @@ export const MOTIVO_RECUSA =
 export const MOTIVO_SEM_GRAVACAO =
   'Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.';
 
-/** Nada foi dito sobre a recusa: o texto antigo, sem prometer o que não se sabe. */
-export const MOTIVO_TEXTO_FIXO =
-  'A gravação não chegou a ser tentada. Aponte de novo para reler.';
-
 let ultimoMotivo: string | null = null;
 
 /** O inventário diz porque não gravou. */

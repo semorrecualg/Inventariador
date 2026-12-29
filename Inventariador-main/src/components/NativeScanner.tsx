@@ -18,11 +18,7 @@ import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
-import {
-  MOTIVO_TEXTO_FIXO,
-  motivoDaNaoGravacao,
-  motivoDaUltimaLeitura
-} from '../utils/motivoDaLeitura';
+import { motivoDaNaoGravacao } from '../utils/motivoDaLeitura';
 import { normalizeScanLabel } from '../utils/scanLabel';
 import { comPrazo, GRAVACAO_MAX_MS, TEXTO_GRAVACAO_LENTA } from '../utils/gravacaoComPrazo';
 import {
@@ -681,10 +677,10 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       }
       if (resultado === 'refused' || resultado === 'unsaved') {
         if (resultado === 'refused') recordReadingRefused();
-        // A recusa da repetição tem o motivo real da leitura (painel aberto,
-        // etiqueta repetida, gravação em curso), escrito por quem recusou.
+        // O mesmo texto da leitura directa: o motivo de quem recusou ou, sem
+        // ele, o texto da recusa; numa leitura sem gravação, «lido, não gravado».
         playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
-        setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
+        setScanFailure(motivoDaNaoGravacao(resultado));
         return;
       }
       if (resultado === 'saved') {

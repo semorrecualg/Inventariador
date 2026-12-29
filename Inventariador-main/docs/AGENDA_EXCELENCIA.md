@@ -182,6 +182,7 @@ painel aberto impedia a gravação.
 - [x] A ficha do item já conferido, o lote da mesma plaqueta e o pedido do bem não localizado devolvem `painel`.
 - [x] O leitor nativo e o leitor web ficam calados quando a leitura abre um painel.
 - [x] «Repetir gravação» mostra o motivo escrito por quem recusou, com teste próprio.
+- [x] A repetição usa o mesmo texto da leitura directa: sem motivo, o texto da recusa; numa leitura sem gravação, «lido, não gravado».
 - [x] O toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta; outra recusa mantém o cartão com o motivo.
 - [x] Todos os descartes com aviso próprio (área obrigatória, leitura recebida, ativo de outra campanha) deixaram de juntar o cartão «não gravado».
 - [x] Quando há cartão de recusa, ele mostra o motivo real em vez do texto genérico da base.
@@ -477,4 +478,5 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O leitor web passou a usar `classifyReadingOutcome`: a recusa mostra o cartão com o motivo e o sinal grave, como no nativo. Os textos de recusa vivem num só sítio. Testes e portões verdes. Falta ensaio em aparelho. |
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A escolha do texto do cartão de «lido, não gravado» passou a uma só função (`motivoDaNaoGravacao`), usada pelos dois leitores. Comentário antigo e texto de `unsaved` corrigidos. Testes e portões verdes. |
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A leitura com a auto-confirmação desligada passou a devolver `painel`: a ficha de confirmação é a única resposta e o cartão «não gravado» já não fica por cima dela nem sobrevive ao fecho. Motivo `MOTIVO_FICHA_ABERTA` removido. Testes e portões verdes. |
+| 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | «Repetir gravação» passou a usar `motivoDaNaoGravacao`: sem motivo mostra o texto da recusa, e uma leitura sem gravação mostra «lido, não gravado». `MOTIVO_TEXTO_FIXO` saiu. Testes e portões verdes. |
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | Revisão com olhos frescos dessa alteração: comentário do `handleScan` deixou de repetir a lista de painéis (já está em `scanOutcome`), comentário da ficha encurtado, parágrafo de `panel` recomposto e `limparMotivoDaLeitura` retirado do teste (o `handleScan` já limpa no início). Sem mudança de comportamento. Testes e portões verdes. |
