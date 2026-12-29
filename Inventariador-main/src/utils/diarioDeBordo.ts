@@ -10,6 +10,7 @@
 import { db } from '../services/sqliteService';
 import type { EntradaDoDiario } from '../services/diarioDeBordoSchema';
 import { APP_VERSION } from './appVersion';
+import { getCurrentTenantid } from './tenantAtual';
 
 export type { EntradaDoDiario };
 
@@ -66,9 +67,29 @@ export const registarNoDiario = async ({
 };
 
 /** A falha de uma leitura, escrita pelos dois leitores. */
-export const registarFalhaDeLeitura = (ativo: string, mensagem: string): void => {
-  void registarNoDiario({ acao: ACAO_LEITURA, ativo, mensagem });
+export const registarFalhaDeLeitura = (
+  ativo: string,
+  mensagem: string,
+  origem?: { tenantid?: string | null; filial?: string | null }
+): void => {
+  void registarNoDiario({
+    acao: ACAO_LEITURA,
+    ativo,
+    mensagem,
+    tenantid: origem?.tenantid,
+    filial: origem?.filial
+  });
 };
+
+/**
+ * A origem de uma leitura: o contrato efetivo e a unidade escolhida. O
+ * `scanContext` do leitor já leva a unidade no primeiro segmento
+ * (`unidade|local`), por isso não há um segundo caminho para a filial.
+ */
+export const origemDaLeitura = (scanContext: string | undefined): { tenantid: string; filial: string } => ({
+  tenantid: getCurrentTenantid(),
+  filial: String(scanContext ?? '').split('|')[0]?.trim() ?? ''
+});
 
 /** A rejeição ou o erro de um envio para a nuvem. */
 export const registarRecusaDeEnvio = (

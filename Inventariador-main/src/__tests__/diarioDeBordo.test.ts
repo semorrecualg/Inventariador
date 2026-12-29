@@ -4,6 +4,7 @@
 // Contrato: as falhas ficam numa tabela local própria com tecto de linhas, e o
 // texto exportado identifica a versão do app e cada entrada com hora, ação,
 // ativo e mensagem. Sem rede.
+// @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db } from '../services/sqliteService';
@@ -13,6 +14,8 @@ import {
   exportarDiario,
   formatarDiario,
   lerDiario,
+  registarFalhaDeLeitura,
+  origemDaLeitura,
   registarNoDiario,
   registarRecusaDeEnvio,
   TECTO_DO_DIARIO
@@ -22,6 +25,7 @@ import { APP_VERSION } from '../utils/appVersion';
 describe('diarioDeBordo — prova local das falhas do campo', () => {
   beforeEach(async () => {
     await db.diario.clear();
+    sessionStorage.clear();
   });
 
   it('guarda a entrada com hora, ação, ativo, mensagem e versão', async () => {
@@ -133,6 +137,24 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
     expect(texto.split('\n')[2]).toBe(
       '2026-12-29T10:00:00.000Z · ENVIO · PK-1 · RLS negou o upsert · CICOPAL · 010101 CICOPAL GO'
     );
+  });
+
+  it('a falha de leitura leva o contrato e a unidade do contexto', async () => {
+    registarFalhaDeLeitura('ETQ001', 'base ocupada', { tenantid: 'CICOPAL', filial: 'F1' });
+    await vi.waitFor(async () => expect(await db.diario.count()).toBe(1));
+
+    const [entrada] = await lerDiario();
+    expect(entrada.acao).toBe(ACAO_LEITURA);
+    expect(entrada.tenantid).toBe('CICOPAL');
+    expect(entrada.filial).toBe('F1');
+  });
+
+  it('a unidade sai do primeiro segmento do contexto do leitor', () => {
+    sessionStorage.setItem('tenantid', 'CICOPAL');
+    expect(origemDaLeitura('F1|SALA 1')).toEqual({ tenantid: 'CICOPAL', filial: 'F1' });
+    // Sem contexto ou sem contrato, o campo fica vazio e a escrita grava `null`.
+    expect(origemDaLeitura(undefined).filial).toBe('');
+    sessionStorage.clear();
   });
 
   it('a exportação lê o que está na tabela', async () => {

@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
-import { registarFalhaDeLeitura } from '../utils/diarioDeBordo';
+import { origemDaLeitura, registarFalhaDeLeitura } from '../utils/diarioDeBordo';
 import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
@@ -301,8 +301,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       // Etapa 4 — a falha da base tem o sinal da recusa, nunca o do sucesso.
       marcarNaoGravado(reason || 'O registro não foi gravado na base local.', 'refused');
       applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
-      // Diário de Bordo: a falha fica registada para exportar depois.
-      registarFalhaDeLeitura(decodedText, reason || 'O registro não foi gravado na base local.');
+      // Diário de Bordo: a falha fica registada com o contrato e a unidade.
+      registarFalhaDeLeitura(
+        decodedText,
+        reason || 'O registro não foi gravado na base local.',
+        origemDaLeitura(scanContextRef.current)
+      );
     } finally {
       isHandlingScanRef.current = false;
       if (isMounted.current) setIsSaving(false);
@@ -660,8 +664,12 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       const reason = err instanceof Error ? err.message : String(err ?? '').trim();
       playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
       setScanFailure(reason || 'O registro não foi gravado na base local.');
-      // Diário de Bordo: a falha fica registada para exportar depois.
-      registarFalhaDeLeitura(retained.text, reason || 'O registro não foi gravado na base local.');
+      // Diário de Bordo: a falha fica registada com o contrato e a unidade.
+      registarFalhaDeLeitura(
+        retained.text,
+        reason || 'O registro não foi gravado na base local.',
+        origemDaLeitura(scanContextRef.current)
+      );
     } finally {
       if (isMounted.current) setIsSaving(false);
     }

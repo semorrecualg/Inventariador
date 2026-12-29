@@ -6,7 +6,7 @@ import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, SwitchCamera, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
-import { registarFalhaDeLeitura } from '../utils/diarioDeBordo';
+import { origemDaLeitura, registarFalhaDeLeitura } from '../utils/diarioDeBordo';
 import { playScanFeedback } from '../utils/scanFeedback';
 import {
   SOFTWARE_ZOOM_MAX,
@@ -797,8 +797,12 @@ const WebScanner: React.FC<ScannerProps> = ({
           // O texto está descodificado e em memória neste instante: retê-lo é o
           // que poupa ao operador voltar a apontar para o mesmo código.
           setRetainedRead({ text: decodedText, context: scanContextRef.current });
-          // Diário de Bordo: a falha fica registada para exportar depois.
-          registarFalhaDeLeitura(decodedText, reason || 'O registro não foi gravado na base local.');
+          // Diário de Bordo: a falha fica registada com o contrato e a unidade.
+          registarFalhaDeLeitura(
+            decodedText,
+            reason || 'O registro não foi gravado na base local.',
+            origemDaLeitura(scanContextRef.current)
+          );
 
           recordAttempt(true);
         } finally {
