@@ -46,4 +46,11 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
     }
     expect(MOTIVO_TEXTO_FIXO).not.toContain('instante');
   });
+
+  it('o leitor parado por calor pede espera, não pede para abrir a câmara', () => {
+    // A câmara volta sozinha abaixo dos 45 °C; mandar abri-la era uma ordem
+    // que não resolve nada. O motivo repete a palavra do aviso vermelho.
+    expect(MOTIVO_LEITOR_PARADO).not.toMatch(/abra/i);
+    expect(MOTIVO_LEITOR_PARADO).toContain('Resfriamento Necessário');
+  });
 });

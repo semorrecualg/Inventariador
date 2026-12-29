@@ -471,3 +471,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A etiqueta repetida dentro de 2 s passou a mostrar um aviso só, «Leitura repetida» com o motivo real, sem o cartão âmbar «não gravado». Testes e portões verdes. |
 | 2026-12-28 | 25 | `fix/leitor-painel-nao-e-recusa` | ver PR | O texto «Posicione o código dentro do quadro azul» deu lugar a «A caixa azul é só um guia», no leitor nativo e no web. Testes e portões verdes. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O início de cada leitura limpa o motivo anterior: o cartão de recusa só mostra a razão da leitura que acabou de chegar. Testes e portões verdes. |
+| 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O motivo da câmara parada por calor deixou de mandar abrir a câmara: ela volta sozinha e o texto repete a palavra do aviso «Resfriamento Necessário». Testes e portões verdes. |

@@ -17,8 +17,13 @@ export const MOTIVO_LEITURA_REPETIDA =
 export const MOTIVO_FICHA_ABERTA =
   'A ficha de confirmação está aberta. Confirme nela.';
 
-/** O leitor está parado (ex.: câmara parada por temperatura alta). */
-export const MOTIVO_LEITOR_PARADO = 'O leitor está parado. Abra a câmara e repita.';
+/**
+ * A câmara parou sozinha por calor (48 °C). Ela volta sozinha abaixo dos 45 °C:
+ * o operador não a abre, espera. O texto repete a palavra do aviso vermelho que
+ * está no ecrã («Resfriamento Necessário») para não haver duas explicações.
+ */
+export const MOTIVO_LEITOR_PARADO =
+  'A câmara parou por calor. Aguarde o aviso «Resfriamento Necessário» sair e repita.';
 
 /** Nada foi dito sobre a recusa: o texto antigo, sem prometer o que não se sabe. */
 export const MOTIVO_TEXTO_FIXO =
