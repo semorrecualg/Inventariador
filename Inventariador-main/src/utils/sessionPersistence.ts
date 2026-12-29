@@ -91,19 +91,31 @@ export async function manterSessaoDoAparelhoSemNuvem(
   // Sem sessão guardada não há nada a proteger: o login resolve.
   if (!sessao) return { manter: false, sessao: null };
 
-  if (falhaDeRede(erro)) {
-    return resolveSessionAfterCloudCheck(sessao, {
-      adminEmail: opcoes.adminEmail,
-      falhaDeRede: true
-    });
-  }
-
+  // O erro de canal já prova a falha: sem ele, a sondagem decide. Só com
+  // resposta HTTP da nuvem é que a sessão pode ser purgada.
   const sondar = opcoes.sondarNuvem ?? sondarNuvem;
-  const haNuvem = await sondar();
+  const haNuvem = !falhaDeRede(erro) && (await sondar());
   return resolveSessionAfterCloudCheck(sessao, {
     adminEmail: opcoes.adminEmail,
     falhaDeRede: !haNuvem
   });
+}
+
+/**
+ * Evento de autenticação com a nuvem sem resposta: manter a sessão do aparelho?
+ *
+ * `SIGNED_OUT` explícito é uma saída pedida (botão «Sair») e nunca retém — num
+ * sítio sem cobertura o operador tem de conseguir sair. Sem sessão guardada
+ * não há o que reter nem que sondar.
+ */
+export async function reterSessaoNoEventoDeAuth(
+  evento: string | null | undefined,
+  opcoes: { temSessaoGuardada: boolean; sondarNuvem?: () => Promise<boolean> }
+): Promise<boolean> {
+  if (!opcoes.temSessaoGuardada || evento === 'SIGNED_OUT') return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const sondar = opcoes.sondarNuvem ?? sondarNuvem;
+  return !(await sondar());
 }
 
 export const PERSISTED_SESSION_KEY = 'gbr_persisted_session';

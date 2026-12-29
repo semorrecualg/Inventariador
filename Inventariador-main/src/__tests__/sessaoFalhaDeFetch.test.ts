@@ -14,7 +14,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   manterSessaoDoAparelhoSemNuvem,
-  resolveSessionAfterCloudCheck
+  resolveSessionAfterCloudCheck,
+  reterSessaoNoEventoDeAuth
 } from '../utils/sessionPersistence';
 import { falhaDeRede, sondarNuvem } from '../utils/redeNuvem';
 
@@ -99,6 +100,52 @@ describe('manterSessaoDoAparelhoSemNuvem — sessão com Wi-Fi sem internet', ()
   });
 });
 
+describe('reterSessaoNoEventoDeAuth — eventos de autenticação', () => {
+  it('não retém num SIGNED_OUT explícito, mesmo sem rede (o botão «Sair» sai)', async () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const sondar = vi.fn(async () => false);
+
+    const reter = await reterSessaoNoEventoDeAuth('SIGNED_OUT', {
+      temSessaoGuardada: true,
+      sondarNuvem: sondar
+    });
+
+    expect(reter).toBe(false);
+    // Um SIGNED_OUT pedido não gasta sondagem nenhuma.
+    expect(sondar).not.toHaveBeenCalled();
+  });
+
+  it('sem sessão guardada não retém nem sonda', async () => {
+    const sondar = vi.fn(async () => false);
+
+    const reter = await reterSessaoNoEventoDeAuth('INITIAL_SESSION', {
+      temSessaoGuardada: false,
+      sondarNuvem: sondar
+    });
+
+    expect(reter).toBe(false);
+    expect(sondar).not.toHaveBeenCalled();
+  });
+
+  it('num evento de refresh falhado retém a sessão quando a nuvem não responde', async () => {
+    const reter = await reterSessaoNoEventoDeAuth('TOKEN_REFRESH_FAILED', {
+      temSessaoGuardada: true,
+      sondarNuvem: async () => false
+    });
+
+    expect(reter).toBe(true);
+  });
+
+  it('num evento de refresh falhado não retém quando a nuvem responde (sessão revogada)', async () => {
+    const reter = await reterSessaoNoEventoDeAuth('TOKEN_REFRESH_FAILED', {
+      temSessaoGuardada: true,
+      sondarNuvem: async () => true
+    });
+
+    expect(reter).toBe(false);
+  });
+});
+
 describe('falhaDeRede — o que conta como caminho cortado', () => {
   it('reconhece «Failed to fetch» e as variantes do canal', () => {
     expect(falhaDeRede(new TypeError('Failed to fetch'))).toBe(true);
@@ -117,14 +164,16 @@ describe('falhaDeRede — o que conta como caminho cortado', () => {
 describe('sondarNuvem — prova real de caminho até à nuvem', () => {
   it('devolve false quando o fetch é recusado (sem internet)', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://exemplo.supabase.co');
-    const fetchFalso = vi.fn(async (_url: string) => {
+    let urlPedida = '';
+    const fetchFalso = vi.fn(async (...args: unknown[]) => {
+      urlPedida = String(args[0]);
       throw new TypeError('Failed to fetch');
     });
     vi.stubGlobal('fetch', fetchFalso);
 
     await expect(sondarNuvem(200)).resolves.toBe(false);
     expect(fetchFalso).toHaveBeenCalledTimes(1);
-    expect(String(fetchFalso.mock.calls[0][0])).toBe('https://exemplo.supabase.co/auth/v1/health');
+    expect(urlPedida).toBe('https://exemplo.supabase.co/auth/v1/health');
   });
 
   it('devolve true com qualquer resposta HTTP, mesmo um 401', async () => {
@@ -140,8 +189,9 @@ describe('sondarNuvem — prova real de caminho até à nuvem', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
-        (_url: string, init?: { signal?: AbortSignal }) =>
+        (...args: unknown[]) =>
           new Promise((_resolve, reject) => {
+            const init = args[1] as { signal?: AbortSignal } | undefined;
             init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
           })
       )

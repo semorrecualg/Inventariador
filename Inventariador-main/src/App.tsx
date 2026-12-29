@@ -139,8 +139,7 @@ import {
 } from './utils/syncCheckpoint';
 import { resolveUnitFilter, resolveBootUnitFilter, resolveBootPullPlan, resolveSyncPullScope, unitListScope, decideUnitListAction, hasFiliaisLocaisDoContrato, unitNamesCacheKey, readUnitNamesCache, writeUnitNamesCache } from './utils/unitContextUtils';
 import { buildAccessDiagnostic, sessaoPersistidaNasChaves } from './utils/accessDiagnostics';
-import { clearPersistedSession, hasLocalSessionInCache, manterSessaoDoAparelhoSemNuvem, resolveInitialScreenHistory, restorePersistedSession, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
-import { sondarNuvem } from './utils/redeNuvem';
+import { clearPersistedSession, hasLocalSessionInCache, manterSessaoDoAparelhoSemNuvem, resolveInitialScreenHistory, restorePersistedSession, reterSessaoNoEventoDeAuth, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
 import { shouldForceUnitOnEmptyBase } from './utils/bootRedirects';
 import { entradasDoHistorico } from './utils/historicoDoAtivo';
 import { screenToPath, telaDoEstado } from './router/routes';
@@ -5464,12 +5463,11 @@ useEffect(() => {
         // Wi-Fi sem internet: `navigator.onLine` fica `true` e o pedido ao
         // Supabase falha com `Failed to fetch`. A sondagem curta distingue
         // «nuvem inalcançável» de «sessão revogada». Um `SIGNED_OUT` explícito
-        // (botão «Sair») continua a sair mesmo sem rede.
-        let semNuvem = !navigator.onLine;
-        if (!semNuvem && currentUserStr && event !== 'SIGNED_OUT') {
-          semNuvem = !(await sondarNuvem());
-        }
-        if (semNuvem && currentUserStr) {
+        // (botão «Sair») continua a sair mesmo sem rede: o helper nunca o retém.
+        const reter = await reterSessaoNoEventoDeAuth(event, {
+          temSessaoGuardada: !!currentUserStr
+        });
+        if (reter) {
           logger.info('[Supabase Auth Listener] Sem rede para a nuvem: mantendo a sessão autenticada do aparelho.');
           setIsSessionValid(true);
           return;
