@@ -30,9 +30,9 @@ export type NovaEntrada = {
 
 /**
  * Escreve uma entrada e corta a mais antiga se o diário passar do tecto.
- * Devolve `false` quando a escrita falhou: o chamador não fica à espera.
+ * Uma falha aqui é ignorada: o chamador não fica à espera.
  */
-export const registarNoDiario = async ({ acao, ativo = null, mensagem }: NovaEntrada): Promise<boolean> => {
+export const registarNoDiario = async ({ acao, ativo = null, mensagem }: NovaEntrada): Promise<void> => {
   try {
     await db.diario.add({
       hora: new Date().toISOString(),
@@ -46,15 +46,19 @@ export const registarNoDiario = async ({ acao, ativo = null, mensagem }: NovaEnt
       const antigas = await db.diario.orderBy('id').limit(total - TECTO_DO_DIARIO).primaryKeys();
       await db.diario.bulkDelete(antigas);
     }
-    return true;
   } catch {
-    return false;
+    // O diário é uma prova a mais; nunca pode quebrar a gravação ou o envio.
   }
 };
 
+/** A falha de uma leitura, escrita pelos dois leitores. */
+export const registarFalhaDeLeitura = (ativo: string, mensagem: string): void => {
+  void registarNoDiario({ acao: ACAO_LEITURA, ativo, mensagem });
+};
+
 /** As entradas mais recentes primeiro. */
-export const lerDiario = async (limite = TECTO_DO_DIARIO): Promise<EntradaDoDiario[]> =>
-  db.diario.orderBy('id').reverse().limit(limite).toArray();
+export const lerDiario = async (): Promise<EntradaDoDiario[]> =>
+  db.diario.orderBy('id').reverse().limit(TECTO_DO_DIARIO).toArray();
 
 /**
  * Texto do diário para copiar: a mais antiga primeiro, para a leitura seguir a

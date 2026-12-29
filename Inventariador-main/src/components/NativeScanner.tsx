@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
-import { ACAO_LEITURA, registarNoDiario } from '../utils/diarioDeBordo';
+import { registarFalhaDeLeitura } from '../utils/diarioDeBordo';
 import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
@@ -302,11 +302,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       marcarNaoGravado(reason || 'O registro não foi gravado na base local.', 'refused');
       applyDiagnostic({ ultimoErro: reason || 'gravação recusada' });
       // Diário de Bordo: a falha fica registada para exportar depois.
-      void registarNoDiario({
-        acao: ACAO_LEITURA,
-        ativo: decodedText,
-        mensagem: reason || 'O registro não foi gravado na base local.'
-      });
+      registarFalhaDeLeitura(decodedText, reason || 'O registro não foi gravado na base local.');
     } finally {
       isHandlingScanRef.current = false;
       if (isMounted.current) setIsSaving(false);
@@ -665,11 +661,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       playScanFeedback(scanFeedbackMode, batterySaver, 'refused');
       setScanFailure(reason || 'O registro não foi gravado na base local.');
       // Diário de Bordo: a falha fica registada para exportar depois.
-      void registarNoDiario({
-        acao: ACAO_LEITURA,
-        ativo: retained.text,
-        mensagem: reason || 'O registro não foi gravado na base local.'
-      });
+      registarFalhaDeLeitura(retained.text, reason || 'O registro não foi gravado na base local.');
     } finally {
       if (isMounted.current) setIsSaving(false);
     }

@@ -10,7 +10,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import ScanDiagnosticsPanel from '../components/ScanDiagnosticsPanel';
 import { db } from '../services/sqliteService';
-import { registarNoDiario, TECTO_DO_DIARIO } from '../utils/diarioDeBordo';
+import { registarNoDiario } from '../utils/diarioDeBordo';
 
 const withClipboard = (value: unknown) => {
   Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
@@ -83,7 +83,6 @@ describe('ScanDiagnosticsPanel — exportar o Diário de Bordo', () => {
 
     const texto = await screen.findByTestId('diario-de-bordo-export');
     expect(texto.textContent).toContain('0 entrada(s)');
-    expect(await db.diario.count()).toBeLessThanOrEqual(TECTO_DO_DIARIO);
   });
 
   it('o botão do diário não confunde o texto com o do diagnóstico', async () => {

@@ -24,7 +24,7 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
   });
 
   it('guarda a entrada com hora, ação, ativo, mensagem e versão', async () => {
-    expect(await registarNoDiario({ acao: ACAO_LEITURA, ativo: 'ETQ001', mensagem: 'base ocupada' })).toBe(true);
+    await registarNoDiario({ acao: ACAO_LEITURA, ativo: 'ETQ001', mensagem: 'base ocupada' });
 
     const [entrada] = await lerDiario();
     expect(entrada.acao).toBe(ACAO_LEITURA);
