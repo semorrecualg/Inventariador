@@ -11,6 +11,7 @@
 // segredos, só evita que o utilizador tenha de repetir o login a cada sessão.
 // ============================================================================
 import { ADMIN_EMAIL, isAppManagedSession, isLocalSessionProfile } from './authUtils';
+import { falhaDeRede, sondarNuvem } from './redeNuvem';
 import { stripUserSecrets } from './passwordHash';
 import { AppScreen } from '../types';
 import type { User } from '../types';
@@ -62,6 +63,47 @@ export function resolveSessionAfterCloudCheck(
   }
 
   return { manter: true, sessao };
+}
+
+/**
+ * A sessão do aparelho fica ou é purgada quando a nuvem não respondeu?
+ *
+ * É a decisão única dos três pontos que antes expulsavam o operador para o
+ * login: o arranque, a falha da verificação da nuvem e os eventos de
+ * autenticação. `navigator.onLine` sozinho não serve — Wi-Fi sem internet
+ * deixa-o a `true` e o pedido ao Supabase falha com `Failed to fetch`. Por
+ * isso, sem erro de canal, há uma sondagem curta à nuvem: só com resposta
+ * HTTP a sessão é purgada (token revogado a sério). Sem resposta, fica.
+ *
+ * Sondar tem alternativa injectável (`sondarNuvem`) para os testes não irem à
+ * rede.
+ */
+export async function manterSessaoDoAparelhoSemNuvem(
+  erro?: unknown,
+  opcoes: { adminEmail?: string; sondarNuvem?: () => Promise<boolean> } = {}
+): Promise<{ manter: boolean; sessao: string | null }> {
+  let sessao: string | null = null;
+  try {
+    sessao = sessionStorage.getItem(SESSION_CACHE_KEY);
+  } catch {
+    return { manter: false, sessao: null };
+  }
+  // Sem sessão guardada não há nada a proteger: o login resolve.
+  if (!sessao) return { manter: false, sessao: null };
+
+  if (falhaDeRede(erro)) {
+    return resolveSessionAfterCloudCheck(sessao, {
+      adminEmail: opcoes.adminEmail,
+      falhaDeRede: true
+    });
+  }
+
+  const sondar = opcoes.sondarNuvem ?? sondarNuvem;
+  const haNuvem = await sondar();
+  return resolveSessionAfterCloudCheck(sessao, {
+    adminEmail: opcoes.adminEmail,
+    falhaDeRede: !haNuvem
+  });
 }
 
 export const PERSISTED_SESSION_KEY = 'gbr_persisted_session';

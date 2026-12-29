@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arranque e os eventos de autenticação mantêm essa sessão em vez de a
   destruir. O login da nuvem grava a senha como verificador PBKDF2 (hash + sal,
   nunca texto), por isso a mesma conta volta a entrar em modo avião.
+- **Wi-Fi sem internet:** `navigator.onLine` diz «há interface de rede», não
+  «chego ao Supabase». Com Wi-Fi de hotel sem saída o app voltava a expulsar
+  para o login. Agora um erro de canal (`Failed to fetch`) ou uma sondagem
+  curta sem resposta ao Auth contam como falta de rede: a sessão do aparelho
+  fica. Só uma resposta HTTP da nuvem sem token purga a sessão (token
+  revogado a sério). O botão «Sair» continua a sair mesmo offline.
 - **O que não mudou:** sem rede nada sobe para a nuvem; o envio continua à
   espera de ligação. Sair da conta apaga a cópia guardada, como antes.
 

@@ -139,7 +139,8 @@ import {
 } from './utils/syncCheckpoint';
 import { resolveUnitFilter, resolveBootUnitFilter, resolveBootPullPlan, resolveSyncPullScope, unitListScope, decideUnitListAction, hasFiliaisLocaisDoContrato, unitNamesCacheKey, readUnitNamesCache, writeUnitNamesCache } from './utils/unitContextUtils';
 import { buildAccessDiagnostic, sessaoPersistidaNasChaves } from './utils/accessDiagnostics';
-import { clearPersistedSession, hasLocalSessionInCache, resolveInitialScreenHistory, resolveSessionAfterCloudCheck, restorePersistedSession, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
+import { clearPersistedSession, hasLocalSessionInCache, manterSessaoDoAparelhoSemNuvem, resolveInitialScreenHistory, restorePersistedSession, sanitizePersistedSession, sanitizeSessionUserCache, writePersistedSession } from './utils/sessionPersistence';
+import { sondarNuvem } from './utils/redeNuvem';
 import { shouldForceUnitOnEmptyBase } from './utils/bootRedirects';
 import { entradasDoHistorico } from './utils/historicoDoAtivo';
 import { screenToPath, telaDoEstado } from './router/routes';
@@ -1786,7 +1787,9 @@ useEffect(() => {
                       // cache e só purga quando não há sessão local — sem isso, um
                       // login recém-concluído era apagado e o contrato ficava sem
                       // utilizador (ecrã vazio).
-                      const { manter, sessao } = resolveSessionAfterCloudCheck(currentUserStr, { adminEmail: ADMIN_EMAIL });
+                      // Sem token válido: a nuvem pode simplesmente não ter respondido
+                      // (Wi-Fi sem internet). A sondagem decide antes de purgar.
+                      const { manter, sessao } = await manterSessaoDoAparelhoSemNuvem(undefined, { adminEmail: ADMIN_EMAIL });
 
                       if (manter) {
                         logger.info("[Boot - Supabase JWT Check] Mantendo usuário local offline soberano (bypass Supabase login check).");
@@ -1811,14 +1814,13 @@ useEffect(() => {
                     }
                   } catch (jwtErr) {
                     logger.error("[Boot - Supabase JWT Check] Falha ao verificar JWT ativo, verificando se há usuário local soberano para ignorar e reter sessão:", jwtErr);
-                    const errMsg = String(jwtErr instanceof Error ? jwtErr.message : jwtErr);
-                    const isNetworkError = errMsg.includes('Failed to fetch') || errMsg.includes('fetch') || errMsg.includes('network') || !navigator.onLine;
 
-                    // Mesma releitura do ramo acima: o login local pode ter
-                    // concluído enquanto a verificação da nuvem estava em voo.
-                    const { manter, sessao } = resolveSessionAfterCloudCheck(currentUserStr, {
-                      adminEmail: ADMIN_EMAIL,
-                      falhaDeRede: isNetworkError
+                    // Falha de canal (`Failed to fetch`, `fetch failed`) ou nuvem
+                    // inalcançável na sondagem: retém a sessão. Mesma releitura do
+                    // ramo acima — o login local pode ter concluído enquanto a
+                    // verificação da nuvem estava em voo.
+                    const { manter, sessao } = await manterSessaoDoAparelhoSemNuvem(jwtErr, {
+                      adminEmail: ADMIN_EMAIL
                     });
 
                     if (manter) {
@@ -5307,7 +5309,7 @@ useEffect(() => {
         // Perfil ilegível: o arranque segue e o login resolve.
       }
     } else {
-      supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
+      supabase.auth.getSession().then(async ({ data: { session }, error }: { data: { session: Session | null }; error?: unknown }) => {
         // A sessão anónima do aparelho não é um login de operador: sem e-mail,
         // não pode abrir a app nem trocar o utilizador guardado.
         const isValid = !!session && !!session.user && typeof session.user.id === "string" && !ehSessaoDeAparelho(session);
@@ -5323,8 +5325,11 @@ useEffect(() => {
           // lento). O helper relê o cache e só purga quando não há sessão local — sem
           // isso, o login recém-concluído era apagado e a URL ficava num ecrã de
           // estado sem utilizador (página em branco, o E2E de `contextoUnidade`).
-          const currentUserStr = sessionStorage.getItem('app_current_user');
-          const { manter } = resolveSessionAfterCloudCheck(currentUserStr, {
+          //
+          // Wi-Fi sem internet: `navigator.onLine` fica `true`, mas o pedido ao
+          // Supabase devolve erro de canal (`Failed to fetch`) ou nem responde.
+          // A sondagem curta decide: só com resposta HTTP a sessão é purgada.
+          const { manter } = await manterSessaoDoAparelhoSemNuvem(error, {
             adminEmail: ADMIN_EMAIL
           });
 
@@ -5350,12 +5355,20 @@ useEffect(() => {
             escreverHash('/login');
           }
         }
-      }).catch((err: unknown) => {
+      }).catch(async (err: unknown) => {
         logger.error('[Boot] Erro ao obter sessão atual na montagem (Purga de Cache):', err);
         // Falha de rede na checagem da nuvem não pode derrubar uma sessão de
         // credencial local: só purga quando não há login gerido pelo app.
         if (isAppManagedSession()) {
           logger.info('[Boot SRE] Checagem da nuvem falhou, mas a sessão local do app segue válida.');
+          setIsSessionValid(true);
+          return;
+        }
+        // Sessão da nuvem no aparelho + pedido falhado por rede (Wi-Fi sem
+        // internet): mantém a sessão em vez de expulsar para o login.
+        const { manter } = await manterSessaoDoAparelhoSemNuvem(err, { adminEmail: ADMIN_EMAIL });
+        if (manter) {
+          logger.info('[Boot SRE] Checagem da nuvem falhou por rede. Mantendo a sessão do aparelho.');
           setIsSessionValid(true);
           return;
         }
@@ -5447,8 +5460,17 @@ useEffect(() => {
         // login só volta quando houver rede. Antes, a falha de refresh do
         // Supabase expulsava-o para o login no exacto momento em que ficou
         // sem rede — e ali não podia autenticar.
-        if (!navigator.onLine && currentUserStr) {
-          logger.info('[Supabase Auth Listener] Sem rede: mantendo a sessão autenticada do aparelho (modo avião).');
+        //
+        // Wi-Fi sem internet: `navigator.onLine` fica `true` e o pedido ao
+        // Supabase falha com `Failed to fetch`. A sondagem curta distingue
+        // «nuvem inalcançável» de «sessão revogada». Um `SIGNED_OUT` explícito
+        // (botão «Sair») continua a sair mesmo sem rede.
+        let semNuvem = !navigator.onLine;
+        if (!semNuvem && currentUserStr && event !== 'SIGNED_OUT') {
+          semNuvem = !(await sondarNuvem());
+        }
+        if (semNuvem && currentUserStr) {
+          logger.info('[Supabase Auth Listener] Sem rede para a nuvem: mantendo a sessão autenticada do aparelho.');
           setIsSessionValid(true);
           return;
         }
