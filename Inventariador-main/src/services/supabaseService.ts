@@ -9,6 +9,7 @@ import { localDb, toReactAsset } from './localDbService';
 import { sqliteService, db } from './sqliteService';
 import { compressImage } from '../utils/imageUtils';
 import { logger } from '../utils/logger';
+import { registarRecusaDeEnvio } from '../utils/diarioDeBordo';
 import { textoDoDetails } from '../utils/auditDetails';
 import { descreverErroNuvem } from '../utils/erroNuvem';
 import { recordPerf, recordPerfSample, startPerf } from '../utils/perfMetrics';
@@ -2090,6 +2091,8 @@ export const syncAssetsToCloud = async (
         } catch (stampErr) {
           logger.warn('>>> [Supabase] Falha ao carimbar as recusas no registo local:', stampErr);
         }
+        // Diário de Bordo: cada ativo recusado neste lote fica em prova.
+        for (const falha of falhasDesteLote) registarRecusaDeEnvio(falha.motivo, falha.primarykey);
       }
       logger.error(
         `>>> [Supabase] Lote ${lote} falhou; ${rows.length} linha(s) reenviadas em isolamento. Causa: ${describeSupabaseError(err)}`,

@@ -56,6 +56,11 @@ export const registarFalhaDeLeitura = (ativo: string, mensagem: string): void =>
   void registarNoDiario({ acao: ACAO_LEITURA, ativo, mensagem });
 };
 
+/** A rejeição ou o erro de um envio para a nuvem. */
+export const registarRecusaDeEnvio = (mensagem: string, ativo: string | null = null): void => {
+  void registarNoDiario({ acao: ACAO_ENVIO, ativo, mensagem });
+};
+
 /** As entradas mais recentes primeiro. */
 export const lerDiario = async (): Promise<EntradaDoDiario[]> =>
   db.diario.orderBy('id').reverse().limit(TECTO_DO_DIARIO).toArray();

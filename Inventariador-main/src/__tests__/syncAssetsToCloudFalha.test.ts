@@ -96,6 +96,7 @@ describe('syncAssetsToCloud — carimbo da recusa no registo local', () => {
     autenticarClienteDeTeste(supabaseStub);
     await db.local_assets.clear();
     await db.ativos.clear();
+    await db.diario.clear();
   });
 
   afterEach(() => {
@@ -113,6 +114,12 @@ describe('syncAssetsToCloud — carimbo da recusa no registo local', () => {
     const local = await registoLocal();
     expect(typeof local?._syncFailAt).toBe('string');
     expect(String(local?._syncFailReason)).toContain('rls denied');
+
+    // A mesma recusa fica no Diário de Bordo, com a chave do ativo.
+    const [entrada] = await db.diario.orderBy('id').reverse().toArray();
+    expect(entrada?.acao).toBe('ENVIO');
+    expect(entrada?.ativo).toBe('PK-1');
+    expect(entrada?.mensagem).toContain('rls denied');
   });
 
   it('não carimba o ativo aceito pela nuvem', async () => {

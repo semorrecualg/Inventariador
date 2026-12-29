@@ -5,7 +5,7 @@
 // texto exportado identifica a versão do app e cada entrada com hora, ação,
 // ativo e mensagem. Sem rede.
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db } from '../services/sqliteService';
 import {
   ACAO_ENVIO,
@@ -14,6 +14,7 @@ import {
   formatarDiario,
   lerDiario,
   registarNoDiario,
+  registarRecusaDeEnvio,
   TECTO_DO_DIARIO
 } from '../utils/diarioDeBordo';
 import { APP_VERSION } from '../utils/appVersion';
@@ -72,6 +73,26 @@ describe('diarioDeBordo — prova local das falhas do campo', () => {
     expect(linhas[1]).toContain(APP_VERSION);
     expect(linhas[2]).toBe('2026-12-29T10:00:00.000Z · LEITURA · ETQ001 · primeira');
     expect(linhas[3]).toBe('2026-12-29T10:01:00.000Z · ENVIO · — · segunda');
+  });
+
+  it('a recusa de envio guarda a ação ENVIO, o ativo e o motivo', async () => {
+    registarRecusaDeEnvio('RLS negou o upsert', 'PK-1');
+    // A escrita é assíncrona e o chamador não espera por ela.
+    await vi.waitFor(async () => expect(await db.diario.count()).toBe(1));
+
+    const [entrada] = await lerDiario();
+    expect(entrada.acao).toBe(ACAO_ENVIO);
+    expect(entrada.ativo).toBe('PK-1');
+    expect(entrada.mensagem).toBe('RLS negou o upsert');
+  });
+
+  it('um erro de sincronização sem ativo fica sem ativo', async () => {
+    registarRecusaDeEnvio('fila de dados falhou');
+    await vi.waitFor(async () => expect(await db.diario.count()).toBe(1));
+
+    const [entrada] = await lerDiario();
+    expect(entrada.acao).toBe(ACAO_ENVIO);
+    expect(entrada.ativo).toBeNull();
   });
 
   it('a exportação lê o que está na tabela', async () => {
