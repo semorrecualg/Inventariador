@@ -186,6 +186,7 @@ painel aberto impedia a gravação.
 - [x] Todos os descartes com aviso próprio (área obrigatória, leitura recebida, ativo de outra campanha) deixaram de juntar o cartão «não gravado».
 - [x] Quando há cartão de recusa, ele mostra o motivo real em vez do texto genérico da base.
 - [x] O motivo da leitura anterior é limpo no princípio de cada leitura, para o cartão nunca mostrar uma razão antiga.
+- [x] O leitor web usa a mesma classificação do nativo: `false` mostra o cartão com o motivo e o sinal grave, em vez de ficar calado.
 - [ ] Ensaio em aparelho: ler uma etiqueta já conferida e tocar em «Repetir gravação».
 
 ---
@@ -472,3 +473,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-28 | 25 | `fix/leitor-painel-nao-e-recusa` | ver PR | O texto «Posicione o código dentro do quadro azul» deu lugar a «A caixa azul é só um guia», no leitor nativo e no web. Testes e portões verdes. |
 | 2026-12-28 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O início de cada leitura limpa o motivo anterior: o cartão de recusa só mostra a razão da leitura que acabou de chegar. Testes e portões verdes. |
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O motivo da câmara parada por calor deixou de mandar abrir a câmara: ela volta sozinha e o texto repete a palavra do aviso «Resfriamento Necessário». Testes e portões verdes. |
+| 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O leitor web passou a usar `classifyReadingOutcome`: a recusa mostra o cartão com o motivo e o sinal grave, como no nativo. Os textos de recusa vivem num só sítio. Testes e portões verdes. Falta ensaio em aparelho. |

@@ -30,9 +30,10 @@ export interface ScannerProps {
   /**
    * Grava a leitura. **Rejeitar** = lida mas recusada pelo banco (o leitor
    * mostra o cartão de aviso). **`false`** = não houve gravação: cooldown,
-   * leitor parado, modal aberto, ficha de confirmação à espera do toque ou
-   * ativo divergente. Nada há a confirmar, nem som nem «Lido!» — quem diz o
-   * que falta é a superfície que o consumidor abre por cima do leitor.
+   * leitor parado, modal aberto ou ativo divergente. Os dois leitores mostram
+   * o cartão âmbar com o motivo escrito por quem recusou (ou o texto genérico
+   * da base), o sinal da recusa e o botão «Repetir gravação». Nunca há
+   * «Lido!».
    * **`true`** é o sinal explícito de gravação confirmada: só ele fecha as
    * amostras do tempo total e das fases (capturas 2b/2c), para as duas
    * populações terem o mesmo `n`. Um consumidor que resolva sem dizer

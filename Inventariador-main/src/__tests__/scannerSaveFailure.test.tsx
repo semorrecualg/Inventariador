@@ -89,7 +89,9 @@ describe('Scanner — leitura gravada vs leitura recusada', () => {
   });
 
   it('confirma a leitura quando a gravação passa', async () => {
-    const onScan = vi.fn(async () => {});
+    // `true` é a gravação confirmada; `void` é «lido sem gravar» nos dois
+    // leitores.
+    const onScan = vi.fn(async () => true);
 
     render(<Scanner mode={ScannerMode.BARCODE} onScan={onScan} onClose={vi.fn()} />);
     await flush();

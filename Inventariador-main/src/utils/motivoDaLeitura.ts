@@ -25,6 +25,14 @@ export const MOTIVO_FICHA_ABERTA =
 export const MOTIVO_LEITOR_PARADO =
   'A câmara parou por calor. Aguarde o aviso «Resfriamento Necessário» sair e repita.';
 
+/** A base recusou e não disse porquê: o cartão diz o que fazer a seguir. */
+export const MOTIVO_RECUSA =
+  'A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».';
+
+/** A base devolveu a leitura sem gravar nada (saída cedo do consumidor). */
+export const MOTIVO_SEM_GRAVACAO =
+  'Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.';
+
 /** Nada foi dito sobre a recusa: o texto antigo, sem prometer o que não se sabe. */
 export const MOTIVO_TEXTO_FIXO =
   'A gravação não chegou a ser tentada. Aponte de novo para reler.';

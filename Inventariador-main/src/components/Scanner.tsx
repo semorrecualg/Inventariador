@@ -40,8 +40,13 @@ import NativeScanner from './NativeScanner';
 import type { ScannerProps } from './scannerTypes';
 import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
 import { normalizeScanLabel } from '../utils/scanLabel';
-import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
-import { MOTIVO_TEXTO_FIXO, motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
+import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import {
+  MOTIVO_RECUSA,
+  MOTIVO_SEM_GRAVACAO,
+  MOTIVO_TEXTO_FIXO,
+  motivoDaUltimaLeitura
+} from '../utils/motivoDaLeitura';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -742,32 +747,53 @@ const WebScanner: React.FC<ScannerProps> = ({
         setScanFailure(null);
         setRetainedRead(null);
         setIsFailureFlashing(false);
+        /**
+         * Uma só saída de «lido, não gravado»: sinal, cartão e texto retido,
+         * igual ao leitor nativo. O flash vermelho é só da recusa: numa leitura
+         * sem gravação nada falhou.
+         */
+        const marcarNaoGravado = (motivo: string, resultado: 'refused' | 'unsaved') => {
+          if (resultado === 'refused') {
+            setIsFailureFlashing(true);
+            setTimeout(() => {
+              if (isMounted.current) setIsFailureFlashing(false);
+            }, 700);
+          }
+          playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
+          setScanFailure(motivo);
+          setRetainedRead({ text: decodedText, context: scanContextRef.current });
+        };
         try {
           const desfecho = await onScanRef.current(decodedText);
-          if (desfecho === LEITURA_ABRIU_PAINEL) {
+          const resultado = classifyReadingOutcome(desfecho);
+          if (resultado === 'panel') {
             // O painel explica o que aconteceu: o cartão âmbar diria o
             // contrário, por isso fica calado.
             discardConfirmationMeasure();
             lastReadRef.current = { text: '', at: 0 };
             return;
           }
-          if (desfecho === false) {
-            // Etapa 1 — a base recusou: conta-se à parte das gravadas.
-            recordReadingRefused();
-            // O consumidor não gravou: janela de guarda, cooldown, modal
-            // aberto, ficha de confirmação à espera do toque, ativo divergente
-            // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
-            // sobre um registo que não entrou na base — a mesma mentira que o
-            // cartão de aviso existe para evitar.
+          if (resultado === 'refused' || resultado === 'unsaved') {
+            // A base recusou, ou devolveu a leitura sem gravar. Confirmar
+            // aqui seria dizer «Lido!» sobre um registo que não entrou na base
+            // — a mesma mentira que o cartão de aviso existe para evitar. A
+            // recusa traz o motivo escrito por quem recusou.
             discardConfirmationMeasure();
+            if (resultado === 'refused') recordReadingRefused();
+            marcarNaoGravado(
+              resultado === 'refused'
+                ? (motivoDaUltimaLeitura() ?? MOTIVO_RECUSA)
+                : MOTIVO_SEM_GRAVACAO,
+              resultado
+            );
             return;
           }
 
-          // Captura 2b/2c — só `true` é gravação confirmada. As leituras que
-          // não gravam (`void`, ou `campo` da consulta e da rotulagem)
-          // mantêm o sinal de leitura, mas não entram nas amostras: o total e
-          // as fases ficam com o mesmo n.
-          if (desfecho === true) {
+          // Captura 2b/2c — só `saved` é gravação confirmada. A leitura que só
+          // preenche um campo da consulta ou da rotulagem mantém o sinal de
+          // leitura, mas não entra nas amostras: o total e as fases ficam com o
+          // mesmo n.
+          if (resultado === 'saved') {
             recordReadingSaved();
             recordStartToFirstRead();
             commitConfirmationMeasure(Date.now());
@@ -975,7 +1001,7 @@ const WebScanner: React.FC<ScannerProps> = ({
     }
     // `onScan` de fora: lido por `onScanRef` dentro de `onScanSuccess`, para a
     // câmara não reiniciar quando o callback do inventário muda de identidade.
-  }, [mode, batterySaver, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
+  }, [mode, batterySaver, scanFeedbackMode, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
 
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive) {
@@ -1067,23 +1093,24 @@ const WebScanner: React.FC<ScannerProps> = ({
     setScanFailure(null);
     try {
       const desfecho = await onScanRef.current(retained.text, { repeticao: true });
-      if (desfecho === LEITURA_ABRIU_PAINEL) {
+      const resultado = classifyReadingOutcome(desfecho);
+      if (resultado === 'panel') {
         // A repetição voltou a abrir o painel: ele explica-se sozinho.
         lastReadRef.current = { text: '', at: 0 };
         return;
       }
-      if (desfecho === false) {
-        // O consumidor devolveu cedo (janela de guarda, cooldown, modal
-        // aberto): nada foi gravado, logo nada a confirmar. O texto continua
-        // retido e o aviso diz o motivo real, escrito por quem recusou.
-        recordReadingRefused();
+      if (resultado === 'refused' || resultado === 'unsaved') {
+        // Nada foi gravado, logo nada a confirmar. O texto continua retido e o
+        // aviso diz o motivo real, escrito por quem recusou.
+        if (resultado === 'refused') recordReadingRefused();
+        playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
         setScanFailure(motivoDaUltimaLeitura() ?? MOTIVO_TEXTO_FIXO);
         return;
       }
-      // O mesmo que na leitura directa: só `true` conta como gravação. A
+      // O mesmo que na leitura directa: só `saved` conta como gravação. A
       // leitura que só preenche um campo da consulta ou da rotulagem dá o
       // sinal de leitura, mas não entra no contador de gravadas.
-      if (desfecho === true) {
+      if (resultado === 'saved') {
         recordReadingSaved();
         recordStartToFirstRead();
       }

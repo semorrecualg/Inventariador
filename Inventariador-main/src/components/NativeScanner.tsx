@@ -18,7 +18,12 @@ import { playScanFeedback } from '../utils/scanFeedback';
 import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZoomPreference';
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
-import { MOTIVO_TEXTO_FIXO, motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
+import {
+  MOTIVO_RECUSA,
+  MOTIVO_SEM_GRAVACAO,
+  MOTIVO_TEXTO_FIXO,
+  motivoDaUltimaLeitura
+} from '../utils/motivoDaLeitura';
 import { normalizeScanLabel } from '../utils/scanLabel';
 import { comPrazo, GRAVACAO_MAX_MS, TEXTO_GRAVACAO_LENTA } from '../utils/gravacaoComPrazo';
 import {
@@ -66,11 +71,6 @@ import type {
 type MlKitPlugin = BarcodeScannerPlugin;
 
 const REPEAT_SCAN_GUARD_MS = 2000;
-
-// Etapa 4 — os dois motivos de «lido, não gravado». A base recusou, ou entregou
-// a leitura sem gravar. O cartão diz qual dos dois foi.
-const MOTIVO_RECUSA = 'A base não gravou esta leitura. Repita a leitura ou toque em «Repetir gravação».';
-const MOTIVO_SEM_GRAVACAO = 'Código lido sem gravação. Toque em «Repetir gravação» ou aponte de novo.';
 
 interface NativeScannerProps extends ScannerProps {
   /** Devolve o controlo ao leitor web (html5-qrcode + ZXing). */

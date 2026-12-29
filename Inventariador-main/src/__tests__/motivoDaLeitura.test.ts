@@ -9,6 +9,8 @@ import {
   MOTIVO_LEITOR_PARADO,
   MOTIVO_LEITURA_REPETIDA,
   MOTIVO_PAINEL_ABERTO,
+  MOTIVO_RECUSA,
+  MOTIVO_SEM_GRAVACAO,
   MOTIVO_TEXTO_FIXO,
   limparMotivoDaLeitura,
   motivoDaUltimaLeitura,
@@ -40,7 +42,9 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
       MOTIVO_PAINEL_ABERTO,
       MOTIVO_LEITURA_REPETIDA,
       MOTIVO_FICHA_ABERTA,
-      MOTIVO_LEITOR_PARADO
+      MOTIVO_LEITOR_PARADO,
+      MOTIVO_RECUSA,
+      MOTIVO_SEM_GRAVACAO
     ]) {
       expect(motivo.length).toBeGreaterThan(0);
     }
