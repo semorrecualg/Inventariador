@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A causa dos nomes:** só a apresentação mudou. Nada foi apagado e o modo de
   base mantém-se na Base Oficial; a falha de canal continua a poder ser
   repetida em SINCRONIZAR.
+- **Botão «voltar» do Android:** o app não tratava este botão, por isso, com um
+  aviso aberto, carregar em voltar não fazia nada. Agora o voltar fecha o aviso
+  — o mesmo que o botão de fechar — e nunca sai do app por engano. Vale para
+  todos os avisos, porque o tratamento está na caixa partilhada.
 
 ### Alterado — tema escuro por tokens, com contraste AA
 

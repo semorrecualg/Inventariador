@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, AlertTriangle, Info, CheckCircle2, ShieldCheck } from 'lucide-react';
 
 interface ModalProps {
@@ -27,6 +27,44 @@ const Modal: React.FC<ModalProps> = ({
   showCancel = false,
   children
 }) => {
+  // VOLTAR DO ANDROID FECHA O AVISO.
+  //
+  // O app não tratava o `backButton` do Capacitor: com um aviso aberto, o
+  // botão físico do Android não fazia nada e o operador ficava preso no ecrã —
+  // foi o que aconteceu no aviso «Nuvem sem resposta», em campo, sem outra
+  // saída. Aqui o voltar faz o mesmo que o botão de fechar e não sai do app.
+  // Fora do Android (browser/PWA, testes) o plugin não existe: a falha é
+  // ignorada e o aviso continua a fechar-se pelos botões.
+  // `onClose` dos chamadores é recriado em cada render: guardado numa ref, o
+  // ouvinte regista-se uma vez por aviso aberto em vez de a cada render.
+  const fecharRef = React.useRef(onClose);
+  useEffect(() => {
+    fecharRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let vivo = true;
+    let ouvinte: { remove: () => Promise<void> } | undefined;
+
+    import('@capacitor/app')
+      .then(async ({ App: CapacitorApp }) => {
+        const registado = await CapacitorApp.addListener('backButton', () => {
+          fecharRef.current();
+        });
+        if (vivo) ouvinte = registado;
+        else void registado.remove();
+      })
+      .catch(() => {
+        /* sem plugin nativo não há botão de voltar para tratar */
+      });
+
+    return () => {
+      vivo = false;
+      void ouvinte?.remove();
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const getIcon = () => {

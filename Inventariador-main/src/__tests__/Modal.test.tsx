@@ -1,8 +1,27 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render } from '@testing-library/react';
+import { render, act, waitFor } from '@testing-library/react';
 import Modal from '../components/Modal';
+
+// Botão «voltar» do Android: o plugin nativo é simulado, com o ouvinte guardado
+// para o teste poder carregar nele como o sistema faria.
+const ouvintes: Record<string, () => void> = {};
+const remover = vi.fn(async () => undefined);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  delete ouvintes.backButton;
+});
+
+vi.mock('@capacitor/app', () => ({
+  App: {
+    addListener: vi.fn(async (evento: string, cb: () => void) => {
+      ouvintes[evento] = cb;
+      return { remove: remover };
+    }),
+  },
+}));
 
 describe('Modal Component', () => {
   // ---- Rendering Control ----
@@ -183,6 +202,27 @@ describe('Modal Component', () => {
         isOpen: true, title: 'Test', onClose: vi.fn(),
       });
       expect(element.props.onConfirm).toBeUndefined();
+    });
+  });
+
+  // ---- Back button ----
+  describe('Android back button', () => {
+    it('fecha o aviso aberto em vez de ficar preso', async () => {
+      const onClose = vi.fn();
+      render(<Modal isOpen title="Nuvem sem resposta" message="Sem rede." onClose={onClose} />);
+
+      await waitFor(() => expect(ouvintes.backButton).toBeDefined());
+      act(() => ouvintes.backButton());
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('não deixa o ouvinte preso no plugin depois de fechar', async () => {
+      const { unmount } = render(<Modal isOpen title="Aviso" onClose={vi.fn()} />);
+      await waitFor(() => expect(ouvintes.backButton).toBeDefined());
+
+      unmount();
+      await waitFor(() => expect(remover).toHaveBeenCalled());
     });
   });
 
