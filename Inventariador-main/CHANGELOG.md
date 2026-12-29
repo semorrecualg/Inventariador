@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a fila de dados envia um ciclo de cada vez
+
+- **O que era:** o loop interno (30 s) e o ciclo de fundo (60 s, o evento
+  «online» e o regresso ao primeiro plano) chamavam a fila em separado. Sem
+  uma trava comum, os dois liam os mesmos pendentes e enviavam as mesmas
+  linhas duas vezes. Na medição da fila offline: 3 ativos, 5 envios.
+- **Agora:** uma guarda única em `processDataSyncQueue` (`syncService.ts`). Um
+  ciclo completo novo sai sem enviar enquanto outro está em curso (o que está
+  em curso leva os mesmos pendentes). Um pedido dirigido a um ativo espera que
+  o ciclo em curso acabe e só depois corre.
+- **Testes:** `filaUmCicloDeCadaVez.test.ts` (3 casos).
+
 ### Corrigido — o envio automático não abre janela de erro
 
 - **O que era:** no login, ao escolher contrato ou filial e no aviso de carga

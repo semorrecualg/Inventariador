@@ -424,6 +424,20 @@ const generateUUID = (): string => {
 
 // PREVENÇÃO ABSOLUTA DE TDZ (HOISTING ESTRITO) - Variáveis de Controle no Topo
 let isSyncingLoopActive = false;
+/**
+ * GUARDA ÚNICA DA FILA DE DADOS (um ciclo de cada vez)
+ * ============================================================================
+ * O loop interno (30 s) e o ciclo de fundo (60 s, o evento «online» e o
+ * regresso ao primeiro plano) chamam `processDataSyncQueue` em separado. Sem
+ * uma trava comum, os dois liam os mesmos pendentes ao mesmo tempo e enviavam
+ * as mesmas linhas duas vezes (medição: 5 envios para 3 ativos).
+ *
+ * `cicloDeEnvioEmCurso` é a promessa que o ciclo em curso resolve no fim. Um
+ * ciclo completo novo sai sem enviar (o que está em curso já leva os mesmos
+ * pendentes). Um pedido dirigido a um ativo espera que o ciclo em curso acabe
+ * e só depois corre.
+ */
+let cicloDeEnvioEmCurso: Promise<void> | null = null;
 let consecutiveFailures = 0;
 const MAX_CONSECUTIVE_FAILURES = 5;
 
@@ -831,6 +845,32 @@ const _syncService = {
   isStringInvalid,
 
   processDataSyncQueue: async (opcoes?: OpcoesFilaDeDados): Promise<SyncResult> => {
+    const dirigido = Boolean(opcoes?.apenasChaves && opcoes.apenasChaves.length > 0);
+    while (cicloDeEnvioEmCurso) {
+      if (!dirigido) {
+        logger.info('>>> [Sync] Já existe um ciclo de envio em curso: este pedido sai sem enviar.');
+        return { success: true, processedCount: 0 };
+      }
+      try {
+        await cicloDeEnvioEmCurso;
+      } catch {
+        // O erro pertence ao ciclo anterior; este pedido corre agora.
+      }
+    }
+    let soltar!: () => void;
+    const trava = new Promise<void>((resolve) => {
+      soltar = resolve;
+    });
+    cicloDeEnvioEmCurso = trava;
+    try {
+      return await _syncService.processarFilaDeDados(opcoes);
+    } finally {
+      cicloDeEnvioEmCurso = null;
+      soltar();
+    }
+  },
+
+  processarFilaDeDados: async (opcoes?: OpcoesFilaDeDados): Promise<SyncResult> => {
     if (!canPushToCloud()) {
       // A blindagem tem ciclo próprio de saída: quando o Administrador liga o
       // «Pronto para Campo» com o app aberto, o portão fecha no ciclo seguinte
