@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — ENDEREÇO FÍSICO não fica preso em «Carregando Endereços»
+
+- **O que era:** a lista do ENDEREÇO FÍSICO mostrava o rodinha de carga
+  enquanto a flag de importação estivesse ligada — numa base grande isso dura
+  minutos, e o operador ficava sem escolher o local. Uma leitura da base local
+  que não respondesse (base a abrir, tabela segura por uma importação) também
+  deixava o ecrã em carga para sempre, sem aviso e sem saída.
+- **Agora:** a lista local aparece mesmo com importação em curso; um selo azul
+  avisa que os números podem mudar, mas o toque no local continua a funcionar.
+  Toda a leitura dessas telas corre contra um prazo de 20 s
+  (`utils/prazoDeLeitura`); sem resposta, o ecrã mostra «Falha ao Ler a Base
+  Local» com o motivo e o botão «Tentar novamente». O mesmo prazo protege a
+  lista de áreas do inventário, que parte dos ativos já carregados.
+- **O que não mudou:** nada disto toca a rede. Offline ou online, a lista vem
+  do aparelho; o envio pendente continua na fila até haver ligação.
+
 ### Corrigido — modo avião: o app deixa de pedir login sem rede
 
 - **O que era:** ao arrancar sem rede, o app apagava a sessão do aparelho e
