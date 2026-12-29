@@ -518,9 +518,9 @@ A fase 8 só troca o leitor antigo depois do teste em campo mostrar ganho real.
   A duração da chamada entra no diagnóstico como «Tempo de gravação: N ms ·
   n=N», no painel e no COPIAR DIAGNÓSTICO. Entram só as leituras com desfecho
   da base (gravadas e recusadas); uma leitura sem gravação (`void`) não conta,
-  porque nada foi gravado nem recusado. O leitor web partilha a regra do
-  sinal único, mas continua sem cartão na recusa por `false`, porque esse
-  caminho também cobre a ficha de confirmação à espera de toque.
+  porque nada foi gravado nem recusado. Os dois leitores seguem a mesma
+  classificação: a recusa (`false`) mostra o cartão com o motivo, e a ficha de
+  confirmação à espera de toque devolve `painel` — a ficha é a única resposta.
 - **Contador de leituras:** a linha no fundo do leitor mostra o total de eventos
   `barcodesScanned` recebidos (`leituras N`) e o início do último texto lido
   (`último: …`). O contador sobe a cada evento, mesmo quando a app recusa a

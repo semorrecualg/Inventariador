@@ -13,10 +13,6 @@ export const MOTIVO_PAINEL_ABERTO =
 export const MOTIVO_LEITURA_REPETIDA =
   'A mesma etiqueta foi lida há instantes. Aguarde dois segundos e repita.';
 
-/** A ficha de confirmação abriu e espera o toque do operador. */
-export const MOTIVO_FICHA_ABERTA =
-  'A ficha de confirmação está aberta. Confirme nela.';
-
 /**
  * A câmara parou sozinha por calor (48 °C). Ela volta sozinha abaixo dos 45 °C:
  * o operador não a abre, espera. O texto repete a palavra do aviso vermelho que

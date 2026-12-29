@@ -38,7 +38,6 @@ import { isConferido, marcarConferido } from '../utils/conferencia';
 import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
 import type { ScanOptions, ScanResult } from './scannerTypes';
 import {
-  MOTIVO_FICHA_ABERTA,
   MOTIVO_LEITURA_REPETIDA,
   MOTIVO_LEITOR_PARADO,
   MOTIVO_PAINEL_ABERTO,
@@ -879,11 +878,10 @@ const Inventory: React.FC<InventoryProps> = ({
     limparMotivoDaLeitura();
     // `false` (captura 3) = não houve gravação. O leitor só confirma «Lido!»
     // quando a gravação acontece mesmo; uma promessa resolvida não é uma
-    // gravação. Silenciosos são os descartes abaixo e também as duas saídas
-    // que seguem o fluxo sem gravar: a ficha de confirmação (auto-confirmação
-    // desligada, à espera do toque) e o ativo divergente (só o log é gravado).
-    // Nessas duas, quem mostra ao operador o que falta é a superfície que abre
-    // por cima do leitor — que fica pausado e não tem onde dizer nada.
+    // gravação. Calado fica também o painel que se explica sozinho: a ficha de
+    // confirmação (auto-confirmação desligada), o lote, o item já conferido, o
+    // ativo de outra campanha e o pedido do bem não localizado. Quem mostra ao
+    // operador o que falta é a superfície que abre por cima do leitor.
     // TRAVA DE ÁREA: uma leitura que chegue sem área escolhida não grava nada.
     // O leitor trata `false` como «não houve gravação».
     if (semAreaEscolhida(areaEfetivaRef.current)) {
@@ -1095,10 +1093,10 @@ const Inventory: React.FC<InventoryProps> = ({
           setIsHierarchyLoading(false);
           setScannedAsset(foundAsset);
           // A gravação fica para o toque em «Confirmar» da ficha: até lá o item
-          // continua por conferir e o leitor não pode dizer «Lido!». A ficha
-          // pausa o leitor, por isso o desfecho é tão mudo como um descarte.
-          registarMotivoDaLeitura(MOTIVO_FICHA_ABERTA);
-          return false;
+          // continua por conferir e o leitor não pode dizer «Lido!». A ficha é
+          // a única resposta: `painel` deixa o leitor calado, sem cartão âmbar
+          // nem texto retido por cima dela.
+          return LEITURA_ABRIU_PAINEL;
         }
 
         // 2. REGRAS DE VALIDAÇÃO E ATUALIZAÇÃO SRE & 3. ISOLAMENTO DE CONCORRÊNCIA (DEXIE)

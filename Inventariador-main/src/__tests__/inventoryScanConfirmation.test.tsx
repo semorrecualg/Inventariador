@@ -24,6 +24,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { sqliteService, db } from '../services/sqliteService';
 import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
+import { limparMotivoDaLeitura, motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
 import { localDb } from '../services/localDbService';
 import {
   beginConfirmationMeasure,
@@ -293,6 +294,25 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(await screen.findByText('Ativo de Outra Campanha')).toBeTruthy();
     expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
     expect(onUpdateAsset).not.toHaveBeenCalled();
+  });
+
+  it('a ficha de confirmação devolve «painel», sem motivo de recusa', async () => {
+    // Auto-confirmação desligada: a leitura abre a ficha e espera o toque. A
+    // ficha é a única resposta — o leitor não mostra o cartão «não gravado»
+    // nem guarda o código para repetir por cima dela.
+    limparMotivoDaLeitura();
+    renderInventory(undefined, { autoConfirmOnScan: false });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('ETQ001');
+    });
+
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
+    expect(motivoDaUltimaLeitura()).toBeNull();
   });
 
   it('não abre ficha de confirmação por scanner para um activo de outra campanha com auto-confirmação desligada', async () => {

@@ -187,6 +187,7 @@ painel aberto impedia a gravação.
 - [x] Quando há cartão de recusa, ele mostra o motivo real em vez do texto genérico da base.
 - [x] O motivo da leitura anterior é limpo no princípio de cada leitura, para o cartão nunca mostrar uma razão antiga.
 - [x] O leitor web usa a mesma classificação do nativo: `false` mostra o cartão com o motivo e o sinal grave, em vez de ficar calado.
+- [x] A ficha de confirmação (auto-confirmação desligada) devolve `painel`: o cartão «não gravado» deixou de ficar por cima dela e de sobreviver ao fecho.
 - [ ] Ensaio em aparelho: ler uma etiqueta já conferida e tocar em «Repetir gravação».
 
 ---
@@ -475,3 +476,4 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O motivo da câmara parada por calor deixou de mandar abrir a câmara: ela volta sozinha e o texto repete a palavra do aviso «Resfriamento Necessário». Testes e portões verdes. |
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | O leitor web passou a usar `classifyReadingOutcome`: a recusa mostra o cartão com o motivo e o sinal grave, como no nativo. Os textos de recusa vivem num só sítio. Testes e portões verdes. Falta ensaio em aparelho. |
 | 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A escolha do texto do cartão de «lido, não gravado» passou a uma só função (`motivoDaNaoGravacao`), usada pelos dois leitores. Comentário antigo e texto de `unsaved` corrigidos. Testes e portões verdes. |
+| 2026-12-29 | 26 | `fix/leitor-painel-nao-e-recusa` | ver PR | A leitura com a auto-confirmação desligada passou a devolver `painel`: a ficha de confirmação é a única resposta e o cartão «não gravado» já não fica por cima dela nem sobrevive ao fecho. Motivo `MOTIVO_FICHA_ABERTA` removido. Testes e portões verdes. |

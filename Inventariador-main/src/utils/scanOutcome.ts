@@ -12,8 +12,9 @@ import type { ScanFeedbackKind } from './scanFeedback';
  *   gravado», com sinal neutro e sem flash de falha (nada falhou). Não entra
  *   no tempo de gravação: quem mede só conta `saved` e `refused`.
  * - `panel`: a leitura não gravou porque abriu uma superfície que explica o
- *   que aconteceu — a ficha do item já conferido, o lote da mesma plaqueta, o
- *   pedido do bem não localizado, a etiqueta repetida dentro de 2 s. O cartão
+ *   que aconteceu — a ficha de confirmação à espera do toque, a ficha do item
+ *   já conferido, o lote da mesma plaqueta, o pedido do bem não localizado, a
+ *   etiqueta repetida dentro de 2 s. O cartão
  *   âmbar «não gravado» diria o contrário do que essa superfície diz, por isso
  *   não aparece. Ver `LEITURA_ABRIU_PAINEL`.
  * - `field`: a leitura só preencheu um campo do ecrã e fechou o leitor — o

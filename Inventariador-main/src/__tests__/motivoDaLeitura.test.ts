@@ -5,7 +5,6 @@
 // e o leitor mostra-o.
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  MOTIVO_FICHA_ABERTA,
   MOTIVO_LEITOR_PARADO,
   MOTIVO_LEITURA_REPETIDA,
   MOTIVO_PAINEL_ABERTO,
@@ -42,7 +41,6 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
     for (const motivo of [
       MOTIVO_PAINEL_ABERTO,
       MOTIVO_LEITURA_REPETIDA,
-      MOTIVO_FICHA_ABERTA,
       MOTIVO_LEITOR_PARADO,
       MOTIVO_RECUSA,
       MOTIVO_SEM_GRAVACAO
@@ -54,8 +52,8 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
 
   it('a leitura sem gravação mostra o motivo de quem recusou, ou o texto próprio', () => {
     expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_RECUSA);
-    registarMotivoDaLeitura(MOTIVO_FICHA_ABERTA);
-    expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_FICHA_ABERTA);
+    registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
+    expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_PAINEL_ABERTO);
     expect(motivoDaNaoGravacao('unsaved')).toBe(MOTIVO_SEM_GRAVACAO);
   });
 
