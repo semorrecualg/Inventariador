@@ -24,7 +24,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { sqliteService, db } from '../services/sqliteService';
 import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
-import { limparMotivoDaLeitura, motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
+import { motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
 import { localDb } from '../services/localDbService';
 import {
   beginConfirmationMeasure,
@@ -299,8 +299,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
   it('a ficha de confirmação devolve «painel», sem motivo de recusa', async () => {
     // Auto-confirmação desligada: a leitura abre a ficha e espera o toque. A
     // ficha é a única resposta — o leitor não mostra o cartão «não gravado»
-    // nem guarda o código para repetir por cima dela.
-    limparMotivoDaLeitura();
+    // nem guarda o motivo que o faria aparecer.
     renderInventory(undefined, { autoConfirmOnScan: false });
 
     fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));

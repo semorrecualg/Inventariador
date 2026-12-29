@@ -878,10 +878,8 @@ const Inventory: React.FC<InventoryProps> = ({
     limparMotivoDaLeitura();
     // `false` (captura 3) = não houve gravação. O leitor só confirma «Lido!»
     // quando a gravação acontece mesmo; uma promessa resolvida não é uma
-    // gravação. Calado fica também o painel que se explica sozinho: a ficha de
-    // confirmação (auto-confirmação desligada), o lote, o item já conferido, o
-    // ativo de outra campanha e o pedido do bem não localizado. Quem mostra ao
-    // operador o que falta é a superfície que abre por cima do leitor.
+    // gravação. Calado fica também o painel que se explica sozinho: a
+    // superfície que abre por cima do leitor mostra ao operador o que falta.
     // TRAVA DE ÁREA: uma leitura que chegue sem área escolhida não grava nada.
     // O leitor trata `false` como «não houve gravação».
     if (semAreaEscolhida(areaEfetivaRef.current)) {
@@ -1094,8 +1092,7 @@ const Inventory: React.FC<InventoryProps> = ({
           setScannedAsset(foundAsset);
           // A gravação fica para o toque em «Confirmar» da ficha: até lá o item
           // continua por conferir e o leitor não pode dizer «Lido!». A ficha é
-          // a única resposta: `painel` deixa o leitor calado, sem cartão âmbar
-          // nem texto retido por cima dela.
+          // a única resposta, por isso o desfecho é `painel`.
           return LEITURA_ABRIU_PAINEL;
         }
 

@@ -14,9 +14,9 @@ import type { ScanFeedbackKind } from './scanFeedback';
  * - `panel`: a leitura não gravou porque abriu uma superfície que explica o
  *   que aconteceu — a ficha de confirmação à espera do toque, a ficha do item
  *   já conferido, o lote da mesma plaqueta, o pedido do bem não localizado, a
- *   etiqueta repetida dentro de 2 s. O cartão
- *   âmbar «não gravado» diria o contrário do que essa superfície diz, por isso
- *   não aparece. Ver `LEITURA_ABRIU_PAINEL`.
+ *   etiqueta repetida dentro de 2 s. O cartão âmbar «não gravado» diria o
+ *   contrário do que essa superfície diz, por isso não aparece. Ver
+ *   `LEITURA_ABRIU_PAINEL`.
  * - `field`: a leitura só preencheu um campo do ecrã e fechou o leitor — o
  *   filtro da consulta, a descrição do rótulo. Nada havia para gravar, logo
  *   não há gravação a confirmar nem falha a anunciar: sem cartão âmbar, com o
