@@ -8,16 +8,14 @@ import type { ScanFeedbackKind } from './scanFeedback';
 /**
  * - `saved`: gravou (`true`) — sinal de sucesso e «Lido!».
  * - `refused`: recusou (`false`) — sinal grave, cartão e texto retido.
- * - `unsaved`: resolveu sem dizer que gravou (`void`: saída cedo do
- *   consumidor) — também é «lido, não gravado», com sinal neutro e sem flash
- *   de falha (nada falhou), e não entra no tempo de gravação, porque não houve
- *   resposta da base — quem mede salta este caso pela comparação
- *   `outcome !== 'unsaved'`.
+ * - `unsaved`: resolveu sem dizer que gravou (`void`) — também é «lido, não
+ *   gravado», com sinal neutro e sem flash de falha (nada falhou). Não entra
+ *   no tempo de gravação: quem mede só conta `saved` e `refused`.
  * - `panel`: a leitura não gravou porque abriu uma superfície que explica o
  *   que aconteceu — a ficha do item já conferido, o lote da mesma plaqueta, o
- *   pedido do bem não localizado, a etiqueta repetida dentro de 2 s. O cartão âmbar «não gravado» diria o
- *   contrário do que essa superfície diz, por isso não aparece. Quem devolve
- *   `panel` é o inventário; ver `LEITURA_ABRIU_PAINEL`.
+ *   pedido do bem não localizado, a etiqueta repetida dentro de 2 s. O cartão
+ *   âmbar «não gravado» diria o contrário do que essa superfície diz, por isso
+ *   não aparece. Ver `LEITURA_ABRIU_PAINEL`.
  * - `field`: a leitura só preencheu um campo do ecrã e fechou o leitor — o
  *   filtro da consulta, a descrição do rótulo. Nada havia para gravar, logo
  *   não há gravação a confirmar nem falha a anunciar: sem cartão âmbar, com o

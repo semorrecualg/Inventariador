@@ -19,9 +19,8 @@ import { loadScannerZoomFactor, saveScannerZoomFactor } from '../utils/scannerZo
 import { formatZoomFactor, resolveStartZoom } from '../utils/scannerStartZoom';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
 import {
-  MOTIVO_RECUSA,
-  MOTIVO_SEM_GRAVACAO,
   MOTIVO_TEXTO_FIXO,
+  motivoDaNaoGravacao,
   motivoDaUltimaLeitura
 } from '../utils/motivoDaLeitura';
 import { normalizeScanLabel } from '../utils/scanLabel';
@@ -309,15 +308,7 @@ const NativeScanner: React.FC<NativeScannerProps> = ({
       if (resultado === 'refused' || resultado === 'unsaved') {
         discardConfirmationMeasure();
         if (resultado === 'refused') recordReadingRefused();
-        // A recusa traz o motivo escrito por quem recusou (painel aberto,
-        // etiqueta repetida, leitor parado). Só sem motivo se usa o texto
-        // genérico da base.
-        marcarNaoGravado(
-          resultado === 'refused'
-            ? (motivoDaUltimaLeitura() ?? MOTIVO_RECUSA)
-            : MOTIVO_SEM_GRAVACAO,
-          resultado
-        );
+        marcarNaoGravado(motivoDaNaoGravacao(resultado), resultado);
         return;
       }
       if (resultado === 'saved') {

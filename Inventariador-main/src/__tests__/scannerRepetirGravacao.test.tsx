@@ -276,9 +276,6 @@ describe('Scanner — repetir a gravação sem re-apontar', () => {
     expect(playScanFeedback).toHaveBeenCalledTimes(2);
   });
 
-  // Vale também para as saídas do `handleScan` que seguem o fluxo sem gravar
-  // — a ficha de confirmação (auto-confirmação desligada) e o ativo divergente
-  // devolvem `false` pelo mesmo motivo: nenhum ativo entrou na base.
   it('mostra o cartão de recusa quando o inventário devolve `false`', async () => {
     // `false` é a recusa: nada foi gravado. O leitor nativo mostra o cartão com
     // o motivo; o leitor web ficava calado e o operador seguia com o item por

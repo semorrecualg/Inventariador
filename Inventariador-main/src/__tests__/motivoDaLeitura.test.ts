@@ -13,6 +13,7 @@ import {
   MOTIVO_SEM_GRAVACAO,
   MOTIVO_TEXTO_FIXO,
   limparMotivoDaLeitura,
+  motivoDaNaoGravacao,
   motivoDaUltimaLeitura,
   registarMotivoDaLeitura
 } from '../utils/motivoDaLeitura';
@@ -49,6 +50,13 @@ describe('motivoDaLeitura — o motivo real da recusa', () => {
       expect(motivo.length).toBeGreaterThan(0);
     }
     expect(MOTIVO_TEXTO_FIXO).not.toContain('instante');
+  });
+
+  it('a leitura sem gravação mostra o motivo de quem recusou, ou o texto próprio', () => {
+    expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_RECUSA);
+    registarMotivoDaLeitura(MOTIVO_FICHA_ABERTA);
+    expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_FICHA_ABERTA);
+    expect(motivoDaNaoGravacao('unsaved')).toBe(MOTIVO_SEM_GRAVACAO);
   });
 
   it('o leitor parado por calor pede espera, não pede para abrir a câmara', () => {

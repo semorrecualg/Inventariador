@@ -48,6 +48,14 @@ export const registarMotivoDaLeitura = (motivo: string) => {
 export const motivoDaUltimaLeitura = () => ultimoMotivo;
 
 /**
+ * Texto do cartão para uma leitura sem gravação: o motivo escrito por quem
+ * recusou (ou o genérico da base) numa recusa, o texto de leitura sem gravação
+ * quando nada foi dito.
+ */
+export const motivoDaNaoGravacao = (desfecho: 'refused' | 'unsaved'): string =>
+  desfecho === 'refused' ? (ultimoMotivo ?? MOTIVO_RECUSA) : MOTIVO_SEM_GRAVACAO;
+
+/**
  * Um teste ou uma sessão nova não herdam o motivo da leitura anterior. O
  * `handleScan` do inventário também a chama no princípio de cada leitura: o
  * cartão nunca mostra a razão de uma leitura que já passou.

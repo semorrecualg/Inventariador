@@ -42,9 +42,8 @@ import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScann
 import { normalizeScanLabel } from '../utils/scanLabel';
 import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
 import {
-  MOTIVO_RECUSA,
-  MOTIVO_SEM_GRAVACAO,
   MOTIVO_TEXTO_FIXO,
+  motivoDaNaoGravacao,
   motivoDaUltimaLeitura
 } from '../utils/motivoDaLeitura';
 
@@ -774,18 +773,11 @@ const WebScanner: React.FC<ScannerProps> = ({
             return;
           }
           if (resultado === 'refused' || resultado === 'unsaved') {
-            // A base recusou, ou devolveu a leitura sem gravar. Confirmar
-            // aqui seria dizer «Lido!» sobre um registo que não entrou na base
-            // — a mesma mentira que o cartão de aviso existe para evitar. A
-            // recusa traz o motivo escrito por quem recusou.
+            // A base recusou, ou a leitura não gravou. «Lido!» aqui diria o
+            // contrário do que aconteceu.
             discardConfirmationMeasure();
             if (resultado === 'refused') recordReadingRefused();
-            marcarNaoGravado(
-              resultado === 'refused'
-                ? (motivoDaUltimaLeitura() ?? MOTIVO_RECUSA)
-                : MOTIVO_SEM_GRAVACAO,
-              resultado
-            );
+            marcarNaoGravado(motivoDaNaoGravacao(resultado), resultado);
             return;
           }
 
