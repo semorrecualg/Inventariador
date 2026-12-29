@@ -62,18 +62,18 @@ const Modal: React.FC<ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[20000] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-sm bg-surface rounded-[2.5rem] overflow-hidden shadow-2xl animate-scaleIn border border-border">
-        <div className={`p-8 flex flex-col items-center text-center ${getHeaderColor()} border-b`}>
+    <div className="fixed inset-0 z-[20000] flex items-center justify-center p-6 overflow-y-auto bg-slate-900/80 backdrop-blur-sm animate-fadeIn">
+      <div className="w-full max-w-sm my-auto max-h-[calc(100dvh-3rem)] flex flex-col bg-surface rounded-[2.5rem] overflow-hidden shadow-2xl animate-scaleIn border border-border">
+        <div className={`p-8 shrink-0 flex flex-col items-center text-center ${getHeaderColor()} border-b`}>
           <div className="mb-4 p-4 bg-surface rounded-2xl shadow-sm">
             {getIcon()}
           </div>
           <h3 className="text-xl font-bold text-ink uppercase tracking-tight">{title}</h3>
         </div>
         
-        <div className="p-8">
+        <div className="p-8 min-h-0 overflow-y-auto">
           {message && (
-            <p className="text-ink-muted font-medium leading-relaxed whitespace-pre-wrap">
+            <p className="text-ink-muted font-medium leading-relaxed whitespace-pre-wrap break-words">
               {message}
             </p>
           )}

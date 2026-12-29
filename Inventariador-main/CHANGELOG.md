@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o aviso «Nuvem sem resposta» deixa de prender o ecrã
+
+- **O que era:** o aviso levava o motivo do erro com a pilha do `fetch` colada
+  (`Failed to fetch` e dezenas de linhas `at https://localhost/assets/…`). A
+  caixa não tinha limite de altura nem deslocamento, por isso crescia para
+  fora do ecrã e o botão «OK» ficava inalcançável: o telemóvel ficava preso,
+  sem voltar atrás nem fechar o app.
+- **Agora:** a caixa nunca passa a altura do ecrã, o corpo desloca-se e o botão
+  de saída está sempre à vista. O motivo mostrado fica numa linha, sem a pilha
+  (a pilha continua no log), e corta aos 240 caracteres com «…».
+- **A causa dos nomes:** só a apresentação mudou. Nada foi apagado e o modo de
+  base mantém-se na Base Oficial; a falha de canal continua a poder ser
+  repetida em SINCRONIZAR.
+
 ### Alterado — tema escuro por tokens, com contraste AA
 
 - **O que era:** o tema escuro reusava as cores fixas da paleta clara nas

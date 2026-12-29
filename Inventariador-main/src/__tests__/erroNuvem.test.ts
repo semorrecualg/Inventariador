@@ -67,4 +67,17 @@ describe('descreverErroNuvem', () => {
     expect(descreverErroNuvem(null)).toBe('resposta vazia da nuvem (sem erro nem dados)');
     expect(descreverErroNuvem(undefined)).toBe('resposta vazia da nuvem (sem erro nem dados)');
   });
+
+  it('a pilha do fetch sai do motivo: fica a causa numa linha', () => {
+    const erro = new TypeError(
+      'Failed to fetch\n    at https://localhost/assets/index-B3hy2INE.js:127:43893\n    at async OD (https://localhost/assets/index-B3hy2INE.js:154:69786)'
+    );
+    expect(descreverErroNuvem(erro)).toBe('TypeError: Failed to fetch');
+  });
+
+  it('motivo muito longo é cortado para não empurrar o botão para fora do ecrã', () => {
+    const motivo = descreverErroNuvem(new Error('x'.repeat(600)));
+    expect(motivo.length).toBeLessThanOrEqual(241);
+    expect(motivo.endsWith('…')).toBe(true);
+  });
 });
