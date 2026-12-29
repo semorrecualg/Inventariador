@@ -1,31 +1,62 @@
 // src/utils/scanOutcome.ts
-// O que a base respondeu a uma leitura, em três casos e num só sítio.
+// O que a base respondeu a uma leitura, em cinco casos e num só sítio.
 //
-// O leitor recebe da base um de três desfechos e cada um pede uma coisa
+// O leitor recebe da base um destes desfechos e cada um pede uma coisa
 // diferente:
 import type { ScanFeedbackKind } from './scanFeedback';
 
 /**
  * - `saved`: gravou (`true`) — sinal de sucesso e «Lido!».
  * - `refused`: recusou (`false`) — sinal grave, cartão e texto retido.
- * - `unsaved`: resolveu sem dizer que gravou (`void`: consulta, rotulagem,
- *   saída cedo do consumidor) — também é «lido, não gravado», com sinal
- *   neutro e sem flash de falha (nada falhou), e não entra no tempo de
- *   gravação, porque não houve resposta da base — quem mede salta este caso
- *   pela comparação `outcome !== 'unsaved'`.
+ * - `unsaved`: resolveu sem dizer que gravou (`void`) — também é «lido, não
+ *   gravado», com sinal neutro e sem flash de falha (nada falhou). Não entra
+ *   no tempo de gravação: quem mede só conta `saved` e `refused`.
+ * - `panel`: a leitura não gravou porque abriu uma superfície que explica o
+ *   que aconteceu — a ficha de confirmação à espera do toque, a ficha do item
+ *   já conferido, o lote da mesma plaqueta, o pedido do bem não localizado, a
+ *   etiqueta repetida dentro de 2 s. O cartão âmbar «não gravado» diria o
+ *   contrário do que essa superfície diz, por isso não aparece. Ver
+ *   `LEITURA_ABRIU_PAINEL`.
+ * - `field`: a leitura só preencheu um campo do ecrã e fechou o leitor — o
+ *   filtro da consulta, a descrição do rótulo. Nada havia para gravar, logo
+ *   não há gravação a confirmar nem falha a anunciar: sem cartão âmbar, com o
+ *   sinal da leitura e fora do tempo de gravação. Ver
+ *   `LEITURA_PREENCHEU_CAMPO`.
  *
  * A regra vive aqui, e não no componente, para o leitor nativo e o leitor web
- * (etapa 7) dizerem o mesmo e para os três casos serem testáveis sem câmara.
+ * (etapa 7) dizerem o mesmo e para os casos serem testáveis sem câmara.
  */
-export type ReadingOutcome = 'saved' | 'refused' | 'unsaved';
+export type ReadingOutcome = 'saved' | 'refused' | 'unsaved' | 'panel' | 'field';
 
-export const classifyReadingOutcome = (desfecho: boolean | void): ReadingOutcome =>
-  desfecho === true ? 'saved' : desfecho === false ? 'refused' : 'unsaved';
+/** O que o inventário devolve quando a leitura abre um painel que se explica. */
+export const LEITURA_ABRIU_PAINEL = 'painel' as const;
 
-/**
- * Sinal de cada desfecho. Só a gravação tem sinal de sucesso; a recusa tem o
- * sinal grave; a leitura sem gravação tem um sinal **neutro** — ali nada
- * falhou, a base só não gravou.
- */
+/** O que a consulta e a rotulagem devolvem: a leitura só preencheu um campo. */
+export const LEITURA_PREENCHEU_CAMPO = 'campo' as const;
+
+export const classifyReadingOutcome = (
+  desfecho: boolean | void | typeof LEITURA_ABRIU_PAINEL | typeof LEITURA_PREENCHEU_CAMPO
+): ReadingOutcome =>
+  desfecho === true
+    ? 'saved'
+    : desfecho === LEITURA_ABRIU_PAINEL
+      ? 'panel'
+      : desfecho === LEITURA_PREENCHEU_CAMPO
+        ? 'field'
+        : desfecho === false
+          ? 'refused'
+          : 'unsaved';
+
+// Sinal de cada desfecho. O campo preenchido é uma leitura normal: o sinal é o
+// de leitura. Numa leitura sem gravação nada falhou: o sinal é neutro.
+const SINAL_POR_DESFECHO: Record<ReadingOutcome, ScanFeedbackKind> = {
+  saved: 'read',
+  refused: 'refused',
+  unsaved: 'unsaved',
+  field: 'read',
+  panel: 'unsaved'
+};
+
+/** Sinal de cada desfecho. O painel nem chega aqui: só ele responde. */
 export const feedbackForOutcome = (outcome: ReadingOutcome): ScanFeedbackKind =>
-  outcome === 'saved' ? 'read' : outcome === 'refused' ? 'refused' : 'unsaved';
+  SINAL_POR_DESFECHO[outcome];

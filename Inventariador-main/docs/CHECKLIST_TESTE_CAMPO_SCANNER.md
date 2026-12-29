@@ -417,9 +417,8 @@ copiado anexado ao registo.
   - A linha «Tempo de gravação» tem amostras depois destas leituras (só
     gravadas e recusadas; uma leitura sem gravação não conta), e o texto
     copiado no COPIAR DIAGNÓSTICO contém a mesma linha.
-- **Nota:** no **leitor web** a recusa por `false` continua sem sinal nem
-  cartão — este item mede o leitor nativo. Marcar N/A se o aparelho estiver no
-  leitor web.
+- **Nota:** o leitor web segue a mesma regra: `false` é recusa, com sinal
+  grave e o cartão com o motivo.
 - **Resultado:** `[ ] PASS` `[ ] FAIL` `[ ] N/A`
 - **Observado (sinal em A / sinal em B / tempo de gravação):**
 

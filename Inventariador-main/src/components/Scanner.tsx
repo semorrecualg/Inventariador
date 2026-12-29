@@ -41,6 +41,8 @@ import NativeScanner from './NativeScanner';
 import type { ScannerProps } from './scannerTypes';
 import { isMlKitReaderEnabled, shouldUseNativeReader } from '../utils/mlkitScanner';
 import { normalizeScanLabel } from '../utils/scanLabel';
+import { classifyReadingOutcome, feedbackForOutcome } from '../utils/scanOutcome';
+import { motivoDaNaoGravacao } from '../utils/motivoDaLeitura';
 
 /**
  * Capacidades do track que a API do DOM ainda não tipa (torch) ou tipa de
@@ -745,25 +747,46 @@ const WebScanner: React.FC<ScannerProps> = ({
         setScanFailure(null);
         setRetainedRead(null);
         setIsFailureFlashing(false);
+        /**
+         * Uma só saída de «lido, não gravado»: sinal, cartão e texto retido,
+         * igual ao leitor nativo. O flash vermelho é só da recusa: numa leitura
+         * sem gravação nada falhou.
+         */
+        const marcarNaoGravado = (motivo: string, resultado: 'refused' | 'unsaved') => {
+          if (resultado === 'refused') {
+            setIsFailureFlashing(true);
+            setTimeout(() => {
+              if (isMounted.current) setIsFailureFlashing(false);
+            }, 700);
+          }
+          playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
+          setScanFailure(motivo);
+          setRetainedRead({ text: decodedText, context: scanContextRef.current });
+        };
         try {
           const desfecho = await onScanRef.current(decodedText);
-          if (desfecho === false) {
-            // Etapa 1 — a base recusou: conta-se à parte das gravadas.
-            recordReadingRefused();
-            // O consumidor não gravou: janela de guarda, cooldown, modal
-            // aberto, ficha de confirmação à espera do toque, ativo divergente
-            // sem nenhum ativo conferido. Confirmar aqui seria dizer «Lido!»
-            // sobre um registo que não entrou na base — a mesma mentira que o
-            // cartão de aviso existe para evitar.
+          const resultado = classifyReadingOutcome(desfecho);
+          if (resultado === 'panel') {
+            // O painel explica o que aconteceu: o cartão âmbar diria o
+            // contrário, por isso fica calado.
             discardConfirmationMeasure();
+            lastReadRef.current = { text: '', at: 0 };
+            return;
+          }
+          if (resultado === 'refused' || resultado === 'unsaved') {
+            // A base recusou, ou a leitura não gravou. «Lido!» aqui diria o
+            // contrário do que aconteceu.
+            discardConfirmationMeasure();
+            if (resultado === 'refused') recordReadingRefused();
+            marcarNaoGravado(motivoDaNaoGravacao(resultado), resultado);
             return;
           }
 
-          // Captura 2b/2c — só `true` é gravação confirmada. Um consumidor que
-          // resolva sem o dizer (leitura sem gravação, ex.: consulta ou
-          // rotulagem) mantém o feedback dele, mas não entra nas amostras: o
-          // total e as fases ficam com o mesmo n.
-          if (desfecho === true) {
+          // Captura 2b/2c — só `saved` é gravação confirmada. A leitura que só
+          // preenche um campo da consulta ou da rotulagem mantém o sinal de
+          // leitura, mas não entra nas amostras: o total e as fases ficam com o
+          // mesmo n.
+          if (resultado === 'saved') {
             recordReadingSaved();
             recordStartToFirstRead();
             commitConfirmationMeasure(Date.now());
@@ -977,7 +1000,7 @@ const WebScanner: React.FC<ScannerProps> = ({
     }
     // `onScan` de fora: lido por `onScanRef` dentro de `onScanSuccess`, para a
     // câmara não reiniciar quando o callback do inventário muda de identidade.
-  }, [mode, batterySaver, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
+  }, [mode, batterySaver, scanFeedbackMode, playBeep, resetInactivityTimeout, stopScanner, getVideoTrack, initZoom, applyTorch, scheduleRescan, recordAttempt]);
 
   useEffect(() => {
     if (!isPaused && !isTabHidden && !isInactive) {
@@ -1068,17 +1091,30 @@ const WebScanner: React.FC<ScannerProps> = ({
 
     setScanFailure(null);
     try {
-      const desfecho = await onScanRef.current(retained.text);
-      if (desfecho === false) {
-        // O consumidor devolveu cedo (janela de guarda, cooldown, modal
-        // aberto): nada foi gravado, logo nada a confirmar. O texto continua
-        // retido e o aviso diz porque não houve confirmação.
-        recordReadingRefused();
-        setScanFailure('A gravação não chegou a ser tentada — aguarde um instante e repita.');
+      const desfecho = await onScanRef.current(retained.text, { repeticao: true });
+      const resultado = classifyReadingOutcome(desfecho);
+      if (resultado === 'panel') {
+        // A repetição voltou a abrir o painel: ele explica-se sozinho.
+        lastReadRef.current = { text: '', at: 0 };
         return;
       }
-      recordReadingSaved();
-      recordStartToFirstRead();
+      if (resultado === 'refused' || resultado === 'unsaved') {
+        // Nada foi gravado, logo nada a confirmar. O texto continua retido e o
+        // aviso diz o motivo real, escrito por quem recusou.
+        if (resultado === 'refused') recordReadingRefused();
+        playScanFeedback(scanFeedbackMode, batterySaver, feedbackForOutcome(resultado));
+        // O mesmo texto da leitura directa: o motivo de quem recusou ou, sem
+        // ele, o texto da recusa; numa leitura sem gravação, «lido, não gravado».
+        setScanFailure(motivoDaNaoGravacao(resultado));
+        return;
+      }
+      // O mesmo que na leitura directa: só `saved` conta como gravação. A
+      // leitura que só preenche um campo da consulta ou da rotulagem dá o
+      // sinal de leitura, mas não entra no contador de gravadas.
+      if (resultado === 'saved') {
+        recordReadingSaved();
+        recordStartToFirstRead();
+      }
       playBeep();
       setIsFlashing(true);
       setShowSuccess(true);
@@ -1300,7 +1336,7 @@ const WebScanner: React.FC<ScannerProps> = ({
               {mode === ScannerMode.BARCODE ? 'Modo Código de Barras' : 'Modo QR Code'}
             </p>
             <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest">
-              Posicione o código dentro do quadro azul
+              A caixa azul é só um guia
             </p>
           </div>
         )}

@@ -17,11 +17,13 @@ import BiometricRegistration from '../components/BiometricRegistration';
 const mocks = vi.hoisted(() => ({
   isBiometricSupported: vi.fn(),
   registerBiometric: vi.fn(),
+  checkNativeBiometry: vi.fn(),
 }));
 
 vi.mock('../services/biometricService', () => ({
   isBiometricSupported: mocks.isBiometricSupported,
   registerBiometric: mocks.registerBiometric,
+  checkNativeBiometry: mocks.checkNativeBiometry,
 }));
 
 const renderScreen = async (
@@ -49,6 +51,13 @@ describe('BiometricRegistration — Fase 2', () => {
   beforeEach(() => {
     mocks.isBiometricSupported.mockReset();
     mocks.registerBiometric.mockReset();
+    // Por omissão o aparelho verifica a digital: a tela mostra o tipo real.
+    mocks.checkNativeBiometry.mockReset();
+    mocks.checkNativeBiometry.mockResolvedValue({
+      status: 'available',
+      biometryType: 'fingerprintAuthentication',
+      platform: 'android',
+    });
   });
 
   afterEach(() => {
@@ -134,6 +143,77 @@ describe('BiometricRegistration — Fase 2', () => {
     });
     expect(onSkip).toHaveBeenCalledWith('registration-failed');
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('mostra o rosto quando o aparelho usa o rosto e não pede inscrição', async () => {
+    mocks.isBiometricSupported.mockResolvedValue(true);
+    mocks.checkNativeBiometry.mockResolvedValue({
+      status: 'available',
+      biometryType: 'faceId',
+      platform: 'ios',
+    });
+    await renderScreen({ mode: 'required' });
+
+    const badge = await waitFor(() => screen.getByTestId('biometric-type'));
+    expect(badge.textContent).toMatch(/Rosto/);
+    expect(badge.textContent).toMatch(/Reconhecimento facial/);
+    expect(screen.queryByTestId('biometric-enroll-help')).toBeNull();
+    expect(screen.getByText(/já usa o rosto/i)).toBeTruthy();
+  });
+
+  it('com digital mostra o tipo e ensina os passos para inscrever o rosto', async () => {
+    mocks.isBiometricSupported.mockResolvedValue(true);
+    await renderScreen({ mode: 'required' });
+
+    const badge = await waitFor(() => screen.getByTestId('biometric-type'));
+    expect(badge.textContent).toMatch(/Digital/);
+
+    const abrir = screen.getByTestId('biometric-enroll-help');
+    fireEvent.click(abrir);
+
+    const passos = screen.getByTestId('biometric-enroll-steps');
+    expect(passos.textContent).toMatch(/Definições/);
+    expect(passos.textContent).toMatch(/Rosto/);
+    expect(screen.getByTestId('biometric-enroll-recheck')).toBeTruthy();
+  });
+
+  it('verificar de novo reconhece o rosto recém-inscrito', async () => {
+    mocks.isBiometricSupported.mockResolvedValue(true);
+    await renderScreen({ mode: 'required' });
+
+    fireEvent.click(await waitFor(() => screen.getByTestId('biometric-enroll-help')));
+
+    // O utilizador inscreveu o rosto nas definições e voltou ao app.
+    mocks.checkNativeBiometry.mockResolvedValue({
+      status: 'available',
+      biometryType: 'faceAuthentication',
+      platform: 'android',
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('biometric-enroll-recheck'));
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('biometric-enroll-note').textContent).toMatch(
+        /Rosto detetado/i
+      )
+    );
+  });
+
+  it('verificar sem rosto mantém o aviso em vez de fingir sucesso', async () => {
+    mocks.isBiometricSupported.mockResolvedValue(true);
+    await renderScreen({ mode: 'required' });
+
+    fireEvent.click(await waitFor(() => screen.getByTestId('biometric-enroll-help')));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('biometric-enroll-recheck'));
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('biometric-enroll-note').textContent).toMatch(
+        /ainda não aparece/i
+      )
+    );
   });
 
   it('o cadastro concluído avisa o App (que libera o gate e audita)', async () => {

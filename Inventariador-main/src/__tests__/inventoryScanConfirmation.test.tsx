@@ -23,6 +23,8 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { sqliteService, db } from '../services/sqliteService';
+import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
+import { motivoDaUltimaLeitura } from '../utils/motivoDaLeitura';
 import { localDb } from '../services/localDbService';
 import {
   beginConfirmationMeasure,
@@ -50,16 +52,18 @@ diag.discard = discardConfirmationMeasure;
 // Mock fiel ao protocolo de medição do Scanner real (Scanner.tsx onScanSuccess):
 // begin na descodificação; false → discard e retorno; true → commit e retorno;
 // outro desfecho → discard e retorno; exceção → discard e rethrow.
-let onScanCapturado: ((result: string) => Promise<boolean | void>) | null = null;
+let onScanCapturado:
+  | ((result: string, opcoes?: { repeticao?: boolean }) => Promise<boolean | void | 'painel'>)
+  | null = null;
 vi.mock('../components/Scanner', () => ({
   default: (props: {
-    onScan: (r: string) => Promise<boolean | void> | boolean | void;
+    onScan: (r: string, o?: { repeticao?: boolean }) => Promise<boolean | void> | boolean | void;
     scanConfirmation?: { message: string; subText?: string } | null;
   }) => {
-    onScanCapturado = async (result: string) => {
+    onScanCapturado = async (result: string, opcoes?: { repeticao?: boolean }) => {
       diag.begin!(Date.now());
       try {
-        const desfecho = await props.onScan(result);
+        const desfecho = await props.onScan(result, opcoes);
         if (desfecho === false) {
           diag.discard!();
           return desfecho;
@@ -260,6 +264,56 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(noDexieRaw!.status).toBe('EM USO');
   });
 
+  it('a leitura de outra campanha devolve «painel» e o aviso próprio, sem cartão genérico', async () => {
+    const outroCampanha = {
+      ...baseAsset,
+      id: 'AT-CAMP-X',
+      primarykey: 'AT-CAMP-X',
+      etiqueta: 'CAMPX',
+      currentCampaignId: 'C2'
+    } as unknown as Asset;
+    await localDb.assets.bulkPut([outroCampanha as never]);
+
+    const { onUpdateAsset } = renderInventory(undefined, {
+      assets: [outroCampanha],
+      allAssets: [outroCampanha],
+      currentCampaignId: 'C1'
+    });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('CAMPX');
+    });
+
+    // O aviso «Ativo de Outra Campanha» é a única resposta: o leitor não lhe
+    // junta o cartão âmbar «não gravado».
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
+    expect(await screen.findByText('Ativo de Outra Campanha')).toBeTruthy();
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
+    expect(onUpdateAsset).not.toHaveBeenCalled();
+  });
+
+  it('a ficha de confirmação devolve «painel», sem motivo de recusa', async () => {
+    // Auto-confirmação desligada: a leitura abre a ficha e espera o toque. A
+    // ficha é a única resposta — o leitor não mostra o cartão «não gravado»
+    // nem guarda o motivo que o faria aparecer.
+    renderInventory(undefined, { autoConfirmOnScan: false });
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    let desfecho: unknown;
+    await act(async () => {
+      desfecho = await onScanCapturado!('ETQ001');
+    });
+
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
+    expect(motivoDaUltimaLeitura()).toBeNull();
+  });
+
   it('não abre ficha de confirmação por scanner para um activo de outra campanha com auto-confirmação desligada', async () => {
     const outroCampanha = {
       ...baseAsset,
@@ -283,8 +337,10 @@ describe('Inventory — integração do caminho de gravação da confirmação',
 
     // Com auto-confirmação desligada, o scanner abre a ficha de confirmação
     // apenas para activos desta campanha. Um activo de outra campanha não é
-    // confirmado, não atualiza o estado e não abre a ficha para ele.
-    expect(desfecho).toBe(false);
+    // confirmado, não atualiza o estado e não abre a ficha para ele. Nesta
+    // montagem o Dexie não achou o registo na filial de trabalho, por isso a
+    // leitura abre o pedido de busca nas outras filiais: `painel`, não recusa.
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
     expect(onUpdateAsset).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Confirmar/i })).toBeNull();
 
@@ -559,7 +615,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
     expect(onUpdateAsset).toHaveBeenCalledTimes(2);
   });
 
-  it('a mesma etiqueta dentro de 2 s não grava de novo', async () => {
+  it('a mesma etiqueta dentro de 2 s não grava de novo e tem um aviso só', async () => {
     const { onUpdateAsset } = renderInventory();
 
     fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
@@ -573,10 +629,43 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       repetida = await onScanCapturado!('ETQ001');
     });
 
-    expect(repetida).toBe(false);
+    // A leitura repetida tem o seu próprio aviso: o leitor não lhe junta o
+    // cartão âmbar «não gravado», que diria o mesmo de outra maneira.
+    expect(repetida).toBe(LEITURA_ABRIU_PAINEL);
+    expect(await screen.findByText('Leitura repetida')).toBeTruthy();
+    expect(screen.queryByText('Código lido — NÃO gravado')).toBeNull();
     expect(onUpdateAsset).toHaveBeenCalledTimes(1);
     const logs = (await db.audit_logs.toArray()).filter(l => l.acao === 'CONFERENCIA');
     expect(logs).toHaveLength(1);
+  });
+
+  it('o toque em «Repetir gravação» salta a trava de 2 s da mesma etiqueta', async () => {
+    const { onUpdateAsset } = renderInventory();
+
+    fireEvent.click(screen.getByTitle('Leitor de código de barras / QR'));
+    await waitFor(() => expect(onScanCapturado).not.toBeNull());
+
+    await act(async () => {
+      await onScanCapturado!('ETQ001');
+    });
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+
+    // Segunda leitura da câmara, dentro dos 2 s: a trava barra, com um aviso
+    // só e sem cartão âmbar.
+    let daCamara: unknown;
+    await act(async () => {
+      daCamara = await onScanCapturado!('ETQ001');
+    });
+    expect(daCamara).toBe(LEITURA_ABRIU_PAINEL);
+    expect(onUpdateAsset).toHaveBeenCalledTimes(1);
+
+    // O toque do operador traz `repeticao` e não é barrado: a leitura segue e
+    // encontra a etiqueta já conferida, por isso abre o painel.
+    let doToque: unknown;
+    await act(async () => {
+      doToque = await onScanCapturado!('ETQ001', { repeticao: true });
+    });
+    expect(doToque).toBe(LEITURA_ABRIU_PAINEL);
   });
 
   it('pergunta antes de regravar um ativo já inventariado no mesmo endereço', async () => {
@@ -602,8 +691,9 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       desfecho = await onScanCapturado!('JACONF');
     });
 
-    // Sem toque, nada é gravado: a janela abre e pergunta.
-    expect(desfecho).toBe(false);
+    // Sem toque, nada é gravado: a janela abre e pergunta. O leitor recebe
+    // `painel`, não uma recusa, e por isso não mostra o cartão «não gravado».
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
     expect(onUpdateAsset).not.toHaveBeenCalled();
     expect(await screen.findByText('Item já Conferido')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Atualizar dados/i })).toBeTruthy();
@@ -690,6 +780,8 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       duranteJanela = await onScanCapturado!('ETQ001');
     });
 
+    // A segunda leitura chega com o pedido aberto: o leitor recebe `false`
+    // (leitura descartada com painel aberto) e o motivo fica registado.
     expect(duranteJanela).toBe(false);
     expect(onUpdateAsset).not.toHaveBeenCalled();
   });
@@ -798,7 +890,7 @@ describe('Inventory — integração do caminho de gravação da confirmação',
       desfecho = await onScanCapturado!('NAO-EXISTE-AQUI');
     });
 
-    expect(desfecho).toBe(false);
+    expect(desfecho).toBe(LEITURA_ABRIU_PAINEL);
     expect(await screen.findByText(/Deseja consultar nas outras filiais\?/i)).toBeTruthy();
     expect(screen.getByText(/Sim · consultar nas outras filiais/i)).toBeTruthy();
     expect(screen.getByText(/Não · incluir item novo/i)).toBeTruthy();

@@ -1,0 +1,65 @@
+// src/__tests__/motivoDaLeitura.test.ts
+// O botão «Repetir gravação» dizia sempre «A gravação não chegou a ser
+// tentada». Com o painel «ITEM JÁ CONFERIDO» aberto, o toque não podia
+// funcionar e o operador não sabia porquê. Agora quem recusa escreve o motivo
+// e o leitor mostra-o.
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  MOTIVO_LEITOR_PARADO,
+  MOTIVO_LEITURA_REPETIDA,
+  MOTIVO_PAINEL_ABERTO,
+  MOTIVO_RECUSA,
+  MOTIVO_SEM_GRAVACAO,
+  limparMotivoDaLeitura,
+  motivoDaNaoGravacao,
+  motivoDaUltimaLeitura,
+  registarMotivoDaLeitura
+} from '../utils/motivoDaLeitura';
+
+beforeEach(() => {
+  limparMotivoDaLeitura();
+});
+
+describe('motivoDaLeitura — o motivo real da recusa', () => {
+  it('sem recusa não há motivo', () => {
+    expect(motivoDaUltimaLeitura()).toBeNull();
+  });
+
+  it('guarda o motivo que o inventário escreveu', () => {
+    registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
+    expect(motivoDaUltimaLeitura()).toBe(MOTIVO_PAINEL_ABERTO);
+  });
+
+  it('a recusa mais recente substitui a anterior', () => {
+    registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
+    registarMotivoDaLeitura(MOTIVO_LEITURA_REPETIDA);
+    expect(motivoDaUltimaLeitura()).toBe(MOTIVO_LEITURA_REPETIDA);
+  });
+
+  it('cada motivo diz o que fazer', () => {
+    for (const motivo of [
+      MOTIVO_PAINEL_ABERTO,
+      MOTIVO_LEITURA_REPETIDA,
+      MOTIVO_LEITOR_PARADO,
+      MOTIVO_RECUSA,
+      MOTIVO_SEM_GRAVACAO
+    ]) {
+      expect(motivo.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('a leitura sem gravação mostra o motivo de quem recusou, ou o texto próprio', () => {
+    expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_RECUSA);
+    registarMotivoDaLeitura(MOTIVO_PAINEL_ABERTO);
+    expect(motivoDaNaoGravacao('refused')).toBe(MOTIVO_PAINEL_ABERTO);
+    // Sem gravação, o motivo da última recusa não serve: nada foi recusado.
+    expect(motivoDaNaoGravacao('unsaved')).toBe(MOTIVO_SEM_GRAVACAO);
+  });
+
+  it('o leitor parado por calor pede espera, não pede para abrir a câmara', () => {
+    // A câmara volta sozinha abaixo dos 45 °C; mandar abri-la era uma ordem
+    // que não resolve nada. O motivo repete a palavra do aviso vermelho.
+    expect(MOTIVO_LEITOR_PARADO).not.toMatch(/abra/i);
+    expect(MOTIVO_LEITOR_PARADO).toContain('Resfriamento Necessário');
+  });
+});

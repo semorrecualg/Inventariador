@@ -1,7 +1,29 @@
-import React, { useState, useEffect } from 'react';
-import { Fingerprint, ShieldCheck, CheckCircle2, AlertCircle, Loader2, Camera, UserCheck, ShieldAlert } from 'lucide-react';
-import { registerBiometric, isBiometricSupported } from '../services/biometricService';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Camera,
+  UserCheck,
+  ShieldAlert,
+  Settings,
+  RefreshCw
+} from 'lucide-react';
+import { BiometriaIcone } from './BiometriaIcone';
+import {
+  registerBiometric,
+  isBiometricSupported,
+  checkNativeBiometry,
+  type NativeBiometryFacts
+} from '../services/biometricService';
 import { biometricReasonText, type BiometricReason } from '../utils/biometricPolicy';
+import {
+  describeBiometria,
+  passosInscreverRosto,
+  avisoRostoAusente,
+  type PlataformaAparelho
+} from '../utils/biometriaTipo';
 import { motion } from 'motion/react';
 
 export type BiometricScreenMode = 'required' | 'fallback';
@@ -33,18 +55,66 @@ const BiometricRegistration: React.FC<BiometricRegistrationProps> = ({
   const [status, setStatus] = useState<'idle' | 'registering' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [supported, setSupported] = useState<boolean | null>(null);
+  // O que o aparelho verifica, lido ao plugin: decide o ícone e o texto.
+  const [facts, setFacts] = useState<NativeBiometryFacts | null>(null);
+  // Painel com os passos para inscrever o rosto no sistema.
+  const [showEnrollHelp, setShowEnrollHelp] = useState(false);
+  // Resultado da nova leitura, depois de o utilizador voltar das definições.
+  const [recheckNote, setRecheckNote] = useState<string | null>(null);
+
+  const tipo = describeBiometria(facts?.biometryType);
+  const plataforma: PlataformaAparelho = facts?.platform ?? 'other';
+
+  const refreshFacts = useCallback(async () => {
+    try {
+      const next = await checkNativeBiometry();
+      setFacts(next);
+      return next;
+    } catch (err) {
+      console.warn('[BiometricRegistration] Falha ao ler o tipo de biometria:', err);
+      setFacts(null);
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     isBiometricSupported().then(setSupported);
-  }, []);
+    void refreshFacts();
+  }, [refreshFacts]);
+
+  // Voltar das definições do sistema é sair do app: ao regressar, o tipo é
+  // lido outra vez. Sem isto, o utilizador teria de fechar e abrir o app para
+  // o rosto recém-inscrito aparecer.
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void refreshFacts();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [refreshFacts]);
+
+  const handleRecheck = async () => {
+    const next = await refreshFacts();
+    if (next?.status === 'available' && describeBiometria(next.biometryType).kind === 'face') {
+      // O painel fica aberto com a boa notícia: fechá-lo faria o aviso
+      // desaparecer no mesmo instante em que é lido.
+      setRecheckNote('Rosto detetado. Toque em «Cadastrar biometria» para concluir.');
+      return;
+    }
+    setRecheckNote('O rosto ainda não aparece. Confirme os passos e tente outra vez.');
+  };
 
   const handleRegister = async () => {
     try {
       setStatus('registering');
       setErrorMessage(null);
-      
+
       const success = await registerBiometric(username.toLowerCase().trim());
-      
+
       if (success) {
         setStatus('success');
         setTimeout(() => {
@@ -137,9 +207,9 @@ const BiometricRegistration: React.FC<BiometricRegistrationProps> = ({
               <Loader2 size={64} className="text-accent animate-spin" />
             ) : (
               <div className="relative">
-                <Camera size={64} className="text-accent" />
+                <BiometriaIcone kind={tipo.kind} size={64} className="text-accent" />
                 <div className="absolute -bottom-2 -right-2 bg-surface p-1.5 rounded-full shadow-md border border-accent/20">
-                  <Fingerprint size={24} className="text-accent" />
+                  <Camera size={24} className="text-accent" />
                 </div>
               </div>
             )}
@@ -157,11 +227,27 @@ const BiometricRegistration: React.FC<BiometricRegistrationProps> = ({
         <h2 className="text-2xl font-black text-ink mb-3 uppercase tracking-tighter italic">
           {status === 'success' ? 'REGISTRO CONCLUÍDO!' : 'SEGURANÇA BIOMÉTRICA'}
         </h2>
-        
+
+        {/* Tipo detetado: o utilizador vê o que o aparelho vai pedir. */}
+        {status !== 'success' && (
+          <div
+            data-testid="biometric-type"
+            className="mb-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface border border-border"
+          >
+            <BiometriaIcone kind={tipo.kind} size={16} className="text-accent" />
+            <span className="text-[10px] font-black text-ink uppercase tracking-widest">
+              {tipo.label}
+            </span>
+            <span className="text-[10px] font-bold text-ink-muted uppercase tracking-wider">
+              {tipo.detail}
+            </span>
+          </div>
+        )}
+
         <p className="text-sm text-ink-muted mb-4 max-w-xs leading-relaxed">
-          {status === 'success' 
-            ? 'Sua biometria foi cadastrada com sucesso. Agora você pode acessar o sistema com apenas um toque ou reconhecimento facial.'
-            : 'Para sua segurança e agilidade, cadastre sua biometria (Digital ou FACE). Recomendamos priorizar a FACE para evitar problemas com digitais sujas durante o inventário.'}
+          {status === 'success'
+            ? 'Sua biometria foi cadastrada com sucesso. Agora você pode acessar o sistema com o gesto que o aparelho pede.'
+            : `Este aparelho verifica ${tipo.label.toLowerCase()}. Toque em cadastrar e ${tipo.gesture.toLowerCase()} quando o sistema pedir.`}
         </p>
 
         {status === 'idle' && (
@@ -183,6 +269,67 @@ const BiometricRegistration: React.FC<BiometricRegistrationProps> = ({
           <p className="text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-6 max-w-xs leading-tight">
             Pode tentar novamente ou continuar sem biometria — a dispensa fica registada na auditoria.
           </p>
+        )}
+
+        {/* Rosto: quando o aparelho usa outro gesto, a tela ensina a inscrevê-lo. */}
+        {status !== 'success' && !showEnrollHelp && (
+          <div className="w-full max-w-xs mb-5">
+            <p className="text-[10px] font-bold text-ink-muted leading-tight">
+              {avisoRostoAusente(tipo)}
+            </p>
+            {tipo.kind !== 'face' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEnrollHelp(true);
+                  setRecheckNote(null);
+                }}
+                data-testid="biometric-enroll-help"
+                className="mt-3 w-full py-3 bg-surface border border-border text-ink rounded-2xl font-bold uppercase tracking-wider text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all"
+              >
+                <Settings size={16} />
+                Inscrever rosto nas definições
+              </button>
+            )}
+          </div>
+        )}
+
+        {status !== 'success' && showEnrollHelp && (
+          <div
+            data-testid="biometric-enroll-steps"
+            className="w-full max-w-xs mb-5 p-4 bg-surface border border-border rounded-2xl text-left"
+          >
+            <p className="text-[10px] font-black text-ink uppercase tracking-widest mb-2">
+              Inscrever o rosto
+            </p>
+            <ol className="space-y-1.5 mb-3">
+              {passosInscreverRosto(plataforma).map((passo, i) => (
+                <li key={passo} className="text-[11px] text-ink-muted leading-snug flex gap-2">
+                  <span className="font-black text-accent">{i + 1}.</span>
+                  <span>{passo}</span>
+                </li>
+              ))}
+            </ol>
+            {recheckNote && (
+              <p
+                data-testid="biometric-enroll-note"
+                className="text-[10px] font-bold text-ink uppercase tracking-wider mb-3"
+              >
+                {recheckNote}
+              </p>
+            )}
+            {tipo.kind !== 'face' && (
+              <button
+                type="button"
+                onClick={() => void handleRecheck()}
+                data-testid="biometric-enroll-recheck"
+                className="w-full py-3 bg-accent/10 text-accent rounded-xl font-bold uppercase tracking-wider text-[10px] flex items-center justify-center gap-2 active:scale-95 transition-all"
+              >
+                <RefreshCw size={14} />
+                Já inscrevi — verificar
+              </button>
+            )}
+          </div>
         )}
 
         {(status === 'idle' || status === 'error') && (

@@ -7,6 +7,7 @@ import { formatEtiqueta, formatMonthYearBR } from '../utils/formatUtils';
 import { Virtuoso } from 'react-virtuoso';
 import { localDb } from '../services/localDbService';
 import { isConferido, marcarConferido } from '../utils/conferencia';
+import { LEITURA_PREENCHEU_CAMPO } from '../utils/scanOutcome';
 
 import { 
   Check,
@@ -294,6 +295,8 @@ const Labeling: React.FC<LabelingProps> = ({ assets: initialAssets, selectedUnit
             const extracted = extractEtiquetaFromQrData(result);
             setAdvDesc(extracted);
             setIsScannerOpen(false);
+            // O leitor preencheu a descrição e fechou: nada havia para gravar.
+            return LEITURA_PREENCHEU_CAMPO;
           }}
           onClose={() => setIsScannerOpen(false)}
           scanFeedbackMode={scanFeedbackMode}

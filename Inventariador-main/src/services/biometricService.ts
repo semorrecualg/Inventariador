@@ -7,6 +7,7 @@ import {
 } from '@aparajita/capacitor-biometric-auth';
 import { logger } from '../utils/logger';
 import type { BiometryStatus } from '../utils/biometricPolicy';
+import type { PlataformaAparelho } from '../utils/biometriaTipo';
 
 const BIOMETRIC_STORE = 'gbr_biometric_credentials';
 
@@ -48,7 +49,21 @@ export interface NativeBiometryFacts {
   status: BiometryStatus;
   biometryType?: string;
   detail?: string;
+  /** Sistema do aparelho — decide os passos de inscrição mostrados na tela. */
+  platform?: PlataformaAparelho;
 }
+
+/** Sistema do aparelho em nome legível. Fora do casco conta como `other`. */
+export const plataformaDoAparelho = (): PlataformaAparelho => {
+  try {
+    const p = Capacitor.getPlatform();
+    if (p === 'ios') return 'ios';
+    if (p === 'android') return 'android';
+    return 'other';
+  } catch {
+    return 'other';
+  }
+};
 
 const describeError = (err: unknown): string => {
   if (err instanceof BiometryError) return `${err.code}: ${err.message}`;
@@ -65,8 +80,9 @@ const describeError = (err: unknown): string => {
  *                 declarado (`webview-without-webauthn`) em vez de arriscar.
  */
 export const checkNativeBiometry = async (): Promise<NativeBiometryFacts> => {
+  const platform = plataformaDoAparelho();
   if (!isNativeAppShell()) {
-    return { status: 'unknown', detail: 'fora do casco nativo' };
+    return { status: 'unknown', detail: 'fora do casco nativo', platform };
   }
 
   try {
@@ -75,17 +91,18 @@ export const checkNativeBiometry = async (): Promise<NativeBiometryFacts> => {
       BiometryType[info?.biometryType as BiometryType] ?? String(info?.biometryType ?? '');
 
     if (info?.isAvailable) {
-      return { status: 'available', biometryType };
+      return { status: 'available', biometryType, platform };
     }
 
     return {
       status: 'unavailable',
       biometryType,
-      detail: info?.reason || info?.code || 'biometria indisponível'
+      detail: info?.reason || info?.code || 'biometria indisponível',
+      platform
     };
   } catch (err) {
     logger.warn('[Biometric] Plugin nativo indisponível:', err);
-    return { status: 'unknown', detail: describeError(err) };
+    return { status: 'unknown', detail: describeError(err), platform };
   }
 };
 

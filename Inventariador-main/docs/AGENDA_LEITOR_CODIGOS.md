@@ -215,11 +215,11 @@ sem sinal de sucesso, com o texto retido para repetir. O sinal dela é neutro
 (`unsaved`, 660 Hz) e sem flash vermelho: nada falhou, a base só não gravou. O diagnóstico ganha
 «Tempo de gravação: N ms · n=N», no painel e no COPIAR DIAGNÓSTICO, que mede a
 chamada à base (gravada ou recusada; uma leitura sem gravação, `void`, não
-conta). O leitor web partilha a regra do sinal
-único, mas mantém a recusa silenciosa: o `false` dele também cobre a ficha de
-confirmação a espera de toque, e um cartão «NÃO gravado» ali mentiria. Isso
-fica para a etapa 7. Nada disto foi visto num telemóvel: os sons, o toque e o
-aviso «a gravar…» ficam para o teste de campo (SC-13).
+conta). O leitor web segue a mesma classificação (`classifyReadingOutcome`) e
+mostra o cartão com o motivo na recusa (`false`). A ficha de confirmação a
+espera de toque deixou de devolver `false`: devolve `painel`, para o cartão de
+«não gravado» não mentir. Nada disto foi visto num telemóvel: os sons, o toque
+e o aviso «a gravar…» ficam para o teste de campo (SC-13).
 
 **Pronto quando:** o sinal só aparece com a gravação feita, e a recusa tem som próprio.
 **Risco:** leitura lenta parece leitor avariado. O aviso «a gravar…» tem de aparecer sempre.
