@@ -1,0 +1,72 @@
+// src/utils/diarioDeBordo.ts
+// Diário de Bordo local — agenda, item 1.
+//
+// Hoje uma falha no campo morre no registo da consola: não fica prova. Este
+// diário guarda as falhas numa tabela local própria, com tecto de linhas, e
+// deixa o operador exportá-las como texto num toque.
+//
+// Escrever no diário nunca pode quebrar a ação que o chamou: uma falha aqui é
+// ignorada. Sem rede e sem servidor — o texto sai do aparelho.
+import { db } from '../services/sqliteService';
+import type { EntradaDoDiario } from '../services/diarioDeBordoSchema';
+import { APP_VERSION } from './appVersion';
+
+export type { EntradaDoDiario };
+
+/** Tecto de linhas: a mais antiga sai quando o diário passa disto. */
+export const TECTO_DO_DIARIO = 500;
+
+/** Ações que hoje escrevem no diário. */
+export const ACAO_LEITURA = 'LEITURA';
+export const ACAO_ENVIO = 'ENVIO';
+
+const MENSAGEM_MAX = 300;
+
+export type NovaEntrada = {
+  acao: string;
+  ativo?: string | null;
+  mensagem: string;
+};
+
+/**
+ * Escreve uma entrada e corta a mais antiga se o diário passar do tecto.
+ * Devolve `false` quando a escrita falhou: o chamador não fica à espera.
+ */
+export const registarNoDiario = async ({ acao, ativo = null, mensagem }: NovaEntrada): Promise<boolean> => {
+  try {
+    await db.diario.add({
+      hora: new Date().toISOString(),
+      acao,
+      ativo,
+      mensagem: mensagem.slice(0, MENSAGEM_MAX),
+      versao: APP_VERSION
+    });
+    const total = await db.diario.count();
+    if (total > TECTO_DO_DIARIO) {
+      const antigas = await db.diario.orderBy('id').limit(total - TECTO_DO_DIARIO).primaryKeys();
+      await db.diario.bulkDelete(antigas);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** As entradas mais recentes primeiro. */
+export const lerDiario = async (limite = TECTO_DO_DIARIO): Promise<EntradaDoDiario[]> =>
+  db.diario.orderBy('id').reverse().limit(limite).toArray();
+
+/**
+ * Texto do diário para copiar: a mais antiga primeiro, para a leitura seguir a
+ * ordem em que as coisas aconteceram. A entrada vem pela ordem do `lerDiario`
+ * (mais recente primeiro); aqui é invertida.
+ */
+export const formatarDiario = (entradas: readonly EntradaDoDiario[]): string => [
+  'Diário de Bordo — GBR KARDEK',
+  `Versão: ${APP_VERSION} · ${entradas.length} entrada(s)`,
+  ...[...entradas]
+    .reverse()
+    .map(entrada => `${entrada.hora} · ${entrada.acao} · ${entrada.ativo ?? '—'} · ${entrada.mensagem}`)
+].join('\n');
+
+export const exportarDiario = async (): Promise<string> => formatarDiario(await lerDiario());

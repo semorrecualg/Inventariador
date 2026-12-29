@@ -28,6 +28,7 @@ import {
 } from './painelAtivosPorIndice';
 import { registarIndiceDaUnidade, registarHooksDaUnidade } from './indiceDaUnidade';
 import { registarSessaoDeSync, type DexieSessaoDeSync } from './syncSessionSchema';
+import { registarDiario, type EntradaDoDiario } from './diarioDeBordoSchema';
 
 // Strict Type Declarations for the 21 accounting indices and metadata
 export interface DexieAsset {
@@ -404,6 +405,11 @@ class InventoryDexieDatabase extends Dexie {
    * Tabela nova; nenhuma tabela existente muda.
    */
   sync_sessions!: Dexie.Table<DexieSessaoDeSync, string>;
+  /**
+   * Diário de Bordo (v20, agenda item 1): as falhas do campo numa tabela local
+   * própria, com tecto de linhas. Tabela nova; nenhuma tabela existente muda.
+   */
+  diario!: Dexie.Table<EntradaDoDiario, number>;
 
   constructor() {
     super('InventoryLocalStore');
@@ -616,6 +622,9 @@ class InventoryDexieDatabase extends Dexie {
     // v19 — RECIBO DA SESSÃO DE SINCRONIZAÇÃO (F2): tabela nova `sync_sessions`.
     // Guarda os seis passos, as contagens, os lotes e as rejeições com motivo.
     registarSessaoDeSync(this);
+    // v20 — DIÁRIO DE BORDO: tabela nova `diario`. Guarda as falhas do campo
+    // (hora, ação, ativo, mensagem, versão) para exportar num toque.
+    registarDiario(this);
   }
 }
 

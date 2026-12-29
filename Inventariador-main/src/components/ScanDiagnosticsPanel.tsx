@@ -6,7 +6,7 @@
 // é limpo (por aqui ou pelo arranque de uma sessão de inventário, A2), o painel
 // mostra o mesmo vazio.
 import React, { useCallback, useState } from 'react';
-import { Activity, Check, Copy, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Check, Copy, FileText, RefreshCw, Trash2 } from 'lucide-react';
 import {
   boxGeometryText,
   boxReadCounts,
@@ -52,6 +52,7 @@ import {
   buildScanDiagnosticsExport,
   copyScanDiagnosticsToClipboard
 } from '../utils/scanDiagnosticsExport';
+import { exportarDiario } from '../utils/diarioDeBordo';
 import {
   formatMlKitDiagnostic,
   isMlKitReaderEnabled,
@@ -90,6 +91,9 @@ export const ScanDiagnosticsPanel: React.FC = () => {
   // verdade: `null` enquanto não se tentou, `false` quando o navegador recusou.
   const [exportText, setExportText] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null);
+  // Diário de Bordo — o texto sai da tabela local no momento do clique.
+  const [diaryText, setDiaryText] = useState<string | null>(null);
+  const [diaryCopied, setDiaryCopied] = useState<boolean | null>(null);
   // Fase 8 — o leitor nativo ML Kit é o leitor por omissão no Android. Este
   // botão guarda a recusa e devolve o leitor antigo. Vale no próximo leitor
   // que abrir.
@@ -125,6 +129,13 @@ export const ScanDiagnosticsPanel: React.FC = () => {
     const text = buildScanDiagnosticsExport();
     setExportText(text);
     setCopied(await copyScanDiagnosticsToClipboard(text));
+  }, []);
+
+  // Item 1 da agenda: as falhas do campo saem do aparelho como texto.
+  const exportarDia = useCallback(async () => {
+    const text = await exportarDiario();
+    setDiaryText(text);
+    setDiaryCopied(await copyScanDiagnosticsToClipboard(text));
   }, []);
 
   const { headline, rows } = formatScanDiagnosticsReport(state.report);
@@ -307,6 +318,27 @@ export const ScanDiagnosticsPanel: React.FC = () => {
           className="p-3 bg-slate-950/60 border border-slate-800/60 rounded-xl text-[9px] font-mono text-slate-300 whitespace-pre-wrap break-words select-all"
         >
           {exportText}
+        </pre>
+      )}
+
+      {/* Diário de Bordo — as falhas do campo, numa tabela local própria.
+          Mesma regra de cópia: quando o navegador recusa, o texto fica visível. */}
+      <button
+        type="button"
+        onClick={exportarDia}
+        className="flex items-center justify-center space-x-2 px-4 py-3 bg-amber-950/40 hover:bg-amber-900/40 text-amber-200 font-bold text-[10px] uppercase tracking-widest rounded-xl transition-all border border-amber-900/40"
+      >
+        {diaryCopied === true ? <Check size={14} /> : <FileText size={14} />}
+        <span>{diaryCopied === true ? 'COPIADO' : diaryCopied === false ? 'NÃO COPIÁVEL' : 'EXPORTAR DIÁRIO'}</span>
+      </button>
+
+      {diaryText !== null && (
+        <pre
+          id="diario-de-bordo-export"
+          data-testid="diario-de-bordo-export"
+          className="p-3 bg-slate-950/60 border border-slate-800/60 rounded-xl text-[9px] font-mono text-slate-300 whitespace-pre-wrap break-words select-all"
+        >
+          {diaryText}
         </pre>
       )}
     </div>

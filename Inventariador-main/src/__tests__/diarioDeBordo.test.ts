@@ -1,0 +1,84 @@
+// src/__tests__/diarioDeBordo.test.ts
+// Agenda item 1 — o Diário de Bordo local.
+//
+// Contrato: as falhas ficam numa tabela local própria com tecto de linhas, e o
+// texto exportado identifica a versão do app e cada entrada com hora, ação,
+// ativo e mensagem. Sem rede.
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { db } from '../services/sqliteService';
+import {
+  ACAO_ENVIO,
+  ACAO_LEITURA,
+  exportarDiario,
+  formatarDiario,
+  lerDiario,
+  registarNoDiario,
+  TECTO_DO_DIARIO
+} from '../utils/diarioDeBordo';
+import { APP_VERSION } from '../utils/appVersion';
+
+describe('diarioDeBordo — prova local das falhas do campo', () => {
+  beforeEach(async () => {
+    await db.diario.clear();
+  });
+
+  it('guarda a entrada com hora, ação, ativo, mensagem e versão', async () => {
+    expect(await registarNoDiario({ acao: ACAO_LEITURA, ativo: 'ETQ001', mensagem: 'base ocupada' })).toBe(true);
+
+    const [entrada] = await lerDiario();
+    expect(entrada.acao).toBe(ACAO_LEITURA);
+    expect(entrada.ativo).toBe('ETQ001');
+    expect(entrada.mensagem).toBe('base ocupada');
+    expect(entrada.versao).toBe(APP_VERSION);
+    expect(Number.isNaN(Date.parse(entrada.hora))).toBe(false);
+  });
+
+  it('a entrada de envio não tem ativo e não inventa um', async () => {
+    await registarNoDiario({ acao: ACAO_ENVIO, mensagem: 'fila de dados falhou' });
+    const [entrada] = await lerDiario();
+    expect(entrada.ativo).toBeNull();
+  });
+
+  it('lê a mais recente primeiro', async () => {
+    await registarNoDiario({ acao: ACAO_LEITURA, mensagem: 'primeira' });
+    await registarNoDiario({ acao: ACAO_LEITURA, mensagem: 'segunda' });
+    const entradas = await lerDiario();
+    expect(entradas.map(e => e.mensagem)).toEqual(['segunda', 'primeira']);
+  });
+
+  it('respeita o tecto: passado o limite, a mais antiga sai', async () => {
+    const extra = 3;
+    for (let i = 0; i < TECTO_DO_DIARIO + extra; i++) {
+      await registarNoDiario({ acao: ACAO_LEITURA, mensagem: `entrada ${i}` });
+    }
+
+    expect(await db.diario.count()).toBe(TECTO_DO_DIARIO);
+    const mensagens = (await db.diario.orderBy('id').toArray()).map(e => e.mensagem);
+    // As primeiras três saíram; a quarta é agora a mais antiga.
+    expect(mensagens[0]).toBe(`entrada ${extra}`);
+    expect(mensagens).not.toContain('entrada 0');
+  });
+
+  it('o texto exportado segue a ordem dos acontecimentos e leva a versão', () => {
+    // A entrada chega pela ordem do `lerDiario` (mais recente primeiro).
+    const texto = formatarDiario([
+      { hora: '2026-12-29T10:01:00.000Z', acao: ACAO_ENVIO, ativo: null, mensagem: 'segunda', versao: '1' },
+      { hora: '2026-12-29T10:00:00.000Z', acao: ACAO_LEITURA, ativo: 'ETQ001', mensagem: 'primeira', versao: '1' }
+    ]);
+
+    const linhas = texto.split('\n');
+    expect(linhas[0]).toBe('Diário de Bordo — GBR KARDEK');
+    expect(linhas[1]).toContain(APP_VERSION);
+    expect(linhas[2]).toBe('2026-12-29T10:00:00.000Z · LEITURA · ETQ001 · primeira');
+    expect(linhas[3]).toBe('2026-12-29T10:01:00.000Z · ENVIO · — · segunda');
+  });
+
+  it('a exportação lê o que está na tabela', async () => {
+    await registarNoDiario({ acao: ACAO_LEITURA, ativo: 'ETQ002', mensagem: 'sem gravação' });
+    const texto = await exportarDiario();
+    expect(texto).toContain('ETQ002');
+    expect(texto).toContain('sem gravação');
+    expect(texto).toContain('1 entrada(s)');
+  });
+});

@@ -18,6 +18,7 @@ import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetAreaColumns, assetLocalColumns } from '../utils/assetAddress';
 import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
+import { ACAO_ENVIO, registarNoDiario } from '../utils/diarioDeBordo';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,
@@ -1375,6 +1376,8 @@ const _syncService = {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(">>> [Sync Service Engine] Falha catastrófica na fila de dados:", msg);
+      // Diário de Bordo: a falha de envio fica em prova, não só na consola.
+      void registarNoDiario({ acao: ACAO_ENVIO, mensagem: msg || 'falha na fila de dados' });
       return { success: false, processedCount: 0, error: msg };
     }
   },
