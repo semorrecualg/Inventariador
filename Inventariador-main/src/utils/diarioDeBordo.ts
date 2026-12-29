@@ -115,9 +115,13 @@ export const lerDiario = async (): Promise<EntradaDoDiario[]> =>
  * ordem em que as coisas aconteceram. A entrada vem pela ordem do `lerDiario`
  * (mais recente primeiro); aqui é invertida.
  */
+/** O diário vazio não é uma cópia falhada. */
+export const TEXTO_SEM_ENTRADAS = 'Sem entradas — nenhuma falha registada neste aparelho.';
+
 export const formatarDiario = (entradas: readonly EntradaDoDiario[]): string => [
   'Diário de Bordo — GBR KARDEK',
   `Versão: ${APP_VERSION} · ${entradas.length} entrada(s)`,
+  ...(entradas.length === 0 ? [TEXTO_SEM_ENTRADAS] : []),
   ...[...entradas]
     .reverse()
     .map(entrada => {
