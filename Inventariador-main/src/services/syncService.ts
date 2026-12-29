@@ -374,9 +374,10 @@ const marcarFalhaNoRegisto = async (
   emMemoria?: Record<string, unknown>,
 ): Promise<void> => {
   try {
-    await sqliteService.markAssetsFailed([{ primarykey: primaryKey, motivo, registo: emMemoria }]);
-    // Diário de Bordo: a recusa do envio fica com a chave do ativo.
-    registarRecusaDeEnvio(motivo, primaryKey);
+    const carimbados = await sqliteService.markAssetsFailed([{ primarykey: primaryKey, motivo, registo: emMemoria }]);
+    // Diário de Bordo: só a recusa com carimbo novo entra. A mesma recusa volta
+    // a cada ciclo e não pode encher o diário com cópias.
+    if (carimbados > 0) registarRecusaDeEnvio(motivo, primaryKey);
   } catch (err) {
     logger.warn('>>> [Sync Alert] Falha ao carimbar a recusa no registo local:', err);
   }

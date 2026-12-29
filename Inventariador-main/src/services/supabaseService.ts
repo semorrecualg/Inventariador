@@ -2085,14 +2085,15 @@ export const syncAssetsToCloud = async (
           }
         }));
       }
-      if (falhasDesteLote.length > 0) {
+      // Uma chamada por recusa: o carimbo volta 0 quando não é novo, e só a
+      // recusa nova entra no Diário de Bordo (a mesma volta a cada ciclo).
+      for (const falha of falhasDesteLote) {
         try {
-          await sqliteService.markAssetsFailed(falhasDesteLote);
+          const carimbados = await sqliteService.markAssetsFailed([falha]);
+          if (carimbados > 0) registarRecusaDeEnvio(falha.motivo, falha.primarykey);
         } catch (stampErr) {
           logger.warn('>>> [Supabase] Falha ao carimbar as recusas no registo local:', stampErr);
         }
-        // Diário de Bordo: cada ativo recusado neste lote fica em prova.
-        for (const falha of falhasDesteLote) registarRecusaDeEnvio(falha.motivo, falha.primarykey);
       }
       logger.error(
         `>>> [Supabase] Lote ${lote} falhou; ${rows.length} linha(s) reenviadas em isolamento. Causa: ${describeSupabaseError(err)}`,

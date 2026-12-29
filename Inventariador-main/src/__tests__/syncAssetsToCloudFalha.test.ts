@@ -122,6 +122,18 @@ describe('syncAssetsToCloud — carimbo da recusa no registo local', () => {
     expect(entrada?.mensagem).toContain('rls denied');
   });
 
+  it('a mesma recusa não repete a entrada no diário', async () => {
+    // O ciclo de fundo volta a tentar o ativo recusado. O carimbo dentro da
+    // janela não é novo, por isso o diário não ganha uma cópia por ciclo.
+    stubTables({ error: { code: 'XX000', message: 'rls denied for assets' } });
+    await semear();
+
+    await expect(syncAssetsToCloud([asset()], 'CICOPAL')).rejects.toBeTruthy();
+    await expect(syncAssetsToCloud([asset()], 'CICOPAL')).rejects.toBeTruthy();
+
+    expect(await db.diario.count()).toBe(1);
+  });
+
   it('não carimba o ativo aceito pela nuvem', async () => {
     stubTables({ error: null });
     await semear();
