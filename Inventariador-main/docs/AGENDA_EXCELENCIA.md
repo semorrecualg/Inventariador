@@ -17,7 +17,7 @@
 |---|---|
 | Itens do plano | 26 |
 | Feitos | 0 |
-| Em curso | 3 (itens 17, 25 e 26) |
+| Em curso | 4 (itens 1, 17, 25 e 26) |
 | Bloqueados | 1 (item 3 — precisa de aparelho) |
 | Em espera | 0 |
 | Última atualização | 2026-12-28 |
@@ -42,7 +42,7 @@ e o commit. Correr `npm run check:docs` antes do PR.
 
 ### Onda 1 — Fechar os buracos (0 a 30 dias)
 
-- [ ] **1. Diário de Bordo local** — registo de erros e falhas exportável
+- [~] **1. Diário de Bordo local** — tabela, botão e testes no código, falta ensaio em aparelho
 - [ ] **2. Oito testes E2E nos caminhos de ouro**
 - [!] **3. Confirmar a âncora GPS no aparelho e num segundo aparelho**
 - [ ] **4. Segredos do Supabase nas Actions e um login real**
@@ -89,12 +89,13 @@ Estes pontos já estão escritos nos documentos do projeto. Nenhum foi construí
 **Razão:** hoje uma falha no campo morre no registo da consola. Não há prova.
 **Medida de sucesso:** qualquer falha gera um ficheiro legível, num toque.
 
-- [ ] Definir os campos do registo: hora, ação, ativo, mensagem, versão do app.
-- [ ] Escrever o registo numa tabela local própria, com tecto de linhas.
-- [ ] Acrescentar o botão de exportar no painel de diagnóstico.
-- [ ] Ligar as falhas de envio e as falhas de leitura ao registo.
-- [ ] Escrever o teste do tecto e do ficheiro exportado.
-- [ ] Correr os portões e abrir o PR.
+- [x] Definir os campos do registo: hora, ação, ativo, mensagem, contrato, filial e versão do app.
+- [x] Escrever o registo numa tabela local própria, com tecto de linhas (500; `version(20)`, tabela `diario`).
+- [x] Acrescentar o botão de exportar no painel de diagnóstico («EXPORTAR DIÁRIO»).
+- [x] Ligar as falhas de leitura (os dois leitores, com contrato e unidade) e as falhas de envio (recusa por ativo, fila de dados e campanha) ao registo.
+- [x] Escrever os testes do tecto, do texto exportado, do painel, da origem e da recusa repetida.
+- [x] Correr os portões e abrir o PR (#470, ramo `feat/diario-de-bordo-v2`).
+- [ ] Ensaio em aparelho: provocar uma falha de leitura e outra de envio, e exportar o diário.
 
 ### 2. Oito testes E2E nos caminhos de ouro
 
@@ -461,6 +462,7 @@ Uma linha por item fechado. Data, item, ramo, commit e o que se viu.
 
 | Data | Item | Ramo | Commit | O que se viu |
 |---|---|---|---|---|
+| 2026-12-29 | 1 | `feat/diario-de-bordo-v2` | `6e4e880` | Diário de Bordo local: tabela `diario` na `version(20)` com tecto de 500 linhas, contrato e filial opcionais; botão «EXPORTAR DIÁRIO» no painel; falhas de leitura dos dois leitores e falhas de envio (recusa por ativo, fila de dados e campanha) ligadas, sem repetir a recusa já carimbada. Testes e portões verdes. Falta ensaio em aparelho. |
 | 2026-12-28 | — | — | — | Agenda criada. Nenhum item fechado. |
 | 2026-12-28 | 17 | — | — | Item da biometria facial acrescentado. Falta operar. |
 | 2026-12-28 | 18 a 24 | — | — | Sete lacunas já escritas nos documentos entraram na agenda. |
