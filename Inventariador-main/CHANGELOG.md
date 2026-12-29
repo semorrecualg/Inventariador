@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — o envio automático não abre janela de erro
+
+- **O que era:** no login, ao escolher contrato ou filial e no aviso de carga
+  nova, o app pedia a nuvem sozinho. Sem rede real (Wi-Fi sem internet, dados
+  sem pacote), a falha abria a janela «Nuvem sem resposta» por cima do
+  trabalho — a cada passo, e não a cada pedido do operador.
+- **Agora:** só um envio pedido pelo operador («Enviar», «Sincronizar», troca
+  de base) mostra a janela com o motivo. O envio automático guarda a falha no
+  selo e no cartão de pendentes; a base do aparelho continua a servir as telas
+  e nada é apagado.
+- **Testes:** `syncAutomaticoSemJanela.test.ts` (3 casos).
+
 ### Corrigido — ENDEREÇO FÍSICO não fica preso em «Carregando Endereços»
 
 - **O que era:** a lista do ENDEREÇO FÍSICO mostrava o rodinha de carga

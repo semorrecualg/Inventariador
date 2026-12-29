@@ -5,9 +5,12 @@
 // Cobre o que regrediu antes:
 //  1. Uma sessão local (credencial do app) sobrevive ao arranque — era apagada
 //     incondicionalmente.
-//  2. Um perfil da nuvem sem token válido (fantasma) continua a ser purgado.
+//  2. Um perfil de nuvem no cache TAMBÉM fica: veio de um login concluído e o
+//     app tem de abrir sem rede (modo avião). A revalidação com a nuvem corre
+//     depois e é ela que decide se a sessão caducou.
 //  3. A cópia persistida é reposta ANTES da decisão: sem isso, um separador
 //     novo era tratado como «sem sessão» antes de a cópia ser lida.
+//  4. Uma cópia persistida fora do prazo (7 dias) não reabre sessão nenhuma.
 // ============================================================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InitializeBootPipeline } from '../App';
@@ -54,15 +57,25 @@ describe('InitializeBootPipeline', () => {
     expect(history()).toEqual(['WORK_CONTEXT_SELECTION']);
   });
 
-  it('purga o fantasma da nuvem e volta ao login', () => {
+  it('mantém um perfil de nuvem no cache e abre sem rede', () => {
     sessionStorage.setItem('app_current_user', JSON.stringify(CLOUD_GHOST));
     sessionStorage.setItem('tenantid', 'CICOPAL');
     localStorage.setItem('gbr_kardek_history', JSON.stringify(['WORK_CONTEXT_SELECTION']));
 
     InitializeBootPipeline();
 
+    expect(JSON.parse(sessionStorage.getItem('app_current_user') || '{}').email).toBe('auditor@example.com');
+    expect(sessionStorage.getItem('tenantid')).toBe('CICOPAL');
+    expect(history()).toEqual(['WORK_CONTEXT_SELECTION']);
+  });
+
+  it('não reabre uma cópia persistida fora do prazo de 7 dias', () => {
+    writePersistedSession(CLOUD_GHOST as never, Date.now() - 8 * 24 * 60 * 60 * 1000);
+    localStorage.setItem('gbr_kardek_history', JSON.stringify(['WORK_CONTEXT_SELECTION']));
+
+    InitializeBootPipeline();
+
     expect(sessionStorage.getItem('app_current_user')).toBeNull();
-    expect(sessionStorage.getItem('tenantid')).toBeNull();
     expect(history()).toEqual(['LOGIN']);
   });
 
