@@ -126,7 +126,7 @@ As etapas 5 e 6 são curtas e limpam o caminho. A 2 precisa das credenciais; se 
 
 **Ficheiros previstos:** `scripts/verify-governance.cjs`, `src/__tests__/governancaRemoto.test.ts` ou teste novo, `docs/GOVERNANCA.md`.
 
-- [ ] Lista de caminhos ignorados: `.husky/`, `.ssh/`, `Inventariador-main/apk-novo/`, `Inventariador-main/.build-stamp.txt`, `*.png` não rastreados, `Inventariador-main/src/components/Scanner.test.tsx` se continuar local.
+- [ ] Lista de caminhos ignorados: `.husky/`, `.ssh/`, `Inventariador-main/apk-novo/`, `Inventariador-main/.build-stamp.txt`, `*.png` não rastreados, e o teste do Scanner que só existe local (no repositório nunca foi criado).
 - [ ] Atenção: ignorar apenas para a contagem de «não commitados». Não esconder alterações a ficheiros rastreados.
 - [ ] Extrair a contagem numa função testável.
 - [ ] Testes: ficheiros ignorados não contam; ficheiro rastreado modificado continua a contar; o resto fica igual.
