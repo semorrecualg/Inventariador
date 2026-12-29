@@ -18,6 +18,7 @@ import { purgarAuditoriaAntiga } from './auditoriaRetencao';
 import { assetGpsColumns } from '../utils/assetGps';
 import { assetAreaColumns, assetLocalColumns } from '../utils/assetAddress';
 import { avisarColunaEmFalta } from '../utils/avisoAreaNaNuvem';
+import { registarRecusaDeEnvio } from '../utils/diarioDeBordo';
 import { marcarPendenteLocal } from '../utils/pendencia';
 import {
   chaveDaLinha,
@@ -373,7 +374,15 @@ const marcarFalhaNoRegisto = async (
   emMemoria?: Record<string, unknown>,
 ): Promise<void> => {
   try {
-    await sqliteService.markAssetsFailed([{ primarykey: primaryKey, motivo, registo: emMemoria }]);
+    const carimbados = await sqliteService.markAssetsFailed([{ primarykey: primaryKey, motivo, registo: emMemoria }]);
+    // Diário de Bordo: só a recusa com carimbo novo entra. A mesma recusa volta
+    // a cada ciclo e não pode encher o diário com cópias.
+    if (carimbados > 0) {
+      registarRecusaDeEnvio(motivo, primaryKey, {
+        tenantid: emMemoria?.tenantid as string | undefined,
+        filial: emMemoria?.filial as string | undefined
+      });
+    }
   } catch (err) {
     logger.warn('>>> [Sync Alert] Falha ao carimbar a recusa no registo local:', err);
   }
@@ -658,7 +667,10 @@ export const processCampaignSyncQueue = async (): Promise<{ success: boolean; pr
         processedCount++;
         logger.info(`>>> [Sync Campaign Success] Campanha ${item.campaignId} sincronizada com nuvem.`);
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
         logger.error(`>>> [Sync Campaign Fail] Erro ao sincronizar campanha ${item.campaignId}:`, err);
+        // Diário de Bordo: o erro de sincronização de campanha fica em prova.
+        registarRecusaDeEnvio(msg, `campanha ${item.campaignId}`);
         if (!navigator.onLine) break;
       }
     }
@@ -1375,6 +1387,8 @@ const _syncService = {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(">>> [Sync Service Engine] Falha catastrófica na fila de dados:", msg);
+      // Diário de Bordo: a falha de envio fica em prova, não só na consola.
+      registarRecusaDeEnvio(msg || 'falha na fila de dados');
       return { success: false, processedCount: 0, error: msg };
     }
   },

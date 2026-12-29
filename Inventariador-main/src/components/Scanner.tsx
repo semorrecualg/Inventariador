@@ -6,6 +6,7 @@ import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { X, Maximize, Minimize, Camera, RefreshCw, RotateCcw, SwitchCamera, ShieldCheck, ShieldAlert, AlertTriangle, Flashlight } from 'lucide-react';
 import { ScannerMode, ScanFeedbackMode } from '../types';
 import { logger } from '../utils/logger';
+import { origemDaLeitura, registarFalhaDeLeitura } from '../utils/diarioDeBordo';
 import { playScanFeedback } from '../utils/scanFeedback';
 import {
   SOFTWARE_ZOOM_MAX,
@@ -122,6 +123,7 @@ const WebScanner: React.FC<ScannerProps> = ({
   torch = 'off',
   onTorchToggle,
   scanContext = '',
+  unit = '',
   scanConfirmation = null
 }) => {
   const isMounted = useRef(true);
@@ -140,6 +142,8 @@ const WebScanner: React.FC<ScannerProps> = ({
   // dependências de `startScanner`: mudar de unidade não pode reiniciar a
   // câmara (é a lição da captura 6b, outra vez).
   const scanContextRef = useRef(scanContext);
+  // A unidade escolhida no inventário, para a origem da falha no diário.
+  const unitRef = useRef(unit);
   const isStoppingRef = useRef(false);
   const isStartingRef = useRef(false);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -236,6 +240,7 @@ const WebScanner: React.FC<ScannerProps> = ({
     torchRef.current = torch;
     onScanRef.current = onScan;
     scanContextRef.current = scanContext;
+    unitRef.current = unit;
   });
 
   useEffect(() => {
@@ -819,6 +824,12 @@ const WebScanner: React.FC<ScannerProps> = ({
           // O texto está descodificado e em memória neste instante: retê-lo é o
           // que poupa ao operador voltar a apontar para o mesmo código.
           setRetainedRead({ text: decodedText, context: scanContextRef.current });
+          // Diário de Bordo: a falha fica registada com o contrato e a unidade.
+          registarFalhaDeLeitura(
+            decodedText,
+            reason || 'O registro não foi gravado na base local.',
+            origemDaLeitura(unitRef.current)
+          );
 
           recordAttempt(true);
         } finally {
