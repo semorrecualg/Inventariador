@@ -33,6 +33,7 @@ import { queueAssetBackupMirror } from '../services/persistenceService';
 import { sqliteService } from '../services/sqliteService';
 import { MemoryGuardService } from '../services/MemoryGuardService';
 import { normalizeKey } from '../utils/schema';
+import { comPrazoDeLeitura } from '../utils/prazoDeLeitura';
 import { SEM_LOCAL_LABEL } from '../constants/addressLabels';
 import { isConferido, marcarConferido } from '../utils/conferencia';
 import { LEITURA_ABRIU_PAINEL } from '../utils/scanOutcome';
@@ -801,8 +802,13 @@ const Inventory: React.FC<InventoryProps> = ({
       return;
     }
     let activo = true;
-    localDb.assets
-      .getLocationsWithStats(unidade)
+    // A lista das áreas parte dos ativos já carregados; o índice completo só
+    // a completa. Correr a leitura contra um prazo impede que uma base que não
+    // responde deixe o seletor de área pendurado a meio do inventário.
+    comPrazoDeLeitura(
+      localDb.assets.getLocationsWithStats(unidade),
+      'a leitura das áreas da filial'
+    )
       .then((locais) => {
         if (!activo) return;
         setAreasDoEnderecoFisico(

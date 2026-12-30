@@ -18,6 +18,7 @@ import ContornoDoEnderecoModal from './ContornoDoEnderecoModal';
 import { localDb } from '../services/localDbService';
 import { isAdminEmail } from '../utils/authUtils';
 import { carregarContorno, gravarContorno, type ContornoDoEndereco } from '../utils/contornoDoEndereco';
+import { comPrazoDeLeitura } from '../utils/prazoDeLeitura';
 import { DatabaseMode, UnitConfig, User } from '../types';
 
 interface AddressSelectorProps {
@@ -81,7 +82,13 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
       setIsLoading(true);
       setLoadError(null);
       try {
-        const results = await localDb.assets.getLocationsWithStats(selectedUnit, debouncedQuery);
+        // Regra de ouro: a lista é LOCAL. A leitura corre contra um prazo —
+        // uma base que não responde vira aviso com «Tentar novamente», nunca
+        // um «CARREGANDO ENDEREÇOS» eterno no meio do campo.
+        const results = await comPrazoDeLeitura(
+          localDb.assets.getLocationsWithStats(selectedUnit, debouncedQuery),
+          'a leitura dos endereços da filial'
+        );
         if (active) {
           setAddresses(results || []);
         }
@@ -273,7 +280,18 @@ export const AddressSelector: React.FC<AddressSelectorProps> = ({
           </div>
         )}
 
-        {isImportingBatch || isLoading ? (
+        {/* Importação em curso: a lista continua a ser lida da base local. O
+            selo informa que os números podem mudar; não bloqueia o operador. */}
+        {isImportingBatch && (
+          <div id="address-importing" className="bg-blue-50 border border-blue-100 p-3 rounded-2xl flex items-center space-x-3">
+            <RefreshCw size={14} className="text-blue-600 animate-spin" />
+            <p className="text-[10px] font-bold text-blue-700 uppercase tracking-widest">
+              Importação em curso — a lista lê a base local e continua disponível
+            </p>
+          </div>
+        )}
+
+        {isLoading ? (
           <div className="flex flex-col items-center justify-center h-full py-16 px-6 text-center">
             <RefreshCw size={36} className="text-accent animate-spin mb-4" />
             <h3 className="font-extrabold uppercase tracking-[0.15em] text-[10px] text-ink">Carregando Endereços</h3>

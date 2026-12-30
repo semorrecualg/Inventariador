@@ -47,6 +47,23 @@ interface UnitConfiguratorProps {
 const BRASILIA_DEFAULT = { lat: -15.7942, lng: -47.8825 } as const;
 const DEFAULT_ZOOM = 4;
 const UNIT_ZOOM = 12;
+const PRAZO_NOMINATIM_MS = 6000;
+
+/** Motivo de uma falha da busca na nuvem — cada um tem a sua mensagem. */
+type MotivoFalhaNuvem = 'sem-rede' | 'tempo-esgotado' | 'servidor';
+class FalhaBuscaNuvem extends Error {
+  readonly motivo: MotivoFalhaNuvem;
+  constructor(motivo: MotivoFalhaNuvem) {
+    super(motivo);
+    this.name = 'FalhaBuscaNuvem';
+    this.motivo = motivo;
+  }
+}
+const MOTIVO_NUVEM_TEXTO: Record<MotivoFalhaNuvem, string> = {
+  'sem-rede': 'SEM REDE',
+  'tempo-esgotado': `TEMPO ESGOTADO (${PRAZO_NOMINATIM_MS / 1000} s)`,
+  'servidor': 'SERVIDOR SEM RESPOSTA'
+};
 
 /**
  * safeLngLat — higienizador estrito de coordenadas (Guarda Defensiva).
@@ -208,6 +225,7 @@ function buildGraticuleGeoJSON() {
 
 const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
   user,
+  units,
   onBack,
   onUpdateConfigs,
   initialUnit,
@@ -713,18 +731,38 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
 
   const loadConfigs = useCallback(async () => {
     setLoading(true);
-    const data = await fetchUnitConfigs(user.tenantid);
     // Só entra na lista quem TEM coordenada utilizável: registro sem âncora (nulo,
     // NaN ou zero) é descartado. Antes o sanitizador preenchia-o com Brasília e a
     // unidade sem âncora aparecia com um pino pronto — bastava SALVAR para gravar a
     // coordenada canônica como âncora. O formulário fica vazio e o SALVAR travado.
-    const sanitized = (data || [])
-      .filter(cfg => cfg.lat !== undefined && cfg.lng !== undefined &&
-        !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng)) &&
-        Number(cfg.lat) !== 0 && Number(cfg.lng) !== 0)
-      .map(cfg => ({ ...cfg, ...safeLatLngPair(cfg) }));
-    setConfigs(sanitized);
-    setLoading(false);
+    const aplicar = (data: UnitConfig[] | null | undefined): UnitConfig[] => {
+      const sanitized = (data || [])
+        .filter(cfg => cfg.lat !== undefined && cfg.lng !== undefined &&
+          !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng)) &&
+          Number(cfg.lat) !== 0 && Number(cfg.lng) !== 0)
+        .map(cfg => ({ ...cfg, ...safeLatLngPair(cfg) }));
+      setConfigs(sanitized);
+      return sanitized;
+    };
+    try {
+      const data = await fetchUnitConfigs(user.tenantid, {
+        // As âncoras locais aparecem JÁ; a nuvem chega depois, com prazo.
+        aoCarregarLocais: (locais) => {
+          const validos = aplicar(locais);
+          // Só liberta o formulário se a unidade em uso já tem âncora local.
+          // Sem ela, espera pela nuvem: o efeito que escolhe a unidade corre
+          // uma só vez, e escolhê-la antes de a âncora chegar a deixava sem
+          // posição mesmo depois da resposta da nuvem.
+          const ativa = selectedUnitRef.current;
+          if (!ativa || findUnitConfigForUnit(validos, ativa)) setLoading(false);
+        }
+      });
+      aplicar(data);
+    } catch (err) {
+      logger.warn('>>> [GPS] Falha ao carregar as âncoras:', err);
+    } finally {
+      setLoading(false);
+    }
   }, [user?.tenantid]);
 
   const handleSelectUnit = useCallback((unit: string) => {
@@ -917,6 +955,24 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
           if (unidadeLocal) localSemCoordenadas = String(unidadeLocal);
         }
 
+        // Nome de filial (a selecionada, a herdada, a lista de unidades ou uma
+        // âncora guardada): a busca tem de usar a âncora DA FILIAL. Sem âncora
+        // gravada, o Nominatim não é chamado — «CICOPAL» é uma filial, não uma
+        // cidade. Antes o pedido seguia para a nuvem e falhava sem posição.
+        const unidadesConhecidas = Array.from(new Set(
+          [selectedUnit, initialUnit, ...(units || []), ...configs.map(cfg => String(cfg.filial || cfg.unit_id || ''))]
+            .filter((u): u is string => !!u && u.trim().length > 0)
+        ));
+        const filialDigitada = alvo.length >= 3 ? unidadesConhecidas.find(u => casa(u)) ?? null : null;
+        if (filialDigitada) {
+          limparCoordenadaDaBusca();
+          setMessage({
+            text: `"${filialDigitada}" ESTÁ SEM ÂNCORA GPS GRAVADA. MARQUE A POSIÇÃO NO MAPA E TOQUE EM FIXAR ÂNCORA GPS.`,
+            type: 'error'
+          });
+          return;
+        }
+
         // 2. Local-First: endereços/localidades da base local (ativos + local_assets + índice).
         const { sqliteService } = await import('../services/sqliteService');
         const locais = await sqliteService.getAddressesFromAssetsCounting(user?.tenantid || '');
@@ -963,8 +1019,13 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
       try {
         logger.info('>>> [Local-First Search] Sem coordenada local; recorrendo à nuvem...');
         const consultarNominatim = async (url: string): Promise<unknown> => {
+          // Sem rede não há pedido a fazer: o aviso mostra logo «SEM REDE».
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            throw new FalhaBuscaNuvem('sem-rede');
+          }
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
+          const timeoutId = setTimeout(() => controller.abort(), PRAZO_NOMINATIM_MS);
+          let respondeu = false;
           try {
             const response = await fetch(url, {
               signal: controller.signal,
@@ -973,10 +1034,15 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
                 'User-Agent': 'GBR-Kardek-Inventory-V2.6'
               }
             });
-            if (!response.ok) {
-              throw new Error(`Servidor de geolocalização indisponível (${response.status})`);
-            }
+            respondeu = true;
+            if (!response.ok) throw new FalhaBuscaNuvem('servidor');
             return await response.json();
+          } catch (err) {
+            if (err instanceof FalhaBuscaNuvem) throw err;
+            if ((err as Error)?.name === 'AbortError') throw new FalhaBuscaNuvem('tempo-esgotado');
+            // Antes da resposta, a rede não chega à internet («Failed to fetch»);
+            // depois dela, a falha é do servidor (ex.: corpo que não é JSON).
+            throw new FalhaBuscaNuvem(respondeu ? 'servidor' : 'sem-rede');
           } finally {
             clearTimeout(timeoutId);
           }
@@ -1049,18 +1115,22 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
           // visual do país, sem definir coordenada — buscar um lugar inexistente
           // não pode virar âncora nem manter a coordenada anterior.
           limparCoordenadaDaBusca();
-          setMessage({ text: `SEM COORDENADAS PARA "${termo}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
+          setMessage({ text: `SEM RESULTADO PARA "${termo}". TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`, type: 'error' });
         }
       } catch (err: unknown) {
         logger.warn('Busca na nuvem falhou; nenhuma coordenada foi aplicada:', err);
         limparCoordenadaDaBusca();
+        const motivo: MotivoFalhaNuvem = err instanceof FalhaBuscaNuvem
+          ? err.motivo
+          : (typeof navigator !== 'undefined' && navigator.onLine === false ? 'sem-rede' : 'servidor');
+        const motivoTexto = MOTIVO_NUVEM_TEXTO[motivo];
         let texto: string;
         if (localFalhou) {
-          texto = `BUSCA LOCAL INDISPONÍVEL E BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
+          texto = `BUSCA LOCAL INDISPONÍVEL. A BUSCA NA NUVEM FALHOU (${motivoTexto}). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
         } else if (localSemCoordenadas) {
-          texto = `"${termo}" EXISTE NA BASE LOCAL (${localSemCoordenadas}), MAS SEM COORDENADAS GRAVADAS. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`;
+          texto = `"${termo}" EXISTE NA BASE LOCAL (${localSemCoordenadas}), MAS SEM COORDENADAS GRAVADAS. A BUSCA NA NUVEM FALHOU (${motivoTexto}). TOQUE NO MAPA PARA MARCAR A POSIÇÃO.`;
         } else {
-          texto = `"${termo}" NÃO ESTÁ NA BASE LOCAL. A BUSCA NA NUVEM FALHOU (SEM REDE). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
+          texto = `"${termo}" NÃO ESTÁ NA BASE LOCAL. A BUSCA NA NUVEM FALHOU (${motivoTexto}). TOQUE NO MAPA PARA MARCAR A POSIÇÃO DA UNIDADE.`;
         }
         setMessage({ text: texto, type: 'error' });
       }

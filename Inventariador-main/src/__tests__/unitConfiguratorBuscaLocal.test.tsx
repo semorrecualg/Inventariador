@@ -11,7 +11,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import UnitConfigurator from '../components/UnitConfigurator';
 import { db } from '../services/sqliteService';
-import type { User } from '../types';
+import type { UnitConfig, User } from '../types';
 import nominatimMorrinhos from './fixtures/nominatimMorrinhosGoias.json';
 import nominatimUberlandia from './fixtures/nominatimUberlandia.json';
 import nominatimRio from './fixtures/nominatimRioDeJaneiro.json';
@@ -35,7 +35,8 @@ vi.mock('maplibre-gl', () => {
 // Porta da leitura das âncoras da nuvem. Aberta por omissão; um teste fecha-a
 // para forçar a busca a terminar ANTES de a unidade carregar.
 const nuvem = vi.hoisted(() => ({
-  porta: Promise.resolve() as Promise<void>
+  porta: Promise.resolve() as Promise<void>,
+  extras: [] as UnitConfig[]
 }));
 
 vi.mock('../services/supabaseService', async (importOriginal) => {
@@ -44,9 +45,14 @@ vi.mock('../services/supabaseService', async (importOriginal) => {
     ...actual,
     saveUnitConfig: vi.fn(async () => true),
     saveUnitConfigFlags: vi.fn(async () => true),
-    fetchUnitConfigs: vi.fn(async (tenantid: string) => {
+    fetchUnitConfigs: vi.fn(async (tenantid: string, opcoes?: { aoCarregarLocais?: (configs: UnitConfig[]) => void }) => {
+      // Entrega as âncoras locais antes da porta da nuvem: a tela não espera.
+      if (opcoes?.aoCarregarLocais) {
+        opcoes.aoCarregarLocais(await actual.readLocalUnitConfigs(tenantid));
+      }
       await nuvem.porta;
-      return actual.fetchUnitConfigs(tenantid);
+      const base = await actual.fetchUnitConfigs(tenantid);
+      return [...base, ...nuvem.extras];
     })
   };
 });
@@ -101,6 +107,8 @@ beforeEach(async () => {
   sessionStorage.clear();
   localStorage.setItem('app_database_mode', 'INTERNAL');
   sessionStorage.setItem('tenantid', 'CICOPAL');
+  nuvem.porta = Promise.resolve();
+  nuvem.extras = [];
   await db.ativos.clear();
   await db.local_assets.clear();
   await db.addresses.clear();
@@ -367,7 +375,7 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       const aviso = await until(() =>
         container.textContent?.includes('EXISTE NA BASE LOCAL') &&
         container.textContent?.includes('SEM COORDENADAS GRAVADAS') &&
-        container.textContent?.includes('BUSCA NA NUVEM FALHOU')
+        container.textContent?.includes('BUSCA NA NUVEM FALHOU (SEM REDE)')
           ? true
           : undefined
       );
@@ -378,10 +386,11 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
     }
   }, 120000);
 
-  it('busca "CICOPAL" não usa o GPS do ativo (filial) como coordenada da unidade', async () => {
+  it('busca "CICOPAL" sem âncora avisa que a filial está sem âncora e não chama o Nominatim', async () => {
     // O GPS do ativo é a posição do aparelho na leitura (ex.: Anápolis), não a
     // coordenada da filial. Sem âncora da unidade, buscar "CICOPAL" não pode
-    // abrir o mapa nesse ponto nem anunciar «COORDENADAS LOCAIS ENCONTRADAS».
+    // abrir o mapa nesse ponto, não anuncia «COORDENADAS LOCAIS ENCONTRADAS» e
+    // não pergunta ao Nominatim — «CICOPAL» é uma filial, não uma cidade.
     await puts([{
       tenantid: 'CICOPAL',
       primarykey: 'K3',
@@ -411,15 +420,229 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
       await buscar(container, 'CICOPAL');
 
       const aviso = await until(() =>
-        container.textContent?.includes('EXISTE NA BASE LOCAL') &&
-        container.textContent?.includes('SEM COORDENADAS GRAVADAS')
+        container.textContent?.includes('ESTÁ SEM ÂNCORA GPS GRAVADA') &&
+        container.textContent?.includes(UNIT)
           ? true
           : undefined
       );
       expect(aviso, ecraNaFalha(container)).toBe(true);
       expect(container.textContent).not.toContain('COORDENADAS LOCAIS ENCONTRADAS');
       expect(container.textContent).not.toContain('-16.333283');
-      expect(chamouNominatim(fetchEspiao)).toBe(true);
+      expect(chamouNominatim(fetchEspiao)).toBe(false);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('âncora local aparece no formulário sem esperar pela nuvem', async () => {
+    localStorage.setItem('local_unit_configs', JSON.stringify({
+      [`CICOPAL_${UNIT}`]: {
+        tenantid: 'CICOPAL',
+        filial: UNIT,
+        unit_id: UNIT,
+        lat: -16.706719,
+        lng: -49.106422,
+        radius_meters: 500,
+        is_active: true
+      }
+    }));
+    let abrirNuvem: () => void = () => {};
+    nuvem.porta = new Promise<void>((resolve) => {
+      abrirNuvem = () => resolve();
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      // A porta da nuvem continua FECHADA: a âncora só pode vir do aparelho.
+      const local = await until(() =>
+        container.textContent?.includes('-16.706719') &&
+        container.textContent?.includes('-49.106422')
+          ? true
+          : undefined
+      );
+      expect(local, ecraNaFalha(container)).toBe(true);
+    } finally {
+      abrirNuvem();
+      nuvem.porta = Promise.resolve();
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('âncora que só existe na nuvem é aplicada à unidade herdada quando a nuvem responde', async () => {
+    // Sem âncora local para a unidade, o formulário espera pela nuvem e aplica
+    // a âncora quando ela chega. Antes, a unidade era escolhida com a lista
+    // local vazia e a âncora da nuvem já não era aplicada.
+    nuvem.extras = [{
+      tenantid: 'CICOPAL',
+      filial: UNIT,
+      unit_id: UNIT,
+      lat: -16.706719,
+      lng: -49.106422,
+      radius_meters: 500,
+      is_active: true
+    }];
+    let abrirNuvem: () => void = () => {};
+    nuvem.porta = new Promise<void>((resolve) => {
+      abrirNuvem = () => resolve();
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      // A porta da nuvem continua fechada: sem âncora local, nada de posição.
+      await new Promise((r) => setTimeout(r, 150));
+      expect(container.textContent).not.toContain('-16.706719');
+
+      abrirNuvem();
+      const aplicada = await until(() =>
+        container.textContent?.includes('-16.706719') &&
+        container.textContent?.includes('-49.106422')
+          ? true
+          : undefined
+      );
+      expect(aplicada, ecraNaFalha(container)).toBe(true);
+    } finally {
+      abrirNuvem();
+      nuvem.porta = Promise.resolve();
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('busca de cidade sem rede mostra SEM REDE no aviso', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'LUGAR INEXISTENTE XYZ');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('BUSCA NA NUVEM FALHOU (SEM REDE)') ? true : undefined
+      );
+      expect(aviso, ecraNaFalha(container)).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('busca de cidade com tempo esgotado mostra TEMPO ESGOTADO no aviso', async () => {
+    const abortado = Object.assign(new Error('aborted'), { name: 'AbortError' });
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(abortado)));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'LUGAR INEXISTENTE XYZ');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('BUSCA NA NUVEM FALHOU (TEMPO ESGOTADO') ? true : undefined
+      );
+      expect(aviso, ecraNaFalha(container)).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('busca de cidade com servidor fora mostra SERVIDOR SEM RESPOSTA no aviso', async () => {
+    vi.stubGlobal('fetch', vi.fn(() =>
+      Promise.resolve({ ok: false, status: 503 } as unknown as Response)
+    ));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'LUGAR INEXISTENTE XYZ');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('BUSCA NA NUVEM FALHOU (SERVIDOR SEM RESPOSTA)') ? true : undefined
+      );
+      expect(aviso, ecraNaFalha(container)).toBe(true);
+    } finally {
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('busca de cidade sem resultado mostra SEM RESULTADO no aviso', async () => {
+    vi.stubGlobal('fetch', vi.fn(() =>
+      Promise.resolve({ ok: true, json: async () => [] } as unknown as Response)
+    ));
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      await until(() => (container.textContent?.includes('AGUARDANDO GPS') ? true : undefined));
+
+      await buscar(container, 'LUGAR INEXISTENTE XYZ');
+
+      const aviso = await until(() =>
+        container.textContent?.includes('SEM RESULTADO PARA') ? true : undefined
+      );
+      expect(aviso, ecraNaFalha(container)).toBe(true);
     } finally {
       root.unmount();
       container.remove();

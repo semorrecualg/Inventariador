@@ -1117,23 +1117,35 @@ export const localDb = {
 
     toArray: async (): Promise<UnitConfig[]> => {
       const results = await db.unit_configs.toArray();
-      return results.map(row => ({
-        id: row.id,
-        tenantid: getCurrentTenantid(),
-        unit_id: row.filial,
-        lat: 0,
-        lng: 0,
-        radius_meters: 0,
-        is_active: true,
-        filial: row.filial,
-        nome: row.nome,
-        hasGps: row.hasGps === 1,
-        requireNf: row.requireNf === 1,
-        requireSeriado: row.requireSeriado === 1,
-        allowNewAssets: row.allowNewAssets === 1,
-        allowWriteOffs: row.allowWriteOffs === 1,
-        requirePlaqueta: row.requirePlaqueta === 1
-      } as UnitConfig));
+      return results.map(row => {
+        // Coordenadas REAIS da âncora gravada no aparelho. Antes este espelho
+        // devolvia sempre lat/lng = 0 e quem o lia ficava com a filial «sem
+        // âncora» mesmo com a posição guardada.
+        const lat = Number(row.lat);
+        const lng = Number(row.lng);
+        const raio = Number(row.radius_meters);
+        const precisao = Number(row.accuracy);
+        return {
+          id: row.id,
+          tenantid: String(row.tenantid || getCurrentTenantid() || ''),
+          unit_id: row.filial,
+          lat: Number.isFinite(lat) ? lat : 0,
+          lng: Number.isFinite(lng) ? lng : 0,
+          radius_meters: Number.isFinite(raio) && raio > 0 ? raio : 0,
+          is_active: row.is_active !== 0,
+          filial: row.filial,
+          nome: row.nome,
+          ...(row.source ? { source: row.source } : {}),
+          ...(Number.isFinite(precisao) && precisao > 0 ? { accuracy: precisao } : {}),
+          ...(row.updated_at ? { updated_at: row.updated_at } : {}),
+          hasGps: row.hasGps === 1,
+          requireNf: row.requireNf === 1,
+          requireSeriado: row.requireSeriado === 1,
+          allowNewAssets: row.allowNewAssets === 1,
+          allowWriteOffs: row.allowWriteOffs === 1,
+          requirePlaqueta: row.requirePlaqueta === 1
+        } as UnitConfig;
+      });
     },
 
     clear: async () => {

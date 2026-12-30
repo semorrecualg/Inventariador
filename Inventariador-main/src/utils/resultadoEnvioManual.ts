@@ -11,6 +11,8 @@ export type ResultadoFilaDados = {
   processedCount: number;
   failedCount?: number;
   error?: string;
+  /** Já havia um ciclo de envio em curso: este pedido não enviou nada. */
+  emCurso?: boolean;
 };
 
 export type FeedbackEnvioManual = {
@@ -25,6 +27,14 @@ export const feedbackDoEnvioManual = (
 ): FeedbackEnvioManual => {
   const enviados = resultado.processedCount;
   const recusados = resultado.failedCount ?? 0;
+
+  if (resultado.emCurso) {
+    return {
+      type: 'warning',
+      title: 'Envio em curso',
+      message: `O envio já está a decorrer neste aparelho.${restantes > 0 ? ` Os ${restantes} ativo(s) pendentes sobem no fim deste ciclo.` : ''} Não é preciso tocar outra vez.`
+    };
+  }
 
   if (enviados > 0 && recusados > 0) {
     return {

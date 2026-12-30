@@ -486,10 +486,13 @@ describe('processDataSyncQueue — envio real da conferência do aparelho', () =
     // Rede cai no segundo registo: o primeiro já subiu e TEM de ficar marcado.
     // Antes a marcação só acontecia no fim do laço — uma quebra a meio perdia
     // o progresso e o operador via 45 pendentes com 15 já na nuvem.
-    upsert.mockImplementation((payload: Record<string, unknown>) =>
-      payload.primarykey === 'PK-A'
-        ? Promise.resolve({ error: null })
-        : Promise.reject(new Error('rede caiu'))
+    // O lote dos dois é recusado: a fila reenvia cada registo sozinho.
+    upsert.mockImplementation((payload: unknown) =>
+      Array.isArray(payload)
+        ? Promise.resolve({ error: { message: 'lote recusado', code: '23514' } })
+        : (payload as Record<string, unknown>).primarykey === 'PK-A'
+          ? Promise.resolve({ error: null })
+          : Promise.reject(new Error('rede caiu'))
     );
 
     const result = await processDataSyncQueue();
@@ -527,20 +530,25 @@ describe('processDataSyncQueue — envio real da conferência do aparelho', () =
     // marcado, e qualquer interrupção (rede, app em segundo plano, pedido
     // pendurado) perdia o progresso — 15 de 45 subiram e 45 ficaram pendentes.
     const marcadosPorEnvio: string[] = [];
-    upsert.mockImplementation(async () => {
+    upsert.mockImplementation(async (payload: unknown) => {
       const locais = await db.local_assets.toArray();
       marcadosPorEnvio.push(
         locais.filter(r => Number(r._is_synced) === 1).map(r => String(r.primarykey)).sort().join(',')
       );
-      return { error: null };
+      // Primeiro a chamada em lote; o lote é recusado e cada registo sobe
+      // sozinho, na ordem da fila (PK-A antes de PK-B).
+      return Array.isArray(payload)
+        ? { error: { message: 'lote recusado', code: '23514' } }
+        : { error: null };
     });
 
     const result = await processDataSyncQueue();
     expect(result.processedCount).toBe(2);
 
-    // No primeiro envio nada está marcado; no segundo, o primeiro já está.
+    // No lote nada está marcado; no envio de PK-B, PK-A já está marcado.
     expect(marcadosPorEnvio[0]).toBe('');
-    expect(marcadosPorEnvio[1]).toBe('PK-A');
+    expect(marcadosPorEnvio[1]).toBe('');
+    expect(marcadosPorEnvio[2]).toBe('PK-A');
   });
 
   it('aceita o mesmo rótulo de unidade escrito de outra forma', async () => {

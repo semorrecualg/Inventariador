@@ -2915,7 +2915,7 @@ useEffect(() => {
     });
   }, [isFieldMode]);
 
-  const syncFromCloud = useCallback(async (explicitTenantid?: string | string[], explicitMode?: DatabaseMode, explicitUnitId?: string, explicitForceFull?: boolean) => {
+  const syncFromCloud = useCallback(async (explicitTenantid?: string | string[], explicitMode?: DatabaseMode, explicitUnitId?: string, explicitForceFull?: boolean, avisarSemRede = true) => {
     if (isSyncing || isSyncingRef.current) return;
     isSyncingRef.current = true;
 
@@ -3418,12 +3418,17 @@ useEffect(() => {
       if (error instanceof TempoEsgotadoError) {
         logger.error(`>>> [Sync] ${error.message}. Base local preservada; nada foi apagado.`);
         setSyncError('A nuvem não respondeu a tempo. A base local mantém-se — toque em SINCRONIZAR para tentar novamente.');
-        setModalConfig({
-          isOpen: true,
-          title: 'Sincronização sem resposta',
-          message: 'A nuvem não respondeu dentro do tempo previsto. Nada foi apagado: a base que já está no aparelho continua disponível. Verifique a ligação e toque em SINCRONIZAR para tentar novamente.',
-          type: 'warning'
-        });
+        // Envio automático (login, contrato, filial): a falha fica no selo e no
+        // cartão de pendentes, sem tapar o trabalho com uma janela. Só um envio
+        // pedido pelo operador mostra a janela.
+        if (avisarSemRede) {
+          setModalConfig({
+            isOpen: true,
+            title: 'Sincronização sem resposta',
+            message: 'A nuvem não respondeu dentro do tempo previsto. Nada foi apagado: a base que já está no aparelho continua disponível. Verifique a ligação e toque em SINCRONIZAR para tentar novamente.',
+            type: 'warning'
+          });
+        }
         return;
       }
       const motivo = descreverErroNuvem(error);
@@ -3444,22 +3449,26 @@ useEffect(() => {
         setSyncError(
           `A nuvem não respondeu (${motivo}). O modo atual mantém-se — toque em Enviar para repetir.`
         );
-        setModalConfig({
-          isOpen: true,
-          title: 'Nuvem sem resposta',
-          message: `A ligação à Base Oficial falhou. Nada foi apagado e o modo de base NÃO mudou: o aparelho continua na Base Oficial e pode repetir o envio quando o sinal voltar.\n\nMotivo: ${motivo}`,
-          type: 'warning'
-        });
+        if (avisarSemRede) {
+          setModalConfig({
+            isOpen: true,
+            title: 'Nuvem sem resposta',
+            message: `A ligação à Base Oficial falhou. Nada foi apagado e o modo de base NÃO mudou: o aparelho continua na Base Oficial e pode repetir o envio quando o sinal voltar.\n\nMotivo: ${motivo}`,
+            type: 'warning'
+          });
+        }
       } else {
         // A recusa da nuvem (42501, tabela ausente, política de RLS) não é
         // falha de rede: mostrar o código e o motivo reais.
         setSyncError(`Falha ao baixar a base da nuvem: ${motivo}. A base do aparelho mantém-se.`);
-        setModalConfig({
-          isOpen: true,
-          title: 'A nuvem recusou a base',
-          message: `A nuvem não entregou a base do inventário. Nada foi apagado: a base que já está no aparelho mantém-se.\n\nMotivo: ${motivo}`,
-          type: 'error'
-        });
+        if (avisarSemRede) {
+          setModalConfig({
+            isOpen: true,
+            title: 'A nuvem recusou a base',
+            message: `A nuvem não entregou a base do inventário. Nada foi apagado: a base que já está no aparelho mantém-se.\n\nMotivo: ${motivo}`,
+            type: 'error'
+          });
+        }
       }
     } finally {
       isSyncingRef.current = false;
@@ -3778,7 +3787,7 @@ useEffect(() => {
 
     if (user?.isAdmin || user?.email === ADMIN_EMAIL) {
       // Admins sincronizam automaticamente sem modal
-      syncFromCloud();
+      syncFromCloud(undefined, undefined, undefined, false, false);
     } else {
       // Auditores recebem confirmação para não perder trabalho local
       setModalConfig({
@@ -3791,7 +3800,7 @@ useEffect(() => {
             // 1. Envia o que tiver de local primeiro
             await pushLocalChanges();
             // 2. Baixa a nova base
-            await syncFromCloud();
+            await syncFromCloud(undefined, undefined, undefined, false, false);
           } catch (e) {
             logger.error("Falha na sincronização segura:", e);
             setModalConfig({
@@ -4871,7 +4880,7 @@ useEffect(() => {
 
     // Sincroniza APENAS o contrato escolhido
     if (databaseMode !== DatabaseMode.INTERNAL && !isInternalMode) {
-      syncFromCloud(newTenant, DatabaseMode.SUPABASE, newFilial || undefined).catch(err => {
+      syncFromCloud(newTenant, DatabaseMode.SUPABASE, newFilial || undefined, false, false).catch(err => {
         logger.warn('[Sync] Sincronização do contrato escolhido falhou:', err);
       });
     }
@@ -4958,7 +4967,7 @@ useEffect(() => {
       hasLocalBaseData(inventoryRef.current?.assets?.length ?? 0)
     );
     if (!bootPulled && databaseMode !== DatabaseMode.INTERNAL && !isInternalMode) {
-      syncFromCloud(newTenant, DatabaseMode.SUPABASE, unitFilter).catch(err => {
+      syncFromCloud(newTenant, DatabaseMode.SUPABASE, unitFilter, false, false).catch(err => {
         logger.warn('[Sync] Sincronização da filial escolhida falhou:', err);
       });
     }
@@ -5199,7 +5208,7 @@ useEffect(() => {
             if (bootPulled) {
               logger.info(`>>> [Sync] Boot Loader já baixou ${String(loggedUser.tenantid || '')}/${String(unitFilter || 'GERAL')} nesta sessão. Pulando pull duplicado do auto-login (Etapa 1).`);
             } else {
-              syncFromCloud(loggedUser.tenantid, DatabaseMode.SUPABASE, unitFilter);
+              syncFromCloud(loggedUser.tenantid, DatabaseMode.SUPABASE, unitFilter, false, false);
             }
           } else {
             logger.info(`>>> [SRE_NAV] Perfil multi-contrato detectado. Sync adiado até a escolha do contrato no seletor.`);
@@ -8651,7 +8660,7 @@ useEffect(() => {
                   logger.info(`>>> [Sync] Pull já realizado nesta sessão para ${String(defaultTenant || '')}/${String(unitFilter || 'GERAL')}. Pulando sincronização silenciosa do login (Etapa 1).`);
                 } else {
                   logger.info('[App] Login detectado. Iniciando sincronizacao silenciosa...');
-                  syncFromCloud(defaultTenant, DatabaseMode.SUPABASE, unitFilter).catch(err => {
+                  syncFromCloud(defaultTenant, DatabaseMode.SUPABASE, unitFilter, false, false).catch(err => {
                     logger.warn('[Sync] Sincronizacao em background falhou:', err);
                   });
                 }

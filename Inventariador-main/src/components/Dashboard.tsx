@@ -3,6 +3,7 @@ import { Asset, TagInventario, AuditLogEntry, AppScreen } from '../types';
 import { safeStringify } from '../services/utils';
 import * as XLSX from 'xlsx';
 import { db } from '../services/sqliteService';
+import { useLeituraLocal } from '../hooks/useLeituraLocal';
 import { logger } from '../utils/logger';
 import { normalizeFlag } from '../utils/normalize';
 import { isConferido } from '../utils/conferencia';
@@ -158,28 +159,24 @@ const Dashboard: React.FC<DashboardProps> = ({ assets, onBack, user, currentCamp
   const [hintOverlay, setHintOverlay] = useState<{label: string, text: string} | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'financial' | 'units'>('overview');
   const [filterByCampaign, setFilterByCampaign] = useState(false);
-  const [dexieAssets, setDexieAssets] = useState<Asset[] | null>(null);
-
   // REQUISITO 2.1: ACOPLAMENTO FISICO DEXIE — fallback direto ao IndexedDB
-  // Se o array assets (memoria) estiver vazio, busca direto do db.ativos
+  // Se o array assets (memoria) estiver vazio, busca direto do db.ativos.
+  // A leitura corre contra um prazo: uma base que não responde não deixa o
+  // painel pendurado à espera nem apaga os ativos da memória.
+  const tenantDaBase = readSessionTenantId() || '';
+  const filialDaBase = selectedUnit || sessionStorage.getItem('filial') || '';
+  const leituraDaBase = useLeituraLocal<Asset[]>(
+    !assets || assets.length === 0 ? `${tenantDaBase}|${filialDaBase}` : '',
+    () => db.ativos.where('[tenantid+filial]').equals([tenantDaBase, filialDaBase]).toArray() as unknown as Promise<Asset[]>,
+    'a leitura dos ativos do painel'
+  );
+  const dexieAssets = leituraDaBase.dados;
+
   useEffect(() => {
-    if (!assets || assets.length === 0) {
-      const tenantid = readSessionTenantId() || '';
-      const filial = selectedUnit || sessionStorage.getItem('filial') || '';
-      logger.info('[DASHBOARD_DEXIE] Assets em memoria vazio. Consultando db.ativos diretamente...');
-      db.ativos.where('[tenantid+filial]').equals([tenantid, filial]).toArray()
-        .then((rows) => {
-          logger.info(`[DASHBOARD_DEXIE] ${rows.length} ativos carregados do IndexedDB.`);
-          setDexieAssets(rows as unknown as Asset[]);
-        })
-        .catch((err) => {
-          logger.error('[DASHBOARD_DEXIE] Erro ao consultar db.ativos:', err);
-          setDexieAssets(null);
-        });
-    } else {
-      setDexieAssets(null);
+    if (leituraDaBase.erro) {
+      logger.warn('[DASHBOARD_DEXIE] A base local não respondeu:', leituraDaBase.erro);
     }
-  }, [assets, selectedUnit]);
+  }, [leituraDaBase.erro]);
 
   // A colcha de retalhos lê os MESMOS ativos do painel: memória (ou Dexie) e,
   // quando o filtro está ligado, só a campanha corrente. A ponte

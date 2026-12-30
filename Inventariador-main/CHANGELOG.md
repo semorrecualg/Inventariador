@@ -7,6 +7,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a âncora aparece já e a busca distingue os motivos da falha
+
+- **O que era:** a tela de âncora esperava pelas consultas à nuvem
+  (`inventory_config` e `unit_configs`) sem prazo. Com a rede pendurada, a
+  filial aparecia «AGUARDANDO LIBERAÇÃO · FALTA ÂNCORA» mesmo com a âncora
+  gravada no aparelho. A busca por nome de filial («CICOPAL») chamava o
+  Nominatim, que não conhece nomes de filial, e mostrava «SEM REDE» mesmo
+  quando o servidor não respondeu ou o tempo esgotou. O espelho
+  `localDb.unitConfigs.toArray()` devolvia sempre `lat: 0, lng: 0`.
+- **Agora:** `fetchUnitConfigs` entrega as âncoras locais antes da nuvem
+  (`aoCarregarLocais`) e as consultas à nuvem têm prazo de 6 s (`PRAZO_NUVEM_CONFIGS_MS`).
+  A busca usa a âncora da filial; uma filial sem âncora mostra «ESTÁ SEM
+  ÂNCORA GPS GRAVADA» e não chama o Nominatim. As mensagens separam sem rede,
+  tempo esgotado (6 s), servidor sem resposta e sem resultado. O espelho
+  `localDb.unitConfigs.toArray()` devolve lat, lng, raio, tenant e proveniência
+  reais. A unidade herdada só é escolhida antes da nuvem quando já tem âncora
+  local (se a âncora está só na nuvem, a escolha espera pela resposta).
+- **Testes:** `ancorasLocaisAntesDaNuvem.test.ts`,
+  `ancoraLatLngEspelho.test.ts` e os novos casos em
+  `unitConfiguratorBuscaLocal.test.tsx`.
+
+### Corrigido — a fila de dados envia em lotes
+
+- **O que era:** o envio fazia uma chamada ao Supabase por ativo. 120 ativos
+  pendentes davam 120 pedidos `upsert` de uma linha.
+- **Agora:** a fila prepara cada registo como antes (filtros, conflito por
+  campo, exclusão vence) e envia até 50 registos por chamada (`LOTE_MAX` em
+  `syncService.ts`). Um lote com um só item continua a enviar o objeto único.
+  Se a nuvem recusar o lote, cada registo do lote volta sozinho, para manter o
+  tratamento de erro por registo. Se faltar uma coluna (PGRST204), ela sai de
+  todos os payloads do lote e o envio repete.
+- **Testes:** `filaEnvioEmLotes.test.ts` (120 pendentes em lotes de 50, 50 e
+  20, cada chave uma só vez; lote recusado cai para envio um a um; coluna em
+  falta sai do lote).
+
+### Corrigido — a fila de dados envia um ciclo de cada vez
+
+- **O que era:** o loop interno (30 s) e o ciclo de fundo (60 s, o evento
+  «online» e o regresso ao primeiro plano) chamavam a fila em separado. Sem
+  uma trava comum, os dois liam os mesmos pendentes e enviavam as mesmas
+  linhas duas vezes. Na medição da fila offline: 3 ativos, 5 envios.
+- **Agora:** uma guarda única em `processDataSyncQueue` (`syncService.ts`). Um
+  ciclo completo novo sai sem enviar enquanto outro está em curso (o que está
+  em curso leva os mesmos pendentes). Um pedido dirigido a um ativo espera que
+  o ciclo em curso acabe e só depois corre. Se o operador toca em «Sincronizar
+  Agora» com um ciclo em curso, o app diz «Envio em curso: o envio já está a
+  decorrer neste aparelho», em vez de mostrar 0 enviados em silêncio.
+- **Testes:** `filaUmCicloDeCadaVez.test.ts` (3 casos) e
+  `resultadoEnvioManual.test.ts` (caso do ciclo em curso).
+
+### Corrigido — o envio automático não abre janela de erro
+
+- **O que era:** no login, ao escolher contrato ou filial e no aviso de carga
+  nova, o app pedia a nuvem sozinho. Sem rede real (Wi-Fi sem internet, dados
+  sem pacote), a falha abria a janela «Nuvem sem resposta» por cima do
+  trabalho — a cada passo, e não a cada pedido do operador.
+- **Agora:** só um envio pedido pelo operador («Enviar», «Sincronizar», troca
+  de base) mostra a janela com o motivo. O envio automático guarda a falha no
+  selo e no cartão de pendentes; a base do aparelho continua a servir as telas
+  e nada é apagado.
+- **Testes:** `syncAutomaticoSemJanela.test.ts` (3 casos).
+
+### Corrigido — ENDEREÇO FÍSICO não fica preso em «Carregando Endereços»
+
+- **O que era:** a lista do ENDEREÇO FÍSICO mostrava o rodinha de carga
+  enquanto a flag de importação estivesse ligada — numa base grande isso dura
+  minutos, e o operador ficava sem escolher o local. Uma leitura da base local
+  que não respondesse (base a abrir, tabela segura por uma importação) também
+  deixava o ecrã em carga para sempre, sem aviso e sem saída.
+- **Agora:** a lista local aparece mesmo com importação em curso; um selo azul
+  avisa que os números podem mudar, mas o toque no local continua a funcionar.
+  Toda a leitura dessas telas corre contra um prazo de 20 s
+  (`utils/prazoDeLeitura`); sem resposta, o ecrã mostra «Falha ao Ler a Base
+  Local» com o motivo e o botão «Tentar novamente». O mesmo prazo protege a
+  lista de áreas do inventário, que parte dos ativos já carregados.
+- **O que não mudou:** nada disto toca a rede. Offline ou online, a lista vem
+  do aparelho; o envio pendente continua na fila até haver ligação.
+
+### Alterado — Consulta, Etiquetas, Dashboard e Mapa usam o mesmo prazo de leitura
+
+- **O que era:** cada tela repetia a sua própria leitura da base local com
+  `then/catch/finally`. A Consulta e o Mapa mostravam «Carregando ativos…» até
+  a promessa responder; o Painel e as Etiquetas ficavam com uma lista vazia em
+  silêncio quando a leitura falhava. Sem resposta da base, o ecrã de Consulta
+  e o Mapa ficavam em carga para sempre.
+- **Agora:** `hooks/useLeituraLocal` é o ponto único: prazo de 20 s, erro
+  legível, botão «Tentar novamente» e a lista anterior não é apagada por uma
+  falha (só muda quando muda a filial). A Consulta e o Mapa mostram «Falha ao
+  Ler a Base Local»; as Etiquetas mostram o aviso acima da lista; o Painel
+  registra o motivo e fica com os ativos da memória.
+- **Importação em curso:** nenhuma destas quatro telas esconde a lista por
+  causa da flag de importação — leem a base local e continuam a mostrar o que
+  está gravado.
+- **Testes:** `useLeituraLocal.test.tsx` (4 casos) e
+  `mapaLeituraLocalComPrazo.test.tsx` (2 casos).
+
 ### Corrigido — modo avião: o app deixa de pedir login sem rede
 
 - **O que era:** ao arrancar sem rede, o app apagava a sessão do aparelho e

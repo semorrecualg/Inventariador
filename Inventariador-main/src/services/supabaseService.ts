@@ -5215,26 +5215,34 @@ export const mapInventoryConfigRow = (
   } as UnitConfig;
 };
 
-/**
- * Busca as configurações de geofencing combinando Local e Nuvem
- */
-export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> => {
-  // Mesma regra do resto do módulo: sem a chave gravada, decide pelas credenciais
-  // do build — antes o GPS ficava só local enquanto o app já usava a nuvem.
-  const isInternal = getDatabaseMode() === 'INTERNAL';
-  
-  try {
-    const configs: Record<string, UnitConfig> = {};
+/** Prazo das consultas à nuvem no arranque (âncoras/flags). Sem prazo, uma
+ * ligação que não responde prendia a tela num estado vazio. */
+export const PRAZO_NUVEM_CONFIGS_MS = 6000;
 
-    // O que o app "vê" nunca inclui âncora revogada, venha ela do SQLite, do
-    // Dexie, do localStorage ou da nuvem (que pode ainda ter cache de outro
-    // aparelho). Sem este filtro o formulário abria pré-preenchido com o valor
-    // apagado e o SALVAR recriava a linha.
-    const visibleConfigs = (): UnitConfig[] =>
-      Object.values(configs).filter(cfg => {
-        const unit = cfg?.filial || cfg?.unit_id || (cfg as unknown as Record<string, unknown>)?._unitid;
-        return !isRevokedAnchor(unit, cfg?.lat, cfg?.lng);
-      });
+/** Opções da leitura das configs de unidade. */
+export interface OpcoesConfigsDeUnidade {
+  /** Chamado com as âncoras locais ANTES de qualquer consulta à nuvem. */
+  aoCarregarLocais?: (configs: UnitConfig[]) => void;
+}
+
+/** O que o app "vê" nunca inclui âncora revogada, venha ela do SQLite, do
+ * Dexie, do localStorage ou da nuvem (que pode ainda ter cache de outro
+ * aparelho). Sem este filtro o formulário abria pré-preenchido com o valor
+ * apagado e o SALVAR recriava a linha. */
+const filtrarConfigsVisiveis = (configs: Record<string, UnitConfig>): UnitConfig[] =>
+  Object.values(configs).filter(cfg => {
+    const unit = cfg?.filial || cfg?.unit_id || (cfg as unknown as Record<string, unknown>)?._unitid;
+    return !isRevokedAnchor(unit, cfg?.lat, cfg?.lng);
+  });
+
+/**
+ * Lê só as âncoras LOCAIS do aparelho (localStorage, Dexie, SQLite,
+ * `kardek_gps_ancora_*` e `gps_lat_/gps_lng_`). Não faz chamadas de rede.
+ */
+const carregarConfigsLocais = async (
+  tenantid: string
+): Promise<{ configs: Record<string, UnitConfig>; localData: Record<string, unknown> }> => {
+    const configs: Record<string, UnitConfig> = {};
 
     // 1. Carrega do LocalStorage (Sempre disponível)
     const localData = JSON.parse(localStorage.getItem('local_unit_configs') || '{}');
@@ -5384,29 +5392,82 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
       logger.warn('>>> [Persistence] Falha ao ler ancoras gps_lat do sessionStorage:', err);
     }
 
+    return { configs, localData };
+};
+
+/** Só as âncoras locais do aparelho, sem uma única chamada de rede. */
+export const readLocalUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> => {
+  try {
+    const { configs } = await carregarConfigsLocais(tenantid);
+    return filtrarConfigsVisiveis(configs);
+  } catch (err) {
+    logger.error('Erro ao ler as configs locais:', err);
+    return [];
+  }
+};
+
+/**
+ * Busca as configurações de geofencing combinando Local e Nuvem.
+ *
+ * `aoCarregarLocais` recebe as âncoras do aparelho antes de qualquer pedido à
+ * nuvem: a tela mostra a posição guardada sem esperar pela rede. As consultas
+ * à nuvem têm prazo (`PRAZO_NUVEM_CONFIGS_MS`): se não responderem a tempo,
+ * ficam as âncoras locais.
+ */
+export const fetchUnitConfigs = async (
+  tenantid: string,
+  opcoes: OpcoesConfigsDeUnidade = {}
+): Promise<UnitConfig[]> => {
+  // Mesma regra do resto do módulo: sem a chave gravada, decide pelas credenciais
+  // do build — antes o GPS ficava só local enquanto o app já usava a nuvem.
+  const isInternal = getDatabaseMode() === 'INTERNAL';
+  
+  try {
+    const { configs, localData } = await carregarConfigsLocais(tenantid);
+
+    // 1.9 A tela recebe já as âncoras locais; a nuvem é só complemento.
+    const locais = filtrarConfigsVisiveis(configs);
+    try {
+      opcoes.aoCarregarLocais?.(locais);
+    } catch (err) {
+      logger.warn('>>> [GPS] Falha ao entregar as âncoras locais:', err);
+    }
+
     // Modo interno ou sem rede: devolve já as âncoras locais, sem esperar pela
     // nuvem. Antes, offline, a tela ficava com a lista vazia enquanto o pedido
     // à nuvem pendia e a busca não achava a âncora da unidade (ex.: pelo código
     // da filial `010102`).
     const semRede = typeof navigator !== 'undefined' && navigator.onLine === false;
     if (isInternal || semRede) {
-      logger.info(`>>> [Local] fetchUnitConfigs retornando ${Object.values(configs).length} configs locais.`);
-      return visibleConfigs();
+      logger.info(`>>> [Local] fetchUnitConfigs retornando ${locais.length} configs locais.`);
+      return locais;
     }
 
-    if (!supabase) return visibleConfigs();
+    if (!supabase) return locais;
 
     // Âncoras que ficaram por subir (marcadas sem rede ou em BASE LOCAL) sobem
     // antes da leitura: é isto que faz a âncora de um aparelho voltar noutro
-    // depois de reconectar, sem obrigar a reabrir a tela de configuração.
-    await flushAncorasPendentes();
+    // depois de reconectar, sem obrigar a reabrir a tela de configuração. Com
+    // prazo: uma fila presa não pode prender o arranque.
+    try {
+      await comTecto(flushAncorasPendentes(), 2500, 'envio de âncoras pendentes');
+    } catch (err) {
+      logger.warn('>>> [GPS] Envio das âncoras pendentes não terminou no prazo:', err);
+    }
 
     // 2. Tenta carregar da Nuvem (inventory_config) para atualizar o local
     try {
-      const { data, error } = await supabase
-        .from('inventory_config')
-        .select('*')
-        .eq('tenantid', tenantid);
+      const { data, error } = await comTecto<{
+        data: Array<Record<string, unknown>> | null;
+        error: { message?: string } | null;
+      }>(
+        supabase
+          .from('inventory_config')
+          .select('*')
+          .eq('tenantid', tenantid),
+        PRAZO_NUVEM_CONFIGS_MS,
+        'inventory_config'
+      );
 
       if (data && !error) {
         data.forEach((item: Record<string, unknown>) => {
@@ -5426,7 +5487,7 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
           // Mesma chave do `saveUnitConfig` (tenant_filial) — antes a linha da
           // nuvem era gravada com outra chave e o cache local não a encontrava.
           const itemKey = `${String(mapped.tenantid || tenantid)}_${String(mapped.filial)}`.replace(/\s+/g, '_');
-          const localItem = localData[itemKey];
+          const localItem = localData[itemKey] as UnitConfig | undefined;
           const localTime = localItem ? new Date(String(localItem.updated_at || '') || 0).getTime() : 0;
 
           // Só sobrescreve se o dado da nuvem for realmente mais novo
@@ -5442,10 +5503,17 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
       // da filial (exigir NF/seriado/plaqueta...), que antes ficavam só no
       // aparelho onde foram configuradas.
       try {
-        const { data: flagRows, error: flagErr } = await supabase
-          .from('unit_configs')
-          .select('filial, unit_id, lat, lng, radius_meters, flags')
-          .eq('tenantid', tenantid);
+        const { data: flagRows, error: flagErr } = await comTecto<{
+          data: unknown[] | null;
+          error: unknown;
+        }>(
+          supabase
+            .from('unit_configs')
+            .select('filial, unit_id, lat, lng, radius_meters, flags')
+            .eq('tenantid', tenantid),
+          PRAZO_NUVEM_CONFIGS_MS,
+          'unit_configs'
+        );
 
         if (flagRows && !flagErr) {
           flagRows.forEach((raw: unknown) => {
@@ -5487,7 +5555,7 @@ export const fetchUnitConfigs = async (tenantid: string): Promise<UnitConfig[]> 
       logger.warn('>>> [Supabase] Falha ao buscar configs da nuvem, usando apenas locais.', err);
     }
 
-    return visibleConfigs();
+    return filtrarConfigsVisiveis(configs);
   } catch (err) {
     logger.error('Erro ao buscar configs Local-First:', err);
     return [];
