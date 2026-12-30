@@ -1049,6 +1049,23 @@ const _syncService = {
       // Sessão perdida a meio do ciclo: o que sobrou fica «à espera de sessão».
       let sessaoAusenteNoCiclo = false;
 
+      // ENVIO EM LOTES: cada chamada ao Supabase leva até LOTE_MAX linhas, em
+      // vez de uma por ativo (50 ativos = 50 pedidos passavam a 1). A
+      // preparação de cada registo (filtros, conflito por campo, payload)
+      // continua registo a registo. Se a nuvem recusar o lote, cada registo
+      // desse lote é reenviado sozinho: um registo mau não condena os outros e
+      // cada um recebe o seu tratamento de erro de sempre.
+      const LOTE_MAX = 50;
+      type ErroSupabase = { message?: string; status?: string | number; code?: string | number };
+      type ItemPreparado = {
+        record: (typeof tentaveis)[number];
+        pKey: string;
+        payload: Record<string, unknown>;
+        conflito: ReturnType<typeof resolverConflitoDeSubida>;
+      };
+      type ResultadoDoEnvio = { item: ItemPreparado; erro?: ErroSupabase | null; excecao?: unknown };
+      const preparados: ItemPreparado[] = [];
+
       for (const record of tentaveis) {
         // GUARDA DE CONECTIVIDADE EM TEMPO REAL: Evita enchentes de erros caso o sinal caia no meio do laço
         if (!navigator.onLine) {
@@ -1097,8 +1114,6 @@ const _syncService = {
         );
 
         // 3. ISOLAMENTO EM CASO DE FALHA DE REDE OU RLS (401/403) COM TRATAMENTO RESILIENTE
-        try {
-          if (!supabase) throw new Error("Instância do Supabase indisponível.");
           
           // 2. VETO A PAYLOADS POLUÍDOS E TRANCA tenantid: Enviar apenas colunas oficiais exigidas e trancas ocultas (21 índices contábeis)
           const payload: Record<string, unknown> = {
@@ -1191,185 +1206,260 @@ const _syncService = {
             delete payload.gps_at;
           }
 
-          // O envio repete sem a coluna que a nuvem ainda não tem (PGRST204), em
-          // vez de rejeitar o ativo inteiro por causa de `conferido`/`auditor`/
-          // `data_leitura` (scripts/assets-conferencia.sql). O alvo de conflito
-          // acompanha todas as tentativas: sem ele o upsert vira INSERT.
-          let supabaseErr: { message?: string; status?: string | number; code?: string | number } | null = null;
-          for (let attempt = 0; attempt < 4; attempt += 1) {
-            // Sem limite de tempo, um pedido pendurado congelava o ciclo
-            // inteiro para sempre (o laço nunca voltava e a trava ficava presa).
-            const pedido = supabase.from('assets').upsert(payload, {
+        preparados.push({ record, pKey: String(pKey), payload, conflito });
+      }
+
+      // SESSÃO/QUEDA DE REDE: o ciclo pode parar a meio dos lotes (timeout,
+      // sessão perdida, sem rede). Estes dois sinalizadores valem para todos
+      // os lotes seguintes, como valiam para o laço registo a registo.
+      let pararCiclo = false;
+
+      // ENVIO DE UM LOTE SEM DESDOBRAR: até LOTE_MAX linhas numa só chamada.
+      // Com um só item o corpo é o objecto de sempre (não um array de um). A
+      // coluna em falta (PGRST204) sai de TODOS os payloads do lote e o upsert
+      // repete. Uma exceção fica presa a cada item do lote (o ciclo decide o
+      // que fazer depois). Nunca lança.
+      const enviarLoteSemDesdobrar = async (itens: ItemPreparado[]): Promise<ResultadoDoEnvio[]> => {
+        if (itens.length === 0) return [];
+        const lista = itens;
+        let ultimoErro: ErroSupabase | null = null;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          const corpo = lista.length === 1 ? lista[0].payload : lista.map((item) => item.payload);
+          try {
+            const pedido = supabase.from('assets').upsert(corpo, {
               onConflict: ASSETS_CONFLICT_TARGET
             });
             const { error } = await withUpsertTimeout<Awaited<typeof pedido>>(
               pedido,
               UPSERT_TIMEOUT_MS
             );
-            supabaseErr = error;
-            if (!error) break;
+            if (!error) {
+              return lista.map((item) => ({ item }));
+            }
+            ultimoErro = error as ErroSupabase;
             const message = String(error.message || '');
             const missingColumn = /'([a-zA-Z0-9_]+)' column/.exec(message)?.[1]
               || /column "([a-zA-Z0-9_]+)"/.exec(message)?.[1];
-            if (!missingColumn || !(missingColumn in payload)) break;
-            logger.warn(`>>> [Sync] Coluna "${missingColumn}" não existe na nuvem — reenviando sem ela.`);
-            // O ativo sobe, mas sem esta coluna. Se for a área, o operador tem
-            // de saber que ela não chegou à nuvem (utils/avisoAreaNaNuvem).
-            avisarColunaEmFalta(missingColumn);
-            delete payload[missingColumn];
+            if (missingColumn && lista.some((item) => missingColumn in item.payload)) {
+              logger.warn(`>>> [Sync] Coluna "${missingColumn}" não existe na nuvem — reenviando sem ela.`);
+              avisarColunaEmFalta(missingColumn);
+              lista.forEach((item) => { delete item.payload[missingColumn]; });
+              continue;
+            }
+          } catch (excecao) {
+            return lista.map((item) => ({ item, excecao }));
           }
+          return lista.map((item) => ({ item, erro: ultimoErro }));
+        }
+        return lista.map((item) => ({ item, erro: ultimoErro ?? { code: 'SYNC_FAIL' } }));
+      };
 
-          if (!supabaseErr) {
-            syncedPrimaryKeys.push(String(pKey));
-            // Progresso gravado no instante do sucesso: sobrevive a qualquer
-            // interrupção dos registos seguintes. O que a nuvem ganhou por
-            // tempo vem no mesmo passo (`extra`), para o registo local não
-            // ficar a mostrar uma conferência que a nuvem já substituiu.
-            const adotar = { ...conflito.conferencia.adotar, ...conflito.gps.adotar };
-            await markRecordSynced(
-              String(pKey),
-              Object.keys(adotar).length > 0 ? adotar : undefined
+      const registrarSucesso = async (item: ItemPreparado): Promise<void> => {
+        const { pKey, conflito } = item;
+        syncedPrimaryKeys.push(pKey);
+        // Progresso gravado no instante do sucesso: sobrevive a qualquer
+        // interrupção dos registos seguintes. O que a nuvem ganhou por
+        // tempo vem no mesmo passo (`extra`), para o registo local não
+        // ficar a mostrar uma conferência que a nuvem já substituiu.
+        const adotar = { ...conflito.conferencia.adotar, ...conflito.gps.adotar };
+        await markRecordSynced(
+          pKey,
+          Object.keys(adotar).length > 0 ? adotar : undefined
+        );
+        if (conflito.conflitos.length > 0) {
+          // Rótulos legíveis: o operador lê a trilha, não o token do tipo.
+          const grupos = conflito.conflitos
+            .map((grupo) => (grupo === 'conferencia' ? 'conferência' : 'ponto de GPS'))
+            .join(' + ');
+          const detalhe = conflito.conferencia.enviar && conflito.gps.enviar
+            ? `Conflito de sincronização (${grupos}): a leitura deste aparelho é a mais recente e subiu.`
+            : `Conflito de sincronização (${grupos}): a leitura da nuvem é a mais recente e ficou; o registo local adotou-a e o resto do ativo subiu deste aparelho.`;
+          try {
+            conflictSignatures ??= await loadRecentSyncAuditSignatures(SYNC_CONFLICT_AUDIT);
+            await auditSyncRecordFailure(
+              user.id,
+              SYNC_CONFLICT_AUDIT,
+              pKey,
+              detalhe,
+              conflictSignatures
             );
-            if (conflito.conflitos.length > 0) {
-              // Rótulos legíveis: o operador lê a trilha, não o token do tipo.
-              const grupos = conflito.conflitos
-                .map((grupo) => (grupo === 'conferencia' ? 'conferência' : 'ponto de GPS'))
-                .join(' + ');
-              const detalhe = conflito.conferencia.enviar && conflito.gps.enviar
-                ? `Conflito de sincronização (${grupos}): a leitura deste aparelho é a mais recente e subiu.`
-                : `Conflito de sincronização (${grupos}): a leitura da nuvem é a mais recente e ficou; o registo local adotou-a e o resto do ativo subiu deste aparelho.`;
-              try {
-                conflictSignatures ??= await loadRecentSyncAuditSignatures(SYNC_CONFLICT_AUDIT);
-                await auditSyncRecordFailure(
-                  user.id,
-                  SYNC_CONFLICT_AUDIT,
-                  String(pKey),
-                  detalhe,
-                  conflictSignatures
-                );
-              } catch (auditErr) {
-                logger.warn('>>> [Sync Audit] Falha ao registrar o conflito por campo:', auditErr);
-              }
-            }
-          } else {
-            const errObj = supabaseErr as { status?: string | number; code?: string | number; message?: string };
-            const statusStr = errObj.status || errObj.code || 'SYNC_FAIL';
-            const codigo = String(errObj.code ?? statusStr);
-            const baseDetails = `Erro Supabase: [${statusStr}] ${supabaseErr.message || JSON.stringify(supabaseErr)}`;
-
-            // 42501 NÃO significa sempre «falta de GRANT na nuvem»: é o mesmo
-            // código para o pedido que chega como `anon` (sem sessão do
-            // Supabase neste aparelho) e para a política de RLS a recusar a
-            // linha. Sem esta separação, a mensagem do cartão mandava abrir a
-            // tabela a `anon` — o que desfaz o endurecimento de RLS.
-            if (codigo === '42501') {
-              estadoSessaoCiclo ??= await estadoDaSessaoNuvem();
-            }
-
-            // SESSÃO AUSENTE ≠ RECUSA DO REGISTO. Um 42501 com o pedido a
-            // chegar como `anon` não diz que os dados estão mal: diz que este
-            // aparelho ainda não tem sessão. Carimbar `_syncFailAt` pintava o
-            // cartão de «Falha de envio»; o registo fica pendente, «à espera de
-            // sessão», e o ciclo para (os restantes teriam o mesmo 42501).
-            if (codigo === '42501' && estadoSessaoCiclo === 'ausente') {
-              logger.warn(
-                `>>> [Sync] ${pKey}: 42501 sem sessão da nuvem — fica à espera de sessão, sem carimbo de recusa.`
-              );
-              sessaoAusenteNoCiclo = true;
-              break;
-            }
-
-            failedPrimaryKeys.push(String(pKey));
-            failedRecords.push(record as unknown as RegistoParaOutbox);
-
-            // 42P10: a nuvem não tem índice único em (tenantid, primarykey) e o
-            // ON CONFLICT não encontra alvo. Repetir o ciclo não resolve — o
-            // operador precisa de criar o índice (docs/supabase_bootstrap.sql).
-            // A acção vem primeiro: o motivo do selo é cortado aos 90 caracteres
-            // e é essa frase que o operador precisa de ler.
-            const detailsStr = codigo === '42501'
-              ? mensagemDeRecusa42501(estadoSessaoCiclo ?? 'indeterminado', supabaseErr.message)
-              : codigo === '42P10'
-                ? `Erro Supabase: [42P10] falta o índice único (tenantid, primarykey) na nuvem — ${supabaseErr.message || 'ON CONFLICT sem alvo'}`
-                : baseDetails;
-            
-            logger.warn(`>>> [Sync Isolator] Erro Supabase detectado silenciosamente para chave ${pKey}:`, detailsStr);
-            await marcarFalhaNoRegisto(String(pKey), detailsStr, record as unknown as Record<string, unknown>);
-
-            try {
-              failureSignatures ??= await loadRecentSyncAuditSignatures(SYNC_RECORD_FAIL_AUDIT);
-              await auditSyncRecordFailure(user.id, SYNC_RECORD_FAIL_AUDIT, String(pKey), detailsStr, failureSignatures);
-            } catch (auditErr) {
-              logger.warn('>>> [Sync Audit] Falha ao registrar a recusa do registo:', auditErr);
-            }
+          } catch (auditErr) {
+            logger.warn('>>> [Sync Audit] Falha ao registrar o conflito por campo:', auditErr);
           }
-        } catch (err: unknown) {
-          // O portão de sessão lança aqui quando o token desaparece a meio do
-          // ciclo (logout noutro separador, refresh recusado). Não é recusa do
-          // registo: nada é carimbado e o ciclo espera nova entrada.
-          if (err instanceof SessaoNuvemAusenteError) {
-            logger.warn(
-              `>>> [Sync Isolator] Sessão da nuvem ausente ao enviar ${pKey}: o ciclo espera nova entrada, sem carimbo de recusa.`
-            );
-            sessaoAusenteNoCiclo = true;
-            break;
-          }
+        }
+      };
 
-          failedPrimaryKeys.push(String(pKey));
-          failedRecords.push(record as unknown as RegistoParaOutbox);
-          const errMsg = err instanceof Error ? err.message : String(err);
+      // Devolve false quando o ciclo deve parar (sessão ausente), true se pode seguir.
+      const registrarRecusa = async (item: ItemPreparado, supabaseErr: ErroSupabase): Promise<boolean> => {
+        const { record, pKey } = item;
+        const errObj = supabaseErr as { status?: string | number; code?: string | number; message?: string };
+        const statusStr = errObj.status || errObj.code || 'SYNC_FAIL';
+        const codigo = String(errObj.code ?? statusStr);
+        const baseDetails = `Erro Supabase: [${statusStr}] ${supabaseErr.message || JSON.stringify(supabaseErr)}`;
 
-          // TIMEOUT ≠ RECUSA. O servidor pode só não ter respondido em 15 s
-          // (4G a mudar de célula, ecrã bloqueado, lock de linha). Carimbar
-          // aqui `_syncFailAt` pintava o cartão de «Falha de envio» e o
-          // operador lia «Tempo esgotado» 14 min depois como recusa de dados
-          // (ecrãs de 2026-11-19). O registo fica «Pendente Nuvem» — que é o
-          // que ele é — e a tentativa fica na trilha, sem selo vermelho.
-          if (isSyncTimeoutError(err)) {
-            logger.warn(
-              `>>> [Sync Isolator] Servidor não respondeu para ${pKey} (${errMsg}) — nova tentativa automática, sem carimbo de recusa.`
-            );
-            // Sem a mensagem do erro dentro do motivo: ela muda com o limite e
-            // o motivo do selo é curto; o que o operador precisa de saber é
-            // que houve nova tentativa e que o registo não foi recusado.
-            const timeoutDetails = `Servidor não respondeu ao envio em ${Math.round(UPSERT_TIMEOUT_MS / 1000)} s — nova tentativa automática`;
-            try {
-              exceptionSignatures ??= await loadRecentSyncAuditSignatures(SYNC_RECORD_EXCEPTION_AUDIT);
-              await auditSyncRecordFailure(
-                user.id,
-                SYNC_RECORD_EXCEPTION_AUDIT,
-                String(pKey),
-                timeoutDetails,
-                exceptionSignatures
-              );
-            } catch (auditErr) {
-              logger.warn('>>> [Sync Audit] Falha ao registrar o timeout do registo:', auditErr);
-            }
-            // Não insiste nos restantes registos: 200 ativos × 15 s seriam 50
-            // minutos de ciclo preso com o servidor mudo. O ciclo de 60 s
-            // volta a tentar e o botão manual continua disponível.
-            break;
-          }
+        // 42501 NÃO significa sempre «falta de GRANT na nuvem»: é o mesmo
+        // código para o pedido que chega como `anon` (sem sessão do
+        // Supabase neste aparelho) e para a política de RLS a recusar a
+        // linha. Sem esta separação, a mensagem do cartão mandava abrir a
+        // tabela a `anon` — o que desfaz o endurecimento de RLS.
+        if (codigo === '42501') {
+          estadoSessaoCiclo ??= await estadoDaSessaoNuvem();
+        }
 
-          logger.warn(`>>> [Sync Isolator] Exceção capturada silenciosamente para chave ${pKey}:`, errMsg);
+        // SESSÃO AUSENTE ≠ RECUSA DO REGISTO. Um 42501 com o pedido a
+        // chegar como `anon` não diz que os dados estão mal: diz que este
+        // aparelho ainda não tem sessão. Carimbar `_syncFailAt` pintava o
+        // cartão de «Falha de envio»; o registo fica pendente, «à espera de
+        // sessão», e o ciclo para (os restantes teriam o mesmo 42501).
+        if (codigo === '42501' && estadoSessaoCiclo === 'ausente') {
+          logger.warn(
+            `>>> [Sync] ${pKey}: 42501 sem sessão da nuvem — fica à espera de sessão, sem carimbo de recusa.`
+          );
+          sessaoAusenteNoCiclo = true;
+          return false;
+        }
 
-          const exceptionDetails = `Exceção ao sincronizar registro: ${errMsg}`;
-          await marcarFalhaNoRegisto(String(pKey), exceptionDetails, record as unknown as Record<string, unknown>);
+        failedPrimaryKeys.push(pKey);
+        failedRecords.push(record as unknown as RegistoParaOutbox);
+
+        // 42P10: a nuvem não tem índice único em (tenantid, primarykey) e o
+        // ON CONFLICT não encontra alvo. Repetir o ciclo não resolve — o
+        // operador precisa de criar o índice (docs/supabase_bootstrap.sql).
+        // A acção vem primeiro: o motivo do selo é cortado aos 90 caracteres
+        // e é essa frase que o operador precisa de ler.
+        const detailsStr = codigo === '42501'
+          ? mensagemDeRecusa42501(estadoSessaoCiclo ?? 'indeterminado', supabaseErr.message)
+          : codigo === '42P10'
+            ? `Erro Supabase: [42P10] falta o índice único (tenantid, primarykey) na nuvem — ${supabaseErr.message || 'ON CONFLICT sem alvo'}`
+            : baseDetails;
+
+        logger.warn(`>>> [Sync Isolator] Erro Supabase detectado silenciosamente para chave ${pKey}:`, detailsStr);
+        await marcarFalhaNoRegisto(String(pKey), detailsStr, record as unknown as Record<string, unknown>);
+
+        try {
+          failureSignatures ??= await loadRecentSyncAuditSignatures(SYNC_RECORD_FAIL_AUDIT);
+          await auditSyncRecordFailure(user.id, SYNC_RECORD_FAIL_AUDIT, String(pKey), detailsStr, failureSignatures);
+        } catch (auditErr) {
+          logger.warn('>>> [Sync Audit] Falha ao registrar a recusa do registo:', auditErr);
+        }
+        return true;
+      };
+
+      // Devolve false quando o ciclo deve parar, true se pode seguir.
+      const registrarExcecao = async (item: ItemPreparado, err: unknown): Promise<boolean> => {
+        const { record, pKey } = item;
+        // O portão de sessão lança aqui quando o token desaparece a meio do
+        // ciclo (logout noutro separador, refresh recusado). Não é recusa do
+        // registo: nada é carimbado e o ciclo espera nova entrada.
+        if (err instanceof SessaoNuvemAusenteError) {
+          logger.warn(
+            `>>> [Sync Isolator] Sessão da nuvem ausente ao enviar ${pKey}: o ciclo espera nova entrada, sem carimbo de recusa.`
+          );
+          sessaoAusenteNoCiclo = true;
+          return false;
+        }
+
+        failedPrimaryKeys.push(pKey);
+        failedRecords.push(record as unknown as RegistoParaOutbox);
+        const errMsg = err instanceof Error ? err.message : String(err);
+
+        // TIMEOUT ≠ RECUSA. O servidor pode só não ter respondido em 15 s
+        // (4G a mudar de célula, ecrã bloqueado, lock de linha). Carimbar
+        // aqui `_syncFailAt` pintava o cartão de «Falha de envio» e o
+        // operador lia «Tempo esgotado» 14 min depois como recusa de dados
+        // (ecrãs de 2026-11-19). O registo fica «Pendente Nuvem» — que é o
+        // que ele é — e a tentativa fica na trilha, sem selo vermelho.
+        if (isSyncTimeoutError(err)) {
+          logger.warn(
+            `>>> [Sync Isolator] Servidor não respondeu para ${pKey} (${errMsg}) — nova tentativa automática, sem carimbo de recusa.`
+          );
+          // Sem a mensagem do erro dentro do motivo: ela muda com o limite e
+          // o motivo do selo é curto; o que o operador precisa de saber é
+          // que houve nova tentativa e que o registo não foi recusado.
+          const timeoutDetails = `Servidor não respondeu ao envio em ${Math.round(UPSERT_TIMEOUT_MS / 1000)} s — nova tentativa automática`;
           try {
             exceptionSignatures ??= await loadRecentSyncAuditSignatures(SYNC_RECORD_EXCEPTION_AUDIT);
             await auditSyncRecordFailure(
               user.id,
               SYNC_RECORD_EXCEPTION_AUDIT,
               String(pKey),
-              exceptionDetails,
+              timeoutDetails,
               exceptionSignatures
             );
           } catch (auditErr) {
-            logger.warn('>>> [Sync Audit] Falha ao registrar a excepção do registo:', auditErr);
+            logger.warn('>>> [Sync Audit] Falha ao registrar o timeout do registo:', auditErr);
           }
-          
-          if (!navigator.onLine) break; // Força a saída do laço se o erro foi decorrente de queda de rede físico
+          // Não insiste nos lotes seguintes: 200 ativos × 15 s seriam 50
+          // minutos de ciclo preso com o servidor mudo. O ciclo de 60 s
+          // volta a tentar e o botão manual continua disponível.
+          pararCiclo = true;
+          return false;
         }
+
+        logger.warn(`>>> [Sync Isolator] Exceção capturada silenciosamente para chave ${pKey}:`, errMsg);
+
+        const exceptionDetails = `Exceção ao sincronizar registro: ${errMsg}`;
+        await marcarFalhaNoRegisto(String(pKey), exceptionDetails, record as unknown as Record<string, unknown>);
+        try {
+          exceptionSignatures ??= await loadRecentSyncAuditSignatures(SYNC_RECORD_EXCEPTION_AUDIT);
+          await auditSyncRecordFailure(
+            user.id,
+            SYNC_RECORD_EXCEPTION_AUDIT,
+            String(pKey),
+            exceptionDetails,
+            exceptionSignatures
+          );
+        } catch (auditErr) {
+          logger.warn('>>> [Sync Audit] Falha ao registrar a excepção do registo:', auditErr);
+        }
+
+        return navigator.onLine; // Queda de rede física: força a saída dos lotes seguintes
+      };
+
+      const tratarResultado = async (resultado: ResultadoDoEnvio): Promise<boolean> => {
+        if (resultado.excecao !== undefined) {
+          return registrarExcecao(resultado.item, resultado.excecao);
+        }
+        if (resultado.erro) {
+          return registrarRecusa(resultado.item, resultado.erro);
+        }
+        await registrarSucesso(resultado.item);
+        return true;
+      };
+
+      // CICLO DE ENVIO EM LOTES: cada lote leva até LOTE_MAX registos preparados.
+      for (let inicio = 0; inicio < preparados.length && !sessaoAusenteNoCiclo && !pararCiclo; inicio += LOTE_MAX) {
+        if (!navigator.onLine) {
+          logger.warn(">>> [Sync Guard] Conectividade perdida no meio do laço de processamento. Abortando ciclo.");
+          break;
+        }
+        const lote = preparados.slice(inicio, inicio + LOTE_MAX);
+        const emLote = await enviarLoteSemDesdobrar(lote);
+        const recusadoEmConjunto = lote.length > 1
+          && emLote.every((resultado) =>
+            Boolean(resultado.erro) && resultado.excecao === undefined
+            && String(resultado.erro?.code ?? resultado.erro?.status ?? '') !== '42501'
+          );
+        if (!recusadoEmConjunto) {
+          for (const resultado of emLote) {
+            const seguir = await tratarResultado(resultado);
+            if (!seguir) break;
+          }
+        } else {
+          // Lote recusado por um erro que não é de sessão (42501): reenviar
+          // cada registo sozinho. Um registo mau não condena os outros, e cada
+          // sucesso fica marcado antes de o próximo ser tentado.
+          for (const item of lote) {
+            if (!navigator.onLine) break;
+            const sozinho = await enviarLoteSemDesdobrar([item]);
+            for (const resultado of sozinho) {
+              const seguir = await tratarResultado(resultado);
+              if (!seguir) break;
+            }
+            if (sessaoAusenteNoCiclo || pararCiclo || !navigator.onLine) break;
+          }
+        }
+        if (!navigator.onLine || sessaoAusenteNoCiclo || pararCiclo) break;
       }
 
       // Sem sessão o ciclo termina aqui: os registos continuam pendentes (nada

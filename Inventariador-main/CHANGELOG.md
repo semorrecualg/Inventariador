@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a fila de dados envia em lotes
+
+- **O que era:** o envio fazia uma chamada ao Supabase por ativo. 120 ativos
+  pendentes davam 120 pedidos `upsert` de uma linha.
+- **Agora:** a fila prepara cada registo como antes (filtros, conflito por
+  campo, exclusão vence) e envia até 50 registos por chamada (`LOTE_MAX` em
+  `syncService.ts`). Um lote com um só item continua a enviar o objeto único.
+  Se a nuvem recusar o lote, cada registo do lote volta sozinho, para manter o
+  tratamento de erro por registo. Se faltar uma coluna (PGRST204), ela sai de
+  todos os payloads do lote e o envio repete.
+- **Testes:** `filaEnvioEmLotes.test.ts` (120 pendentes em lotes de 50, 50 e
+  20, cada chave uma só vez; lote recusado cai para envio um a um; coluna em
+  falta sai do lote).
+
 ### Corrigido — a fila de dados envia um ciclo de cada vez
 
 - **O que era:** o loop interno (30 s) e o ciclo de fundo (60 s, o evento

@@ -123,9 +123,12 @@ describe('fila de dados — um ciclo de cada vez', () => {
     expect(resultadoPrimeiro.processedCount).toBeGreaterThan(0);
     expect(resultadoPrimeiro.emCurso).toBeUndefined();
 
-    const enviados = upsert.mock.calls.map(
-      (chamada) => (chamada[0] as { primarykey?: string }).primarykey
-    );
+    // A chamada pode levar um array (lote) ou um objecto (um só ativo).
+    const enviados = upsert.mock.calls.flatMap((chamada) => {
+      const corpo = chamada[0];
+      const linhas = Array.isArray(corpo) ? corpo : [corpo];
+      return linhas.map((linha) => (linha as { primarykey?: string }).primarykey);
+    });
     expect(enviados).toHaveLength(3);
     expect(new Set(enviados).size).toBe(3);
     expect(enviados.sort()).toEqual([PK1, PK2, PK3]);
