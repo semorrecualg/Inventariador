@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Corrigido — a âncora aparece já e a busca distingue os motivos da falha
+
+- **O que era:** a tela de âncora esperava pelas consultas à nuvem
+  (`inventory_config` e `unit_configs`) sem prazo. Com a rede pendurada, a
+  filial aparecia «AGUARDANDO LIBERAÇÃO · FALTA ÂNCORA» mesmo com a âncora
+  gravada no aparelho. A busca por nome de filial («CICOPAL») chamava o
+  Nominatim, que não conhece nomes de filial, e mostrava «SEM REDE» mesmo
+  quando o servidor não respondeu ou o tempo esgotou. O espelho
+  `localDb.unitConfigs.toArray()` devolvia sempre `lat: 0, lng: 0`.
+- **Agora:** `fetchUnitConfigs` entrega as âncoras locais antes da nuvem
+  (`aoCarregarLocais`) e as consultas à nuvem têm prazo de 6 s (`PRAZO_NUVEM_CONFIGS_MS`).
+  A busca usa a âncora da filial; uma filial sem âncora mostra «ESTÁ SEM
+  ÂNCORA GPS GRAVADA» e não chama o Nominatim. As mensagens separam sem rede,
+  tempo esgotado (6 s), servidor sem resposta e sem resultado. O espelho
+  `localDb.unitConfigs.toArray()` devolve lat, lng, raio, tenant e proveniência
+  reais.
+- **Testes:** `ancorasLocaisAntesDaNuvem.test.ts`,
+  `ancoraLatLngEspelho.test.ts` e os novos casos em
+  `unitConfiguratorBuscaLocal.test.tsx`.
+
 ### Corrigido — a fila de dados envia em lotes
 
 - **O que era:** o envio fazia uma chamada ao Supabase por ativo. 120 ativos
