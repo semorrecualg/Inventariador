@@ -735,20 +735,26 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
     // NaN ou zero) é descartado. Antes o sanitizador preenchia-o com Brasília e a
     // unidade sem âncora aparecia com um pino pronto — bastava SALVAR para gravar a
     // coordenada canônica como âncora. O formulário fica vazio e o SALVAR travado.
-    const aplicar = (data: UnitConfig[] | null | undefined) => {
+    const aplicar = (data: UnitConfig[] | null | undefined): UnitConfig[] => {
       const sanitized = (data || [])
         .filter(cfg => cfg.lat !== undefined && cfg.lng !== undefined &&
           !isNaN(Number(cfg.lat)) && !isNaN(Number(cfg.lng)) &&
           Number(cfg.lat) !== 0 && Number(cfg.lng) !== 0)
         .map(cfg => ({ ...cfg, ...safeLatLngPair(cfg) }));
       setConfigs(sanitized);
+      return sanitized;
     };
     try {
       const data = await fetchUnitConfigs(user.tenantid, {
         // As âncoras locais aparecem JÁ; a nuvem chega depois, com prazo.
         aoCarregarLocais: (locais) => {
-          aplicar(locais);
-          setLoading(false);
+          const validos = aplicar(locais);
+          // Só liberta o formulário se a unidade em uso já tem âncora local.
+          // Sem ela, espera pela nuvem: o efeito que escolhe a unidade corre
+          // uma só vez, e escolhê-la antes de a âncora chegar a deixava sem
+          // posição mesmo depois da resposta da nuvem.
+          const ativa = selectedUnitRef.current;
+          if (!ativa || findUnitConfigForUnit(validos, ativa)) setLoading(false);
         }
       });
       aplicar(data);
@@ -1019,30 +1025,24 @@ const UnitConfigurator: React.FC<UnitConfiguratorProps> = ({
           }
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), PRAZO_NOMINATIM_MS);
+          let respondeu = false;
           try {
-            let response: Response;
-            try {
-              response = await fetch(url, {
-                signal: controller.signal,
-                headers: {
-                  'Accept-Language': 'pt-BR',
-                  'User-Agent': 'GBR-Kardek-Inventory-V2.6'
-                }
-              });
-            } catch (err) {
-              if ((err as Error)?.name === 'AbortError') throw new FalhaBuscaNuvem('tempo-esgotado');
-              // TypeError «Failed to fetch»: a rede não chega à internet.
-              throw new FalhaBuscaNuvem('sem-rede');
-            }
-            if (!response.ok) {
-              throw new FalhaBuscaNuvem('servidor');
-            }
-            try {
-              return await response.json();
-            } catch (err) {
-              if ((err as Error)?.name === 'AbortError') throw new FalhaBuscaNuvem('tempo-esgotado');
-              throw new FalhaBuscaNuvem('servidor');
-            }
+            const response = await fetch(url, {
+              signal: controller.signal,
+              headers: {
+                'Accept-Language': 'pt-BR',
+                'User-Agent': 'GBR-Kardek-Inventory-V2.6'
+              }
+            });
+            respondeu = true;
+            if (!response.ok) throw new FalhaBuscaNuvem('servidor');
+            return await response.json();
+          } catch (err) {
+            if (err instanceof FalhaBuscaNuvem) throw err;
+            if ((err as Error)?.name === 'AbortError') throw new FalhaBuscaNuvem('tempo-esgotado');
+            // Antes da resposta, a rede não chega à internet («Failed to fetch»);
+            // depois dela, a falha é do servidor (ex.: corpo que não é JSON).
+            throw new FalhaBuscaNuvem(respondeu ? 'servidor' : 'sem-rede');
           } finally {
             clearTimeout(timeoutId);
           }

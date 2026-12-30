@@ -35,7 +35,8 @@ vi.mock('maplibre-gl', () => {
 // Porta da leitura das âncoras da nuvem. Aberta por omissão; um teste fecha-a
 // para forçar a busca a terminar ANTES de a unidade carregar.
 const nuvem = vi.hoisted(() => ({
-  porta: Promise.resolve() as Promise<void>
+  porta: Promise.resolve() as Promise<void>,
+  extras: [] as UnitConfig[]
 }));
 
 vi.mock('../services/supabaseService', async (importOriginal) => {
@@ -50,7 +51,8 @@ vi.mock('../services/supabaseService', async (importOriginal) => {
         opcoes.aoCarregarLocais(await actual.readLocalUnitConfigs(tenantid));
       }
       await nuvem.porta;
-      return actual.fetchUnitConfigs(tenantid);
+      const base = await actual.fetchUnitConfigs(tenantid);
+      return [...base, ...nuvem.extras];
     })
   };
 });
@@ -105,6 +107,8 @@ beforeEach(async () => {
   sessionStorage.clear();
   localStorage.setItem('app_database_mode', 'INTERNAL');
   sessionStorage.setItem('tenantid', 'CICOPAL');
+  nuvem.porta = Promise.resolve();
+  nuvem.extras = [];
   await db.ativos.clear();
   await db.local_assets.clear();
   await db.addresses.clear();
@@ -468,6 +472,56 @@ describe('UnitConfigurator — busca da âncora offline com dados locais', () =>
           : undefined
       );
       expect(local, ecraNaFalha(container)).toBe(true);
+    } finally {
+      abrirNuvem();
+      nuvem.porta = Promise.resolve();
+      root.unmount();
+      container.remove();
+    }
+  }, 120000);
+
+  it('âncora que só existe na nuvem é aplicada à unidade herdada quando a nuvem responde', async () => {
+    // Sem âncora local para a unidade, o formulário espera pela nuvem e aplica
+    // a âncora quando ela chega. Antes, a unidade era escolhida com a lista
+    // local vazia e a âncora da nuvem já não era aplicada.
+    nuvem.extras = [{
+      tenantid: 'CICOPAL',
+      filial: UNIT,
+      unit_id: UNIT,
+      lat: -16.706719,
+      lng: -49.106422,
+      radius_meters: 500,
+      is_active: true
+    }];
+    let abrirNuvem: () => void = () => {};
+    nuvem.porta = new Promise<void>((resolve) => {
+      abrirNuvem = () => resolve();
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        React.createElement(UnitConfigurator, {
+          user: ADMIN,
+          units: [UNIT],
+          onBack: () => {},
+          initialUnit: UNIT
+        })
+      );
+      // A porta da nuvem continua fechada: sem âncora local, nada de posição.
+      await new Promise((r) => setTimeout(r, 150));
+      expect(container.textContent).not.toContain('-16.706719');
+
+      abrirNuvem();
+      const aplicada = await until(() =>
+        container.textContent?.includes('-16.706719') &&
+        container.textContent?.includes('-49.106422')
+          ? true
+          : undefined
+      );
+      expect(aplicada, ecraNaFalha(container)).toBe(true);
     } finally {
       abrirNuvem();
       nuvem.porta = Promise.resolve();

@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ÂNCORA GPS GRAVADA» e não chama o Nominatim. As mensagens separam sem rede,
   tempo esgotado (6 s), servidor sem resposta e sem resultado. O espelho
   `localDb.unitConfigs.toArray()` devolve lat, lng, raio, tenant e proveniência
-  reais.
+  reais. A unidade herdada só é escolhida antes da nuvem quando já tem âncora
+  local (se a âncora está só na nuvem, a escolha espera pela resposta).
 - **Testes:** `ancorasLocaisAntesDaNuvem.test.ts`,
   `ancoraLatLngEspelho.test.ts` e os novos casos em
   `unitConfiguratorBuscaLocal.test.tsx`.

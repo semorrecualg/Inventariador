@@ -5424,10 +5424,9 @@ export const fetchUnitConfigs = async (
   
   try {
     const { configs, localData } = await carregarConfigsLocais(tenantid);
-    const visibleConfigs = (): UnitConfig[] => filtrarConfigsVisiveis(configs);
 
     // 1.9 A tela recebe já as âncoras locais; a nuvem é só complemento.
-    const locais = visibleConfigs();
+    const locais = filtrarConfigsVisiveis(configs);
     try {
       opcoes.aoCarregarLocais?.(locais);
     } catch (err) {
@@ -5556,7 +5555,7 @@ export const fetchUnitConfigs = async (
       logger.warn('>>> [Supabase] Falha ao buscar configs da nuvem, usando apenas locais.', err);
     }
 
-    return visibleConfigs();
+    return filtrarConfigsVisiveis(configs);
   } catch (err) {
     logger.error('Erro ao buscar configs Local-First:', err);
     return [];
